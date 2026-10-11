@@ -274,12 +274,15 @@ TEST_F(Ext4Test, RootListingTypes) {
     for (const char *n : {"hello.txt", "boot", "many", "sparse.bin", "lost+found", "rel-link", "dirlink"})
       EXPECT_TRUE(has(names, n)) << n;
     for (std::size_t i = 0; i < names.size(); ++i) {
-      if (names[i] == "boot" || names[i] == "many" || names[i] == "lost+found")
+      if (names[i] == "boot" || names[i] == "many" || names[i] == "lost+found") {
         EXPECT_EQ(types[i], file_type::directory) << names[i];
-      if (names[i] == "hello.txt")
+      }
+      if (names[i] == "hello.txt") {
         EXPECT_EQ(types[i], file_type::regular);
-      if (names[i] == "rel-link")
+      }
+      if (names[i] == "rel-link") {
         EXPECT_EQ(types[i], file_type::symlink);
+      }
     }
     EXPECT_FALSE(has(names, "."));
     EXPECT_FALSE(has(names, ".."));
