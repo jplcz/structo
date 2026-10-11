@@ -57,8 +57,9 @@ TEST(SnapshotDomain, ReadsInitialAndUpdated) {
     auto g = d.read();
     EXPECT_EQ(g->a, 1u);
   }
-  ASSERT_TRUE(d.update([](const pair_value &c) -> reloco::result<pair_value> { return pair_value{c.a + 1, c.b + 1}; })
-                  .has_value());
+  ASSERT_TRUE(d.update([](const pair_value &c) -> reloco::result<pair_value> {
+                 return pair_value{c.a + 1, c.b + 1};
+               }).has_value());
   EXPECT_EQ(d.read()->a, 2u);
 }
 
@@ -82,9 +83,9 @@ TEST(SnapshotDomain, UpdateWaitsForPinnedReader) {
       done = true;
     });
     std::this_thread::sleep_for(50ms);
-    EXPECT_FALSE(done.load());          // blocked: a reader still holds the old value
-    EXPECT_EQ(g->a, 1u);                // and it still sees the old value, intact
-    EXPECT_EQ(d.read()->a, 2u);         // new readers already see the new one
+    EXPECT_FALSE(done.load());  // blocked: a reader still holds the old value
+    EXPECT_EQ(g->a, 1u);        // and it still sees the old value, intact
+    EXPECT_EQ(d.read()->a, 2u); // new readers already see the new one
   }
   writer.join();
   EXPECT_TRUE(done.load());
@@ -126,8 +127,8 @@ TEST(SnapshotDomain, ConcurrentReadersNeverSeeTornValue) {
     });
   }
   for (std::uint64_t i = 1; i <= 2000; ++i) {
-    ASSERT_TRUE(d.update([i](const pair_value &) -> reloco::result<pair_value> { return pair_value{i, i}; })
-                    .has_value());
+    ASSERT_TRUE(
+        d.update([i](const pair_value &) -> reloco::result<pair_value> { return pair_value{i, i}; }).has_value());
   }
   stop = true;
   for (auto &t : readers) {

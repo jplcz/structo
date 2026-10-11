@@ -52,8 +52,8 @@ TEST(MemoryPressureEfficiency, InefficiencyAndBlend) {
   EXPECT_EQ(reclaim_inefficiency(100, 0), 256u);
   EXPECT_EQ(reclaim_inefficiency(100, 75), 64u);
   EXPECT_EQ(reclaim_inefficiency(~0ull, 0), 256u);
-  EXPECT_EQ(combine_pressure(0, 256), 0u);    // no watermark pressure: nothing to reclaim for
-  EXPECT_EQ(combine_pressure(128, 0), 128u);  // efficient reclaim leaves it alone
+  EXPECT_EQ(combine_pressure(0, 256), 0u);   // no watermark pressure: nothing to reclaim for
+  EXPECT_EQ(combine_pressure(128, 0), 128u); // efficient reclaim leaves it alone
   EXPECT_EQ(combine_pressure(128, 256), 256u);
   EXPECT_EQ(combine_pressure(128, 128), 192u);
 }
@@ -81,9 +81,9 @@ TEST(PageDaemonBackoff, IntervalFollowsUrgencyAndFutileRoundsDouble) {
   EXPECT_EQ(b.next_interval(256, 50, 0).as_millis(), 20u);  // futile x1
   EXPECT_EQ(b.next_interval(256, 50, 0).as_millis(), 40u);
   EXPECT_EQ(b.next_interval(256, 50, 0).as_millis(), 80u);
-  EXPECT_EQ(b.next_interval(256, 50, 0).as_millis(), 80u);  // capped at max_futile_shift
+  EXPECT_EQ(b.next_interval(256, 50, 0).as_millis(), 80u); // capped at max_futile_shift
   EXPECT_EQ(b.futile_rounds(), 3u);
-  EXPECT_EQ(b.next_interval(256, 0, 0).as_millis(), 10u);   // idle round clears the streak
+  EXPECT_EQ(b.next_interval(256, 0, 0).as_millis(), 10u);  // idle round clears the streak
   EXPECT_EQ(b.next_interval(0, 50, 0).as_millis(), 1000u); // saturates at max_interval
 }
 

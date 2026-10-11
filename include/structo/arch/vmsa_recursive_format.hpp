@@ -29,8 +29,8 @@
  *  - AF is always set and writable pages are born dirty (AP[2]=0, DBM=0): no Access/Dirty faults and no
  *    hardware A/D updates for these mappings, with or without TCR.HA/HD (kernels set AF/D on their own mappings);
  *  - shareability: inner for normal memory, outer for device;
- *  - memory type through `Mair` (default `default_mair`; program `MAIR_ELx` with `default_mair::value`; build custom ones with `mair.hpp`);
- *    `write_combining` and `uncached` both map to Normal Non-cacheable;
+ *  - memory type through `Mair` (default `default_mair`; program `MAIR_ELx` with `default_mair::value`; build custom
+ * ones with `mair.hpp`); `write_combining` and `uncached` both map to Normal Non-cacheable;
  *  - for secure tags, NS follows `security_state`; `secure` on a non-secure tag is `unsupported_operation`.
  *
  * @code

@@ -251,8 +251,7 @@ public:
     }
     const std::size_t at = pos_;
     pos_ += static_cast<std::size_t>(count);
-    return reloco::optional<item_type>(
-        item_type{first_pfn_ + at, pages_.subspan(at, static_cast<std::size_t>(count))});
+    return reloco::optional<item_type>(item_type{first_pfn_ + at, pages_.subspan(at, static_cast<std::size_t>(count))});
   }
 
   /** PFN of the next window's first page (the "walk mark"); `end` when finished. */

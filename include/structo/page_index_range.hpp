@@ -203,9 +203,7 @@ public:
   friend constexpr bool operator==(const page_index_range &a, const page_index_range &b) noexcept {
     return (a.empty() && b.empty()) || (a.first_ == b.first_ && a.end_ == b.end_);
   }
-  friend constexpr bool operator!=(const page_index_range &a, const page_index_range &b) noexcept {
-    return !(a == b);
-  }
+  friend constexpr bool operator!=(const page_index_range &a, const page_index_range &b) noexcept { return !(a == b); }
 
 private:
   Index first_{};

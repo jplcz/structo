@@ -102,9 +102,7 @@ public:
   };
 
   snapshot_domain() = default;
-  explicit snapshot_domain(T initial) noexcept(std::is_nothrow_move_assignable_v<T>) {
-    slots_[0] = std::move(initial);
-  }
+  explicit snapshot_domain(T initial) noexcept(std::is_nothrow_move_assignable_v<T>) { slots_[0] = std::move(initial); }
   snapshot_domain(const snapshot_domain &) = delete;
   snapshot_domain &operator=(const snapshot_domain &) = delete;
 
@@ -144,9 +142,7 @@ public:
   }
 
   /** Writer-side view of the current value; only meaningful while updates are excluded by the caller. */
-  [[nodiscard]] const T &current_for_writer() const noexcept {
-    return slots_[active_.load(std::memory_order_acquire)];
-  }
+  [[nodiscard]] const T &current_for_writer() const noexcept { return slots_[active_.load(std::memory_order_acquire)]; }
 
 private:
   struct alignas(64) shard_counter {

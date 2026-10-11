@@ -29,7 +29,8 @@ struct test_os_traits : os_traits_base<test_os_traits, uint32_t> {
   static os_page_type null_page() noexcept { return ~uint32_t(0); }
   static bool is_null(os_page_type p) noexcept { return p == null_page(); }
 
-  // Handles 0xF0000000..0xF0000009 (outside the mock RAM) are dummy marker descriptors (queue cursors), not physical pages.
+  // Handles 0xF0000000..0xF0000009 (outside the mock RAM) are dummy marker descriptors (queue cursors), not physical
+  // pages.
   static constexpr bool is_marker(os_page_type p) noexcept { return p >= 0xF0000000u && p < 0xF000000Au; }
 
   static uint64_t to_pfn(os_page_type p) noexcept { return p; }

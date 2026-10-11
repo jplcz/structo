@@ -119,18 +119,17 @@ struct mair_value {
 };
 
 /** Layout used by default: 0 Device-nGnRnE, 1 Device-nGnRE, 2 Normal NC, 3 Normal WT, 4 Normal WB. */
-inline constexpr mair_value default_mair_value = mair_value{}
-                                                     .set<0>(mair_attr::device_nGnRnE())
-                                                     .set<1>(mair_attr::device_nGnRE())
-                                                     .set<2>(mair_attr::normal(mair_cache::non_cacheable))
-                                                     .set<3>(mair_attr::normal(mair_cache::write_through,
-                                                                               mair_alloc::read_write))
-                                                     .set<4>(mair_attr::normal(mair_cache::write_back,
-                                                                               mair_alloc::read_write));
+inline constexpr mair_value default_mair_value =
+    mair_value{}
+        .set<0>(mair_attr::device_nGnRnE())
+        .set<1>(mair_attr::device_nGnRE())
+        .set<2>(mair_attr::normal(mair_cache::non_cacheable))
+        .set<3>(mair_attr::normal(mair_cache::write_through, mair_alloc::read_write))
+        .set<4>(mair_attr::normal(mair_cache::write_back, mair_alloc::read_write));
 
 /** Memory-type policy for `vmsa_recursive_format`: `Value` plus the slot used for each `cache_mode`. */
-template <std::uint64_t Value, unsigned WriteBack, unsigned WriteThrough, unsigned Uncached,
-          unsigned WriteCombining, unsigned Device, unsigned DeviceOrdered>
+template <std::uint64_t Value, unsigned WriteBack, unsigned WriteThrough, unsigned Uncached, unsigned WriteCombining,
+          unsigned Device, unsigned DeviceOrdered>
 struct mair_layout {
   static_assert(WriteBack < 8 && WriteThrough < 8 && Uncached < 8 && WriteCombining < 8 && Device < 8 &&
                     DeviceOrdered < 8,

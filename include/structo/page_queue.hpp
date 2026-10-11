@@ -81,7 +81,7 @@ namespace detail {
 template <typename List, typename = void> struct has_native_splice : std::false_type {};
 template <typename List>
 struct has_native_splice<List, std::void_t<decltype(std::declval<List &>().splice_back(std::declval<List &>())),
-                                            decltype(std::declval<List &>().splice_front(std::declval<List &>()))>>
+                                           decltype(std::declval<List &>().splice_front(std::declval<List &>()))>>
     : std::true_type {};
 } // namespace detail
 
@@ -308,7 +308,9 @@ public:
   void clear() noexcept { list_.clear(); }
 
   [[nodiscard]] reloco::optional<T *> front() const noexcept { return wrap(list_.front()); }
-  [[nodiscard]] reloco::optional<T *> next(T *p) const noexcept { return wrap(access::next(static_cast<const T *>(p))); }
+  [[nodiscard]] reloco::optional<T *> next(T *p) const noexcept {
+    return wrap(access::next(static_cast<const T *>(p)));
+  }
 
   void push_front(T *p) noexcept { list_.push_front(*p); }
   void push_back(T *p) noexcept { list_.push_back(*p); }

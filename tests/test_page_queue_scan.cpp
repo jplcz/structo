@@ -167,13 +167,13 @@ TEST_F(PageQueueScan, InterleavedScansEachSeeEveryPageDespiteRemovalsAndEarlyExi
   structo::page_queue_scan b(q, lock, 31u);
   std::vector<std::uint32_t> seen_a, seen_b;
 
-  seen_a.push_back(*a.next()); // 1
-  seen_b.push_back(*b.next()); // 1 (both markers now sit after page 1)
-  seen_b.push_back(*b.next()); // 2
+  seen_a.push_back(*a.next());    // 1
+  seen_b.push_back(*b.next());    // 1 (both markers now sit after page 1)
+  seen_b.push_back(*b.next());    // 2
   b.locked([&] { q.unlink(2); }); // b's current page leaves while a's marker is behind it
-  seen_a.push_back(*a.next()); // 3 (2 is gone)
-  seen_b.push_back(*b.next()); // 3
-  a.finish();                  // a leaves early; b must be unaffected
+  seen_a.push_back(*a.next());    // 3 (2 is gone)
+  seen_b.push_back(*b.next());    // 3
+  a.finish();                     // a leaves early; b must be unaffected
   EXPECT_FALSE(a.next().has_value());
   for (auto p : b)
     seen_b.push_back(p);

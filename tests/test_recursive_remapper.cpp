@@ -162,7 +162,7 @@ TEST_F(RecursiveRemapper, InitializeValidatesArguments) {
   reloco::span<std::uint64_t> view(mem.data(), mem.size());
   const fmt::phys_type pa{0x1000};
   EXPECT_EQ(R::try_initialize(view, fmt::phys_type{0x1001}, 0x20'0000, 0).error(), error::invalid_argument);
-  EXPECT_EQ(R::try_initialize(view, pa, 0x1000, 0).error(), error::invalid_argument);  // base not span aligned
+  EXPECT_EQ(R::try_initialize(view, pa, 0x1000, 0).error(), error::invalid_argument); // base not span aligned
   EXPECT_EQ(R::try_initialize(view, pa, 0x20'0000, 512).error(), error::invalid_argument);
   EXPECT_EQ(R::try_initialize(view.first(10), pa, 0x20'0000, 0).error(), error::invalid_argument);
 }
@@ -248,8 +248,8 @@ TEST_F(RecursiveRemapper, Arm64FlatRegime) {
 }
 
 TEST_F(RecursiveRemapper, Arm64WxnDropsExecute) {
-  using wxn = arm64::recursive_stage1_format<structo::page_4k, arm64::stage1_ns_tag<>, vmsa_regime::el1_el0,
-                                             mmu_policy<true>>;
+  using wxn =
+      arm64::recursive_stage1_format<structo::page_4k, arm64::stage1_ns_tag<>, vmsa_regime::el1_el0, mmu_policy<true>>;
   auto v = wxn::make_leaf(wxn::phys_type{0x1000}, protection::kernel_data().with_kernel(kprot::write_exec));
   ASSERT_TRUE(v.has_value());
   const protection p = wxn::attrs(*v);
@@ -375,8 +375,9 @@ TEST_F(RecursiveRemapper, MairBuilders) {
   EXPECT_EQ(mair_attr::normal(mair_cache::non_cacheable).raw, 0x44);
   EXPECT_EQ(mair_attr::normal(mair_cache::write_through, mair_alloc::read_write).raw, 0xBB);
   EXPECT_EQ(mair_attr::normal(mair_cache::write_back, mair_alloc::read_write).raw, 0xFF);
-  EXPECT_EQ(mair_attr::normal(mair_cache::write_back, mair_alloc::read, mair_cache::non_cacheable, mair_alloc::none).raw,
-            0xE4);
+  EXPECT_EQ(
+      mair_attr::normal(mair_cache::write_back, mair_alloc::read, mair_cache::non_cacheable, mair_alloc::none).raw,
+      0xE4);
   EXPECT_EQ(mair_attr::normal_tagged().raw, 0xF0);
   EXPECT_TRUE(mair_attr::device_GRE().is_device());
   EXPECT_FALSE(mair_attr::normal_tagged().is_device());

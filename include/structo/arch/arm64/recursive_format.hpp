@@ -23,8 +23,7 @@
 namespace structo::arch::arm64 {
 
 template <typename Granule = structo::page_4k, typename Tag = stage1_ns_tag<Granule>,
-          vmsa_regime Regime = vmsa_regime::el1_el0, typename Policy = default_mmu_policy,
-          typename Mair = default_mair>
+          vmsa_regime Regime = vmsa_regime::el1_el0, typename Policy = default_mmu_policy, typename Mair = default_mair>
 using recursive_stage1_format = vmsa_recursive_format<Granule, Tag, Regime, Policy, Mair>;
 
 } // namespace structo::arch::arm64

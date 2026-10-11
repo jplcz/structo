@@ -166,8 +166,7 @@ public:
    * @param self_index Slot that maps the table itself.
    */
   [[nodiscard]] static reloco::result<recursive_remapper> try_initialize(reloco::span<word> view, phys_type table_phys,
-                                                                         std::uint64_t base_va,
-                                                                         std::size_t self_index,
+                                                                         std::uint64_t base_va, std::size_t self_index,
                                                                          Window window = {}) noexcept {
     if (view.size() != entry_count || self_index >= entry_count || table_phys.value % page_size != 0 ||
         base_va % span_bytes != 0) {

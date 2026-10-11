@@ -118,7 +118,8 @@ template <typename Source, typename PfnHook = scan_page_to_pfn> struct memory_se
     return h ? &g->page_at(*h) : nullptr;
   }
 
-  /** PFN of a descriptor, or nullopt when it is not part of any published segment. O(segments) unless a `PfnHook` is given. */
+  /** PFN of a descriptor, or nullopt when it is not part of any published segment. O(segments) unless a `PfnHook` is
+   * given. */
   [[nodiscard]] static reloco::optional<std::uint64_t> page_to_pfn(const page_type &p) noexcept {
     if constexpr (!std::is_same_v<PfnHook, scan_page_to_pfn>) {
       return PfnHook::pfn(p);

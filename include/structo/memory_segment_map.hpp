@@ -98,10 +98,10 @@ public:
 
   /** One physical memory segment. */
   struct segment {
-    pfn_type first{};                //!< First page frame of the segment.
-    std::uint64_t page_count{0};     //!< Number of pages; must equal `pages.size()`.
-    Tag tag{};                       //!< Caller-defined value.
-    reloco::span<Page> pages;        //!< Page descriptors, one per page.
+    pfn_type first{};            //!< First page frame of the segment.
+    std::uint64_t page_count{0}; //!< Number of pages; must equal `pages.size()`.
+    Tag tag{};                   //!< Caller-defined value.
+    reloco::span<Page> pages;    //!< Page descriptors, one per page.
 
     [[nodiscard]] constexpr std::uint64_t first_value() const noexcept { return first.value; }
     [[nodiscard]] constexpr std::uint64_t end_value() const noexcept { return first.value + page_count; }
@@ -145,8 +145,7 @@ public:
    * snapshots around; the arguments must come from a previous `commit`.
    */
   [[nodiscard]] static constexpr memory_segment_map attach(reloco::span<const segment> segments,
-                                                           reloco::span<const Index> table,
-                                                           std::uint64_t base_section,
+                                                           reloco::span<const Index> table, std::uint64_t base_section,
                                                            std::uint64_t generation) noexcept {
     memory_segment_map m;
     m.segments_ = segments;
@@ -351,9 +350,8 @@ private:
  * @brief `memory_segment_map` that owns inline storage for up to `MaxSegments` segments and `MaxSections`
  * table entries. `commit` returns a new, independent object (copy-on-write); the old one stays valid.
  */
-template <typename Page, typename Tag, std::size_t MaxSegments, std::size_t MaxSections,
-          typename PageTraits = page_4k, typename SpaceTag = default_phys_space, unsigned SectionShift = 15,
-          typename Index = std::uint16_t>
+template <typename Page, typename Tag, std::size_t MaxSegments, std::size_t MaxSections, typename PageTraits = page_4k,
+          typename SpaceTag = default_phys_space, unsigned SectionShift = 15, typename Index = std::uint16_t>
 class fixed_memory_segment_map {
 public:
   using map_type = memory_segment_map<Page, Tag, PageTraits, SpaceTag, SectionShift, Index>;

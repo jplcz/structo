@@ -115,8 +115,7 @@ enum class pressure_level : std::uint8_t {
 inline constexpr std::uint32_t pressure_max = 256;
 
 /** Urgency 0..256: 0 at/above `high`, 256 at/below `min`, linear in between. */
-[[nodiscard]] constexpr std::uint32_t pressure_urgency(std::uint64_t free_pages,
-                                                       const memory_watermarks &wm) noexcept {
+[[nodiscard]] constexpr std::uint32_t pressure_urgency(std::uint64_t free_pages, const memory_watermarks &wm) noexcept {
   if (free_pages >= wm.high) {
     return 0;
   }

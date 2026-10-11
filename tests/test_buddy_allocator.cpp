@@ -587,10 +587,12 @@ TEST_F(BuddyAllocatorTest, ClaimedRunsCanBeReturnedWithFreeN) {
   reloco::array<test_page, 16> runs{};
   reloco::array<size_t, 16> sizes{};
   size_t count = 0;
-  ASSERT_EQ(allocator.claim_range(300, 349, [&](test_page f, size_t n) {
-    runs[count] = f;
-    sizes[count++] = n;
-  }), 50u);
+  ASSERT_EQ(allocator.claim_range(300, 349,
+                                  [&](test_page f, size_t n) {
+                                    runs[count] = f;
+                                    sizes[count++] = n;
+                                  }),
+            50u);
   // Abort path: return the runs only after claim_range has finished.
   for (size_t i = 0; i < count; ++i)
     allocator.free_n(runs[i], sizes[i]);
