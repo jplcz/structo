@@ -176,7 +176,7 @@ public:
     }
 
     if (verify_crc) {
-      auto payload = blob.subspan(fmt::header_size);
+      const auto payload = blob.subspan(fmt::header_size);
       if (fmt::crc32_ieee(payload) != payload_crc32)
         return reloco::unexpected(reloco::error::security_violation);
     }
@@ -287,7 +287,7 @@ public:
             ? (symbol_count_ - static_cast<std::uint32_t>(checkpoint_index) * group_size_)
             : group_size_;
 
-    auto stream = blob_.subspan(entry_stream_offset_, entry_stream_size_);
+    const auto stream = blob_.subspan(entry_stream_offset_, entry_stream_size_);
     std::size_t pos = group_stream_offset;
 
     // Thread "previous decoded name in this scan" through explicit local

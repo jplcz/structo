@@ -237,7 +237,7 @@ private:
 /** @brief Writes a ToC (header, entries, terminator) into caller-owned memory. Payload placement is the caller's. */
 class toc_writer {
 public:
-  toc_writer(span<std::byte> out, uint32_t serial_number = toc_header_serial_number, uint64_t flags = 0) noexcept
+  explicit toc_writer(span<std::byte> out, uint32_t serial_number = toc_header_serial_number, uint64_t flags = 0) noexcept
       : out_(out) {
     if (boot_bytes::write_le_at<uint32_t>(out_, 0, toc_header_name) &&
         boot_bytes::write_le_at<uint32_t>(out_, 4, serial_number) && boot_bytes::write_le_at<uint64_t>(out_, 8, flags))

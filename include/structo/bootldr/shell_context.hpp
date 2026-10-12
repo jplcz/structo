@@ -106,7 +106,7 @@ public:
         auto s = reloco::string::try_allocate(ctx_->alloc_, reloco::string_view(words[i]));
         if (!s)
           return reloco::unexpected(s.error());
-        if (auto r = args_.try_push_back(std::move(*s)); !r)
+        if (const auto r = args_.try_push_back(std::move(*s)); !r)
           return r;
       }
       return {};
@@ -126,7 +126,7 @@ public:
   shell_context(const shell_context &) = delete;
   shell_context &operator=(const shell_context &) = delete;
 
-  [[nodiscard]] reloco::allocator_ref allocator() const noexcept { return alloc_; }
+  [[nodiscard]] reloco::allocator_ref allocator() const & noexcept { return alloc_; }
 
   /** @brief True for `[A-Za-z_][A-Za-z0-9_]*`: the names variables and functions may have. */
   [[nodiscard]] static bool valid_name(reloco::string_view n) noexcept {
@@ -169,7 +169,7 @@ public:
   [[nodiscard]] reloco::result<reloco::string_view> get(reloco::string_view name) const noexcept {
     if (!name.empty() && name[0] >= '0' && name[0] <= '9')
       return positional(name);
-    for (const scope *s = current_; s; s = s->parent_) {
+    for (const scope *s = current_; s != nullptr; s = s->parent_) {
       auto found = s->vars_.try_find(name);
       if (found)
         return found->get().second.view();
@@ -179,7 +179,7 @@ public:
 
   /** @brief Calls `f(name, value)` for every visible variable, innermost scope first, skipping shadowed ones. */
   template <typename F> void for_each_variable(F &&f) const {
-    for (const scope *s = current_; s; s = s->parent_)
+    for (const scope *s = current_; s != nullptr; s = s->parent_)
       for (const auto &kv : s->vars_) {
         bool shadowed = false;
         for (const scope *inner = current_; inner != s; inner = inner->parent_)
@@ -290,7 +290,7 @@ public:
     while (i < in.size()) {
       const char c = in[i];
       if (c == '\\' && quote != '\'') {
-        if (auto r = out.try_append(in.substr(i, 2)); !r)
+        if (const auto r = out.try_append(in.substr(i, 2)); !r)
           return r;
         i += 2;
         continue;
@@ -301,7 +301,7 @@ public:
         quote = 0;
       } else if (c == '$' && quote != '\'') {
         std::size_t used = 0;
-        auto r = expand_dollar(in.substr(i), quote, out, used);
+        const auto r = expand_dollar(in.substr(i), quote, out, used);
         if (!r)
           return r;
         if (used != 0) {
@@ -309,7 +309,7 @@ public:
           continue;
         }
       }
-      if (auto r = out.try_push_back(c); !r)
+      if (const auto r = out.try_push_back(c); !r)
         return r;
       ++i;
     }
@@ -358,7 +358,7 @@ private:
   }
 
   [[nodiscard]] static reloco::result<void> append_number(std::uint64_t v, reloco::sso_string &out) noexcept {
-    reloco::array<char, 20> digits;
+    reloco::array<char, 20> digits = {};
     std::size_t d = digits.size();
     do {
       digits[--d] = static_cast<char>('0' + v % 10);
@@ -378,9 +378,9 @@ private:
     for (std::size_t i = 0; i < v->size(); ++i) {
       const char ch = (*v)[i];
       if (ch == ' ' || ch == '\t' || ch == '"' || ch == '\'' || ch == '\\' || ch == '#')
-        if (auto r = out.try_push_back('\\'); !r)
+        if (const auto r = out.try_push_back('\\'); !r)
           return r;
-      if (auto r = out.try_push_back(ch); !r)
+      if (const auto r = out.try_push_back(ch); !r)
         return r;
     }
     return {};
@@ -434,7 +434,7 @@ private:
   reloco::flat_map<reloco::string, native_entry, variable_less> natives_;
   string_map functions_;
   scope global_;
-  scope *current_;
+  scope *current_{};
 };
 
 } // namespace structo::bootldr

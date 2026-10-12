@@ -235,9 +235,9 @@ public:
   [[nodiscard]] bool is_locked_by_current() const noexcept { return m_lock.is_locked_by_current(); }
 
   /** @brief Direct access to the underlying `Lock`, e.g. for diagnostics that don't fit this wrapper's API. */
-  [[nodiscard]] Lock &underlying() noexcept RELOCO_LIFETIMEBOUND { return m_lock; }
+  [[nodiscard]] Lock &underlying() & noexcept RELOCO_LIFETIMEBOUND { return m_lock; }
   /** @brief `const`-qualified overload of `underlying()`. */
-  [[nodiscard]] const Lock &underlying() const noexcept RELOCO_LIFETIMEBOUND { return m_lock; }
+  [[nodiscard]] const Lock &underlying() const & noexcept RELOCO_LIFETIMEBOUND { return m_lock; }
 
 private:
   Lock m_lock;

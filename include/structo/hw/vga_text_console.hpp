@@ -82,21 +82,21 @@ public:
   [[nodiscard]] constexpr std::size_t rows() const noexcept { return rows_; }
 
   /** @brief The raw backing buffer this console was bound to. */
-  [[nodiscard]] constexpr reloco::span<std::byte> raw() const noexcept { return buffer_; }
+  [[nodiscard]] constexpr reloco::span<std::byte> raw() const & noexcept { return buffer_; }
 
   /** @brief Writes `ch`/`fg`/`bg` at `(x, y)`. UB if out of bounds;
    * callers normally reach this only through a bounds-checked
    * @ref console_ref, which this backend is adapted to. */
   void put_cell(std::size_t x, std::size_t y, char ch, console_color fg, console_color bg) noexcept {
-    auto cell = cell_ptr(x, y);
+    const auto cell = cell_ptr(x, y);
     cell[0] = static_cast<std::byte>(ch);
     cell[1] = pack_attribute(fg, bg);
   }
 
   /** @brief Reads the cell at `(x, y)`. UB if out of bounds. */
   [[nodiscard]] console_cell get_cell(std::size_t x, std::size_t y) const noexcept {
-    auto cell = cell_ptr(x, y);
-    std::uint8_t attr = static_cast<std::uint8_t>(cell[1]);
+    const auto cell = cell_ptr(x, y);
+    const std::uint8_t attr = static_cast<std::uint8_t>(cell[1]);
     return console_cell{static_cast<char>(cell[0]), static_cast<console_color>(attr & 0x0F),
                         static_cast<console_color>((attr >> 4) & 0x07)};
   }
@@ -114,7 +114,7 @@ private:
                    reloco::optional<cursor_sink> on_move_cursor) noexcept
       : buffer_(buffer), columns_(columns), rows_(rows), on_move_cursor_(on_move_cursor) {}
 
-  [[nodiscard]] reloco::span<std::byte> cell_ptr(std::size_t x, std::size_t y) const noexcept {
+  [[nodiscard]] reloco::span<std::byte> cell_ptr(std::size_t x, std::size_t y) const & noexcept {
     return buffer_.subspan((y * columns_ + x) * 2, 2);
   }
 
@@ -124,8 +124,8 @@ private:
    * blink flag depending on the controller's mode-control register, so
    * only the low 3 bits of `bg` are representable here). */
   [[nodiscard]] static std::byte pack_attribute(console_color fg, console_color bg) noexcept {
-    std::uint8_t fg_bits = static_cast<std::uint8_t>(fg) & 0x0F;
-    std::uint8_t bg_bits = static_cast<std::uint8_t>(bg) & 0x07;
+    const std::uint8_t fg_bits = static_cast<std::uint8_t>(fg) & 0x0F;
+    const std::uint8_t bg_bits = static_cast<std::uint8_t>(bg) & 0x07;
     return static_cast<std::byte>(fg_bits | (bg_bits << 4));
   }
 

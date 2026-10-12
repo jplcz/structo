@@ -161,7 +161,7 @@ public:
   polled_net_device(const polled_net_device &) = delete;
   polled_net_device &operator=(const polled_net_device &) = delete;
 
-  [[nodiscard]] Backend &backend() const noexcept { return *be_; }
+  [[nodiscard]] Backend &backend() const & noexcept { return *be_; }
 
   /** @brief Awaits one received frame copied into `buf` (must stay valid until resumed). */
   [[nodiscard]] receive_awaiter receive(span<std::uint8_t> buf) noexcept { return receive_awaiter(*this, buf); }

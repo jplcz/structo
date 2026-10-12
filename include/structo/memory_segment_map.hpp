@@ -209,11 +209,11 @@ public:
     return pfn_type{segments_[h.segment_index].first_value() + h.page_index};
   }
 
-  [[nodiscard]] constexpr const segment &segment_at(const hit &h) const noexcept { return segments_[h.segment_index]; }
-  [[nodiscard]] constexpr Page &page_at(const hit &h) const noexcept {
+  [[nodiscard]] constexpr const segment &segment_at(const hit &h) const & noexcept { return segments_[h.segment_index]; }
+  [[nodiscard]] constexpr Page &page_at(const hit &h) const & noexcept {
     return segments_[h.segment_index].pages[h.page_index];
   }
-  [[nodiscard]] constexpr const Tag &tag_at(const hit &h) const noexcept { return segments_[h.segment_index].tag; }
+  [[nodiscard]] constexpr const Tag &tag_at(const hit &h) const & noexcept { return segments_[h.segment_index].tag; }
 
   /** Phase 1 of insertion: validates `seg` against this snapshot without modifying anything. */
   [[nodiscard]] reloco::result<change> check_insert(const segment &seg) const noexcept {
@@ -375,9 +375,9 @@ public:
   [[nodiscard]] std::uint64_t generation() const noexcept { return generation_; }
   [[nodiscard]] reloco::optional<hit> find(pfn_type pfn) const noexcept { return view().find(pfn); }
   [[nodiscard]] reloco::optional<hit> find(phys_type addr) const noexcept { return view().find(addr); }
-  [[nodiscard]] const segment &segment_at(const hit &h) const noexcept { return segments_[h.segment_index]; }
-  [[nodiscard]] Page &page_at(const hit &h) const noexcept { return segments_[h.segment_index].pages[h.page_index]; }
-  [[nodiscard]] const Tag &tag_at(const hit &h) const noexcept { return segments_[h.segment_index].tag; }
+  [[nodiscard]] const segment &segment_at(const hit &h) const & noexcept { return segments_[h.segment_index]; }
+  [[nodiscard]] Page &page_at(const hit &h) const & noexcept { return segments_[h.segment_index].pages[h.page_index]; }
+  [[nodiscard]] const Tag &tag_at(const hit &h) const & noexcept { return segments_[h.segment_index].tag; }
   [[nodiscard]] reloco::optional<hit> find_page(const Page &page) const noexcept { return view().find_page(page); }
   [[nodiscard]] pfn_type pfn_of(const hit &h) const noexcept { return view().pfn_of(h); }
 

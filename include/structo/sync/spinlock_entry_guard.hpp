@@ -263,10 +263,10 @@ public:
    * @return Reference to the protected value, valid for as long as the
    * section remains entered.
    */
-  [[nodiscard]] T &borrow(spinlock_entered_token) noexcept RELOCO_LIFETIMEBOUND { return m_value; }
+  [[nodiscard]] T &borrow(spinlock_entered_token) & noexcept RELOCO_LIFETIMEBOUND { return m_value; }
 
   /** @brief `const`-qualified overload of `borrow(spinlock_entered_token)`. */
-  [[nodiscard]] const T &borrow(spinlock_entered_token) const noexcept RELOCO_LIFETIMEBOUND { return m_value; }
+  [[nodiscard]] const T &borrow(spinlock_entered_token) const & noexcept RELOCO_LIFETIMEBOUND { return m_value; }
 
   /**
    * @brief Scoped accessor passing T directly to a closure.

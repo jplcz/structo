@@ -256,7 +256,7 @@ private:
 
   [[nodiscard]] std::uint64_t offered() const noexcept { return fn_->device_features() | transport_features; }
 
-  [[nodiscard]] queue_state *selected() noexcept {
+  [[nodiscard]] queue_state *selected() & noexcept {
     return queue_sel_ < Function::queue_count ? &queues_[queue_sel_] : nullptr;
   }
 
@@ -363,7 +363,7 @@ private:
   }
 
   void set_queue_ready(queue_state &s, std::uint32_t ready) noexcept {
-    if (!ready) {
+    if (ready == 0) {
       s.ready = false;
       s.q.reset();
       s.pq.reset();

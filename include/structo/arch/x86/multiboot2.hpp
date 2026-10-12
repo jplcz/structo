@@ -413,7 +413,7 @@ private:
   }
 
   span<const std::byte> entries_;
-  std::size_t entry_size_;
+  std::size_t entry_size_{};
   std::size_t cursor_ = 0;
   bool done_ = false;
 };

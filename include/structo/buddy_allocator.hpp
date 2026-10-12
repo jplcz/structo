@@ -29,7 +29,7 @@ template <typename OsPage> struct free_list_archetype {
   struct iterator {
     bool operator!=(const iterator &other) const noexcept;
     OsPage operator*() const noexcept;
-    iterator &operator++() noexcept;
+    iterator &operator++() & noexcept;
   };
 
   // State Management
@@ -95,8 +95,8 @@ public:
     explicit iterator(typename tailq_type::const_iterator it) noexcept : it_(it) {}
 
     [[nodiscard]] bool operator!=(const iterator &other) const noexcept { return it_ != other.it_; }
-    [[nodiscard]] os_page_type operator*() const noexcept { return it_.node(); }
-    iterator &operator++() noexcept {
+    [[nodiscard]] os_page_type operator*() const & noexcept { return it_.node(); }
+    iterator &operator++() & noexcept {
       ++it_;
       return *this;
     }

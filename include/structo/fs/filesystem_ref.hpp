@@ -159,7 +159,7 @@ struct dir_entry {
   /** @brief Size in bytes if the backend knows it cheaply, else 0. */
   std::uint64_t size = 0;
 
-  [[nodiscard]] string_view name_view() const noexcept { return string_view(name.data(), name_length); }
+  [[nodiscard]] string_view name_view() const & noexcept { return string_view(name.data(), name_length); }
 
   /** @brief Copies @p s into `name` (truncating at `max_name_length`). Helper for backends. */
   void set_name(string_view s) noexcept {
@@ -245,7 +245,7 @@ public:
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
 
   /** @brief True if nothing can be written: unbound, no write support, or mounted read-only. */
-  [[nodiscard]] bool is_read_only() const noexcept { return !vtbl_ || vtbl_->is_read_only(ctx_); }
+  [[nodiscard]] bool is_read_only() const noexcept { return vtbl_ == nullptr || vtbl_->is_read_only(ctx_); }
 
   /** @brief Opens a file. Fails with `error::invalid_argument` for a bad path or inconsistent @p flags (neither
    * read nor write; create/truncate/append/exclusive without write), and `error::permission_denied` if write
@@ -265,35 +265,35 @@ public:
   [[nodiscard]] bool exists(string_view path) const noexcept { return try_stat(path).has_value(); }
 
   [[nodiscard]] result<void> try_mkdir(string_view path) const noexcept {
-    if (auto r = check_mutation(path); !r)
+    if (const auto r = check_mutation(path); !r)
       return r;
     return vtbl_->mkdir(ctx_, path);
   }
 
   /** @brief Removes a file or an empty directory. */
   [[nodiscard]] result<void> try_remove(string_view path) const noexcept {
-    if (auto r = check_mutation(path); !r)
+    if (const auto r = check_mutation(path); !r)
       return r;
     return vtbl_->remove(ctx_, path);
   }
 
   [[nodiscard]] result<void> try_rename(string_view from, string_view to) const noexcept {
-    if (auto r = check_mutation(from); !r)
+    if (const auto r = check_mutation(from); !r)
       return r;
-    if (auto r = check_path(to); !r)
+    if (const auto r = check_path(to); !r)
       return r;
     return vtbl_->rename(ctx_, from, to);
   }
 
   /** @brief Flushes all pending writes of the whole filesystem. */
   [[nodiscard]] result<void> try_sync_all() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->sync_all(ctx_);
   }
 
   [[nodiscard]] result<filesystem_info> try_statfs() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->statfs(ctx_);
   }
@@ -311,14 +311,14 @@ private:
   friend class directory_iterator;
 
   [[nodiscard]] result<void> check_path(string_view path) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     if (path.empty() || path.size() > max_path_length)
       return unexpected(error::invalid_argument);
     return {};
   }
   [[nodiscard]] result<void> check_mutation(string_view path) const noexcept {
-    if (auto r = check_path(path); !r)
+    if (const auto r = check_path(path); !r)
       return r;
     if (is_read_only())
       return unexpected(error::permission_denied);
@@ -614,7 +614,7 @@ public:
 
   /** @brief A fresh iterator continuing from the backend's current directory position. Keep this directory open
    * while iterating. */
-  [[nodiscard]] directory_iterator entries() const noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] directory_iterator entries() const & noexcept RELOCO_LIFETIMEBOUND {
     return active_ ? directory_iterator(fs_, handle_) : directory_iterator();
   }
 
@@ -712,7 +712,7 @@ inline result<void> filesystem_ref::try_write_file(string_view path, span<const 
       return unexpected(error::io_error);
     done += *n;
   }
-  if (auto r = f->try_sync(); !r)
+  if (const auto r = f->try_sync(); !r)
     return r;
   return f->try_close();
 }

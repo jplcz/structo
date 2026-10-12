@@ -127,21 +127,21 @@ public:
     const std::uint32_t lcr_h = line_control_word(cfg);
 
     // Disable before reconfiguring (TRM-recommended sequence).
-    if (auto r = write_reg(reg_cr, 0); !r)
+    if (const auto r = write_reg(reg_cr, 0); !r)
       return r;
-    if (auto r = write_reg(reg_ibrd, static_cast<std::uint32_t>(ibrd)); !r)
+    if (const auto r = write_reg(reg_ibrd, static_cast<std::uint32_t>(ibrd)); !r)
       return r;
-    if (auto r = write_reg(reg_fbrd, fbrd); !r)
+    if (const auto r = write_reg(reg_fbrd, fbrd); !r)
       return r;
     // UARTLCR_H must be written last of the three -- a single write
     // strobe latches IBRD/FBRD/LCR_H together as one 30-bit register.
-    if (auto r = write_reg(reg_lcr_h, lcr_h); !r)
+    if (const auto r = write_reg(reg_lcr_h, lcr_h); !r)
       return r;
     // No interrupts enabled, matching uart_ref's polled-only scope.
-    if (auto r = write_reg(reg_imsc, 0); !r)
+    if (const auto r = write_reg(reg_imsc, 0); !r)
       return r;
     // Re-enable: UARTEN | TXE | RXE.
-    if (auto r = write_reg(reg_cr, cr_uarten | cr_txe | cr_rxe); !r)
+    if (const auto r = write_reg(reg_cr, cr_uarten | cr_txe | cr_rxe); !r)
       return r;
 
     cfg_ = cfg;
@@ -149,7 +149,7 @@ public:
   }
 
   /** @brief The settings last successfully applied via `configure()`. */
-  [[nodiscard]] constexpr const structo::hw::uart_config &current_config() const noexcept { return cfg_; }
+  [[nodiscard]] constexpr const structo::hw::uart_config &current_config() const & noexcept { return cfg_; }
 
   /** @brief Whether the transmit FIFO is not full (`UARTFR.TXFF` clear). */
   [[nodiscard]] reloco::result<bool> tx_ready() noexcept {
@@ -266,7 +266,7 @@ private:
   }
 
   structo::io_space_ref<structo::device_io_space> regs_;
-  std::uint64_t base_;
+  std::uint64_t base_{};
   std::uint32_t clock_hz_ = 0;
   structo::hw::uart_config cfg_{};
 };

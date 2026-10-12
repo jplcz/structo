@@ -244,10 +244,10 @@ public:
    * @return Reference to the protected value, valid for as long as
    * preemption remains disabled.
    */
-  [[nodiscard]] T &borrow(preemption_disabled_token) noexcept RELOCO_LIFETIMEBOUND { return m_value; }
+  [[nodiscard]] T &borrow(preemption_disabled_token) & noexcept RELOCO_LIFETIMEBOUND { return m_value; }
 
   /** @brief `const`-qualified overload of `borrow(preemption_disabled_token)`. */
-  [[nodiscard]] const T &borrow(preemption_disabled_token) const noexcept RELOCO_LIFETIMEBOUND { return m_value; }
+  [[nodiscard]] const T &borrow(preemption_disabled_token) const & noexcept RELOCO_LIFETIMEBOUND { return m_value; }
 
   /**
    * @brief Scoped accessor passing T directly to a closure.

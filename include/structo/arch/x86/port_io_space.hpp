@@ -94,7 +94,7 @@ namespace detail {
 }
 
 [[nodiscard]] inline std::uint8_t hw_inb(std::uint16_t port) noexcept {
-  std::uint8_t value;
+  std::uint8_t value = {};
   asm volatile("inb %1, %0" : "=a"(value) : "Nd"(port));
   return value;
 }
@@ -104,7 +104,7 @@ inline void hw_outb(std::uint16_t port, std::uint8_t value) noexcept {
 }
 
 [[nodiscard]] inline std::uint16_t hw_inw(std::uint16_t port) noexcept {
-  std::uint16_t value;
+  std::uint16_t value = {};
   asm volatile("inw %1, %0" : "=a"(value) : "Nd"(port));
   return value;
 }
@@ -114,7 +114,7 @@ inline void hw_outw(std::uint16_t port, std::uint16_t value) noexcept {
 }
 
 [[nodiscard]] inline std::uint32_t hw_inl(std::uint16_t port) noexcept {
-  std::uint32_t value;
+  std::uint32_t value = {};
   asm volatile("inl %1, %0" : "=a"(value) : "Nd"(port));
   return value;
 }

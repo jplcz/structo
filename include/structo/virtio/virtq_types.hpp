@@ -92,30 +92,30 @@ inline constexpr std::size_t desc_size = 16;
 
 /** @brief One split-ring descriptor-table entry (also the indirect-table entry format). */
 struct virtq_desc {
-  std::uint64_t addr;  ///< Buffer address in the *buffer* address space (the queue's `BufSpace`).
-  std::uint32_t len;   ///< Buffer length in bytes.
-  std::uint16_t flags; ///< `desc_f_*`.
-  std::uint16_t next;  ///< Next descriptor index when `desc_f_next` is set.
+  std::uint64_t addr{};  ///< Buffer address in the *buffer* address space (the queue's `BufSpace`).
+  std::uint32_t len{};   ///< Buffer length in bytes.
+  std::uint16_t flags{}; ///< `desc_f_*`.
+  std::uint16_t next{};  ///< Next descriptor index when `desc_f_next` is set.
 };
 
 /** @brief Split-ring available-ring header; `ring[queue_size]` of `std::uint16_t` follows (then `used_event` if
  * EVENT_IDX). */
 struct virtq_avail_header {
-  std::uint16_t flags;
-  std::uint16_t idx;
+  std::uint16_t flags{};
+  std::uint16_t idx{};
 };
 
 /** @brief One used-ring element. */
 struct virtq_used_elem {
-  std::uint32_t id;  ///< Head descriptor index of the completed chain (widened to 32 bits).
-  std::uint32_t len; ///< Total bytes the device wrote into the chain's writable buffers.
+  std::uint32_t id{};  ///< Head descriptor index of the completed chain (widened to 32 bits).
+  std::uint32_t len{}; ///< Total bytes the device wrote into the chain's writable buffers.
 };
 
 /** @brief Split-ring used-ring header; `ring[queue_size]` of `virtq_used_elem` follows (then `avail_event` if
  * EVENT_IDX). */
 struct virtq_used_header {
-  std::uint16_t flags;
-  std::uint16_t idx;
+  std::uint16_t flags{};
+  std::uint16_t idx{};
 };
 
 // ============================================================================
@@ -124,16 +124,16 @@ struct virtq_used_header {
 
 /** @brief One packed-ring descriptor. */
 struct virtq_packed_desc {
-  std::uint64_t addr;
-  std::uint32_t len;
-  std::uint16_t id;    ///< Buffer ID; echoed back by the device in the used descriptor.
-  std::uint16_t flags; ///< `desc_f_*`, including `desc_f_avail`/`desc_f_used` wrap-counter bits.
+  std::uint64_t addr{};
+  std::uint32_t len{};
+  std::uint16_t id{};    ///< Buffer ID; echoed back by the device in the used descriptor.
+  std::uint16_t flags{}; ///< `desc_f_*`, including `desc_f_avail`/`desc_f_used` wrap-counter bits.
 };
 
 /** @brief Packed-ring event-suppression structure (driver area and device area share this shape). */
 struct virtq_packed_event {
-  std::uint16_t off_wrap; ///< Bits 0..14: descriptor event offset; bit 15: wrap counter.
-  std::uint16_t flags;    ///< `event_flags_*`.
+  std::uint16_t off_wrap{}; ///< Bits 0..14: descriptor event offset; bit 15: wrap counter.
+  std::uint16_t flags{};    ///< `event_flags_*`.
 };
 
 static_assert(sizeof(virtq_desc) == 16 && alignof(virtq_desc) == 8, "virtq_desc layout");

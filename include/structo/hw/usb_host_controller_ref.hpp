@@ -167,7 +167,7 @@ public:
   /** @brief Called by the controller driver (IRQ or inline) to finish the transfer; resumes the waiter. */
   void complete(usb_status status, std::size_t actual) noexcept {
     result_ = usb_completion{status, actual};
-    if (done_hook)
+    if (done_hook != nullptr)
       done_hook(done_ctx, *this);
     if (state_.exchange(done, std::memory_order_acq_rel) == waiting)
       waiter_.resume();
@@ -271,17 +271,17 @@ public:
 
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
 
-  [[nodiscard]] unsigned port_count() const noexcept { return vtbl_ ? vtbl_->port_count(ctx_) : 0; }
+  [[nodiscard]] unsigned port_count() const noexcept { return vtbl_ != nullptr ? vtbl_->port_count(ctx_) : 0; }
 
   [[nodiscard]] reloco::result<usb_port_status> port_status(unsigned port) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return reloco::unexpected(reloco::error::unsupported_operation);
     return vtbl_->port_status(ctx_, port);
   }
 
   /** @brief Resets a root port; completes once it is enabled and `port_status()` reports its speed. */
   [[nodiscard]] reloco::task<void> reset_port(unsigned port) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return fail_void();
     return vtbl_->reset_port(ctx_, port);
   }
@@ -311,18 +311,18 @@ public:
 
   /** @brief Resets an endpoint's data toggle (no-op if the controller does not need it). */
   void reset_data_toggle(const usb_pipe &pipe) const noexcept {
-    if (vtbl_)
+    if (vtbl_ != nullptr)
       vtbl_->reset_data_toggle(ctx_, pipe);
   }
 
   /** @brief Raw submit/cancel for code that wraps a controller (e.g. `bootldr::usb_stack`); awaiters use these too. */
   reloco::result<void> submit(usb_transfer &t) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return reloco::unexpected(reloco::error::unsupported_operation);
     return vtbl_->submit(ctx_, t);
   }
   void cancel(usb_transfer &t) const noexcept {
-    if (vtbl_)
+    if (vtbl_ != nullptr)
       vtbl_->cancel(ctx_, t);
   }
 

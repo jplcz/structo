@@ -97,7 +97,7 @@ public:
 
 private:
   reloco::detail::unowned_ring_base<char> &ring_;
-  std::size_t budget_;
+  std::size_t budget_{};
   std::size_t used_{0};
 };
 

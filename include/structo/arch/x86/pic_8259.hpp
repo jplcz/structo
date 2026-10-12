@@ -122,31 +122,31 @@ public:
   [[nodiscard]] reloco::result<void> init(std::uint8_t master_vector_base = 0x20,
                                           std::uint8_t slave_vector_base = 0x28) noexcept {
     // ICW1: start initialization, expect ICW4, edge-triggered, cascade mode.
-    if (auto r = out8(master_command_port, 0x11); !r)
+    if (const auto r = out8(master_command_port, 0x11); !r)
       return r;
-    if (auto r = out8(slave_command_port, 0x11); !r)
+    if (const auto r = out8(slave_command_port, 0x11); !r)
       return r;
     // ICW2: vector base for each chip.
-    if (auto r = out8(master_data_port, master_vector_base); !r)
+    if (const auto r = out8(master_data_port, master_vector_base); !r)
       return r;
-    if (auto r = out8(slave_data_port, slave_vector_base); !r)
+    if (const auto r = out8(slave_data_port, slave_vector_base); !r)
       return r;
     // ICW3: master has a slave cascaded on its IRQ2 input (bit 2); slave's cascade identity is 2.
-    if (auto r = out8(master_data_port, 0x04); !r)
+    if (const auto r = out8(master_data_port, 0x04); !r)
       return r;
-    if (auto r = out8(slave_data_port, 0x02); !r)
+    if (const auto r = out8(slave_data_port, 0x02); !r)
       return r;
     // ICW4: 8086/88 mode.
-    if (auto r = out8(master_data_port, 0x01); !r)
+    if (const auto r = out8(master_data_port, 0x01); !r)
       return r;
-    if (auto r = out8(slave_data_port, 0x01); !r)
+    if (const auto r = out8(slave_data_port, 0x01); !r)
       return r;
 
     // Mask every line until the caller explicitly enables what it wants.
     mask_ = 0xFFFF;
-    if (auto r = out8(master_data_port, static_cast<std::uint8_t>(mask_ & 0xFF)); !r)
+    if (const auto r = out8(master_data_port, static_cast<std::uint8_t>(mask_ & 0xFF)); !r)
       return r;
-    if (auto r = out8(slave_data_port, static_cast<std::uint8_t>(mask_ >> 8)); !r)
+    if (const auto r = out8(slave_data_port, static_cast<std::uint8_t>(mask_ >> 8)); !r)
       return r;
 
     initialized_ = true;
@@ -159,8 +159,8 @@ public:
   [[nodiscard]] constexpr bool is_initialized() const noexcept { return initialized_; }
 
   /** @brief The `irq_source` for flat IRQ line @p irq (`< num_lines`). */
-  [[nodiscard]] structo::hw::irq_source &line(std::size_t irq) noexcept { return lines_[irq]; }
-  [[nodiscard]] const structo::hw::irq_source &line(std::size_t irq) const noexcept { return lines_[irq]; }
+  [[nodiscard]] structo::hw::irq_source &line(std::size_t irq) & noexcept { return lines_[irq]; }
+  [[nodiscard]] const structo::hw::irq_source &line(std::size_t irq) const & noexcept { return lines_[irq]; }
 
 private:
   template <std::size_t... I>
@@ -175,7 +175,7 @@ private:
 
   /** @brief Applies the current `mask_` shadow to both chips' data (IMR) ports. */
   [[nodiscard]] reloco::result<void> apply_mask() noexcept {
-    if (auto r = out8(master_data_port, static_cast<std::uint8_t>(mask_ & 0xFF)); !r)
+    if (const auto r = out8(master_data_port, static_cast<std::uint8_t>(mask_ & 0xFF)); !r)
       return r;
     return out8(slave_data_port, static_cast<std::uint8_t>(mask_ >> 8));
   }
@@ -199,7 +199,7 @@ template <> struct irqc_traits<structo::arch::x86::pic_8259> {
     if (!pic.initialized_)
       return reloco::unexpected(reloco::error::not_initialized);
     pic.mask_ &= static_cast<std::uint16_t>(~(std::uint16_t{1} << src.irq()));
-    if (auto r = pic.apply_mask(); !r)
+    if (const auto r = pic.apply_mask(); !r)
       return r;
     src.set_enabled(true);
     return {};
@@ -209,7 +209,7 @@ template <> struct irqc_traits<structo::arch::x86::pic_8259> {
     if (!pic.initialized_)
       return reloco::unexpected(reloco::error::not_initialized);
     pic.mask_ |= static_cast<std::uint16_t>(std::uint16_t{1} << src.irq());
-    if (auto r = pic.apply_mask(); !r)
+    if (const auto r = pic.apply_mask(); !r)
       return r;
     src.set_enabled(false);
     return {};
@@ -226,7 +226,7 @@ template <> struct irqc_traits<structo::arch::x86::pic_8259> {
   }
 
   [[nodiscard]] static reloco::result<void> teardown_intr(pic_8259 &pic, irq_source &src) noexcept {
-    if (auto r = disable_intr(pic, src); !r)
+    if (const auto r = disable_intr(pic, src); !r)
       return r;
     src.clear_handler();
     return {};
@@ -249,7 +249,7 @@ template <> struct irqc_traits<structo::arch::x86::pic_8259> {
    */
   [[nodiscard]] static reloco::result<void> post_filter(pic_8259 &pic, irq_source &src) noexcept {
     if (src.irq() >= 8) {
-      if (auto r = pic.out8(pic_8259::slave_command_port, 0x20); !r)
+      if (const auto r = pic.out8(pic_8259::slave_command_port, 0x20); !r)
         return r;
     }
     return pic.out8(pic_8259::master_command_port, 0x20);

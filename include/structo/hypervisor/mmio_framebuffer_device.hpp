@@ -279,8 +279,8 @@ public:
   /** @brief The underlying pixel buffer: both the hypervisor-side rendering surface (every `hw::framebuffer`
    * drawing helper works directly on it) and, for the owned-allocation path, the span the embedding
    * hypervisor should map directly into guest physical memory. */
-  [[nodiscard]] hw::framebuffer<PixelFormat> &pixels() noexcept { return fb_; }
-  [[nodiscard]] const hw::framebuffer<PixelFormat> &pixels() const noexcept { return fb_; }
+  [[nodiscard]] hw::framebuffer<PixelFormat> &pixels() & noexcept { return fb_; }
+  [[nodiscard]] const hw::framebuffer<PixelFormat> &pixels() const & noexcept { return fb_; }
 
   /** @brief Whether this device owns its backing allocation (`try_allocate`/`try_create`) as opposed to
    * being bound over external memory (`try_bind_external`). */
@@ -334,7 +334,7 @@ template <typename PixelFormat> struct mmio_device_traits<mmio_framebuffer_devic
   static std::size_t size(device &) noexcept { return device::control_window_size; }
 
   static result<void> try_read(device &d, std::uint64_t offset, span<std::byte> dst) noexcept {
-    std::uint32_t value;
+    std::uint32_t value = {};
     switch (offset) {
     case device::control_off_width:
       value = static_cast<std::uint32_t>(d.width());

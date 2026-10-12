@@ -85,46 +85,46 @@ namespace xhci_detail {
 
 /** @brief Transfer/command/event ring entry (xHCI 6.4). */
 struct trb {
-  std::uint64_t param;
-  std::uint32_t status;
-  std::uint32_t control;
+  std::uint64_t param{};
+  std::uint32_t status{};
+  std::uint32_t control{};
 };
 static_assert(sizeof(trb) == 16 && alignof(trb) == 8);
 
 /** @brief Event Ring Segment Table entry (xHCI 6.5). */
 struct erst_entry {
-  std::uint64_t base;
-  std::uint32_t size;
-  std::uint32_t reserved;
+  std::uint64_t base{};
+  std::uint32_t size{};
+  std::uint32_t reserved{};
 };
 static_assert(sizeof(erst_entry) == 16 && alignof(erst_entry) == 8);
 
 /** @brief Input Control Context (xHCI 6.2.5.1): first 32 bytes of the input context. */
 struct input_control_context {
-  std::uint32_t drop_flags;
-  std::uint32_t add_flags;
-  reloco::array<std::uint32_t, 5> reserved;
-  std::uint32_t config;
+  std::uint32_t drop_flags{};
+  std::uint32_t add_flags{};
+  reloco::array<std::uint32_t, 5> reserved{};
+  std::uint32_t config{};
 };
 static_assert(sizeof(input_control_context) == 32 && alignof(input_control_context) == 4);
 
 /** @brief Slot Context (xHCI 6.2.2). */
 struct slot_context {
-  std::uint32_t dw0; ///< Route string, speed [23:20], MTT, hub, context entries [31:27].
-  std::uint32_t dw1; ///< Max exit latency [15:0], root hub port number [23:16], number of ports [31:24].
-  std::uint32_t dw2; ///< TT hub slot/port, interrupter target [31:22].
-  std::uint32_t dw3; ///< USB device address [7:0], slot state [31:27].
-  reloco::array<std::uint32_t, 4> reserved;
+  std::uint32_t dw0{}; ///< Route string, speed [23:20], MTT, hub, context entries [31:27].
+  std::uint32_t dw1{}; ///< Max exit latency [15:0], root hub port number [23:16], number of ports [31:24].
+  std::uint32_t dw2{}; ///< TT hub slot/port, interrupter target [31:22].
+  std::uint32_t dw3{}; ///< USB device address [7:0], slot state [31:27].
+  reloco::array<std::uint32_t, 4> reserved{};
 };
 static_assert(sizeof(slot_context) == 32 && alignof(slot_context) == 4);
 
 /** @brief Endpoint Context (xHCI 6.2.3). */
 struct endpoint_context {
-  std::uint32_t dw0; ///< EP state [2:0], mult, max primary streams, interval [23:16], max ESIT payload hi [31:24].
-  std::uint32_t dw1; ///< CErr [2:1], EP type [5:3], max burst [15:8], max packet size [31:16].
-  std::uint64_t tr_dequeue; ///< Transfer ring dequeue pointer | DCS (bit 0).
-  std::uint32_t dw4;        ///< Average TRB length [15:0], max ESIT payload lo [31:16].
-  reloco::array<std::uint32_t, 3> reserved;
+  std::uint32_t dw0{}; ///< EP state [2:0], mult, max primary streams, interval [23:16], max ESIT payload hi [31:24].
+  std::uint32_t dw1{}; ///< CErr [2:1], EP type [5:3], max burst [15:8], max packet size [31:16].
+  std::uint64_t tr_dequeue{}; ///< Transfer ring dequeue pointer | DCS (bit 0).
+  std::uint32_t dw4{};        ///< Average TRB length [15:0], max ESIT payload lo [31:16].
+  reloco::array<std::uint32_t, 3> reserved{};
 };
 static_assert(sizeof(endpoint_context) == 32 && alignof(endpoint_context) == 8);
 
@@ -582,7 +582,7 @@ private:
     unsigned enq = 0;
     bool pcs = true;
 
-    [[nodiscard]] trb *at(unsigned i) const noexcept { return mem.template at<trb>(i * sizeof(trb)); }
+    [[nodiscard]] trb *at(unsigned i) const & noexcept { return mem.template at<trb>(i * sizeof(trb)); }
     [[nodiscard]] std::uint64_t phys(unsigned i) const noexcept { return mem.phys_at(i * sizeof(trb)); }
     [[nodiscard]] std::uint64_t dequeue_ptr() const noexcept { return phys(enq) | (pcs ? 1u : 0u); }
 
@@ -822,7 +822,7 @@ private:
     }
   }
 
-  [[nodiscard]] const proto_group *group_of(unsigned port) const noexcept {
+  [[nodiscard]] const proto_group *group_of(unsigned port) const & noexcept {
     for (unsigned i = 0; i < n_groups_; ++i)
       if (port >= groups_[i].first && port < static_cast<unsigned>(groups_[i].first) + groups_[i].count)
         return &groups_[i];
@@ -930,7 +930,7 @@ private:
     return xhci_detail::narrow8(exp > 10 ? 10u : exp);
   }
 
-  [[nodiscard]] endpoint_state *alloc_ep(slot_state &sl, unsigned dci, const usb_pipe &p, bool in) noexcept {
+  [[nodiscard]] endpoint_state *alloc_ep(slot_state &sl, unsigned dci, const usb_pipe &p, bool in) & noexcept {
     for (auto &e : sl.eps) {
       if (e.dci != 0)
         continue;
@@ -956,16 +956,16 @@ private:
     return m < 1 ? 1 : m;
   }
 
-  [[nodiscard]] xhci_detail::input_control_context *in_ctrl(slot_state &sl) const noexcept {
+  [[nodiscard]] xhci_detail::input_control_context *in_ctrl(slot_state &sl) const & noexcept {
     return sl.in_ctx.template at<xhci_detail::input_control_context>(0);
   }
-  [[nodiscard]] xhci_detail::slot_context *in_slot(slot_state &sl) const noexcept {
+  [[nodiscard]] xhci_detail::slot_context *in_slot(slot_state &sl) const & noexcept {
     return sl.in_ctx.template at<xhci_detail::slot_context>(ctx_size_);
   }
-  [[nodiscard]] xhci_detail::endpoint_context *in_ep(slot_state &sl, unsigned dci) const noexcept {
+  [[nodiscard]] xhci_detail::endpoint_context *in_ep(slot_state &sl, unsigned dci) const & noexcept {
     return sl.in_ctx.template at<xhci_detail::endpoint_context>((dci + 1u) * ctx_size_);
   }
-  [[nodiscard]] xhci_detail::endpoint_context *out_ep(slot_state &sl, unsigned dci) const noexcept {
+  [[nodiscard]] xhci_detail::endpoint_context *out_ep(slot_state &sl, unsigned dci) const & noexcept {
     return sl.dev_ctx.template at<xhci_detail::endpoint_context>(dci * ctx_size_);
   }
 

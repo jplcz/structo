@@ -96,7 +96,7 @@ template <typename Policy = default_mmu_policy> struct recursive_small_page_form
       ap = 0b11;
     } else {
       apx = p.kernel_write() ? 0 : 1;
-      ap = apx ? 0b11 : 0b10;
+      ap = apx != 0 ? 0b11 : 0b10;
     }
     std::uint32_t tex = 0;
     std::uint32_t c = 0;

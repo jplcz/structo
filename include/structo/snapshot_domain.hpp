@@ -87,9 +87,9 @@ public:
       }
     }
 
-    [[nodiscard]] const T &get() const noexcept { return dom_.slots_[slot_]; }
-    [[nodiscard]] const T &operator*() const noexcept { return get(); }
-    [[nodiscard]] const T *operator->() const noexcept { return &dom_.slots_[slot_]; }
+    [[nodiscard]] const T &get() const & noexcept { return dom_.slots_[slot_]; }
+    [[nodiscard]] const T &operator*() const & noexcept { return get(); }
+    [[nodiscard]] const T *operator->() const & noexcept { return &dom_.slots_[slot_]; }
 
   private:
     friend class snapshot_domain;
@@ -142,7 +142,7 @@ public:
   }
 
   /** Writer-side view of the current value; only meaningful while updates are excluded by the caller. */
-  [[nodiscard]] const T &current_for_writer() const noexcept { return slots_[active_.load(std::memory_order_acquire)]; }
+  [[nodiscard]] const T &current_for_writer() const & noexcept { return slots_[active_.load(std::memory_order_acquire)]; }
 
 private:
   struct alignas(64) shard_counter {

@@ -84,7 +84,7 @@ public:
   constexpr explicit mmio_print_device(hw::console_ref sink) noexcept : sink_(sink) {}
 
   /** @brief The bound sink every write is forwarded to. */
-  [[nodiscard]] constexpr hw::console_ref sink() const noexcept { return sink_; }
+  [[nodiscard]] constexpr hw::console_ref sink() const & noexcept { return sink_; }
 
 private:
   hw::console_ref sink_;

@@ -384,7 +384,7 @@ public:
   }
 
   /** @brief The bound counter's capabilities, as cached at `try_create` time. */
-  [[nodiscard]] const time_source_capabilities &capabilities() const noexcept { return caps_; }
+  [[nodiscard]] const time_source_capabilities &capabilities() const & noexcept { return caps_; }
 
   /** @brief How many `resync()`/`switch_source()` calls (the caller-locked writer path) have observed the
    * counter at or below the high-water mark (a backward step/stutter) and clamped their contribution to zero
@@ -480,7 +480,7 @@ private:
     // exactly what makes it visible via `backstep_count()`/`live_backstep_count()` for a caller to act on (e.g.
     // by rebaselining via `switch_source()` once it independently knows the counter was reset).
     cycles candidate;
-    std::uint64_t half_range;
+    std::uint64_t half_range = {};
     if (caps_.max_value.raw() == UINT64_MAX) {
       candidate = raw_now.wrapping_sub(last);
       half_range = UINT64_MAX / 2;

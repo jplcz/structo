@@ -112,7 +112,7 @@ public:
 
 private:
   template <typename T> [[nodiscard]] reloco::result<volatile T *> at(std::uint64_t addr) const noexcept {
-    if (!base_)
+    if (base_ == nullptr)
       return reloco::unexpected(reloco::error::unsupported_operation);
     if (size_ != 0 && (addr > size_ || size_ - addr < sizeof(T)))
       return reloco::unexpected(reloco::error::out_of_range);

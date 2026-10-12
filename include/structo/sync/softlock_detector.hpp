@@ -127,7 +127,7 @@ private:
   // measured CPU cycle rate; see the @file-level docs.
   static inline std::atomic<counter_type> default_limit_{100'000'000};
 
-  counter_type limit_;
+  counter_type limit_{};
   counter_type count_{0};
 };
 

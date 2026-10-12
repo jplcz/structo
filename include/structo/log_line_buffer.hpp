@@ -106,7 +106,9 @@ public:
   }
 
   /** @brief Source location stamped on records emitted from now on (a partial line gets the latest one). */
+  // NOLINTBEGIN(reloco-banned-std-type): microfmt::log::log_msg::loc is a std::source_location
   void set_location(const std::source_location &loc) & noexcept { loc_ = loc; }
+  // NOLINTEND(reloco-banned-std-type)
 
   /** @brief Bytes of the line currently buffered. */
   [[nodiscard]] std::size_t pending() const noexcept { return len_; }
@@ -137,7 +139,7 @@ public:
   }
 
   /** @brief Formats with microfmt straight into the buffer (`"{}"` placeholders), e.g. `print("{} items\n", n)`. */
-  template <typename... Args> void print(microfmt::string_view fmt, const Args &...args) noexcept {
+  template <typename... Args> void print(microfmt::string_view fmt, const Args &...args) & noexcept {
     const microfmt::sink s = as_sink();
     microfmt::format_to(s, fmt, args...);
   }
@@ -203,7 +205,7 @@ private:
   microfmt::string_view name_{};
   microfmt::log::level lvl_{microfmt::log::level::info};
   microfmt::log::log_meta meta_{};
-  std::source_location loc_{std::source_location::current()};
+  std::source_location loc_{std::source_location::current()}; // NOLINT(reloco-banned-std-type): see set_location
 };
 
 /**
@@ -254,7 +256,7 @@ public:
 class RELOCO_POINTER log_line_buffer_ref {
 public:
   constexpr log_line_buffer_ref() noexcept = default;
-  log_line_buffer_ref(log_line_buffer_base &buf RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
+  explicit log_line_buffer_ref(log_line_buffer_base &buf RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
       : buf_(&buf) {}
   log_line_buffer_ref(log_line_buffer_base &&) = delete; // a temporary would dangle
 
@@ -284,11 +286,13 @@ public:
       buf_->set_meta(m);
     }
   }
+  // NOLINTBEGIN(reloco-banned-std-type): microfmt::log::log_msg::loc is a std::source_location
   void set_location(const std::source_location &l) const noexcept {
     if (buf_) {
       buf_->set_location(l);
     }
   }
+  // NOLINTEND(reloco-banned-std-type)
   [[nodiscard]] std::size_t pending() const noexcept { return buf_ ? buf_->pending() : 0; }
   [[nodiscard]] std::size_t capacity() const noexcept { return buf_ ? buf_->capacity() : 0; }
   void write(microfmt::string_view t) const noexcept {

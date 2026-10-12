@@ -230,7 +230,7 @@ public:
 
   /** @brief Applies `cfg` (baud rate, frame format, flow control) to the bound backend. */
   [[nodiscard]] result<void> configure(const uart_config &cfg) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->configure(ctx_, cfg);
   }
@@ -242,21 +242,21 @@ public:
    * `uart_traits::current_config`.
    */
   [[nodiscard]] result<uart_config> current_config() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->current_config(ctx_);
   }
 
   /** @brief Whether the backend can accept another byte without blocking. */
   [[nodiscard]] result<bool> tx_ready() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->tx_ready(ctx_);
   }
 
   /** @brief Whether the backend has a received byte available to read. */
   [[nodiscard]] result<bool> rx_ready() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->rx_ready(ctx_);
   }
@@ -267,7 +267,7 @@ public:
    * backend is not currently `tx_ready`.
    */
   [[nodiscard]] result<void> try_put_byte(std::uint8_t b) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->try_put_byte(ctx_, b);
   }
@@ -278,7 +278,7 @@ public:
    * backend is not currently `rx_ready`.
    */
   [[nodiscard]] result<std::uint8_t> try_get_byte() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->try_get_byte(ctx_);
   }
@@ -296,7 +296,7 @@ public:
    * whatever the backend itself reports.
    */
   [[nodiscard]] result<void> put_byte(std::uint8_t b, std::uint32_t max_spins = default_max_spins) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     for (std::uint32_t i = 0; i < max_spins; ++i) {
       auto ready = vtbl_->tx_ready(ctx_);
@@ -315,7 +315,7 @@ public:
    * whatever the backend itself reports.
    */
   [[nodiscard]] result<std::uint8_t> get_byte(std::uint32_t max_spins = default_max_spins) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     for (std::uint32_t i = 0; i < max_spins; ++i) {
       auto ready = vtbl_->rx_ready(ctx_);
@@ -336,7 +336,7 @@ public:
   [[nodiscard]] result<void> write(span<const std::uint8_t> data,
                                    std::uint32_t max_spins = default_max_spins) const noexcept {
     for (std::size_t i = 0; i < data.size(); ++i) {
-      auto res = put_byte(data[i], max_spins);
+      const auto res = put_byte(data[i], max_spins);
       if (!res)
         return res;
     }
@@ -352,11 +352,11 @@ public:
                                           std::uint32_t max_spins = default_max_spins) const noexcept {
     for (char c : text) {
       if (c == '\n') {
-        auto cr = put_byte(static_cast<std::uint8_t>('\r'), max_spins);
+        const auto cr = put_byte(static_cast<std::uint8_t>('\r'), max_spins);
         if (!cr)
           return cr;
       }
-      auto res = put_byte(static_cast<std::uint8_t>(c), max_spins);
+      const auto res = put_byte(static_cast<std::uint8_t>(c), max_spins);
       if (!res)
         return res;
     }
@@ -370,7 +370,7 @@ public:
    * @return The number of bytes actually read (may be `0`).
    */
   [[nodiscard]] result<std::size_t> read_available(span<std::uint8_t> dst) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     std::size_t n = 0;
     while (n < dst.size()) {

@@ -77,8 +77,8 @@ public:
   menu_item &operator=(const menu_item &) = delete;
   inline ~menu_item();
 
-  [[nodiscard]] reloco::string_view label() const noexcept { return label_; }
-  [[nodiscard]] reloco::string_view help() const noexcept { return help_; }
+  [[nodiscard]] reloco::string_view label() const & noexcept { return label_; }
+  [[nodiscard]] reloco::string_view help() const & noexcept { return help_; }
   [[nodiscard]] bool registered() const noexcept { return menu_ != nullptr; }
 
 private:
@@ -92,8 +92,8 @@ private:
 
   reloco::string_view label_;
   reloco::string_view help_;
-  handler_fn handler_;
-  void *ctx_;
+  handler_fn handler_{};
+  void *ctx_{};
   debug_menu *menu_ = nullptr;
 };
 
@@ -140,7 +140,7 @@ public:
       i->menu_ = nullptr;
   }
 
-  [[nodiscard]] scheduler &sched() const noexcept { return *sched_; }
+  [[nodiscard]] scheduler &sched() const & noexcept { return *sched_; }
   [[nodiscard]] std::size_t size() const noexcept { return count_; }
 
   /**
@@ -148,7 +148,7 @@ public:
    * (here or elsewhere), `error::invalid_argument` for an empty label.
    */
   [[nodiscard]] reloco::result<void> add(menu_item &item) noexcept {
-    if (item.menu_)
+    if (item.menu_ != nullptr)
       return reloco::unexpected(reloco::error::invalid_state);
     if (item.label_.empty())
       return reloco::unexpected(reloco::error::invalid_argument);
@@ -302,7 +302,7 @@ private:
     return (c >= 'a' && c <= 'z') ? c : char{0};
   }
 
-  [[nodiscard]] menu_item *nth(std::size_t n) noexcept {
+  [[nodiscard]] menu_item *nth(std::size_t n) & noexcept {
     for (menu_item &i : items_) {
       if (n-- == 0)
         return &i;
@@ -311,11 +311,11 @@ private:
   }
 
   [[nodiscard]] reloco::result<void> render(std::size_t sel) noexcept {
-    if (auto r = uart_.write_string("\x1b[0m\x1b[2J\x1b[H\x1b[?25l"); !r)
+    if (const auto r = uart_.write_string("\x1b[0m\x1b[2J\x1b[H\x1b[?25l"); !r)
       return r;
-    if (auto r = print("\x1b[1m{}\x1b[0m\n", title_); !r)
+    if (const auto r = print("\x1b[1m{}\x1b[0m\n", title_); !r)
       return r;
-    if (auto r = write("------------------------------\n"); !r)
+    if (const auto r = write("------------------------------\n"); !r)
       return r;
     std::size_t idx = 0;
     for (menu_item &it : items_) {
@@ -323,7 +323,7 @@ private:
       const bool selected = idx == sel;
       if (selected)
         (void)write("\x1b[7m");
-      auto r = print(" {} {}  {}\x1b[0m\n", hk != 0 ? hk : ' ', it.label_, it.help_);
+      const auto r = print(" {} {}  {}\x1b[0m\n", hk != 0 ? hk : ' ', it.label_, it.help_);
       if (!r)
         return r;
       ++idx;
@@ -348,7 +348,7 @@ private:
     return uart_.write_string(text.view());
   }
 
-  scheduler *sched_;
+  scheduler *sched_{};
   hw::uart_ref uart_;
   reloco::string_view title_;
   reloco::c_tailq<menu_item, &menu_item::link_> items_;
@@ -358,7 +358,7 @@ private:
 };
 
 inline menu_item::~menu_item() {
-  if (menu_)
+  if (menu_ != nullptr)
     menu_->remove(*this);
 }
 
@@ -367,10 +367,10 @@ class menu_context {
 public:
   menu_context(debug_menu &m, key_decoder &dec, void *ctx) noexcept : menu_(&m), dec_(&dec), ctx_(ctx) {}
 
-  [[nodiscard]] debug_menu &menu() const noexcept { return *menu_; }
-  [[nodiscard]] scheduler &sched() const noexcept { return menu_->sched(); }
+  [[nodiscard]] debug_menu &menu() const & noexcept { return *menu_; }
+  [[nodiscard]] scheduler &sched() const & noexcept { return menu_->sched(); }
   /** @brief The pointer given to the `menu_item` constructor. */
-  [[nodiscard]] void *ctx() const noexcept { return ctx_; }
+  [[nodiscard]] void *ctx() const & noexcept { return ctx_; }
 
   /** @brief Writes text to the console (`'\n'` becomes `"\r\n"`). */
   [[nodiscard]] reloco::result<void> write(reloco::string_view text) const noexcept { return menu_->write(text); }
@@ -386,14 +386,14 @@ public:
   }
 
 private:
-  debug_menu *menu_;
-  key_decoder *dec_;
-  void *ctx_;
+  debug_menu *menu_{};
+  key_decoder *dec_{};
+  void *ctx_{};
 };
 
 inline reloco::task<void> debug_menu::run_item(debug_menu &m, std::size_t idx, key_decoder &dec) noexcept {
   menu_item *it = m.nth(idx);
-  if (!it)
+  if (it == nullptr)
     co_return;
   (void)m.write("\x1b[0m\x1b[2J\x1b[H\x1b[?25h");
   (void)m.print("== {} ==\n\n", it->label_);

@@ -210,7 +210,7 @@ public:
    * docs -- expected to be rare in practice).
    */
   [[nodiscard]] result<cycles> try_now() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->now(ctx_);
   }
@@ -221,7 +221,7 @@ public:
    * Fails with `error::unsupported_operation` if this ref is unbound.
    */
   [[nodiscard]] result<time_source_capabilities> capabilities() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->capabilities(ctx_);
   }

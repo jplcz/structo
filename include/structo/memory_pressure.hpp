@@ -194,7 +194,7 @@ public:
       value_ = target;
     } else {
       const std::uint32_t step = (value_ - target) >> shift_;
-      value_ -= step ? step : (value_ - target);
+      value_ -= step != 0 ? step : (value_ - target);
     }
     return value();
   }
@@ -204,7 +204,7 @@ public:
 
 private:
   std::uint32_t value_{0};
-  std::uint32_t shift_;
+  std::uint32_t shift_{};
 };
 
 /** Tuning for `page_daemon_backoff`. Wall-clock based: the kernel's tick rate never enters the policy. */

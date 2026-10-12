@@ -70,8 +70,8 @@ public:
   [[nodiscard]] reloco::result<bool> link_up() noexcept { return link_.ip_up(); }
 
   /** @brief The negotiation engine, for addresses and states. */
-  [[nodiscard]] net::ppp_link &link() noexcept { return link_; }
-  [[nodiscard]] const net::ppp_link &link() const noexcept { return link_; }
+  [[nodiscard]] net::ppp_link &link() & noexcept { return link_; }
+  [[nodiscard]] const net::ppp_link &link() const & noexcept { return link_; }
 
   /** @brief Moves pending control frames and queued TX bytes to the UART; never blocks. */
   reloco::result<void> service() noexcept {

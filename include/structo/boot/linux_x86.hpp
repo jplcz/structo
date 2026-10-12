@@ -487,7 +487,7 @@ public:
   }
 
   [[nodiscard]] result<void> set_loader(uint8_t type_of_loader, uint8_t ext_loader_version) noexcept {
-    if (auto r = boot_bytes::write_le_at<uint8_t>(page_, 0x210, type_of_loader); !r)
+    if (const auto r = boot_bytes::write_le_at<uint8_t>(page_, 0x210, type_of_loader); !r)
       return r;
     return boot_bytes::write_le_at<uint8_t>(page_, 0x226, ext_loader_version);
   }
@@ -499,17 +499,17 @@ public:
   /** @brief Sets the physical address of the NUL-terminated command line (low 32 bits in `cmd_line_ptr`,
    * high 32 bits in `ext_cmd_line_ptr`). */
   [[nodiscard]] result<void> set_cmdline(uint64_t phys) noexcept {
-    if (auto r = boot_bytes::write_le_at<uint32_t>(page_, 0x228, static_cast<uint32_t>(phys)); !r)
+    if (const auto r = boot_bytes::write_le_at<uint32_t>(page_, 0x228, static_cast<uint32_t>(phys)); !r)
       return r;
     return boot_bytes::write_le_at<uint32_t>(page_, zp::ext_cmd_line_ptr, static_cast<uint32_t>(phys >> 32));
   }
 
   [[nodiscard]] result<void> set_ramdisk(uint64_t phys, uint64_t size) noexcept {
-    if (auto r = boot_bytes::write_le_at<uint32_t>(page_, 0x218, static_cast<uint32_t>(phys)); !r)
+    if (const auto r = boot_bytes::write_le_at<uint32_t>(page_, 0x218, static_cast<uint32_t>(phys)); !r)
       return r;
-    if (auto r = boot_bytes::write_le_at<uint32_t>(page_, 0x21C, static_cast<uint32_t>(size)); !r)
+    if (const auto r = boot_bytes::write_le_at<uint32_t>(page_, 0x21C, static_cast<uint32_t>(size)); !r)
       return r;
-    if (auto r = boot_bytes::write_le_at<uint32_t>(page_, zp::ext_ramdisk_image, static_cast<uint32_t>(phys >> 32)); !r)
+    if (const auto r = boot_bytes::write_le_at<uint32_t>(page_, zp::ext_ramdisk_image, static_cast<uint32_t>(phys >> 32)); !r)
       return r;
     return boot_bytes::write_le_at<uint32_t>(page_, zp::ext_ramdisk_size, static_cast<uint32_t>(size >> 32));
   }
@@ -527,11 +527,11 @@ public:
     if (*count >= e820_max_entries)
       return unexpected(error::capacity_exceeded);
     const std::size_t off = zp::e820_table + static_cast<std::size_t>(*count) * zp::e820_entry_size;
-    if (auto r = boot_bytes::write_le_at<uint64_t>(page_, off, addr); !r)
+    if (const auto r = boot_bytes::write_le_at<uint64_t>(page_, off, addr); !r)
       return r;
-    if (auto r = boot_bytes::write_le_at<uint64_t>(page_, off + 8, size); !r)
+    if (const auto r = boot_bytes::write_le_at<uint64_t>(page_, off + 8, size); !r)
       return r;
-    if (auto r = boot_bytes::write_le_at<uint32_t>(page_, off + 16, static_cast<uint32_t>(type)); !r)
+    if (const auto r = boot_bytes::write_le_at<uint32_t>(page_, off + 16, static_cast<uint32_t>(type)); !r)
       return r;
     return boot_bytes::write_le_at<uint8_t>(page_, zp::e820_entries, static_cast<uint8_t>(*count + 1));
   }
@@ -539,19 +539,19 @@ public:
   /** @brief Fills `efi_info` so the kernel's EFI support finds the firmware tables. */
   [[nodiscard]] result<void> set_efi_info(const efi_info &e) noexcept {
     namespace b = boot_bytes;
-    if (auto r = b::write_le_at<uint32_t>(page_, zp::efi_info, e.loader_signature); !r)
+    if (const auto r = b::write_le_at<uint32_t>(page_, zp::efi_info, e.loader_signature); !r)
       return r;
-    if (auto r = b::write_le_at<uint32_t>(page_, zp::efi_info + 4, static_cast<uint32_t>(e.systab)); !r)
+    if (const auto r = b::write_le_at<uint32_t>(page_, zp::efi_info + 4, static_cast<uint32_t>(e.systab)); !r)
       return r;
-    if (auto r = b::write_le_at<uint32_t>(page_, zp::efi_info + 8, e.memdesc_size); !r)
+    if (const auto r = b::write_le_at<uint32_t>(page_, zp::efi_info + 8, e.memdesc_size); !r)
       return r;
-    if (auto r = b::write_le_at<uint32_t>(page_, zp::efi_info + 12, e.memdesc_version); !r)
+    if (const auto r = b::write_le_at<uint32_t>(page_, zp::efi_info + 12, e.memdesc_version); !r)
       return r;
-    if (auto r = b::write_le_at<uint32_t>(page_, zp::efi_info + 16, static_cast<uint32_t>(e.memmap)); !r)
+    if (const auto r = b::write_le_at<uint32_t>(page_, zp::efi_info + 16, static_cast<uint32_t>(e.memmap)); !r)
       return r;
-    if (auto r = b::write_le_at<uint32_t>(page_, zp::efi_info + 20, e.memmap_size); !r)
+    if (const auto r = b::write_le_at<uint32_t>(page_, zp::efi_info + 20, e.memmap_size); !r)
       return r;
-    if (auto r = b::write_le_at<uint32_t>(page_, zp::efi_info + 24, static_cast<uint32_t>(e.systab >> 32)); !r)
+    if (const auto r = b::write_le_at<uint32_t>(page_, zp::efi_info + 24, static_cast<uint32_t>(e.systab >> 32)); !r)
       return r;
     return b::write_le_at<uint32_t>(page_, zp::efi_info + 28, static_cast<uint32_t>(e.memmap >> 32));
   }
@@ -559,35 +559,35 @@ public:
   /** @brief Fills `screen_info` for a linear framebuffer (`video_type_efi`). */
   [[nodiscard]] result<void> set_screen_info(const screen_info &s) noexcept {
     namespace b = boot_bytes;
-    if (auto r = b::write_le_at<uint8_t>(page_, 15, s.orig_video_is_vga); !r)
+    if (const auto r = b::write_le_at<uint8_t>(page_, 15, s.orig_video_is_vga); !r)
       return r;
-    if (auto r = b::write_le_at<uint16_t>(page_, 18, s.lfb_width); !r)
+    if (const auto r = b::write_le_at<uint16_t>(page_, 18, s.lfb_width); !r)
       return r;
-    if (auto r = b::write_le_at<uint16_t>(page_, 20, s.lfb_height); !r)
+    if (const auto r = b::write_le_at<uint16_t>(page_, 20, s.lfb_height); !r)
       return r;
-    if (auto r = b::write_le_at<uint16_t>(page_, 22, s.lfb_depth); !r)
+    if (const auto r = b::write_le_at<uint16_t>(page_, 22, s.lfb_depth); !r)
       return r;
-    if (auto r = b::write_le_at<uint32_t>(page_, 24, static_cast<uint32_t>(s.lfb_base)); !r)
+    if (const auto r = b::write_le_at<uint32_t>(page_, 24, static_cast<uint32_t>(s.lfb_base)); !r)
       return r;
-    if (auto r = b::write_le_at<uint32_t>(page_, 28, s.lfb_size); !r)
+    if (const auto r = b::write_le_at<uint32_t>(page_, 28, s.lfb_size); !r)
       return r;
-    if (auto r = b::write_le_at<uint16_t>(page_, 36, s.lfb_linelength); !r)
+    if (const auto r = b::write_le_at<uint16_t>(page_, 36, s.lfb_linelength); !r)
       return r;
-    if (auto r = b::write_le_at<uint8_t>(page_, 38, s.red_size); !r)
+    if (const auto r = b::write_le_at<uint8_t>(page_, 38, s.red_size); !r)
       return r;
-    if (auto r = b::write_le_at<uint8_t>(page_, 39, s.red_pos); !r)
+    if (const auto r = b::write_le_at<uint8_t>(page_, 39, s.red_pos); !r)
       return r;
-    if (auto r = b::write_le_at<uint8_t>(page_, 40, s.green_size); !r)
+    if (const auto r = b::write_le_at<uint8_t>(page_, 40, s.green_size); !r)
       return r;
-    if (auto r = b::write_le_at<uint8_t>(page_, 41, s.green_pos); !r)
+    if (const auto r = b::write_le_at<uint8_t>(page_, 41, s.green_pos); !r)
       return r;
-    if (auto r = b::write_le_at<uint8_t>(page_, 42, s.blue_size); !r)
+    if (const auto r = b::write_le_at<uint8_t>(page_, 42, s.blue_size); !r)
       return r;
-    if (auto r = b::write_le_at<uint8_t>(page_, 43, s.blue_pos); !r)
+    if (const auto r = b::write_le_at<uint8_t>(page_, 43, s.blue_pos); !r)
       return r;
-    if (auto r = b::write_le_at<uint8_t>(page_, 44, s.rsvd_size); !r)
+    if (const auto r = b::write_le_at<uint8_t>(page_, 44, s.rsvd_size); !r)
       return r;
-    if (auto r = b::write_le_at<uint8_t>(page_, 45, s.rsvd_pos); !r)
+    if (const auto r = b::write_le_at<uint8_t>(page_, 45, s.rsvd_pos); !r)
       return r;
     return b::write_le_at<uint32_t>(page_, 58, static_cast<uint32_t>(s.lfb_base >> 32));
   }

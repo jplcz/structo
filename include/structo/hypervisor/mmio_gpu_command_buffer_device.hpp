@@ -183,7 +183,7 @@ inline void encode_gpu_command(const gpu_command &cmd, span<std::byte> slot) noe
  * documented on @ref gpu_command_opcode. A negative operand where @p target needs an unsigned
  * coordinate/extent makes the whole command a no-op instead of wrapping around to a huge unsigned value. */
 inline void execute_gpu_command(hw::gpu_accel_ref &target, const gpu_command &cmd) noexcept {
-  hw::rgb_color color = unpack_gpu_color(cmd.color);
+  const hw::rgb_color color = unpack_gpu_color(cmd.color);
   switch (cmd.opcode) {
   case gpu_command_opcode::clear:
     target.clear(color);
@@ -353,14 +353,14 @@ public:
   }
 
   /** @brief The backend every executed command is forwarded to. */
-  [[nodiscard]] hw::gpu_accel_ref target() const noexcept { return target_; }
+  [[nodiscard]] hw::gpu_accel_ref target() const & noexcept { return target_; }
 
   /** @brief The directly-mapped command buffer: the embedding hypervisor maps this span into guest
    * physical memory so the guest driver can write @ref gpu_command slots into it with ordinary stores, no
    * VM exit per command. Spans the full page-aligned owned block (which may be somewhat larger than
    * `capacity() * command_slot_size` after page rounding), mirroring `mmio_framebuffer_device::pixels()`'s
    * own "expose the whole owned block" convention. */
-  [[nodiscard]] span<std::byte> command_buffer() noexcept { return span<std::byte>(owned_base_, owned_size_); }
+  [[nodiscard]] span<std::byte> command_buffer() & noexcept { return span<std::byte>(owned_base_, owned_size_); }
 
   /**
    * @brief Synchronously decodes and executes @ref count() commands from the front of @ref
@@ -370,11 +370,11 @@ public:
    * @return The number of commands executed (i.e. @ref count() as it was before this call).
    */
   std::size_t execute_pending() noexcept {
-    std::size_t n = count_;
-    span<std::byte> buf = command_buffer();
+    const std::size_t n = count_;
+    const span<std::byte> buf = command_buffer();
     for (std::size_t i = 0; i < n; ++i) {
-      span<std::byte> slot = buf.subspan(i * command_slot_size, command_slot_size);
-      gpu_command cmd = decode_gpu_command(slot);
+      const span<std::byte> slot = buf.subspan(i * command_slot_size, command_slot_size);
+      const gpu_command cmd = decode_gpu_command(slot);
       execute_gpu_command(target_, cmd);
     }
     last_executed_ = n;
@@ -422,7 +422,7 @@ template <> struct mmio_device_traits<mmio_gpu_command_buffer_device> {
   static std::size_t size(device &) noexcept { return device::control_window_size; }
 
   static result<void> try_read(device &d, std::uint64_t offset, span<std::byte> dst) noexcept {
-    std::uint32_t value;
+    std::uint32_t value = {};
     switch (offset) {
     case device::control_off_capacity:
       value = static_cast<std::uint32_t>(d.capacity());
@@ -450,7 +450,7 @@ template <> struct mmio_device_traits<mmio_gpu_command_buffer_device> {
     if (src.size() != sizeof(std::uint32_t)) {
       return unexpected(error::invalid_argument);
     }
-    std::uint32_t value;
+    std::uint32_t value = {};
     // src.size() was checked equal to sizeof(value) above.
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     __builtin_memcpy(&value, src.data(), sizeof(value));

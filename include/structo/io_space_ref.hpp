@@ -366,7 +366,7 @@ private:
   // never-reinterpret_cast rationale as target_ptr's materialize/store.
   template <typename To, typename From> static To bit_copy(const From &from) noexcept {
     static_assert(sizeof(To) == sizeof(From), "bit_copy requires equally-sized To/From");
-    To out;
+    To out = {};
     std::memcpy(&out, &from, sizeof(To));
     return out;
   }

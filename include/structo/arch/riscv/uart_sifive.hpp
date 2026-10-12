@@ -136,19 +136,19 @@ public:
       return reloco::unexpected(reloco::error::invalid_argument);
     }
 
-    if (auto r = write_reg(reg_div, div - 1); !r)
+    if (const auto r = write_reg(reg_div, div - 1); !r)
       return r;
 
     std::uint32_t txctrl = txctrl_txen;
     if (cfg.stop_bits != structo::hw::uart_stop_bits::one) {
       txctrl |= txctrl_nstop; // 2 stop bits; PL011 has no 1.5-stop-bit mode either.
     }
-    if (auto r = write_reg(reg_txctrl, txctrl); !r)
+    if (const auto r = write_reg(reg_txctrl, txctrl); !r)
       return r;
-    if (auto r = write_reg(reg_rxctrl, rxctrl_rxen); !r)
+    if (const auto r = write_reg(reg_rxctrl, rxctrl_rxen); !r)
       return r;
     // No interrupts enabled, matching uart_ref's polled-only scope.
-    if (auto r = write_reg(reg_ie, 0); !r)
+    if (const auto r = write_reg(reg_ie, 0); !r)
       return r;
 
     cfg_ = cfg;
@@ -156,7 +156,7 @@ public:
   }
 
   /** @brief The settings last successfully applied via `configure()`. */
-  [[nodiscard]] constexpr const structo::hw::uart_config &current_config() const noexcept { return cfg_; }
+  [[nodiscard]] constexpr const structo::hw::uart_config &current_config() const & noexcept { return cfg_; }
 
   /** @brief Whether the transmit FIFO is not full (`txdata` bit 31 clear). */
   [[nodiscard]] reloco::result<bool> tx_ready() noexcept {
@@ -240,7 +240,7 @@ private:
   }
 
   structo::io_space_ref<structo::device_io_space> regs_;
-  std::uint64_t base_;
+  std::uint64_t base_{};
   std::uint32_t clock_hz_ = 0;
   structo::hw::uart_config cfg_{};
   bool cached_rx_valid_ = false;

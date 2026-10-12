@@ -308,7 +308,7 @@ public:
       return;
     in_irq_ = true;
     const std::uint32_t sts = op_read(ehci::op_usbsts) & ehci::sts_int_mask;
-    if (sts)
+    if (sts != 0)
       op_write(ehci::op_usbsts, sts);
     if (sts & ehci::sts_hse)
       failed_ = true;
@@ -602,11 +602,11 @@ private:
     return static_cast<std::uint32_t>(mem_.phys_at(off));
   }
   [[nodiscard]] static std::size_t job_off(std::size_t ji) noexcept { return jobs_off + ji * job_stride; }
-  [[nodiscard]] ehci::qh *qh_at(std::size_t ji) const noexcept { return mem_.template at<ehci::qh>(job_off(ji)); }
+  [[nodiscard]] ehci::qh *qh_at(std::size_t ji) const & noexcept { return mem_.template at<ehci::qh>(job_off(ji)); }
   [[nodiscard]] std::size_t qtd_off(std::size_t ji, std::size_t q) const noexcept {
     return job_off(ji) + qtds_in_job_off + q * sizeof(ehci::qtd);
   }
-  [[nodiscard]] ehci::qtd *qtd_at(std::size_t ji, std::size_t q) const noexcept {
+  [[nodiscard]] ehci::qtd *qtd_at(std::size_t ji, std::size_t q) const & noexcept {
     return mem_.template at<ehci::qtd>(qtd_off(ji, q));
   }
 
@@ -713,7 +713,7 @@ private:
     std::size_t off = 0;
     for (std::size_t d = 0; d < j.data_count; ++d) {
       const std::size_t n = chunk_len(base + off, j.length - off, j.max_packet);
-      fill_qtd(*qtd_at(ji, q), j.in ? ehci::pid_in : ehci::pid_out, dt, n, n ? base + off : 0,
+      fill_qtd(*qtd_at(ji, q), j.in ? ehci::pid_in : ehci::pid_out, dt, n, n != 0 ? base + off : 0,
                !j.control && d + 1 == j.data_count);
       j.qtd_len[q++] = static_cast<std::uint16_t>(n);
       if ((packets_of(n, j.max_packet) & 1u) != 0)

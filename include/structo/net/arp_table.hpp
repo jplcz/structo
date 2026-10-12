@@ -45,7 +45,7 @@ namespace structo::net {
 
 /** @brief One outgoing ARP message and the Ethernet destination to put it in. */
 struct arp_tx {
-  hw::net_mac_address dst_mac;
+  hw::net_mac_address dst_mac{};
   span<const std::uint8_t> payload;
 };
 
@@ -60,7 +60,7 @@ public:
   arp_table(const hw::net_mac_address &mac, const ipv4_address &local) noexcept : mac_(mac), local_(local) {}
 
   void set_address(const ipv4_address &local) noexcept { local_ = local; }
-  [[nodiscard]] const ipv4_address &address() const noexcept { return local_; }
+  [[nodiscard]] const ipv4_address &address() const & noexcept { return local_; }
 
   /** @brief Queues a gratuitous ARP announcing our address (e.g. after DHCP binds). */
   void announce() noexcept { announce_ = true; }
@@ -173,7 +173,7 @@ private:
 
   static constexpr hw::net_mac_address broadcast_mac{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
-  entry *find(const ipv4_address &ip) noexcept {
+  entry *find(const ipv4_address &ip) & noexcept {
     for (auto &e : table_)
       if (e.state != slot::free && e.ip == ip)
         return &e;
@@ -181,7 +181,7 @@ private:
   }
 
   // A free slot, else the learned/pending entry closest to expiry (never a static one).
-  entry *victim() noexcept {
+  entry *victim() & noexcept {
     entry *best = nullptr;
     for (auto &e : table_) {
       if (e.state == slot::free)

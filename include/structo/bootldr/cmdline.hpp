@@ -131,7 +131,7 @@ RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   std::uint64_t value = 0;
   for (std::size_t i = 0; i < n; ++i) {
     const char c = p[i];
-    std::uint64_t d;
+    std::uint64_t d = {};
     if (c >= '0' && c <= '9')
       d = static_cast<std::uint64_t>(c - '0');
     else if (c >= 'a' && c <= 'f')

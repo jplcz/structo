@@ -175,7 +175,7 @@ public:
   [[nodiscard]] constexpr bool is_armed() const noexcept { return m_armed; }
 
   /** @brief The captured snapshot, e.g. for diagnostics or to hand to a different `Traits::restore()` call site. */
-  [[nodiscard]] constexpr const state_type &state() const noexcept { return m_state; }
+  [[nodiscard]] constexpr const state_type &state() const & noexcept { return m_state; }
 
 private:
   state_type m_state{};

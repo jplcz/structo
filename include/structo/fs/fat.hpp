@@ -104,7 +104,7 @@ private:
     std::uint32_t cluster = 0;
     std::uint32_t size = 0;
 
-    [[nodiscard]] string_view name_view() const noexcept { return string_view(name.data(), name_length); }
+    [[nodiscard]] string_view name_view() const & noexcept { return string_view(name.data(), name_length); }
     [[nodiscard]] bool is_dir() const noexcept { return (attr & attr_directory) != 0; }
   };
 
@@ -381,7 +381,7 @@ private:
         // 8.3 name: base and extension, space padded; bits 3/4 of byte 12 request lower case (NT convention).
         const bool lower_base = (static_cast<std::uint8_t>(e[12]) & 0x08) != 0;
         const bool lower_ext = (static_cast<std::uint8_t>(e[12]) & 0x10) != 0;
-        auto put = [&](std::size_t i, bool lower) {
+        const auto put = [&](std::size_t i, bool lower) {
           char ch = static_cast<char>(e[i]);
           if (lower && ch >= 'A' && ch <= 'Z')
             ch = static_cast<char>(ch - 'A' + 'a');

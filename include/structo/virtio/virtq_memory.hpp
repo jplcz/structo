@@ -157,7 +157,7 @@ private:
    * speculatively form a pointer outside the window.
    */
   [[nodiscard]] reloco::result<std::byte *> at(addr_type addr, std::size_t len) const noexcept {
-    if (!host_)
+    if (host_ == nullptr)
       return reloco::unexpected(reloco::error::not_initialized);
     const std::uint64_t offset = addr.value - base_.value;
     const bool in_range = (addr.value >= base_.value) & (offset <= size_) & (size_ - offset >= len);

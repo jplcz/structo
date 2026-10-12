@@ -330,10 +330,10 @@ private:
   static constexpr std::uint32_t flag_firing = 1u << 2;
 
   /** @brief Intrusive hook reserved for `Traits`'s own scheduling structure. */
-  [[nodiscard]] typename detail::async_kernel_object_hook_of<Traits>::type &hook() noexcept { return hook_; }
+  [[nodiscard]] typename detail::async_kernel_object_hook_of<Traits>::type &hook() & noexcept { return hook_; }
 
   /** @brief Extra per-object bookkeeping reserved for `Traits`. */
-  [[nodiscard]] typename detail::async_kernel_object_state_of<Traits>::type &state() noexcept { return state_; }
+  [[nodiscard]] typename detail::async_kernel_object_state_of<Traits>::type &state() & noexcept { return state_; }
 
   /**
    * @brief Called by `Traits::submit`'s underlying subsystem exactly

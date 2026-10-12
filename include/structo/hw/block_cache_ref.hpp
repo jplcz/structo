@@ -88,7 +88,7 @@ public:
 
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return slots_ != 0; }
   [[nodiscard]] std::size_t block_size() const noexcept { return block_size_; }
-  [[nodiscard]] std::uint64_t block_count() const noexcept { return slots_ ? dev_.block_count() : 0; }
+  [[nodiscard]] std::uint64_t block_count() const noexcept { return slots_ != 0 ? dev_.block_count() : 0; }
   /** @brief Number of blocks the cache can hold. */
   [[nodiscard]] std::size_t slot_count() const noexcept { return slots_; }
   [[nodiscard]] bool is_read_only() const noexcept { return slots_ == 0 || dev_.is_read_only(); }
@@ -140,7 +140,7 @@ public:
 
   /** @brief Reads an arbitrary byte range through the cache; no scratch buffer is needed. */
   [[nodiscard]] result<void> try_read_bytes(std::uint64_t byte_offset, span<std::byte> dst) const noexcept {
-    if (!slots_)
+    if (slots_ == 0)
       return unexpected(error::unsupported_operation);
     std::size_t done = 0;
     while (done < dst.size()) {
@@ -161,10 +161,10 @@ public:
   /** @brief Writes back every dirty block, then flushes the device. On failure the blocks not yet written stay
    * dirty. */
   [[nodiscard]] result<void> try_flush() const noexcept {
-    if (!slots_)
+    if (slots_ == 0)
       return unexpected(error::unsupported_operation);
     for (std::size_t i = 0; i < slots_; ++i) {
-      if (auto r = write_back(i); !r)
+      if (const auto r = write_back(i); !r)
         return r;
     }
     return dev_.try_flush();
@@ -173,7 +173,7 @@ public:
   /** @brief Drops every cached block. Fails with `error::busy` (dropping nothing) if any block is dirty; flush first.
    */
   [[nodiscard]] result<void> try_invalidate() const noexcept {
-    if (!slots_)
+    if (slots_ == 0)
       return unexpected(error::unsupported_operation);
     if (dirty_count() != 0)
       return unexpected(error::busy);
@@ -235,7 +235,7 @@ private:
 
   // Validates the request and returns its length in blocks.
   [[nodiscard]] result<std::uint64_t> check_range(std::uint64_t lba, std::size_t bytes) const noexcept {
-    if (!slots_)
+    if (slots_ == 0)
       return unexpected(error::unsupported_operation);
     if (bytes % block_size_ != 0)
       return unexpected(error::invalid_argument);
@@ -249,7 +249,7 @@ private:
   [[nodiscard]] result<void> write_back(std::size_t s) const noexcept {
     if (!(slot_flags(s) & flag_dirty))
       return {};
-    if (auto r = dev_.try_write_blocks(slot_lba(s), span<const std::byte>(slot_data(s))); !r)
+    if (const auto r = dev_.try_write_blocks(slot_lba(s), span<const std::byte>(slot_data(s))); !r)
       return r;
     set_slot_flags(s, flag_valid);
     return {};
@@ -308,7 +308,7 @@ private:
       if (l < lba || l - lba >= n)
         continue;
       if (write_dirty) {
-        if (auto r = write_back(i); !r)
+        if (const auto r = write_back(i); !r)
           return r;
       }
       set_slot_flags(i, 0);
@@ -317,7 +317,7 @@ private:
   }
 
   [[nodiscard]] result<void> read_bypass(std::uint64_t lba, std::uint64_t n, bytes_t dst) const noexcept {
-    if (auto r = sync_range(lba, n, true); !r)
+    if (const auto r = sync_range(lba, n, true); !r)
       return r;
     return dev_.try_read_blocks(lba, dst);
   }
@@ -325,7 +325,7 @@ private:
   [[nodiscard]] result<void> write_bypass(std::uint64_t lba, std::uint64_t n,
                                           span<const std::byte> src) const noexcept {
     // Cached copies are about to be overwritten on the device, so they are dropped without write-back.
-    if (auto r = sync_range(lba, n, false); !r)
+    if (const auto r = sync_range(lba, n, false); !r)
       return r;
     return dev_.try_write_blocks(lba, src);
   }

@@ -436,9 +436,12 @@ TEST_F(ShellCmds, FindListsMatches) {
   mem[3] = 0x7e;
   mem[40] = 0x7e;
   cmd("find {} 64 0x7e", addr(mem));
-  EXPECT_TRUE(out_has(microfmt::format<32>("{:#x}\r\n", addr(mem) + 3).view()));
-  EXPECT_TRUE(out_has(microfmt::format<32>("{:#x}\r\n", addr(mem) + 40).view()));
-  EXPECT_FALSE(out_has(microfmt::format<32>("{:#x}\r\n", addr(mem) + 4).view()));
+  const auto line_a = microfmt::format<32>("{:#x}\r\n", addr(mem) + 3);
+  EXPECT_TRUE(out_has(line_a.view()));
+  const auto line_b = microfmt::format<32>("{:#x}\r\n", addr(mem) + 40);
+  EXPECT_TRUE(out_has(line_b.view()));
+  const auto line_c = microfmt::format<32>("{:#x}\r\n", addr(mem) + 4);
+  EXPECT_FALSE(out_has(line_c.view()));
 }
 
 TEST_F(ShellCmds, MtestPassesOnGoodMemory) {

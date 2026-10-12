@@ -188,14 +188,14 @@ public:
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
 
   /** @brief Surface width in pixels, `0` if unbound. */
-  [[nodiscard]] std::size_t width() const noexcept { return vtbl_ ? vtbl_->width(ctx_) : 0; }
+  [[nodiscard]] std::size_t width() const noexcept { return vtbl_ != nullptr ? vtbl_->width(ctx_) : 0; }
 
   /** @brief Surface height in pixels, `0` if unbound. */
-  [[nodiscard]] std::size_t height() const noexcept { return vtbl_ ? vtbl_->height(ctx_) : 0; }
+  [[nodiscard]] std::size_t height() const noexcept { return vtbl_ != nullptr ? vtbl_->height(ctx_) : 0; }
 
   /** @brief Fills the whole surface with @p color. No-op if unbound. */
   void clear(rgb_color color) noexcept {
-    if (vtbl_) {
+    if (vtbl_ != nullptr) {
       vtbl_->clear(ctx_, color);
     }
   }
@@ -203,7 +203,7 @@ public:
   /** @brief Fills the `w x h` rectangle at (@p x, @p y) with @p color, clipped to the surface's bounds
    * (per the bound backend's own clipping, mirroring `framebuffer::fill_rect`). No-op if unbound. */
   void fill_rect(std::size_t x, std::size_t y, std::size_t w, std::size_t h, rgb_color color) noexcept {
-    if (vtbl_) {
+    if (vtbl_ != nullptr) {
       vtbl_->fill_rect(ctx_, x, y, w, h, color);
     }
   }
@@ -211,7 +211,7 @@ public:
   /** @brief Draws the 1-pixel-wide outline of the `w x h` rectangle at (@p x, @p y), clipped to the
    * surface's bounds. No-op if unbound. */
   void draw_rect(std::size_t x, std::size_t y, std::size_t w, std::size_t h, rgb_color color) noexcept {
-    if (vtbl_) {
+    if (vtbl_ != nullptr) {
       vtbl_->draw_rect(ctx_, x, y, w, h, color);
     }
   }
@@ -219,7 +219,7 @@ public:
   /** @brief Draws a straight line from (@p x0, @p y0) to (@p x1, @p y1), clipped to the surface's bounds.
    * No-op if unbound. */
   void draw_line(std::ptrdiff_t x0, std::ptrdiff_t y0, std::ptrdiff_t x1, std::ptrdiff_t y1, rgb_color color) noexcept {
-    if (vtbl_) {
+    if (vtbl_ != nullptr) {
       vtbl_->draw_line(ctx_, x0, y0, x1, y1, color);
     }
   }
@@ -228,7 +228,7 @@ public:
    * @return `error::out_of_bounds` if (@p x, @p y) falls outside the surface's bounds;
    * `error::unsupported_operation` if unbound. */
   result<void> put_pixel(std::size_t x, std::size_t y, rgb_color color) noexcept {
-    if (!vtbl_) {
+    if (vtbl_ == nullptr) {
       return unexpected(error::unsupported_operation);
     }
     return vtbl_->put_pixel(ctx_, x, y, color);

@@ -249,7 +249,7 @@ public:
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
 
   /** @brief This device's own MMIO window size, in bytes. `0` if unbound. */
-  [[nodiscard]] std::size_t size() const noexcept { return vtbl_ ? vtbl_->size(ctx_) : 0; }
+  [[nodiscard]] std::size_t size() const noexcept { return vtbl_ != nullptr ? vtbl_->size(ctx_) : 0; }
 
   /**
    * @brief Whether the bound backend is actually accessible right now.
@@ -257,7 +257,7 @@ public:
    * optional `mmio_device_traits::is_available`, assumed `true`
    * whenever bound.
    */
-  [[nodiscard]] bool is_available() const noexcept { return vtbl_ && vtbl_->is_available(ctx_); }
+  [[nodiscard]] bool is_available() const noexcept { return vtbl_ != nullptr && vtbl_->is_available(ctx_); }
 
   /**
    * @brief Whether this device cannot be written to right now. `true`
@@ -266,7 +266,7 @@ public:
    * writing but does not implement the optional `is_read_only` probe,
    * assumed `false` (writable) whenever bound.
    */
-  [[nodiscard]] bool is_read_only() const noexcept { return !vtbl_ || vtbl_->is_read_only(ctx_); }
+  [[nodiscard]] bool is_read_only() const noexcept { return vtbl_ == nullptr || vtbl_->is_read_only(ctx_); }
 
   /**
    * @brief Reads `dst.size()` raw bytes starting at byte offset
@@ -277,7 +277,7 @@ public:
    * whatever other error the backend itself reports.
    */
   [[nodiscard]] result<void> try_read(std::uint64_t offset, span<std::byte> dst) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     if (dst.empty())
       return unexpected(error::invalid_argument);
@@ -298,7 +298,7 @@ public:
    * whatever other error the backend itself reports.
    */
   [[nodiscard]] result<void> try_write(std::uint64_t offset, span<const std::byte> src) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     if (src.empty())
       return unexpected(error::invalid_argument);
@@ -317,7 +317,7 @@ public:
    * state to clear).
    */
   [[nodiscard]] result<void> try_reset() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->reset(ctx_);
   }

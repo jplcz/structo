@@ -118,7 +118,7 @@ public:
   /** @brief Staged input bytes not yet delivered; non-zero after `try_input` means `try_kick(0)` has work. */
   [[nodiscard]] std::size_t pending_input() const noexcept { return count_; }
 
-  [[nodiscard]] const console::stats &stats() const noexcept { return stats_; }
+  [[nodiscard]] const console::stats &stats() const & noexcept { return stats_; }
 
   /** @brief Services queue @p qidx (0 = deliver staged input, 1 = consume guest output). */
   template <typename QueueView, typename Mem>

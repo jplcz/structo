@@ -120,8 +120,8 @@ public:
   /** @param drv Driver to wrap; must outlive this adapter. */
   explicit ethernet_nic(Driver &drv) noexcept : drv_(&drv) {}
 
-  [[nodiscard]] Driver &driver() noexcept { return *drv_; }
-  [[nodiscard]] const ethernet_nic_stats &stats() const noexcept { return stats_; }
+  [[nodiscard]] Driver &driver() & noexcept { return *drv_; }
+  [[nodiscard]] const ethernet_nic_stats &stats() const & noexcept { return stats_; }
 
   // --- polled_net_device backend interface (raw Ethernet frames) ---
 

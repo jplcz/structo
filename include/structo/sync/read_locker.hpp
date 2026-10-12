@@ -117,12 +117,12 @@ public:
 
   /** @brief The wrapped lock, or `nullptr` if default-constructed or
    * moved-from. Does not imply ownership -- check `owns_lock()`. */
-  [[nodiscard]] lock_type *mutex() const noexcept { return lock_; }
+  [[nodiscard]] lock_type *mutex() const & noexcept { return lock_; }
 
   /** @brief Detaches from the wrapped lock without releasing it,
    * returning it to the caller, who becomes responsible for eventually
    * calling `read_unlock()` on it. Matches `std::shared_lock::release()`. */
-  [[nodiscard]] lock_type *release() noexcept {
+  [[nodiscard]] lock_type *release() & noexcept {
     lock_type *l = lock_;
     lock_ = nullptr;
     owns_ = false;

@@ -99,10 +99,10 @@ public:
   console_uart &operator=(const console_uart &) = delete;
 
   /** @brief The VT100 interpreter (e.g. to reach `console()` for cursor placement or colors). */
-  [[nodiscard]] vt100_terminal &terminal() noexcept { return term_; }
+  [[nodiscard]] vt100_terminal &terminal() & noexcept { return term_; }
 
   /** @brief Settings last given to `configure` (informational only). */
-  [[nodiscard]] const uart_config &config() const noexcept { return cfg_; }
+  [[nodiscard]] const uart_config &config() const & noexcept { return cfg_; }
 
   /** @brief Whether a translated byte is available, pulling input events as needed. */
   [[nodiscard]] result<bool> rx_ready() noexcept {
@@ -141,7 +141,7 @@ private:
   void push_csi(char final_byte, char prefix_digit = 0) noexcept {
     push(0x1B);
     push('[');
-    if (prefix_digit) {
+    if (prefix_digit != 0) {
       push(static_cast<std::uint8_t>(prefix_digit));
       push(static_cast<std::uint8_t>(final_byte));
     } else {
@@ -270,7 +270,7 @@ private:
         push_mouse_report(ev.value > 0 ? 64u : 65u, false, false);
       }
     } else if (ev.type == input_event_type::button) {
-      unsigned bit;
+      unsigned bit = {};
       if (code == static_cast<std::uint16_t>(input_button::left))
         bit = 0;
       else if (code == static_cast<std::uint16_t>(input_button::middle))

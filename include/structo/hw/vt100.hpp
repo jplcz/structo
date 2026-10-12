@@ -144,8 +144,8 @@ public:
   constexpr explicit vt100_terminal(console_ref console) noexcept : console_(console) {}
 
   /** @brief The underlying console this terminal drives. */
-  [[nodiscard]] constexpr console_ref &console() noexcept { return console_; }
-  [[nodiscard]] constexpr const console_ref &console() const noexcept { return console_; }
+  [[nodiscard]] constexpr console_ref &console() & noexcept { return console_; }
+  [[nodiscard]] constexpr const console_ref &console() const & noexcept { return console_; }
 
   /** @brief Installs event callbacks (copied; `callbacks.ctx` must outlive the terminal's use of it). */
   constexpr void set_callbacks(const vt100_callbacks &callbacks) noexcept { cb_ = callbacks; }
@@ -219,7 +219,7 @@ public:
    * The returned `sink` stores a pointer back to *this* `vt100_terminal`
    * -- it must not outlive it.
    */
-  [[nodiscard]] reloco::sink as_sink() noexcept RELOCO_LIFETIMEBOUND { return reloco::sink{this, &sink_write_thunk}; }
+  [[nodiscard]] reloco::sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return reloco::sink{this, &sink_write_thunk}; }
 
 private:
   static void sink_write_thunk(void *ctx, reloco::string_view sv) noexcept {
@@ -303,14 +303,14 @@ private:
       shifted_ = false;
       break;
     case '\a':
-      if (cb_.bell) {
+      if (cb_.bell != nullptr) {
         cb_.bell(cb_.ctx);
       }
       break;
     default: {
       // NUL (terminfo padding), DEL and other C0 controls have no glyph: drop them. UTF-8 sequences (what
       // ncurses/slang programs emit for borders in a UTF-8 locale) are decoded and drawn as ONE cell each.
-      auto uc = static_cast<unsigned char>(c);
+      const auto uc = static_cast<unsigned char>(c);
       if (uc >= 0x20 && uc < 0x7F) {
         utf8_left_ = 0;
         print(c);
@@ -350,7 +350,7 @@ private:
       osc_have_code_ = false;
       return;
     }
-    auto uc = static_cast<unsigned char>(c);
+    const auto uc = static_cast<unsigned char>(c);
     if (uc == 0x1B) {
       return; // ESC ESC: restart
     }
@@ -413,7 +413,7 @@ private:
   // ------------------------------------------------------------------ CSI
 
   void feed_csi(char c) noexcept {
-    auto uc = static_cast<unsigned char>(c);
+    const auto uc = static_cast<unsigned char>(c);
     if (c >= '0' && c <= '9') {
       current_param_ = current_param_ * 10 + static_cast<std::uint32_t>(c - '0');
       if (current_param_ > 65535) {
@@ -485,7 +485,7 @@ private:
       return;
     }
     if (csi_intermediate_ != 0) {
-      if (csi_intermediate_ == ' ' && cmd == 'q' && cb_.cursor_style) {
+      if (csi_intermediate_ == ' ' && cmd == 'q' && cb_.cursor_style != nullptr) {
         cb_.cursor_style(cb_.ctx, params_[0]);
       }
       return;
@@ -632,13 +632,13 @@ private:
   }
 
   void reply(reloco::string_view bytes) const noexcept {
-    if (cb_.reply) {
+    if (cb_.reply != nullptr) {
       cb_.reply(cb_.ctx, bytes);
     }
   }
 
   void report_mode(vt100_mode m, bool on) const noexcept {
-    if (cb_.mode) {
+    if (cb_.mode != nullptr) {
       cb_.mode(cb_.ctx, m, on);
     }
   }
@@ -681,7 +681,7 @@ private:
   // ------------------------------------------------------------------ OSC
 
   void feed_osc(char c) noexcept {
-    auto uc = static_cast<unsigned char>(c);
+    const auto uc = static_cast<unsigned char>(c);
     if (uc == 0x07) {
       finish_osc();
       state_ = state::ground;
@@ -719,10 +719,10 @@ private:
   void finish_osc() noexcept {
     const reloco::string_view payload(osc_buf_.data(), osc_len_);
     if (osc_code_ == 0 || osc_code_ == 2) {
-      if (cb_.title) {
+      if (cb_.title != nullptr) {
         cb_.title(cb_.ctx, payload);
       }
-    } else if (cb_.osc) {
+    } else if (cb_.osc != nullptr) {
       cb_.osc(cb_.ctx, osc_code_, payload);
     }
   }
@@ -972,12 +972,12 @@ private:
   }
 
   void erase_display(std::uint32_t mode) noexcept {
-    console_color fg = console_.foreground();
-    console_color bg = console_.background();
-    std::size_t cols = console_.columns();
-    std::size_t rows = console_.rows();
-    std::size_t y = console_.cursor_y();
-    std::size_t x = console_.cursor_x();
+    const console_color fg = console_.foreground();
+    const console_color bg = console_.background();
+    const std::size_t cols = console_.columns();
+    const std::size_t rows = console_.rows();
+    const std::size_t y = console_.cursor_y();
+    const std::size_t x = console_.cursor_x();
     switch (mode) {
     case 0: // cursor to end of screen
       console_.fill_rect(x, y, cols - x, 1, ' ', fg, bg);
@@ -999,11 +999,11 @@ private:
   }
 
   void erase_line(std::uint32_t mode) noexcept {
-    console_color fg = console_.foreground();
-    console_color bg = console_.background();
-    std::size_t cols = console_.columns();
-    std::size_t y = console_.cursor_y();
-    std::size_t x = console_.cursor_x();
+    const console_color fg = console_.foreground();
+    const console_color bg = console_.background();
+    const std::size_t cols = console_.columns();
+    const std::size_t y = console_.cursor_y();
+    const std::size_t x = console_.cursor_x();
     switch (mode) {
     case 0: // cursor to end of line
       console_.fill_rect(x, y, cols - x, 1, ' ', fg, bg);
@@ -1080,7 +1080,7 @@ private:
     console_.set_cursor_visible(true);
     console_.clear(console_.foreground(), console_.background());
     goto_xy(0, 0);
-    if (cb_.reset) {
+    if (cb_.reset != nullptr) {
       cb_.reset(cb_.ctx);
     }
   }

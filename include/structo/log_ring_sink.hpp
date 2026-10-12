@@ -272,15 +272,15 @@ struct RELOCO_POINTER log_ring_sync_info {
   /** @brief The ring after the write (e.g. to publish `size()` or the free space). */
   const reloco::detail::unowned_ring_base<char> &ring;
   /** @brief Sequence number of the frame just written. */
-  std::uint32_t seq;
+  std::uint32_t seq{};
   /** @brief Size in ring bytes of the frame just written. */
-  std::size_t frame_bytes;
+  std::size_t frame_bytes{};
   /** @brief True if the ring was empty before this write (the "became non-empty" edge). */
-  bool was_empty;
+  bool was_empty{};
   /** @brief Older frames this write evicted (no-wait records on a full ring). */
-  std::size_t evicted_messages;
+  std::size_t evicted_messages{};
   /** @brief Ring bytes freed by those evictions. */
-  std::size_t evicted_bytes;
+  std::size_t evicted_bytes{};
 };
 
 /**
@@ -497,7 +497,7 @@ private:
 
     p.truncated = h.name_len != want_name || h.file_len != want_file || h.message_len != want_msg;
 
-    char scratch[log_ring_header_codec::max_header_size];
+    char scratch[log_ring_header_codec::max_header_size] = {};
     reloco::packed_writer w{reloco::span<char>(scratch)};
     log_ring_header_codec::encode(h, w);
     p.frame_size = log_ring_header_codec::frame_size(h, w.size());

@@ -34,7 +34,7 @@ public:
   static constexpr std::size_t frame_overhead = 14;
 
   [[nodiscard]] reloco::task<void> attach(usb_device &dev) noexcept {
-    config_view cfg = dev.config();
+    const config_view cfg = dev.config();
     auto comm = cfg.find_interface(usb_class::cdc, cdc::subclass_ecm);
     if (!comm)
       co_await reloco::unexpected(comm.error());
@@ -54,8 +54,8 @@ public:
     if (*n != 12)
       co_await reloco::unexpected(reloco::error::invalid_argument);
     for (std::size_t i = 0; i < 6; ++i) {
-      int hi = hex_value(hex[2 * i]);
-      int lo = hex_value(hex[2 * i + 1]);
+      const int hi = hex_value(hex[2 * i]);
+      const int lo = hex_value(hex[2 * i + 1]);
       if (hi < 0 || lo < 0)
         co_await reloco::unexpected(reloco::error::invalid_argument);
       mac_[i] = static_cast<std::uint8_t>(hi * 16 + lo);
@@ -69,7 +69,7 @@ public:
       co_await reloco::unexpected(data.error());
     const endpoint_descriptor *in = data->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::in);
     const endpoint_descriptor *out = data->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::out);
-    if (!in || !out || in->max_packet == 0 || out->max_packet == 0)
+    if (in == nullptr || out == nullptr || in->max_packet == 0 || out->max_packet == 0)
       co_await reloco::unexpected(reloco::error::not_found);
 
     if (data->alt != 0) {
@@ -79,7 +79,7 @@ public:
     }
 
     // Packet filter: directed + broadcast + all-multicast.
-    hw::usb_setup_packet s{request_type::class_out_interface, cdc::req_set_ethernet_packet_filter, 0x000E, comm->number,
+    const hw::usb_setup_packet s{request_type::class_out_interface, cdc::req_set_ethernet_packet_filter, 0x000E, comm->number,
                            0};
     auto r = co_await dev.control(s);
     if (!r)
@@ -121,7 +121,7 @@ public:
   [[nodiscard]] reloco::task<std::size_t> receive(reloco::span<std::uint8_t> dst) noexcept {
     if (!attached_)
       co_return reloco::unexpected(reloco::error::not_initialized);
-    hw::usb_completion c = co_await dev_->controller().in(in_, dst);
+    const hw::usb_completion c = co_await dev_->controller().in(in_, dst);
     if (c.status == hw::usb_status::stall)
       (void)co_await dev_->clear_halt(in_);
     auto r = c.to_result();

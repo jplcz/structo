@@ -130,7 +130,7 @@ public:
     constexpr reloco::array<shell_context::native_fn, 6> fns = {&peek8_fn,  &peek16_fn, &peek32_fn,
                                                                 &peek64_fn, &bit_fn,    &mask_fn};
     for (std::size_t i = 0; i < function_names.size(); ++i)
-      if (auto r = ctx.add_function(function_names[i], fns[i], this); !r)
+      if (const auto r = ctx.add_function(function_names[i], fns[i], this); !r)
         return r;
     return {};
   }
@@ -138,18 +138,18 @@ public:
   /** @brief Registers every command (hook-backed ones only if their hook is set) and the expression functions.
    * Stops at the first failure. */
   [[nodiscard]] reloco::result<void> add_all() noexcept {
-    if (auto r = add_functions(); !r)
+    if (const auto r = add_functions(); !r)
       return r;
     shell_command *all[] = {&echo_,   &sleep_, &uptime_, &md_,    &mw_,  &cp_, &cmp_,   &fill_,
                             &source_, &crc32_, &find_,   &mtest_, &env_, &if_, &repeat_};
     for (shell_command *c : all)
-      if (auto r = sh_->add(*c); !r)
+      if (const auto r = sh_->add(*c); !r)
         return r;
-    if (hooks_.go)
-      if (auto r = sh_->add(go_); !r)
+    if (hooks_.go != nullptr)
+      if (const auto r = sh_->add(go_); !r)
         return r;
-    if (hooks_.reset)
-      if (auto r = sh_->add(reset_); !r)
+    if (hooks_.reset != nullptr)
+      if (const auto r = sh_->add(reset_); !r)
         return r;
     return {};
   }
@@ -217,8 +217,8 @@ private:
   }
   RELOCO_END_UNSAFE_BUFFER_USAGE
 
-  [[nodiscard]] microfmt::memory_reader_fn_t reader() const noexcept {
-    return hooks_.read_memory ? hooks_.read_memory : &volatile_read;
+  [[nodiscard]] microfmt::memory_reader_fn_t reader() const & noexcept {
+    return hooks_.read_memory != nullptr ? hooks_.read_memory : &volatile_read;
   }
 
   static volatile std::uint8_t *ptr(std::uint64_t address) noexcept {
@@ -338,7 +338,7 @@ private:
         // Show the rows around the first difference (up to 4 rows) as a microfmt memory diff.
         const std::uint64_t start = i & ~std::uint64_t{15};
         const std::size_t n = *len - start < 64 ? static_cast<std::size_t>(*len - start) : 64;
-        std::uint8_t wa[64], wb[64];
+        std::uint8_t wa[64] = {}, wb[64] = {};
         const std::size_t ra = self.reader()(self.hooks_.ctx, static_cast<std::uintptr_t>(*a + start), wa, n);
         const std::size_t rb = self.reader()(self.hooks_.ctx, static_cast<std::uintptr_t>(*b + start), wb, n);
         const std::size_t got = ra < rb ? ra : rb;
@@ -385,7 +385,7 @@ private:
     const bool explicit_len = call.argc() == 3;
 
     reloco::sso_string text(call.sh().sched().allocator());
-    reloco::array<std::uint8_t, 64> part;
+    reloco::array<std::uint8_t, 64> part = {};
     std::uint64_t got = 0;
     while (got < *len) {
       const std::size_t want = *len - got < sizeof part ? static_cast<std::size_t>(*len - got) : sizeof part;
@@ -437,7 +437,7 @@ private:
     if (!addr || !len)
       co_await reloco::unexpected(usage(call));
     std::uint32_t crc = 0xFFFFFFFFu;
-    std::uint8_t part[64];
+    std::uint8_t part[64] = {};
     for (std::uint64_t off = 0; off < *len;) {
       const std::size_t want = *len - off < sizeof part ? static_cast<std::size_t>(*len - off) : sizeof part;
       if (self.reader()(self.hooks_.ctx, static_cast<std::uintptr_t>(*addr + off), part, want) != want)
@@ -622,7 +622,7 @@ private:
     co_return;
   }
 
-  shell_base *sh_;
+  shell_base *sh_{};
   generic_commands_hooks hooks_;
   shell_command echo_, sleep_, uptime_, md_, mw_, cp_, cmp_, fill_, source_, crc32_, find_, mtest_, env_, if_, repeat_,
       go_, reset_;

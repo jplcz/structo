@@ -68,8 +68,8 @@ template <typename Provider> struct static_segment_source {
   class guard {
   public:
     explicit guard(map_type m) noexcept : map_(std::move(m)) {}
-    [[nodiscard]] const map_type *operator->() const noexcept { return &map_; }
-    [[nodiscard]] const map_type &operator*() const noexcept { return map_; }
+    [[nodiscard]] const map_type *operator->() const & noexcept { return &map_; }
+    [[nodiscard]] const map_type &operator*() const & noexcept { return map_; }
 
   private:
     map_type map_;

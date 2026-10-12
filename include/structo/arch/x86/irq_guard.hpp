@@ -33,7 +33,7 @@ struct irq_traits {
 #endif
 
   [[nodiscard]] static flags_type hw_save_irqs() noexcept {
-    flags_type flags;
+    flags_type flags = {};
 #if defined(__x86_64__)
     asm volatile("pushfq\n\t"
                  "popq %0\n\t"

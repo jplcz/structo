@@ -132,7 +132,7 @@ private:
     std::uint32_t ino = 0;
     array<char, max_name_length> name{};
     std::uint8_t name_length = 0;
-    [[nodiscard]] string_view name_view() const noexcept { return string_view(name.data(), name_length); }
+    [[nodiscard]] string_view name_view() const & noexcept { return string_view(name.data(), name_length); }
   };
 
   struct slot {

@@ -480,7 +480,7 @@ public:
   }
 
 private:
-  std::uint32_t irq_;
+  std::uint32_t irq_{};
   irq_config config_{};
   bool enabled_ = false;
   std::size_t target_cpu_ = 0;
@@ -653,14 +653,14 @@ public:
 
   /** @brief Unmasks @p src at the controller, so it can fire; records `src.is_enabled() == true`. */
   [[nodiscard]] result<void> enable_intr(irq_source &src) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->enable_intr(ctx_, src);
   }
 
   /** @brief Masks @p src at the controller; records `src.is_enabled() == false`. Idempotent. */
   [[nodiscard]] result<void> disable_intr(irq_source &src) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->disable_intr(ctx_, src);
   }
@@ -674,14 +674,14 @@ public:
    */
   [[nodiscard]] result<void> setup_intr(irq_source &src, irq_config cfg,
                                         function_ref<void(irq_source &)> handler) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->setup_intr(ctx_, src, cfg, handler);
   }
 
   /** @brief Disables @p src and unregisters its handler -- FreeBSD's `PIC_TEARDOWN_INTR`. */
   [[nodiscard]] result<void> teardown_intr(irq_source &src) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->teardown_intr(ctx_, src);
   }
@@ -694,7 +694,7 @@ public:
    * @p data does not name any source this controller manages.
    */
   [[nodiscard]] result<std::reference_wrapper<irq_source>> map_intr(const irq_map_data &data) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->map_intr(ctx_, data);
   }
@@ -709,7 +709,7 @@ public:
    * Fails with `error::unsupported_operation` if this ref is unbound, or if the bound
    * backend does not implement the optional `irqc_traits::assign_cpu`. */
   [[nodiscard]] result<void> assign_cpu(irq_source &src, std::size_t cpu) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->assign_cpu(ctx_, src, cpu);
   }
@@ -719,7 +719,7 @@ public:
    * Fails with `error::unsupported_operation` if this ref is unbound, or if the bound
    * backend does not implement the optional `irqc_traits::assign_security_domain`. */
   [[nodiscard]] result<void> assign_security_domain(irq_source &src, irq_security_domain domain) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->assign_security_domain(ctx_, src, domain);
   }
@@ -738,7 +738,7 @@ public:
    * or if the bound backend does not implement the optional `irqc_traits::send_ipi`. */
   [[nodiscard]] result<void> send_ipi(span<const std::uint64_t> target_mask, irq_security_domain domain,
                                       std::uint32_t ipi_id) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->send_ipi(ctx_, target_mask, domain, ipi_id);
   }
@@ -747,7 +747,7 @@ public:
    * until acknowledged -- FreeBSD's `PIC_PRE_ITHREAD`. Fails with
    * `error::unsupported_operation` if unbound/unimplemented. */
   [[nodiscard]] result<void> pre_ithread(irq_source &src) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->pre_ithread(ctx_, src);
   }
@@ -756,7 +756,7 @@ public:
    * unmask it and/or EOI -- FreeBSD's `PIC_POST_ITHREAD`. Fails with
    * `error::unsupported_operation` if unbound/unimplemented. */
   [[nodiscard]] result<void> post_ithread(irq_source &src) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->post_ithread(ctx_, src);
   }
@@ -766,7 +766,7 @@ public:
    * typically just to EOI -- FreeBSD's `PIC_POST_FILTER`. Fails with
    * `error::unsupported_operation` if unbound/unimplemented. */
   [[nodiscard]] result<void> post_filter(irq_source &src) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->post_filter(ctx_, src);
   }
@@ -775,7 +775,7 @@ public:
    * `error::unsupported_operation` if this ref is unbound, or if the bound backend does
    * not implement the optional `irqc_traits::capabilities`. */
   [[nodiscard]] result<irqc_capabilities> capabilities() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->capabilities(ctx_);
   }
@@ -832,7 +832,7 @@ public:
 
     void restore() noexcept {
       if (armed_) {
-        if (was_enabled_ && vtbl_)
+        if (was_enabled_ && vtbl_ != nullptr)
           (void)vtbl_->enable_intr(ctx_, *src_);
         armed_ = false;
       }

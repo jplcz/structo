@@ -128,7 +128,7 @@ public:
    */
   [[nodiscard]] result<void> add_mem_reserve(uint64_t address, uint64_t size) & noexcept
       RELOCO_CALLABLE_WHEN("unconsumed") {
-    if (auto r = check_ok(); !r)
+    if (const auto r = check_ok(); !r)
       return r;
     if (!mem_rsvmap_open_)
       return fail(error::invalid_argument);
@@ -142,11 +142,11 @@ public:
 
   /** @brief Opens a node (`FDT_BEGIN_NODE`); must be matched by @ref end_node. */
   [[nodiscard]] result<void> begin_node(string_view name) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
-    if (auto r = ensure_struct_started(); !r)
+    if (const auto r = ensure_struct_started(); !r)
       return r;
     const std::size_t name_len = name.size() + 1; // + NUL
     const std::size_t padded = detail::align4(name_len);
-    if (auto r = reserve(4 + padded); !r)
+    if (const auto r = reserve(4 + padded); !r)
       return r;
     std::byte *p = out_.data() + struct_cursor_;
     detail::store_be32(p, detail::token_begin_node);
@@ -162,11 +162,11 @@ public:
 
   /** @brief Closes the innermost still-open node (`FDT_END_NODE`). */
   [[nodiscard]] result<void> end_node() & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
-    if (auto r = ensure_struct_started(); !r)
+    if (const auto r = ensure_struct_started(); !r)
       return r;
     if (depth_ == 0)
       return fail(error::invalid_argument);
-    if (auto r = reserve(4); !r)
+    if (const auto r = reserve(4); !r)
       return r;
     detail::store_be32(out_.data() + struct_cursor_, detail::token_end_node);
     struct_cursor_ += 4;
@@ -177,13 +177,13 @@ public:
   /** @brief Writes a raw-byte property value (`FDT_PROP`). */
   [[nodiscard]] result<void> property(string_view name, span<const std::byte> value) & noexcept
       RELOCO_CALLABLE_WHEN("unconsumed") {
-    if (auto r = ensure_struct_started(); !r)
+    if (const auto r = ensure_struct_started(); !r)
       return r;
     auto nameoff = intern_string(name);
     if (!nameoff)
       return unexpected(nameoff.error());
     const std::size_t padded = detail::align4(value.size());
-    if (auto r = reserve(12 + padded); !r)
+    if (const auto r = reserve(12 + padded); !r)
       return r;
     std::byte *p = out_.data() + struct_cursor_;
     detail::store_be32(p, detail::token_prop);
@@ -206,7 +206,7 @@ public:
   /** @brief Writes a single big-endian `<u32>` cell property. */
   [[nodiscard]] result<void> property_u32(string_view name, uint32_t value) & noexcept
       RELOCO_CALLABLE_WHEN("unconsumed") {
-    std::byte buf[4];
+    std::byte buf[4] = {};
     detail::store_be32(buf, value);
     return property(name, span<const std::byte>(buf, 4));
   }
@@ -214,7 +214,7 @@ public:
   /** @brief Writes a single big-endian `<u64>` (two-cell) property. */
   [[nodiscard]] result<void> property_u64(string_view name, uint64_t value) & noexcept
       RELOCO_CALLABLE_WHEN("unconsumed") {
-    std::byte buf[8];
+    std::byte buf[8] = {};
     detail::store_be64(buf, value);
     return property(name, span<const std::byte>(buf, 8));
   }
@@ -222,13 +222,13 @@ public:
   /** @brief Writes an array of big-endian `<u32>` cells (e.g. `reg`, `ranges`). */
   [[nodiscard]] result<void> property_u32_array(string_view name, span<const uint32_t> cells) & noexcept
       RELOCO_CALLABLE_WHEN("unconsumed") {
-    if (auto r = ensure_struct_started(); !r)
+    if (const auto r = ensure_struct_started(); !r)
       return r;
     auto nameoff = intern_string(name);
     if (!nameoff)
       return unexpected(nameoff.error());
     const std::size_t value_size = cells.size() * 4;
-    if (auto r = reserve(12 + value_size); !r) // Already 4-byte aligned.
+    if (const auto r = reserve(12 + value_size); !r) // Already 4-byte aligned.
       return r;
     std::byte *p = out_.data() + struct_cursor_;
     detail::store_be32(p, detail::token_prop);
@@ -245,14 +245,14 @@ public:
   [[nodiscard]] result<void> property_string(string_view name, string_view value) & noexcept
       RELOCO_CALLABLE_WHEN("unconsumed") {
     // std::string_view::size() excludes the terminator; encode it explicitly.
-    if (auto r = ensure_struct_started(); !r)
+    if (const auto r = ensure_struct_started(); !r)
       return r;
     auto nameoff = intern_string(name);
     if (!nameoff)
       return unexpected(nameoff.error());
     const std::size_t value_len = value.size() + 1;
     const std::size_t padded = detail::align4(value_len);
-    if (auto r = reserve(12 + padded); !r)
+    if (const auto r = reserve(12 + padded); !r)
       return r;
     std::byte *p = out_.data() + struct_cursor_;
     detail::store_be32(p, detail::token_prop);
@@ -351,7 +351,7 @@ private:
   // starts the structure block on first use, in case the caller wrote no
   // properties/nodes at all.
   [[nodiscard]] result<void> ensure_struct_started() & noexcept {
-    if (auto r = check_ok(); !r)
+    if (const auto r = check_ok(); !r)
       return r;
     if (!mem_rsvmap_open_)
       return {};
@@ -426,10 +426,10 @@ private:
   }
 
   span<std::byte> out_;
-  std::size_t mem_rsvmap_cursor_;
-  std::size_t struct_start_;
-  std::size_t struct_cursor_;
-  std::size_t strings_cursor_;
+  std::size_t mem_rsvmap_cursor_{};
+  std::size_t struct_start_{};
+  std::size_t struct_cursor_{};
+  std::size_t strings_cursor_{};
   unsigned depth_ = 0;
   bool mem_rsvmap_open_ = true;
   bool finished_ = false;

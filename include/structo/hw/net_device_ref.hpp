@@ -118,30 +118,30 @@ public:
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
 
   /** @brief Maximum frame size; `0` for an unbound ref. */
-  [[nodiscard]] std::size_t mtu() const noexcept { return vtbl_ ? vtbl_->mtu(ctx_) : 0; }
+  [[nodiscard]] std::size_t mtu() const noexcept { return vtbl_ != nullptr ? vtbl_->mtu(ctx_) : 0; }
 
   [[nodiscard]] result<bool> link_up() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->link_up(ctx_);
   }
 
   [[nodiscard]] result<net_mac_address> mac_address() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->mac_address(ctx_);
   }
 
   /** @brief Task completing once `frame` is queued (must stay valid until then). */
   [[nodiscard]] task<void> send(span<const std::uint8_t> frame) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return fail_void();
     return vtbl_->send(ctx_, frame);
   }
 
   /** @brief Task completing with the length of one frame received into `dst` (must stay valid until then). */
   [[nodiscard]] task<std::size_t> receive(span<std::uint8_t> dst) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return fail_size();
     return vtbl_->receive(ctx_, dst);
   }

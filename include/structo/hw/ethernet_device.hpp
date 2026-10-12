@@ -95,10 +95,10 @@ public:
   ethernet_device(const ethernet_device &) = delete;
   ethernet_device &operator=(const ethernet_device &) = delete;
 
-  [[nodiscard]] const net_mac_address &mac() const noexcept { return mac_; }
+  [[nodiscard]] const net_mac_address &mac() const & noexcept { return mac_; }
 
   /** @brief Direct access to the ARP cache, e.g. for `add_static()`. */
-  [[nodiscard]] net::arp_table<ArpSlots> &arp() noexcept { return arp_; }
+  [[nodiscard]] net::arp_table<ArpSlots> &arp() & noexcept { return arp_; }
 
   /** @brief Applies address/netmask/gateway; a newly set address is announced with a gratuitous ARP. */
   void configure(const net::ipv4_config &cfg) noexcept {
@@ -109,7 +109,7 @@ public:
       arp_.announce();
   }
 
-  [[nodiscard]] const net::ipv4_config &config() const noexcept { return cfg_; }
+  [[nodiscard]] const net::ipv4_config &config() const & noexcept { return cfg_; }
   [[nodiscard]] bool has_pending() const noexcept { return pending_len_ != 0; }
 
   // --- net_device_traits backend interface (IP datagrams) ---

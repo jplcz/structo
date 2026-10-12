@@ -75,11 +75,11 @@ public:
   /** @brief Code from the server's ERROR packet (0 if none or on timeout). */
   [[nodiscard]] std::uint16_t error_code() const noexcept { return error_code_; }
   [[nodiscard]] std::uint16_t local_port() const noexcept { return local_port_; }
-  [[nodiscard]] const ipv4_address &server() const noexcept { return server_; }
+  [[nodiscard]] const ipv4_address &server() const & noexcept { return server_; }
   /** @brief Remote port for outgoing packets: 69 until the server answers, then its transfer port. */
   [[nodiscard]] std::uint16_t remote_port() const noexcept { return tid_known_ ? tid_ : tftp_server_port; }
   /** @brief The block received by the last `tftp_event::data`. */
-  [[nodiscard]] span<const std::uint8_t> data() const noexcept { return span<const std::uint8_t>(rx_.data(), rx_len_); }
+  [[nodiscard]] span<const std::uint8_t> data() const & noexcept { return span<const std::uint8_t>(rx_.data(), rx_len_); }
 
   /** @brief Begins downloading `filename` from `server`. */
   [[nodiscard]] result<void> start_read(const ipv4_address &server, reloco::string_view filename,
@@ -235,7 +235,7 @@ private:
     return tftp_event::need_data;
   }
 
-  std::uint16_t local_port_;
+  std::uint16_t local_port_{};
   ipv4_address server_{};
   std::uint16_t tid_ = 0;
   bool tid_known_ = false;

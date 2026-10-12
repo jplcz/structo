@@ -112,8 +112,8 @@ namespace detail {
 /** @brief A 128-bit, 16-byte-aligned `{pcid, address}`/`{vpid, reserved, address}`/`{eptp, reserved}` descriptor,
  * exactly as `INVPCID`/`INVVPID`/`INVEPT` require their memory operand shaped. */
 struct alignas(16) invpcid_descriptor {
-  std::uint64_t context_id; // PCID (bits [11:0]) or VPID (bits [15:0]) or EPTP, rest reserved/0
-  std::uint64_t address;    // linear address (INVPCID/INVVPID individual-address type) or reserved/0
+  std::uint64_t context_id{}; // PCID (bits [11:0]) or VPID (bits [15:0]) or EPTP, rest reserved/0
+  std::uint64_t address{};    // linear address (INVPCID/INVVPID individual-address type) or reserved/0
 };
 
 } // namespace detail
@@ -134,7 +134,7 @@ template <> struct structo::arch::tlb_flush_traits<structo::arch::x86::tlb_tag> 
     // toggling CR4.PGE off and back on is the standard portable
     // technique: disabling it (per the SDM) invalidates all TLB entries
     // including global ones, and re-enabling it does not reinstate them.
-    std::uintptr_t cr4;
+    std::uintptr_t cr4 = {};
     asm volatile("mov %%cr4, %0" : "=r"(cr4));
     asm volatile("mov %0, %%cr4" ::"r"(cr4 & ~std::uintptr_t{1u << 7}) : "memory");
     asm volatile("mov %0, %%cr4" ::"r"(cr4) : "memory");

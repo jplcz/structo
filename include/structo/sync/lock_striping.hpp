@@ -287,8 +287,8 @@ private:
     return static_cast<std::size_t>(x);
   }
 
-  [[nodiscard]] stripe &stripe_for(const void *key) noexcept { return stripes_[mix(key) % N]; }
-  [[nodiscard]] const stripe &stripe_for(const void *key) const noexcept { return stripes_[mix(key) % N]; }
+  [[nodiscard]] stripe &stripe_for(const void *key) & noexcept { return stripes_[mix(key) % N]; }
+  [[nodiscard]] const stripe &stripe_for(const void *key) const & noexcept { return stripes_[mix(key) % N]; }
 
   reloco::array<stripe, N> stripes_{};
 };

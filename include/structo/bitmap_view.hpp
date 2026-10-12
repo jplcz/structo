@@ -80,11 +80,13 @@ public:
 
   [[nodiscard]] span<unsigned long> words() & noexcept { return words_; }
   [[nodiscard]] span<const unsigned long> words() const & noexcept { return words_; }
+
+  [[nodiscard]] span<const unsigned long> words() const && = delete;
   [[nodiscard]] std::size_t nbits() const noexcept { return nbits_; }
 
 private:
   span<unsigned long> words_;
-  std::size_t nbits_;
+  std::size_t nbits_{};
 };
 
 } // namespace structo

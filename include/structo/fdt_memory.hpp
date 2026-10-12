@@ -101,7 +101,7 @@ template <typename Fn>
   // caller-owned) data pointer -- the same pointer-arithmetic idiom
   // `detail::read_cstring` uses -- sidesteps the false positive.
   RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-  string_view result(reinterpret_cast<const char *>(name.data()), at);
+  const string_view result(reinterpret_cast<const char *>(name.data()), at);
   RELOCO_END_UNSAFE_BUFFER_USAGE
   return result;
 }

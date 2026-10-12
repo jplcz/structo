@@ -127,7 +127,7 @@ public:
   }
 
 private:
-  std::uint64_t state_;
+  std::uint64_t state_{};
 };
 
 // ============================================================================
@@ -197,7 +197,7 @@ private:
     return state;
   }
 
-  reloco::array<std::uint64_t, 4> state_;
+  reloco::array<std::uint64_t, 4> state_{};
 };
 
 // ============================================================================
@@ -261,8 +261,8 @@ public:
   }
 
 private:
-  std::uint64_t state_;
-  std::uint64_t inc_;
+  std::uint64_t state_{};
+  std::uint64_t inc_{};
 };
 
 } // namespace structo::prng

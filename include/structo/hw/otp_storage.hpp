@@ -216,7 +216,7 @@ public:
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
 
   /** @brief Total addressable size of the bound storage, in bytes. `0` if unbound. */
-  [[nodiscard]] std::size_t size_bytes() const noexcept { return vtbl_ ? vtbl_->size_bytes(ctx_) : 0; }
+  [[nodiscard]] std::size_t size_bytes() const noexcept { return vtbl_ != nullptr ? vtbl_->size_bytes(ctx_) : 0; }
 
   /**
    * @brief Whether the bound backend's OTP storage is actually
@@ -225,7 +225,7 @@ public:
    * assumed `true` whenever bound.
    */
   [[nodiscard]] bool is_available() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return false;
     return vtbl_->is_available(ctx_);
   }
@@ -239,7 +239,7 @@ public:
    * unlocked.
    */
   [[nodiscard]] bool is_locked(std::size_t offset, std::size_t len) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return false;
     return vtbl_->is_locked(ctx_, offset, len);
   }
@@ -258,7 +258,7 @@ public:
    * itself reports.
    */
   [[nodiscard]] result<void> try_read(std::size_t offset, span<std::byte> dst) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     if (offset > size_bytes() || dst.size() > size_bytes() - offset)
       return unexpected(error::out_of_range);
@@ -278,7 +278,7 @@ public:
    * programming-voltage pump is still charging).
    */
   [[nodiscard]] result<void> try_program(std::size_t offset, span<const std::byte> bits) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     if (offset > size_bytes() || bits.size() > size_bytes() - offset)
       return unexpected(error::out_of_range);
@@ -300,7 +300,7 @@ public:
    * a lock set this way is as permanent as the fuses it protects.
    */
   [[nodiscard]] result<void> try_lock(std::size_t offset, std::size_t len) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     if (offset > size_bytes() || len > size_bytes() - offset)
       return unexpected(error::out_of_range);
@@ -335,11 +335,11 @@ public:
                                                 span<std::byte> scratch) const noexcept {
     if (scratch.size() < bits.size())
       return unexpected(error::invalid_argument);
-    auto programmed = try_program(offset, bits);
+    const auto programmed = try_program(offset, bits);
     if (!programmed)
       return programmed;
-    span<std::byte> readback(scratch.data(), bits.size());
-    auto read = try_read(offset, readback);
+    const span<std::byte> readback(scratch.data(), bits.size());
+    const auto read = try_read(offset, readback);
     if (!read)
       return read;
     for (std::size_t i = 0; i < bits.size(); ++i) {

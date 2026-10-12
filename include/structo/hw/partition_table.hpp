@@ -184,7 +184,7 @@ struct partition_info {
   array<char, 36> name{};
   std::uint8_t name_length = 0;
 
-  [[nodiscard]] string_view name_view() const noexcept { return string_view(name.data(), name_length); }
+  [[nodiscard]] string_view name_view() const & noexcept { return string_view(name.data(), name_length); }
 };
 
 class partition_table;
@@ -221,7 +221,7 @@ public:
   [[nodiscard]] std::size_t block_size() const noexcept { return parent_.block_size(); }
 
   /** @brief A `block_device_ref` over this partition; valid while this object lives and stays in place. */
-  [[nodiscard]] inline block_device_ref as_block_device() noexcept RELOCO_LIFETIMEBOUND;
+  [[nodiscard]] inline block_device_ref as_block_device() & noexcept RELOCO_LIFETIMEBOUND;
 
 private:
   friend struct block_device_traits<partition_device>;
@@ -247,7 +247,7 @@ template <> struct block_device_traits<partition_device> {
 };
 
 // Defined after the traits specialization so that block_device_ref can see it.
-inline block_device_ref partition_device::as_block_device() noexcept { return block_device_ref(*this); }
+inline block_device_ref partition_device::as_block_device() & noexcept { return block_device_ref(*this); }
 
 namespace detail {
 
@@ -261,7 +261,7 @@ inline constexpr std::uint32_t mbr_max_logical = 128;
 // Reads @p dst.size() bytes at byte offset @p offset, using a stack scratch block.
 [[nodiscard]] inline result<void> read_bytes(const block_device_ref &dev, std::uint64_t offset,
                                              span<std::byte> dst) noexcept {
-  array<std::byte, partition_max_block_size> scratch;
+  array<std::byte, partition_max_block_size> scratch = {};
   return dev.try_read_bytes(offset, dst, span<std::byte>(scratch));
 }
 
@@ -324,7 +324,7 @@ public:
   [[nodiscard]] static result<partition_table> try_open_mbr(block_device_ref dev) noexcept {
     if (auto r = check_device(dev); !r)
       return unexpected(r.error());
-    array<std::byte, 512> sector;
+    array<std::byte, 512> sector = {};
     if (auto r = detail::read_bytes(dev, 0, span<std::byte>(sector)); !r)
       return unexpected(r.error());
     auto sig = boot_bytes::read_le_at<std::uint16_t>(span<const std::byte>(sector), detail::mbr_signature_offset);
@@ -334,7 +334,7 @@ public:
     t.dev_ = dev;
     t.scheme_ = partition_scheme::mbr;
     for (std::size_t i = 0; i < 4; ++i) {
-      auto e = detail::decode_mbr_entry(span<const std::byte>(sector),
+      const auto e = detail::decode_mbr_entry(span<const std::byte>(sector),
                                         detail::mbr_entries_offset + i * detail::mbr_entry_size);
       if (!e)
         return unexpected(error::not_found);
@@ -358,7 +358,7 @@ public:
     auto primary = t.read_gpt_header(1);
     if (primary)
       return t;
-    auto backup = t.read_gpt_header(total - 1);
+    const auto backup = t.read_gpt_header(total - 1);
     if (backup) {
       t.used_backup_header_ = true;
       return t;
@@ -367,9 +367,9 @@ public:
   }
 
   [[nodiscard]] partition_scheme scheme() const noexcept { return scheme_; }
-  [[nodiscard]] block_device_ref device() const noexcept { return dev_; }
+  [[nodiscard]] block_device_ref device() const & noexcept { return dev_; }
   /** @brief GPT only: the disk GUID. */
-  [[nodiscard]] const guid &disk_guid() const noexcept { return disk_guid_; }
+  [[nodiscard]] const guid &disk_guid() const & noexcept { return disk_guid_; }
   /** @brief GPT only: the primary header was damaged and the backup was used. */
   [[nodiscard]] bool used_backup_header() const noexcept { return used_backup_header_; }
   /** @brief GPT only: capacity of the entry array (used or not). */
@@ -385,7 +385,7 @@ public:
   }
 
   /** @brief A fresh single-pass iterator over the used partitions. */
-  [[nodiscard]] partition_iterator entries() const noexcept;
+  [[nodiscard]] partition_iterator entries() const & noexcept;
 
   /** @brief The partition with 1-based @p number; `error::not_found` if the slot is unused. */
   [[nodiscard]] result<partition_info> try_get(std::uint32_t number) const noexcept;
@@ -438,10 +438,10 @@ private:
   // Reads and validates the GPT header at @p lba and the entry array it describes; fills the gpt_* members.
   [[nodiscard]] result<void> read_gpt_header(std::uint64_t lba) noexcept {
     const std::size_t bs = dev_.block_size();
-    array<std::byte, partition_max_block_size> block;
+    array<std::byte, partition_max_block_size> block = {};
     const span<std::byte> whole(block);
-    auto hdr = whole.first(bs);
-    if (auto r = dev_.try_read_blocks(lba, hdr); !r)
+    const auto hdr = whole.first(bs);
+    if (const auto r = dev_.try_read_blocks(lba, hdr); !r)
       return r;
     const auto h = span<const std::byte>(hdr);
 
@@ -486,8 +486,8 @@ private:
     std::uint32_t acrc = 0;
     std::uint64_t remaining = total_bytes;
     for (std::uint64_t b = 0; b < array_blocks; ++b) {
-      auto one = whole.first(bs);
-      if (auto r = dev_.try_read_blocks(*entries_lba + b, one); !r)
+      const auto one = whole.first(bs);
+      if (const auto r = dev_.try_read_blocks(*entries_lba + b, one); !r)
         return r;
       const std::size_t take = remaining < bs ? static_cast<std::size_t>(remaining) : bs;
       acrc = boot_bytes::crc32_update(acrc, span<const std::byte>(one).first(take));
@@ -543,7 +543,7 @@ private:
     const block_device_ref dev = table_.dev_;
     while (index_ < table_.gpt_num_entries_) {
       const std::uint32_t idx = index_++;
-      array<std::byte, detail::gpt_min_entry_size> raw;
+      array<std::byte, detail::gpt_min_entry_size> raw = {};
       const std::uint64_t off =
           table_.gpt_entries_lba_ * dev.block_size() + static_cast<std::uint64_t>(idx) * table_.gpt_entry_size_;
       if (auto r = detail::read_bytes(dev, off, span<std::byte>(raw)); !r)
@@ -625,7 +625,7 @@ private:
     // Logical partitions: each EBR holds the logical partition (entry 0, relative to the EBR) and a link to the
     // next EBR (entry 1, relative to the start of the extended partition).
     while (logical_seen_ < detail::mbr_max_logical) {
-      array<std::byte, 512> sector;
+      array<std::byte, 512> sector = {};
       if (auto r = detail::read_bytes(dev, ebr_lba_ * dev.block_size(), span<std::byte>(sector)); !r)
         return fail(r.error());
       const auto s = span<const std::byte>(sector);
@@ -681,7 +681,7 @@ private:
   std::uint32_t logical_seen_ = 0;
 };
 
-inline partition_iterator partition_table::entries() const noexcept { return partition_iterator(*this); }
+inline partition_iterator partition_table::entries() const & noexcept { return partition_iterator(*this); }
 
 template <typename Pred> inline result<partition_info> partition_table::find_if(Pred pred) const noexcept {
   auto it = entries();

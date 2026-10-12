@@ -255,7 +255,7 @@ public:
     return discard(call(eid_dbcn, 2, byte));
   }
 
-  [[nodiscard]] Backend &backend() noexcept { return backend_; }
+  [[nodiscard]] Backend &backend() & noexcept { return backend_; }
 
 private:
   static result<void> discard(result<uint64_t> r) noexcept {

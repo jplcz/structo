@@ -86,7 +86,7 @@ public:
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
 
   [[nodiscard]] bool is_supported(signature_scheme scheme) const noexcept {
-    return vtbl_ && vtbl_->is_supported(ctx_, scheme);
+    return vtbl_ != nullptr && vtbl_->is_supported(ctx_, scheme);
   }
 
   /** @brief Verifies @p signature over @p digest. `error::unsupported_operation` if unbound or the scheme is not
@@ -94,7 +94,7 @@ public:
    * (`error::security_violation` means "signature does not match"). */
   [[nodiscard]] result<void> try_verify(signature_scheme scheme, hash_algorithm alg, span<const std::byte> public_key,
                                         span<const std::byte> digest, span<const std::byte> signature) const noexcept {
-    if (!vtbl_ || !vtbl_->is_supported(ctx_, scheme))
+    if (vtbl_ == nullptr || !vtbl_->is_supported(ctx_, scheme))
       return unexpected(error::unsupported_operation);
     if (digest.size() != digest_size(alg))
       return unexpected(error::invalid_argument);

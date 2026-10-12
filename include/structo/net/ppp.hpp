@@ -456,7 +456,7 @@ private:
         add(rej_, rej_len_, o);
       }
     }
-    return rej_len_ ? verdict::reject : nak_len_ ? verdict::nak : verdict::ack;
+    return rej_len_ != 0 ? verdict::reject : nak_len_ != 0 ? verdict::nak : verdict::ack;
   }
 
   static void add(reloco::array<std::uint8_t, slot_size> &buf, std::size_t &n, bytes o) noexcept {
@@ -591,9 +591,9 @@ private:
   ipv4_address pending_peer_;
   std::uint16_t peer_mru_ = 1500;
   std::uint16_t pending_mru_ = 1500;
-  std::uint16_t mru_;
-  bool want_dns_;
-  bool send_mru_;
+  std::uint16_t mru_{};
+  bool want_dns_{};
+  bool send_mru_{};
   bool send_ip_option_ = true;
   bool admin_open_ = false;
   bool failed_ = false;

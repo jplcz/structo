@@ -133,8 +133,8 @@ public:
   }
 
   [[nodiscard]] bool empty() const noexcept { return q_.empty(); }
-  [[nodiscard]] wait_node *first() noexcept { return q_.front(); }
-  [[nodiscard]] wait_node *after(wait_node *n) noexcept { return n->link.next; }
+  [[nodiscard]] wait_node *first() & noexcept { return q_.front(); }
+  [[nodiscard]] wait_node *after(wait_node *n) & noexcept { return n->link.next; }
   void push_back(wait_node *n) noexcept {
     q_.push_back(*n);
     n->owner = this;
@@ -155,7 +155,7 @@ private:
 };
 
 inline void wait_node::unlink() noexcept {
-  if (owner)
+  if (owner != nullptr)
     owner->remove(this);
 }
 
@@ -175,7 +175,7 @@ public:
   ~scheduler() { slots_.clear(); }
 
   /** @brief The scheduler's own bookkeeping allocator (task table); not used for coroutine frames. */
-  [[nodiscard]] reloco::allocator_ref allocator() const noexcept { return alloc_; }
+  [[nodiscard]] reloco::allocator_ref allocator() const & noexcept { return alloc_; }
 
   /** @brief Monotonic millisecond clock; required for `sleep_for()`/`sleep_until()`. */
   void set_clock(clock_fn fn, void *ctx) noexcept {
@@ -195,7 +195,7 @@ public:
   }
 
   /** @brief Current time from the configured clock, or 0 if none is set. */
-  [[nodiscard]] std::uint64_t now_ms() const noexcept { return clock_ ? clock_(clock_ctx_) : 0; }
+  [[nodiscard]] std::uint64_t now_ms() const noexcept { return clock_ != nullptr ? clock_(clock_ctx_) : 0; }
 
   /** @brief Registers a function called once at the start of every round (poll a device, kick a watchdog ...). */
   [[nodiscard]] reloco::result<void> add_poller(hook_fn fn, void *ctx) noexcept {
@@ -285,7 +285,7 @@ public:
   /** @brief Runs rounds until every task has finished; calls the idle hook when nothing was ready. */
   void run() noexcept {
     while (run_once() != 0)
-      if (ready_.empty() && idle_)
+      if (ready_.empty() && idle_ != nullptr)
         idle_(idle_ctx_);
   }
 
@@ -293,7 +293,7 @@ public:
   [[nodiscard]] auto yield() noexcept { return yield_awaiter{*this}; }
 
   /** @brief Awaitable: continue after `ms` milliseconds; result is `error::invalid_state` without a clock. */
-  [[nodiscard]] auto sleep_for(std::uint64_t ms) noexcept { return sleep_awaiter{*this, clock_ ? now() + ms : 0}; }
+  [[nodiscard]] auto sleep_for(std::uint64_t ms) noexcept { return sleep_awaiter{*this, clock_ != nullptr ? now() + ms : 0}; }
 
   /** @brief Awaitable: continue once the clock reaches `deadline_ms`. */
   [[nodiscard]] auto sleep_until(std::uint64_t deadline_ms) noexcept { return sleep_awaiter{*this, deadline_ms}; }
@@ -348,7 +348,7 @@ public:
         timer_node_.unlink();
         if (e.set_)
           return {};
-        if (!e.s_->clock_)
+        if (e.s_->clock_ == nullptr)
           return reloco::unexpected(reloco::error::invalid_state);
         return reloco::unexpected(reloco::error::timed_out);
       }
@@ -413,7 +413,7 @@ private:
       (deadline <= s.now() ? s.ready_ : s.timers_).push_back(&node);
     }
     reloco::result<void> await_resume() const noexcept {
-      if (!s.clock_)
+      if (s.clock_ == nullptr)
         return reloco::unexpected(reloco::error::invalid_state);
       return {};
     }
@@ -437,7 +437,7 @@ private:
       const std::size_t i = s.find(id);
       if (i == npos || !s.slots_[i].joinable || !s.slots_[i].finished)
         return reloco::unexpected(reloco::error::invalid_argument);
-      reloco::result<void> st = std::move(s.slots_[i].status);
+      const reloco::result<void> st = std::move(s.slots_[i].status);
       s.slots_[i] = slot{};
       return st;
     }
@@ -455,10 +455,10 @@ private:
   }
 
   void wake_due_timers() noexcept {
-    if (!clock_ || timers_.empty())
+    if (clock_ == nullptr || timers_.empty())
       return;
     const std::uint64_t t = now();
-    for (detail::wait_node *n = timers_.first(); n;) {
+    for (detail::wait_node *n = timers_.first(); n != nullptr;) {
       detail::wait_node *next = timers_.after(n);
       if (n->key <= t) {
         n->unlink();
@@ -469,7 +469,7 @@ private:
   }
 
   void wake_joiners(task_id id) noexcept {
-    for (detail::wait_node *n = joiners_.first(); n;) {
+    for (detail::wait_node *n = joiners_.first(); n != nullptr;) {
       detail::wait_node *next = joiners_.after(n);
       if (n->key == id) {
         n->unlink();
@@ -490,7 +490,7 @@ private:
       return;
     }
     slots_[i] = slot{};
-    if (!st && fault_)
+    if (!st && fault_ != nullptr)
       fault_(fault_ctx_, id, st.error());
   }
 
@@ -498,8 +498,8 @@ private:
     for (std::size_t i = 0; i < slots_.size(); ++i) {
       if (!slots_[i].used || !slots_[i].started || slots_[i].finished || !slots_[i].t.done())
         continue;
-      reloco::result<void> st = slots_[i].t.take();
-      reloco::task<void> dead = std::move(slots_[i].t); // frees the frame
+      const reloco::result<void> st = slots_[i].t.take();
+      const reloco::task<void> dead = std::move(slots_[i].t); // frees the frame
       (void)dead;
       finish(i, std::move(st));
     }

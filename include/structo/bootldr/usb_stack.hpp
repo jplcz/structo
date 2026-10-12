@@ -84,11 +84,11 @@ public:
   reloco::result<void> submit(hw::usb_transfer &t) noexcept {
     if (gone_)
       return reloco::unexpected(reloco::error::not_found);
-    if (auto r = pending_.try_push_back(&t); !r)
+    if (const auto r = pending_.try_push_back(&t); !r)
       return r;
     t.done_hook = &on_done;
     t.done_ctx = this;
-    auto r = real_.submit(t);
+    const auto r = real_.submit(t);
     if (!r) {
       forget(&t);
       t.done_hook = nullptr;
@@ -157,18 +157,18 @@ public:
   usb_attached_device &operator=(const usb_attached_device &) = delete;
 
   /** @brief The enumerated device: descriptors, `control()`, pipes, string reads. Transfers fail once it is gone. */
-  [[nodiscard]] usb::usb_device &device() noexcept { return dev_; }
+  [[nodiscard]] usb::usb_device &device() & noexcept { return dev_; }
   [[nodiscard]] unsigned port() const noexcept { return port_; }
   /** @brief True after the device was unplugged. */
   [[nodiscard]] bool gone() const noexcept { return gate_.gone(); }
   /** @brief Set when the device is unplugged: `co_await dev->gone_event().wait()` in a driver coroutine. */
-  [[nodiscard]] scheduler::event &gone_event() noexcept { return gone_event_; }
+  [[nodiscard]] scheduler::event &gone_event() & noexcept { return gone_event_; }
 
 private:
   friend class usb_stack;
 
   reloco::result<void> init(std::size_t config_bytes) noexcept {
-    if (auto r = cfg_.try_resize(config_bytes, std::uint8_t{0}); !r)
+    if (const auto r = cfg_.try_resize(config_bytes, std::uint8_t{0}); !r)
       return r;
     dev_.set_config_storage(reloco::span<std::uint8_t>(cfg_.data(), cfg_.size()));
     return {};
@@ -178,7 +178,7 @@ private:
   usb::usb_device dev_;
   reloco::vector<std::uint8_t> cfg_;
   scheduler::event gone_event_;
-  unsigned port_;
+  unsigned port_{};
 };
 
 using usb_device_ptr = reloco::shared_ptr<usb_attached_device>;
@@ -227,11 +227,11 @@ public:
   ~usb_stack() { stop(); }
 
   /** @brief The scheduler, for driver coroutines that need to spawn or sleep. */
-  [[nodiscard]] scheduler &sched() noexcept { return *sched_; }
+  [[nodiscard]] scheduler &sched() & noexcept { return *sched_; }
 
   /** @brief Registers a driver (first match wins, in registration order). May be called while running. */
   [[nodiscard]] reloco::result<void> add_driver(const usb_driver &d) noexcept {
-    if (!d.match || !d.attach)
+    if (d.match == nullptr || d.attach == nullptr)
       return reloco::unexpected(reloco::error::invalid_argument);
     return drivers_.try_push_back(d);
   }
@@ -252,7 +252,7 @@ public:
     if (running_)
       return reloco::unexpected(reloco::error::invalid_state);
     const unsigned n = hcd_.port_count();
-    if (auto r = ports_.try_resize(n); !r)
+    if (const auto r = ports_.try_resize(n); !r)
       return r;
     for (unsigned p = 0; p < n; ++p) {
       auto id = sched_->spawn(port_loop(*this, p));
@@ -298,7 +298,7 @@ private:
   }
 
   void emit(usb_event_kind k, unsigned port, usb_attached_device *d, const reloco::result<void> &st) noexcept {
-    if (event_)
+    if (event_ != nullptr)
       event_(event_ctx_, k, port, d, st);
   }
 
@@ -306,12 +306,12 @@ private:
     port_state &ps = ports_[port];
     if (!ps.dev)
       return;
-    usb_device_ptr dev = std::move(ps.dev);
+    const usb_device_ptr dev = std::move(ps.dev);
     const usb_driver *drv = ps.driver;
     ps.dev = usb_device_ptr{};
     ps.driver = nullptr;
     host_.release(dev->device()); // the address is free for the next device right away
-    if (drv && drv->detached)
+    if (drv != nullptr && drv->detached != nullptr)
       drv->detached(drv->ctx, *dev);
     emit(usb_event_kind::detached, port, dev.get(), {});
     dev->gate_.disconnect(); // fails transfers in flight: driver coroutines resume with errors
@@ -388,7 +388,7 @@ private:
     }
   }
 
-  scheduler *sched_;
+  scheduler *sched_{};
   hw::usb_host_controller_ref hcd_;
   usb_stack_config cfg_;
   reloco::allocator_ref alloc_;

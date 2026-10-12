@@ -220,7 +220,7 @@ private:
   auto subsec_scaled = checked_mul<std::uint64_t>(static_cast<std::uint64_t>(d.subsec_nanos()), clock_hz);
   if (!subsec_scaled)
     return unexpected(subsec_scaled.error());
-  std::uint64_t subsec_cycles = subsec_scaled.value() / duration::nanos_per_sec;
+  const std::uint64_t subsec_cycles = subsec_scaled.value() / duration::nanos_per_sec;
 
   auto total = checked_add<std::uint64_t>(whole_secs_cycles.value(), subsec_cycles);
   if (!total)
@@ -251,13 +251,13 @@ private:
   if (clock_hz == 0)
     return unexpected(error::invalid_argument);
 
-  std::uint64_t whole_secs = c.raw() / clock_hz;
-  std::uint64_t remainder_cycles = c.raw() % clock_hz;
+  const std::uint64_t whole_secs = c.raw() / clock_hz;
+  const std::uint64_t remainder_cycles = c.raw() % clock_hz;
 
   auto scaled_remainder = checked_mul<std::uint64_t>(remainder_cycles, duration::nanos_per_sec);
   if (!scaled_remainder)
     return unexpected(scaled_remainder.error());
-  std::uint64_t subsec_nanos = scaled_remainder.value() / clock_hz;
+  const std::uint64_t subsec_nanos = scaled_remainder.value() / clock_hz;
 
   return duration::from_secs(whole_secs) + duration::from_nanos(subsec_nanos);
 }

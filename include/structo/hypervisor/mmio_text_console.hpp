@@ -219,7 +219,7 @@ public:
    * exceed `columns() * rows() * 2` by up to one page's worth of zeroed padding; only the leading
    * `columns() * rows() * 2` bytes are live cell data. See the @file-level docs' "Two address ranges, one
    * device". */
-  [[nodiscard]] span<std::byte> framebuffer() const noexcept { return span<std::byte>(owned_base_, owned_size_); }
+  [[nodiscard]] span<std::byte> framebuffer() const & noexcept { return span<std::byte>(owned_base_, owned_size_); }
 
   [[nodiscard]] std::size_t cursor_x() const noexcept { return cursor_x_; }
   [[nodiscard]] std::size_t cursor_y() const noexcept { return cursor_y_; }
@@ -236,8 +236,8 @@ public:
   /** @brief Moves the one shared hardware cursor, clamping to the current grid -- the single piece of
    * state both the guest's MMIO control window and a hypervisor-bound `console_ref` read/write. */
   void move_cursor(std::size_t x, std::size_t y) noexcept {
-    std::size_t cols = columns();
-    std::size_t r = rows();
+    const std::size_t cols = columns();
+    const std::size_t r = rows();
     cursor_x_ = (cols == 0) ? 0 : (x >= cols ? cols - 1 : x);
     cursor_y_ = (r == 0) ? 0 : (y >= r ? r - 1 : y);
   }
@@ -299,7 +299,7 @@ template <> struct mmio_device_traits<mmio_text_console> {
   static std::size_t size(mmio_text_console &) noexcept { return mmio_text_console::control_window_size; }
 
   static result<void> try_read(mmio_text_console &c, std::uint64_t offset, span<std::byte> dst) noexcept {
-    std::uint32_t value;
+    std::uint32_t value = {};
     switch (offset) {
     case mmio_text_console::control_off_columns:
       value = static_cast<std::uint32_t>(c.columns());
@@ -336,7 +336,7 @@ template <> struct mmio_device_traits<mmio_text_console> {
     if (src.size() != sizeof(std::uint32_t)) {
       return unexpected(error::invalid_argument);
     }
-    std::uint32_t value;
+    std::uint32_t value = {};
     // src.size() was checked equal to sizeof(value) above.
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     __builtin_memcpy(&value, src.data(), sizeof(value));

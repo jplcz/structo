@@ -161,6 +161,8 @@ public:
   /** @brief Returns the head entry without removing it, or `nullptr` if empty. O(1). */
   [[nodiscard]] Entry *peek() const & noexcept { return queue_.front(); }
 
+  [[nodiscard]] Entry *peek() const && = delete;
+
   /**
    * @brief Removes @p entry from wherever it currently sits in the
    * queue. O(1). Precondition: @p entry is currently enqueued in *this*
@@ -233,6 +235,8 @@ public:
 
   /** @brief Returns the highest-priority entry without removing it, or `nullptr` if empty. O(1). */
   [[nodiscard]] Entry *peek() const & noexcept { return queue_.front(); }
+
+  [[nodiscard]] Entry *peek() const && = delete;
 
   /**
    * @brief Removes @p entry from wherever it currently sits in the
@@ -330,6 +334,8 @@ public:
       return nullptr;
     return buckets_[*prio].front();
   }
+
+  [[nodiscard]] Entry *peek() const && = delete;
 
   /**
    * @brief Removes @p entry from its `Entry.*Priority` bucket. O(1).

@@ -88,7 +88,7 @@ inline reloco::result<void> prompt_draw(const hw::uart_ref &uart, reloco::string
  */
 [[nodiscard]] inline reloco::result<prompt_result>
 boot_prompt(const hw::uart_ref &uart, prompt_clock_fn clock, void *ctx, const boot_prompt_options &opt = {}) noexcept {
-  if (!clock)
+  if (clock == nullptr)
     return reloco::unexpected(reloco::error::invalid_argument);
 
   if (opt.flush_input) {

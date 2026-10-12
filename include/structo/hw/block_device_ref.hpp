@@ -214,10 +214,10 @@ public:
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
 
   /** @brief Fixed block ("sector") size, in bytes. `0` if unbound. */
-  [[nodiscard]] std::size_t block_size() const noexcept { return vtbl_ ? vtbl_->block_size(ctx_) : 0; }
+  [[nodiscard]] std::size_t block_size() const noexcept { return vtbl_ != nullptr ? vtbl_->block_size(ctx_) : 0; }
 
   /** @brief Total addressable size of the bound device, in blocks. `0` if unbound. */
-  [[nodiscard]] std::uint64_t block_count() const noexcept { return vtbl_ ? vtbl_->block_count(ctx_) : 0; }
+  [[nodiscard]] std::uint64_t block_count() const noexcept { return vtbl_ != nullptr ? vtbl_->block_count(ctx_) : 0; }
 
   /**
    * @brief Total addressable size of the bound device, in bytes
@@ -236,7 +236,7 @@ public:
    * `true` whenever bound.
    */
   [[nodiscard]] bool is_available() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return false;
     return vtbl_->is_available(ctx_);
   }
@@ -249,7 +249,7 @@ public:
    * `is_read_only` probe, assumed `false` (writable) whenever bound.
    */
   [[nodiscard]] bool is_read_only() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return true;
     return vtbl_->is_read_only(ctx_);
   }
@@ -270,7 +270,7 @@ public:
    * whatever other error the backend itself reports.
    */
   [[nodiscard]] result<void> try_read_blocks(std::uint64_t lba, span<std::byte> dst) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     const std::size_t bs = block_size();
     if (bs == 0 || dst.size() % bs != 0)
@@ -293,7 +293,7 @@ public:
    * whatever other error the backend itself reports.
    */
   [[nodiscard]] result<void> try_write_blocks(std::uint64_t lba, span<const std::byte> src) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     const std::size_t bs = block_size();
     if (bs == 0 || src.size() % bs != 0)
@@ -312,7 +312,7 @@ public:
    * cache to flush).
    */
   [[nodiscard]] result<void> try_flush() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->flush(ctx_);
   }
@@ -355,12 +355,12 @@ public:
 
       if (in_block_off == 0 && remaining >= bs) {
         const std::size_t whole_blocks_bytes = remaining - remaining % bs;
-        auto read = try_read_blocks(lba, dst.subspan(done, whole_blocks_bytes));
+        const auto read = try_read_blocks(lba, dst.subspan(done, whole_blocks_bytes));
         if (!read)
           return read;
         done += whole_blocks_bytes;
       } else {
-        auto read = try_read_blocks(lba, span<std::byte>(scratch.data(), bs));
+        const auto read = try_read_blocks(lba, span<std::byte>(scratch.data(), bs));
         if (!read)
           return read;
         const std::size_t take = std::min(bs - in_block_off, remaining);

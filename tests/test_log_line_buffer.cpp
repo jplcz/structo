@@ -158,9 +158,9 @@ TEST_F(LogLineBufferRef, ErasesInlineAndOutline) {
 
   log_line_buffer_ref ref;
   EXPECT_FALSE(ref);
-  ref = inl;
+  ref = log_line_buffer_ref(inl);
   ref.write("inline\n");
-  ref = out;
+  ref = log_line_buffer_ref(out);
   ref.print("{}\n", "outline");
   ASSERT_EQ(col.recs.size(), 2U);
   EXPECT_EQ(col.recs[0].text.view(), "inline");

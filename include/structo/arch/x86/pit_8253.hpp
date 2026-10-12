@@ -142,22 +142,22 @@ private:
     auto requested = structo::hw::checked_duration_to_cycles(period, input_clock_hz);
     if (!requested)
       return reloco::unexpected(requested.error());
-    std::uint64_t raw = requested.value().raw();
+    const std::uint64_t raw = requested.value().raw();
     // The 16-bit counter cannot represent 0 (it means "65536" in hardware) or
     // anything above that.
     if (raw == 0 || raw > 65536)
       return reloco::unexpected(reloco::error::invalid_argument);
-    std::uint16_t divisor = (raw == 65536) ? std::uint16_t{0} : static_cast<std::uint16_t>(raw);
+    const std::uint16_t divisor = (raw == 65536) ? std::uint16_t{0} : static_cast<std::uint16_t>(raw);
 
     // Command byte: channel 0 (bits 7-6 = 00), access lobyte/hibyte (bits
     // 5-4 = 11), operating mode (bits 3-1), binary (not BCD) counting (bit 0 = 0).
-    std::uint8_t operating_mode = (mode == structo::hw::timer_mode::periodic) ? std::uint8_t{2} : std::uint8_t{0};
-    std::uint8_t command = static_cast<std::uint8_t>(0x30 | (operating_mode << 1));
-    if (auto r = out8(command_port, command); !r)
+    const std::uint8_t operating_mode = (mode == structo::hw::timer_mode::periodic) ? std::uint8_t{2} : std::uint8_t{0};
+    const std::uint8_t command = static_cast<std::uint8_t>(0x30 | (operating_mode << 1));
+    if (const auto r = out8(command_port, command); !r)
       return r;
-    if (auto r = out8(channel0_data_port, static_cast<std::uint8_t>(divisor & 0xFF)); !r)
+    if (const auto r = out8(channel0_data_port, static_cast<std::uint8_t>(divisor & 0xFF)); !r)
       return r;
-    if (auto r = out8(channel0_data_port, static_cast<std::uint8_t>(divisor >> 8)); !r)
+    if (const auto r = out8(channel0_data_port, static_cast<std::uint8_t>(divisor >> 8)); !r)
       return r;
 
     mode_ = mode;

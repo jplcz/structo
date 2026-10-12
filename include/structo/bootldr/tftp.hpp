@@ -80,7 +80,7 @@ public:
                                               void *ctx) noexcept {
     if (busy_)
       co_await reloco::unexpected(reloco::error::busy);
-    busy_guard guard{busy_};
+    const busy_guard guard{busy_};
     reset();
     auto b = sock_.bind(0);
     if (!b)
@@ -161,7 +161,7 @@ public:
                                               void *ctx) noexcept {
     if (busy_)
       co_await reloco::unexpected(reloco::error::busy);
-    busy_guard guard{busy_};
+    const busy_guard guard{busy_};
     reset();
     auto b = sock_.bind(0);
     if (!b)
@@ -298,7 +298,7 @@ private:
     co_return co_await co_await sock_.receive_from(buf, deadline_ms > now ? deadline_ms - now : 0);
   }
 
-  udp_demux *stack_;
+  udp_demux *stack_{};
   tftp_options opts_;
   udp_socket sock_;
   std::uint16_t server_error_ = 0;

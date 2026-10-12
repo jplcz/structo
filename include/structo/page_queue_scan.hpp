@@ -205,7 +205,7 @@ public:
   page_queue_chunked_scan &operator=(const page_queue_chunked_scan &) = delete;
 
   /** Starts a run of up to `ceil(size / chunks)` pages (at least 1) and returns the range to loop over. */
-  page_queue_chunked_scan &chunk(std::size_t size) noexcept {
+  page_queue_chunked_scan &chunk(std::size_t size) & noexcept {
     limit_ = (size + chunks_ - 1) / chunks_;
     if (limit_ == 0) {
       limit_ = 1;
@@ -320,8 +320,8 @@ public:
     lock_.unlock();
   }
 
-  [[nodiscard]] Queue &queue() noexcept { return queue_; }
-  [[nodiscard]] Lockable &queue_lock() noexcept { return lock_; }
+  [[nodiscard]] Queue &queue() & noexcept { return queue_; }
+  [[nodiscard]] Lockable &queue_lock() & noexcept { return lock_; }
   void finish() noexcept { scan_.finish(); }
   [[nodiscard]] std::size_t visited() const noexcept { return scan_.visited(); }
   [[nodiscard]] std::size_t examined() const noexcept { return examined_; }

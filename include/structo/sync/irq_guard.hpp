@@ -243,10 +243,10 @@ public:
    * @return Reference to the protected value, valid for as long as
    * interrupts remain disabled.
    */
-  [[nodiscard]] T &borrow(critical_section_token) noexcept RELOCO_LIFETIMEBOUND { return m_value; }
+  [[nodiscard]] T &borrow(critical_section_token) & noexcept RELOCO_LIFETIMEBOUND { return m_value; }
 
   /** @brief `const`-qualified overload of `borrow(critical_section_token)`. */
-  [[nodiscard]] const T &borrow(critical_section_token) const noexcept RELOCO_LIFETIMEBOUND { return m_value; }
+  [[nodiscard]] const T &borrow(critical_section_token) const & noexcept RELOCO_LIFETIMEBOUND { return m_value; }
 
   /**
    * @brief Scoped accessor passing T directly to a closure.

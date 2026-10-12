@@ -76,13 +76,13 @@ public:
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return read_ != nullptr; }
 
   [[nodiscard]] reloco::result<std::uint16_t> read(unsigned phy, unsigned reg) const noexcept {
-    if (!read_)
+    if (read_ == nullptr)
       return reloco::unexpected(reloco::error::unsupported_operation);
     return read_(ctx_, phy, reg);
   }
 
   [[nodiscard]] reloco::result<void> write(unsigned phy, unsigned reg, std::uint16_t value) const noexcept {
-    if (!write_)
+    if (write_ == nullptr)
       return reloco::unexpected(reloco::error::unsupported_operation);
     return write_(ctx_, phy, reg, value);
   }
@@ -190,8 +190,8 @@ public:
    * `error::not_found` if no PHY answers.
    */
   [[nodiscard]] reloco::result<void> probe() noexcept {
-    unsigned first = addr_ == any_address ? 0 : addr_;
-    unsigned last = addr_ == any_address ? 31 : addr_;
+    const unsigned first = addr_ == any_address ? 0 : addr_;
+    const unsigned last = addr_ == any_address ? 31 : addr_;
     if (first > 31)
       return reloco::unexpected(reloco::error::invalid_argument);
     for (unsigned a = first; a <= last; ++a) {
@@ -223,7 +223,7 @@ public:
    * (`error::timed_out` otherwise), then runs the `post_reset` quirk.
    */
   [[nodiscard]] reloco::result<void> reset(unsigned max_polls = 1000) noexcept {
-    if (auto r = write(mii::reg_bmcr, mii::bmcr_reset); !r)
+    if (const auto r = write(mii::reg_bmcr, mii::bmcr_reset); !r)
       return r;
     for (unsigned i = 0; i < max_polls; ++i) {
       auto v = read(mii::reg_bmcr);
@@ -231,7 +231,7 @@ public:
         return reloco::unexpected(v.error());
       if (!(*v & mii::bmcr_reset)) {
         last_ = {};
-        if (quirks_.post_reset)
+        if (quirks_.post_reset != nullptr)
           return quirks_.post_reset(quirks_.ctx, bus_, addr_);
         return {};
       }
@@ -248,10 +248,10 @@ public:
     if (!an_capable_)
       return reloco::unexpected(reloco::error::unsupported_operation);
     const std::uint16_t adv = static_cast<std::uint16_t>(mii::an_selector_8023 | mii::an_pause | (speeds & an_caps_));
-    if (auto r = write(mii::reg_anar, adv); !r)
+    if (const auto r = write(mii::reg_anar, adv); !r)
       return r;
     if (gbit_) {
-      if (auto r = write(mii::reg_gbcr, static_cast<std::uint16_t>(gigabit & gb_caps_)); !r)
+      if (const auto r = write(mii::reg_gbcr, static_cast<std::uint16_t>(gigabit & gb_caps_)); !r)
         return r;
     }
     last_ = {};
@@ -309,7 +309,7 @@ public:
                                                  : mii_speed::mbps10;
       }
     }
-    if (quirks_.read_status) {
+    if (quirks_.read_status != nullptr) {
       auto q = quirks_.read_status(quirks_.ctx, bus_, addr_, l);
       if (!q)
         return q;
@@ -328,7 +328,7 @@ public:
   }
 
   [[nodiscard]] reloco::result<void> write_mmd(unsigned devad, std::uint16_t reg, std::uint16_t value) noexcept {
-    if (auto r = mmd_select(devad, reg); !r)
+    if (const auto r = mmd_select(devad, reg); !r)
       return r;
     return write(mii::reg_mmdaddr, value);
   }
@@ -414,15 +414,15 @@ private:
     if (devad > 31)
       return reloco::unexpected(reloco::error::invalid_argument);
     const std::uint16_t dev = static_cast<std::uint16_t>(devad);
-    if (auto r = write(mii::reg_mmdctl, dev); !r)
+    if (const auto r = write(mii::reg_mmdctl, dev); !r)
       return r;
-    if (auto r = write(mii::reg_mmdaddr, reg); !r)
+    if (const auto r = write(mii::reg_mmdaddr, reg); !r)
       return r;
     return write(mii::reg_mmdctl, static_cast<std::uint16_t>(0x4000 | dev)); // data, no post-increment
   }
 
   mdio_bus_ref bus_;
-  unsigned addr_;
+  unsigned addr_{};
   std::uint32_t id_ = 0;
   bool an_capable_ = false;
   bool gbit_ = false;

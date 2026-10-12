@@ -269,7 +269,7 @@ public:
   /** @brief The bound host counter, e.g. to query `capabilities().clock_hz` for a `cycles`<->`duration`
    * conversion (`clock_cycles.hpp`) the caller needs to translate a wall-clock pause duration into the
    * `cycles` domain @ref rebind/@ref try_guest_now operate in. */
-  [[nodiscard]] constexpr time_source_ref host_counter() const noexcept { return host_counter_; }
+  [[nodiscard]] constexpr time_source_ref host_counter() const & noexcept { return host_counter_; }
 
   /**
    * @brief Snapshots every vCPU in @p vcpus (see @ref try_guest_now) into the matching slot of @p

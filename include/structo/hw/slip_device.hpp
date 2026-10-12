@@ -147,7 +147,7 @@ public:
   }
 
   /** @brief The frame completed by the last `push()` that returned true. */
-  [[nodiscard]] span<const std::uint8_t> frame() const noexcept { return {buf_.data(), done_ ? len_ : 0}; }
+  [[nodiscard]] span<const std::uint8_t> frame() const & noexcept { return {buf_.data(), done_ ? len_ : 0}; }
 
   /** @brief Number of malformed/oversized frames discarded so far. */
   [[nodiscard]] std::size_t dropped() const noexcept { return dropped_; }

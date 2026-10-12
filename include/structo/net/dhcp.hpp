@@ -137,8 +137,8 @@ struct dhcp_message {
   for (std::size_t i = 0; i < 6; ++i)
     m.mac[i] = p[28 + i];
 
-  auto ip_at = [&](std::size_t o) { return ipv4_address(p[o], p[o + 1], p[o + 2], p[o + 3]); };
-  auto u32_at = [&](std::size_t o) {
+  const auto ip_at = [&](std::size_t o) { return ipv4_address(p[o], p[o + 1], p[o + 2], p[o + 3]); };
+  const auto u32_at = [&](std::size_t o) {
     return (static_cast<std::uint32_t>(p[o]) << 24) | (static_cast<std::uint32_t>(p[o + 1]) << 16) |
            (static_cast<std::uint32_t>(p[o + 2]) << 8) | p[o + 3];
   };

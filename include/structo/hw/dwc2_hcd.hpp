@@ -655,7 +655,7 @@ private:
 
   void program_clocks(usb_speed speed) noexcept {
     std::uint32_t sel = 0;      // 0: 30/60 MHz PHY clock, 1: 48 MHz, 2: 6 MHz
-    std::uint32_t frame_clocks; // PHY clocks per (micro)frame
+    std::uint32_t frame_clocks = {}; // PHY clocks per (micro)frame
     if (speed == usb_speed::low) {
       sel = 2;
       frame_clocks = 6000;
@@ -979,7 +979,7 @@ private:
       changed_ = true;
     if ((s & dwc2::prt_conn_sts) == 0)
       fail_active(usb_status::disconnected);
-    if (hook_)
+    if (hook_ != nullptr)
       hook_(hook_ctx_);
   }
 

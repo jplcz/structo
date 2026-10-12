@@ -46,7 +46,7 @@ public:
       co_await reloco::unexpected(itf.error());
     const endpoint_descriptor *in = itf->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::in);
     const endpoint_descriptor *out = itf->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::out);
-    if (!in || !out)
+    if (in == nullptr || out == nullptr)
       co_await reloco::unexpected(reloco::error::not_found);
     dev_ = &dev;
     iface_ = itf->number;
@@ -55,7 +55,7 @@ public:
 
     // GET_MAX_LUN: devices with a single LUN may STALL; we only ever use LUN 0 anyway.
     reloco::array<std::uint8_t, 1> lun{};
-    hw::usb_setup_packet gm{request_type::class_in_interface, 0xFE, 0, iface_, 1};
+    const hw::usb_setup_packet gm{request_type::class_in_interface, 0xFE, 0, iface_, 1};
     (void)co_await dev.control(gm, reloco::span<std::uint8_t>(lun.data(), lun.size()));
 
     auto r = co_await init();
@@ -237,7 +237,7 @@ private:
 
   /** @brief BOT reset recovery: class RESET request, then clear both bulk halts. */
   [[nodiscard]] reloco::task<void> reset_recovery() noexcept {
-    hw::usb_setup_packet s{request_type::class_out_interface, 0xFF, 0, iface_, 0};
+    const hw::usb_setup_packet s{request_type::class_out_interface, 0xFF, 0, iface_, 0};
     (void)co_await dev_->control(s);
     (void)co_await dev_->clear_halt(in_);
     (void)co_await dev_->clear_halt(out_);
@@ -265,7 +265,7 @@ public:
   usb_msc_block_device(mass_storage &msc, pump_fn pump, void *ctx, std::size_t max_pumps) noexcept
       : msc_(&msc), pump_(pump), ctx_(ctx), max_pumps_(max_pumps) {}
 
-  [[nodiscard]] mass_storage &storage() const noexcept { return *msc_; }
+  [[nodiscard]] mass_storage &storage() const & noexcept { return *msc_; }
 
   reloco::result<void> run(reloco::task<void> t) noexcept {
     t.resume();
@@ -277,10 +277,10 @@ public:
   }
 
 private:
-  mass_storage *msc_;
-  pump_fn pump_;
-  void *ctx_;
-  std::size_t max_pumps_;
+  mass_storage *msc_{};
+  pump_fn pump_{};
+  void *ctx_{};
+  std::size_t max_pumps_{};
 };
 
 } // namespace structo::usb

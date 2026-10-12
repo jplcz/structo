@@ -107,9 +107,9 @@ inline constexpr array<uint64_t, 2> requests_end_marker = {0xadc0e0531bb10d03, 0
 
 /** @brief The 3-word base-revision tag a kernel embeds: `{magic0, magic1, revision}`. */
 struct base_revision_tag {
-  uint64_t magic0;
-  uint64_t magic1;
-  uint64_t revision;
+  uint64_t magic0{};
+  uint64_t magic1{};
+  uint64_t revision{};
 };
 
 /** @brief Builds the 3-word base-revision tag: `{magic0, magic1, N}`. The bootloader sets word 2 to 0 when it

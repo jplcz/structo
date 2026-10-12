@@ -102,7 +102,7 @@ struct block_font_8x8 {
   [[nodiscard]] static const std::uint8_t *glyph_bitmap(char ch) noexcept {
     static constexpr std::uint8_t blank[8] = {0, 0, 0, 0, 0, 0, 0, 0};
     static constexpr std::uint8_t block[8] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-    bool printable = ch > ' ' && ch < 0x7F;
+    const bool printable = ch > ' ' && ch < 0x7F;
     return printable ? block : blank;
   }
 };
@@ -192,7 +192,7 @@ public:
   [[nodiscard]] constexpr std::size_t rows() const noexcept { return rows_; }
 
   /** @brief The underlying framebuffer being rasterized onto. */
-  [[nodiscard]] constexpr const framebuffer<PixelFormat> &pixels() const noexcept { return fb_; }
+  [[nodiscard]] constexpr const framebuffer<PixelFormat> &pixels() const & noexcept { return fb_; }
 
   /** @brief Writes `ch`/`fg`/`bg` at `(x, y)`: updates the shadow cell
    * and rasterizes the glyph. UB if out of bounds; callers normally

@@ -92,8 +92,8 @@ extern "C" {
  * guidance (section attributes, etc.).
  */
 struct structo_early_rendezvous_state {
-  unsigned int arrived;
-  unsigned int generation;
+  unsigned int arrived{};
+  unsigned int generation{};
 };
 
 /** @brief Designated-initializer-friendly zero value, equivalent to the implicit zero-initialization of a static

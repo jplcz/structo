@@ -129,9 +129,9 @@ private:
     udp_socket **prev = nullptr;
   } link_;
 
-  udp_demux *stack_;
+  udp_demux *stack_{};
   reloco::allocator_ref alloc_;
-  std::size_t max_queue_;
+  std::size_t max_queue_{};
   reloco::vec_deque<entry> queue_;
   scheduler::event ready_;
   std::uint16_t port_ = 0;
@@ -159,8 +159,8 @@ public:
       s->stack_ = nullptr;
   }
 
-  [[nodiscard]] scheduler &sched() const noexcept { return *sched_; }
-  [[nodiscard]] reloco::allocator_ref allocator() const noexcept { return sched_->allocator(); }
+  [[nodiscard]] scheduler &sched() const & noexcept { return *sched_; }
+  [[nodiscard]] reloco::allocator_ref allocator() const & noexcept { return sched_->allocator(); }
 
   /** @brief Delivers `pkt` to the socket bound to its destination port. False if it is not UDP or nobody listens. */
   bool deliver_udp(const net::ipv4_packet &pkt) noexcept {
@@ -197,10 +197,10 @@ private:
     return 0;
   }
 
-  scheduler *sched_;
-  void *ctx_;
-  send_fn send_;
-  local_fn local_;
+  scheduler *sched_{};
+  void *ctx_{};
+  send_fn send_{};
+  local_fn local_{};
   std::uint16_t next_port_ = 49152;
   reloco::c_tailq<udp_socket, &udp_socket::link_> sockets_;
 };
@@ -212,7 +212,7 @@ inline udp_socket::udp_socket(udp_demux &stack, reloco::allocator_ref alloc, std
     : stack_(&stack), alloc_(alloc), max_queue_(max_queue), queue_(alloc), ready_(stack.sched()) {}
 
 inline reloco::result<std::uint16_t> udp_socket::bind(std::uint16_t port) noexcept {
-  if (!stack_ || bound_)
+  if (stack_ == nullptr || bound_)
     return reloco::unexpected(reloco::error::invalid_state);
   if (port == 0)
     port = stack_->pick_port();
@@ -228,7 +228,7 @@ inline void udp_socket::close() noexcept {
   if (!bound_)
     return;
   bound_ = false;
-  if (stack_)
+  if (stack_ != nullptr)
     stack_->sockets_.remove(*this);
   while (!queue_.empty())
     (void)queue_.try_pop_front();
@@ -292,7 +292,7 @@ inline reloco::task<udp_received> udp_socket::receive_from(reloco::span<std::uin
 
 inline reloco::task<udp_received> udp_socket::receive_from(reloco::span<std::uint8_t> buf,
                                                            std::uint64_t timeout_ms) noexcept {
-  const std::uint64_t deadline = stack_ ? stack_->sched().now_ms() + timeout_ms : 0;
+  const std::uint64_t deadline = stack_ != nullptr ? stack_->sched().now_ms() + timeout_ms : 0;
   for (;;) {
     if (!bound_)
       co_await reloco::unexpected(reloco::error::operation_canceled);
@@ -315,7 +315,7 @@ inline reloco::task<udp_received> udp_socket::receive_from(reloco::span<std::uin
 
 inline reloco::task<void> udp_socket::send_to(net::ipv4_address dst, std::uint16_t dst_port,
                                               reloco::span<const std::uint8_t> data) noexcept {
-  if (!stack_)
+  if (stack_ == nullptr)
     co_await reloco::unexpected(reloco::error::invalid_state);
   if (!bound_) {
     auto b = bind(0);
@@ -334,7 +334,7 @@ inline reloco::task<void> udp_socket::send_to(net::ipv4_address dst, std::uint16
     co_await reloco::unexpected(n.error());
 
   for (;;) {
-    if (!stack_)
+    if (stack_ == nullptr)
       co_await reloco::unexpected(reloco::error::invalid_state);
     auto sent = co_await stack_->send_(stack_->ctx_, dst, reloco::span<const std::uint8_t>(pkt.data(), n.value()));
     if (sent)

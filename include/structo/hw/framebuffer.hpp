@@ -177,17 +177,17 @@ struct rgb565 {
   static constexpr std::size_t bytes_per_pixel = 2;
 
   static void encode(std::byte *dst, rgb_color c) noexcept {
-    std::uint16_t packed = static_cast<std::uint16_t>(((c.r >> 3) << 11) | ((c.g >> 2) << 5) | (c.b >> 3));
+    const std::uint16_t packed = static_cast<std::uint16_t>(((c.r >> 3) << 11) | ((c.g >> 2) << 5) | (c.b >> 3));
     dst[0] = static_cast<std::byte>(packed & 0xff);
     dst[1] = static_cast<std::byte>((packed >> 8) & 0xff);
   }
 
   static rgb_color decode(const std::byte *src) noexcept {
-    std::uint16_t packed =
+    const std::uint16_t packed =
         static_cast<std::uint16_t>(static_cast<std::uint8_t>(src[0]) | (static_cast<std::uint8_t>(src[1]) << 8));
-    std::uint8_t r5 = static_cast<std::uint8_t>((packed >> 11) & 0x1f);
-    std::uint8_t g6 = static_cast<std::uint8_t>((packed >> 5) & 0x3f);
-    std::uint8_t b5 = static_cast<std::uint8_t>(packed & 0x1f);
+    const std::uint8_t r5 = static_cast<std::uint8_t>((packed >> 11) & 0x1f);
+    const std::uint8_t g6 = static_cast<std::uint8_t>((packed >> 5) & 0x3f);
+    const std::uint8_t b5 = static_cast<std::uint8_t>(packed & 0x1f);
     // Replicate the high bits into the vacated low bits so black/white round-trip exactly.
     return {static_cast<std::uint8_t>((r5 << 3) | (r5 >> 2)), static_cast<std::uint8_t>((g6 << 2) | (g6 >> 4)),
             static_cast<std::uint8_t>((b5 << 3) | (b5 >> 2))};
@@ -201,12 +201,12 @@ struct gray8 {
   static constexpr std::size_t bytes_per_pixel = 1;
 
   static void encode(std::byte *dst, rgb_color c) noexcept {
-    unsigned luminance = (static_cast<unsigned>(c.r) + c.g + c.b) / 3;
+    const unsigned luminance = (static_cast<unsigned>(c.r) + c.g + c.b) / 3;
     dst[0] = static_cast<std::byte>(luminance);
   }
 
   static rgb_color decode(const std::byte *src) noexcept {
-    auto v = static_cast<std::uint8_t>(src[0]);
+    const auto v = static_cast<std::uint8_t>(src[0]);
     return {v, v, v};
   }
 };
@@ -258,7 +258,7 @@ public:
   [[nodiscard]] constexpr std::size_t stride_bytes() const noexcept { return stride_bytes_; }
 
   /** @brief The raw backing buffer this framebuffer was bound to. */
-  [[nodiscard]] constexpr span<std::byte> raw() const noexcept { return buffer_; }
+  [[nodiscard]] constexpr span<std::byte> raw() const & noexcept { return buffer_; }
 
   /**
    * @brief Writes @p color at (@p x, @p y).
@@ -387,13 +387,13 @@ private:
       : buffer_(buffer), width_(width), height_(height), stride_bytes_(stride_bytes) {}
 
   // Callers bounds-check (x, y) against width_/height_ before computing a pointer.
-  [[nodiscard]] std::byte *pixel_ptr(std::size_t x, std::size_t y) noexcept {
+  [[nodiscard]] std::byte *pixel_ptr(std::size_t x, std::size_t y) & noexcept {
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     return buffer_.data() + (y * stride_bytes_) + (x * bytes_per_pixel);
     RELOCO_END_UNSAFE_BUFFER_USAGE
   }
 
-  [[nodiscard]] const std::byte *pixel_ptr(std::size_t x, std::size_t y) const noexcept {
+  [[nodiscard]] const std::byte *pixel_ptr(std::size_t x, std::size_t y) const & noexcept {
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     return buffer_.data() + (y * stride_bytes_) + (x * bytes_per_pixel);
     RELOCO_END_UNSAFE_BUFFER_USAGE

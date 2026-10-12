@@ -147,7 +147,7 @@ public:
   explicit constexpr xmodem_receiver(const xmodem_config &cfg = {}) noexcept : cfg_(cfg), crc_(cfg.use_crc) {}
 
   /** @brief Reply that opens the transfer (`'C'` in CRC mode, else NAK). */
-  [[nodiscard]] span<const std::uint8_t> start() noexcept {
+  [[nodiscard]] span<const std::uint8_t> start() & noexcept {
     reply_[0] = crc_ ? xmodem_ctl::crc_request : xmodem_ctl::nak;
     reply_len_ = 1;
     return reply();
@@ -210,10 +210,10 @@ public:
   }
 
   /** @brief Bytes (0 or 1) to transmit back to the sender after the last call. */
-  [[nodiscard]] span<const std::uint8_t> reply() const noexcept { return span<const std::uint8_t>(reply_, reply_len_); }
+  [[nodiscard]] span<const std::uint8_t> reply() const & noexcept { return span<const std::uint8_t>(reply_, reply_len_); }
 
   /** @brief Payload of the packet signalled by `xmodem_event::block`; valid until the next `on_byte`. */
-  [[nodiscard]] span<const std::uint8_t> block() const noexcept { return span<const std::uint8_t>(buf_.data(), size_); }
+  [[nodiscard]] span<const std::uint8_t> block() const & noexcept { return span<const std::uint8_t>(buf_.data(), size_); }
 
   /** @brief Packets delivered so far (duplicates excluded). */
   [[nodiscard]] constexpr std::uint32_t blocks_received() const noexcept { return delivered_; }
@@ -298,7 +298,7 @@ private:
   }
 
   xmodem_config cfg_;
-  bool crc_;
+  bool crc_{};
   bool started_ = false;
   state state_ = state::header;
   std::uint8_t blk_ = 0;
@@ -384,7 +384,7 @@ public:
   }
 
   /** @brief Bytes to put on the wire after a `transmit` (or `failed`, which holds CAN) event. */
-  [[nodiscard]] span<const std::uint8_t> packet() const noexcept {
+  [[nodiscard]] span<const std::uint8_t> packet() const & noexcept {
     return span<const std::uint8_t>(pkt_.data(), pkt_len_);
   }
 
@@ -486,7 +486,7 @@ private:
   if (auto r = uart.write(rx.start()); !r)
     return unexpected(r.error());
   for (;;) {
-    xmodem_event ev;
+    xmodem_event ev = {};
     auto byte = uart.get_byte(spins);
     if (byte)
       ev = rx.on_byte(byte.value());
@@ -520,7 +520,7 @@ private:
                                        std::uint32_t spins = hw::uart_ref::default_max_spins) noexcept {
   xmodem_sender tx(image, cfg);
   for (;;) {
-    xmodem_event ev;
+    xmodem_event ev = {};
     auto byte = uart.get_byte(spins);
     if (byte)
       ev = tx.on_byte(byte.value());
@@ -530,7 +530,7 @@ private:
       return unexpected(byte.error());
 
     if (ev == xmodem_event::transmit || ev == xmodem_event::failed) {
-      if (auto r = uart.write(tx.packet()); !r)
+      if (const auto r = uart.write(tx.packet()); !r)
         return r;
     }
     if (ev == xmodem_event::done)

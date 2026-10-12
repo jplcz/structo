@@ -105,7 +105,7 @@ public:
   }
 
 private:
-  vdso_clock_slot *slot_;
+  vdso_clock_slot *slot_{};
 };
 
 /**
@@ -135,7 +135,7 @@ public:
   }
 
 private:
-  vdso_clock_slot *slot_;
+  vdso_clock_slot *slot_{};
 };
 
 } // namespace hw

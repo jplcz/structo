@@ -195,7 +195,7 @@ public:
    * whenever bound.
    */
   [[nodiscard]] bool is_available() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return false;
     return vtbl_->is_available(ctx_);
   }
@@ -214,7 +214,7 @@ public:
    * error the backend itself reports (assumed non-transient).
    */
   [[nodiscard]] result<std::uint64_t> try_generate64(std::uint32_t max_retries = default_max_retries) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     for (std::uint32_t i = 0; i < max_retries; ++i) {
       auto word = vtbl_->generate64(ctx_);
@@ -257,7 +257,7 @@ public:
       if (!word)
         return unexpected(word.error());
       std::uint64_t raw = word.value();
-      std::size_t chunk = dst.size() - filled < sizeof(raw) ? dst.size() - filled : sizeof(raw);
+      const std::size_t chunk = dst.size() - filled < sizeof(raw) ? dst.size() - filled : sizeof(raw);
       // chunk <= dst.size() - filled, and sizeof(raw) bounds the source.
       RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       std::memcpy(dst.data() + filled, &raw, chunk);

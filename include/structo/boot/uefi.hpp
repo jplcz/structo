@@ -328,7 +328,7 @@ public:
 private:
   memory_map_reader(span<const std::byte> map, std::size_t stride) noexcept : map_(map), stride_(stride) {}
   span<const std::byte> map_;
-  std::size_t stride_;
+  std::size_t stride_{};
   std::size_t cursor_ = 0;
 };
 
@@ -444,7 +444,7 @@ public:
 private:
   config_table_reader(span<const std::byte> table, std::size_t stride) noexcept : table_(table), stride_(stride) {}
   span<const std::byte> table_;
-  std::size_t stride_;
+  std::size_t stride_{};
   std::size_t cursor_ = 0;
 };
 

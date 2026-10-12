@@ -85,7 +85,7 @@ public:
 
   /** @brief Feeds @p data into the computation. */
   [[nodiscard]] result<void> try_update(span<const std::byte> data) noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::invalid_state);
     return vtbl_->update(storage_, data);
   }
@@ -94,7 +94,7 @@ public:
    * operation is consumed (inactive) on success or backend failure; if @p out is smaller than `digest_size()`
    * it fails with `error::capacity_exceeded` and the operation stays usable. */
   [[nodiscard]] result<std::size_t> try_finish(span<std::byte> out) noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::invalid_state);
     if (out.size() < digest_size())
       return unexpected(error::capacity_exceeded);
@@ -105,7 +105,7 @@ public:
 
   /** @brief Abandons the computation and releases the backend state. */
   void reset() noexcept {
-    if (vtbl_) {
+    if (vtbl_ != nullptr) {
       vtbl_->destroy(storage_);
       vtbl_ = nullptr;
     }
@@ -144,7 +144,7 @@ private:
   };
 
   void take(hash_operation &other) noexcept {
-    if (!other.vtbl_)
+    if (other.vtbl_ == nullptr)
       return;
     other.vtbl_->move_to(storage_, other.storage_);
     other.vtbl_->destroy(other.storage_);
@@ -153,7 +153,7 @@ private:
     other.vtbl_ = nullptr;
   }
 
-  alignas(operation_storage_align) std::byte storage_[operation_storage_size];
+  alignas(operation_storage_align) std::byte storage_[operation_storage_size]{};
   const vtable *vtbl_ = nullptr;
   hash_algorithm alg_ = hash_algorithm::sha256;
 };
@@ -188,11 +188,11 @@ public:
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
 
   /** @brief Whether the backend implements @p alg. `false` if unbound. */
-  [[nodiscard]] bool is_supported(hash_algorithm alg) const noexcept { return vtbl_ && vtbl_->is_supported(ctx_, alg); }
+  [[nodiscard]] bool is_supported(hash_algorithm alg) const noexcept { return vtbl_ != nullptr && vtbl_->is_supported(ctx_, alg); }
 
   /** @brief Starts a computation; the returned operation owns the backend state. */
   [[nodiscard]] result<hash_operation> try_start(hash_algorithm alg) const noexcept {
-    if (!vtbl_ || !vtbl_->is_supported(ctx_, alg))
+    if (vtbl_ == nullptr || !vtbl_->is_supported(ctx_, alg))
       return unexpected(error::unsupported_operation);
     return vtbl_->start(ctx_, alg);
   }

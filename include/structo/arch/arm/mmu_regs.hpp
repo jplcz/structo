@@ -124,25 +124,25 @@ struct sctlr {
   [[nodiscard]] static constexpr sctlr from_raw(std::uint32_t value) noexcept { return sctlr{value}; }
 
   [[nodiscard]] constexpr bool mmu_enabled() const noexcept { return sctlr_bits::m::test(raw); }
-  constexpr sctlr &set_mmu_enabled(bool value) noexcept {
+  constexpr sctlr &set_mmu_enabled(bool value) & noexcept {
     raw = sctlr_bits::m::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool alignment_check_enabled() const noexcept { return sctlr_bits::a::test(raw); }
-  constexpr sctlr &set_alignment_check_enabled(bool value) noexcept {
+  constexpr sctlr &set_alignment_check_enabled(bool value) & noexcept {
     raw = sctlr_bits::a::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool dcache_enabled() const noexcept { return sctlr_bits::c::test(raw); }
-  constexpr sctlr &set_dcache_enabled(bool value) noexcept {
+  constexpr sctlr &set_dcache_enabled(bool value) & noexcept {
     raw = sctlr_bits::c::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool icache_enabled() const noexcept { return sctlr_bits::i::test(raw); }
-  constexpr sctlr &set_icache_enabled(bool value) noexcept {
+  constexpr sctlr &set_icache_enabled(bool value) & noexcept {
     raw = sctlr_bits::i::set_bit(raw, value);
     return *this;
   }
@@ -175,25 +175,25 @@ struct ttbcr_short {
   [[nodiscard]] static constexpr ttbcr_short from_raw(std::uint32_t value) noexcept { return ttbcr_short{value}; }
 
   [[nodiscard]] constexpr unsigned n() const noexcept { return ttbcr_short_bits::n::get(raw); }
-  constexpr ttbcr_short &set_n(unsigned value) noexcept {
+  constexpr ttbcr_short &set_n(unsigned value) & noexcept {
     raw = ttbcr_short_bits::n::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool pd0() const noexcept { return ttbcr_short_bits::pd0::test(raw); }
-  constexpr ttbcr_short &set_pd0(bool value) noexcept {
+  constexpr ttbcr_short &set_pd0(bool value) & noexcept {
     raw = ttbcr_short_bits::pd0::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool pd1() const noexcept { return ttbcr_short_bits::pd1::test(raw); }
-  constexpr ttbcr_short &set_pd1(bool value) noexcept {
+  constexpr ttbcr_short &set_pd1(bool value) & noexcept {
     raw = ttbcr_short_bits::pd1::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool eae() const noexcept { return ttbcr_short_bits::eae::test(raw); }
-  constexpr ttbcr_short &set_eae(bool value) noexcept {
+  constexpr ttbcr_short &set_eae(bool value) & noexcept {
     raw = ttbcr_short_bits::eae::set_bit(raw, value);
     return *this;
   }
@@ -234,73 +234,73 @@ struct ttbcr_lpae {
   [[nodiscard]] static constexpr ttbcr_lpae from_raw(std::uint32_t value) noexcept { return ttbcr_lpae{value}; }
 
   [[nodiscard]] constexpr unsigned t0sz() const noexcept { return ttbcr_lpae_bits::t0sz::get(raw); }
-  constexpr ttbcr_lpae &set_t0sz(unsigned value) noexcept {
+  constexpr ttbcr_lpae &set_t0sz(unsigned value) & noexcept {
     raw = ttbcr_lpae_bits::t0sz::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr unsigned t1sz() const noexcept { return ttbcr_lpae_bits::t1sz::get(raw); }
-  constexpr ttbcr_lpae &set_t1sz(unsigned value) noexcept {
+  constexpr ttbcr_lpae &set_t1sz(unsigned value) & noexcept {
     raw = ttbcr_lpae_bits::t1sz::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool epd0() const noexcept { return ttbcr_lpae_bits::epd0::test(raw); }
-  constexpr ttbcr_lpae &set_epd0(bool value) noexcept {
+  constexpr ttbcr_lpae &set_epd0(bool value) & noexcept {
     raw = ttbcr_lpae_bits::epd0::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool epd1() const noexcept { return ttbcr_lpae_bits::epd1::test(raw); }
-  constexpr ttbcr_lpae &set_epd1(bool value) noexcept {
+  constexpr ttbcr_lpae &set_epd1(bool value) & noexcept {
     raw = ttbcr_lpae_bits::epd1::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr unsigned irgn0() const noexcept { return ttbcr_lpae_bits::irgn0::get(raw); }
-  constexpr ttbcr_lpae &set_irgn0(unsigned value) noexcept {
+  constexpr ttbcr_lpae &set_irgn0(unsigned value) & noexcept {
     raw = ttbcr_lpae_bits::irgn0::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr unsigned orgn0() const noexcept { return ttbcr_lpae_bits::orgn0::get(raw); }
-  constexpr ttbcr_lpae &set_orgn0(unsigned value) noexcept {
+  constexpr ttbcr_lpae &set_orgn0(unsigned value) & noexcept {
     raw = ttbcr_lpae_bits::orgn0::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr unsigned sh0() const noexcept { return ttbcr_lpae_bits::sh0::get(raw); }
-  constexpr ttbcr_lpae &set_sh0(unsigned value) noexcept {
+  constexpr ttbcr_lpae &set_sh0(unsigned value) & noexcept {
     raw = ttbcr_lpae_bits::sh0::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr unsigned irgn1() const noexcept { return ttbcr_lpae_bits::irgn1::get(raw); }
-  constexpr ttbcr_lpae &set_irgn1(unsigned value) noexcept {
+  constexpr ttbcr_lpae &set_irgn1(unsigned value) & noexcept {
     raw = ttbcr_lpae_bits::irgn1::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr unsigned orgn1() const noexcept { return ttbcr_lpae_bits::orgn1::get(raw); }
-  constexpr ttbcr_lpae &set_orgn1(unsigned value) noexcept {
+  constexpr ttbcr_lpae &set_orgn1(unsigned value) & noexcept {
     raw = ttbcr_lpae_bits::orgn1::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr unsigned sh1() const noexcept { return ttbcr_lpae_bits::sh1::get(raw); }
-  constexpr ttbcr_lpae &set_sh1(unsigned value) noexcept {
+  constexpr ttbcr_lpae &set_sh1(unsigned value) & noexcept {
     raw = ttbcr_lpae_bits::sh1::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool asid_from_ttbr1() const noexcept { return ttbcr_lpae_bits::a1::test(raw); }
-  constexpr ttbcr_lpae &set_asid_from_ttbr1(bool value) noexcept {
+  constexpr ttbcr_lpae &set_asid_from_ttbr1(bool value) & noexcept {
     raw = ttbcr_lpae_bits::a1::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool eae() const noexcept { return ttbcr_lpae_bits::eae::test(raw); }
-  constexpr ttbcr_lpae &set_eae(bool value) noexcept {
+  constexpr ttbcr_lpae &set_eae(bool value) & noexcept {
     raw = ttbcr_lpae_bits::eae::set_bit(raw, value);
     return *this;
   }
@@ -337,7 +337,7 @@ template <bool IsTtbr1> struct ttbr_short {
 
   [[nodiscard]] constexpr std::uint32_t base_addr() const noexcept { return ttbr_short_bits::baddr::get(raw) << 14; }
   /** @brief Sets the translation table base address. `addr`'s low 14 bits must be `0` (masked off regardless). */
-  constexpr ttbr_short &set_base_addr(std::uint32_t addr) noexcept {
+  constexpr ttbr_short &set_base_addr(std::uint32_t addr) & noexcept {
     raw = ttbr_short_bits::baddr::set(raw, addr >> 14);
     return *this;
   }
@@ -390,7 +390,7 @@ template <bool IsTtbr1> struct ttbr_lpae {
 
   [[nodiscard]] constexpr std::uint64_t base_addr() const noexcept { return ttbr_lpae_bits::baddr::get(raw) << 1; }
   /** @brief Sets the translation table base address. `addr`'s bit 0 must be `0` (masked off regardless). */
-  constexpr ttbr_lpae &set_base_addr(std::uint64_t addr) noexcept {
+  constexpr ttbr_lpae &set_base_addr(std::uint64_t addr) & noexcept {
     raw = ttbr_lpae_bits::baddr::set(raw, addr >> 1);
     return *this;
   }
@@ -398,7 +398,7 @@ template <bool IsTtbr1> struct ttbr_lpae {
   [[nodiscard]] constexpr std::uint8_t asid() const noexcept {
     return static_cast<std::uint8_t>(ttbr_lpae_bits::asid::get(raw));
   }
-  constexpr ttbr_lpae &set_asid(std::uint8_t value) noexcept {
+  constexpr ttbr_lpae &set_asid(std::uint8_t value) & noexcept {
     raw = ttbr_lpae_bits::asid::set(raw, value);
     return *this;
   }
@@ -453,13 +453,13 @@ struct contextidr {
   [[nodiscard]] constexpr std::uint8_t asid() const noexcept {
     return static_cast<std::uint8_t>(contextidr_bits::asid::get(raw));
   }
-  constexpr contextidr &set_asid(std::uint8_t value) noexcept {
+  constexpr contextidr &set_asid(std::uint8_t value) & noexcept {
     raw = contextidr_bits::asid::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr std::uint32_t procid() const noexcept { return contextidr_bits::procid::get(raw); }
-  constexpr contextidr &set_procid(std::uint32_t value) noexcept {
+  constexpr contextidr &set_procid(std::uint32_t value) & noexcept {
     raw = contextidr_bits::procid::set(raw, value);
     return *this;
   }
@@ -510,55 +510,55 @@ struct scr {
 
   /** @brief `true`: the next world entered is Non-secure. `false`: Secure. */
   [[nodiscard]] constexpr bool ns() const noexcept { return scr_bits::ns::test(raw); }
-  constexpr scr &set_ns(bool value) noexcept {
+  constexpr scr &set_ns(bool value) & noexcept {
     raw = scr_bits::ns::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool irq_to_monitor() const noexcept { return scr_bits::irq::test(raw); }
-  constexpr scr &set_irq_to_monitor(bool value) noexcept {
+  constexpr scr &set_irq_to_monitor(bool value) & noexcept {
     raw = scr_bits::irq::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool fiq_to_monitor() const noexcept { return scr_bits::fiq::test(raw); }
-  constexpr scr &set_fiq_to_monitor(bool value) noexcept {
+  constexpr scr &set_fiq_to_monitor(bool value) & noexcept {
     raw = scr_bits::fiq::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool external_abort_to_monitor() const noexcept { return scr_bits::ea::test(raw); }
-  constexpr scr &set_external_abort_to_monitor(bool value) noexcept {
+  constexpr scr &set_external_abort_to_monitor(bool value) & noexcept {
     raw = scr_bits::ea::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool fiq_mask_writable_from_ns() const noexcept { return scr_bits::fw::test(raw); }
-  constexpr scr &set_fiq_mask_writable_from_ns(bool value) noexcept {
+  constexpr scr &set_fiq_mask_writable_from_ns(bool value) & noexcept {
     raw = scr_bits::fw::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool abort_mask_writable_from_ns() const noexcept { return scr_bits::aw::test(raw); }
-  constexpr scr &set_abort_mask_writable_from_ns(bool value) noexcept {
+  constexpr scr &set_abort_mask_writable_from_ns(bool value) & noexcept {
     raw = scr_bits::aw::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool secure_monitor_call_disabled() const noexcept { return scr_bits::scd::test(raw); }
-  constexpr scr &set_secure_monitor_call_disabled(bool value) noexcept {
+  constexpr scr &set_secure_monitor_call_disabled(bool value) & noexcept {
     raw = scr_bits::scd::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool hyp_call_enabled() const noexcept { return scr_bits::hce::test(raw); }
-  constexpr scr &set_hyp_call_enabled(bool value) noexcept {
+  constexpr scr &set_hyp_call_enabled(bool value) & noexcept {
     raw = scr_bits::hce::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool secure_instruction_fetch() const noexcept { return scr_bits::sif::test(raw); }
-  constexpr scr &set_secure_instruction_fetch(bool value) noexcept {
+  constexpr scr &set_secure_instruction_fetch(bool value) & noexcept {
     raw = scr_bits::sif::set_bit(raw, value);
     return *this;
   }
@@ -607,7 +607,7 @@ struct nsacr {
     return ((nsacr_bits::cp_access::get(raw) >> cp) & 1u) != 0;
   }
   /** @brief Grants (`true`) or revokes (`false`) Non-secure access to coprocessor `cp` (0..13). */
-  constexpr nsacr &set_cp_accessible(unsigned cp, bool value) noexcept {
+  constexpr nsacr &set_cp_accessible(unsigned cp, bool value) & noexcept {
     std::uint32_t field = nsacr_bits::cp_access::get(raw);
     field = value ? (field | (1u << cp)) : (field & ~(1u << cp));
     raw = nsacr_bits::cp_access::set(raw, field);
@@ -616,20 +616,20 @@ struct nsacr {
 
   /** @brief Convenience: Non-secure access to CP10 (VFP). */
   [[nodiscard]] constexpr bool cp10_accessible() const noexcept { return cp_accessible(10); }
-  constexpr nsacr &set_cp10_accessible(bool value) noexcept { return set_cp_accessible(10, value); }
+  constexpr nsacr &set_cp10_accessible(bool value) & noexcept { return set_cp_accessible(10, value); }
 
   /** @brief Convenience: Non-secure access to CP11 (VFP/Advanced SIMD). */
   [[nodiscard]] constexpr bool cp11_accessible() const noexcept { return cp_accessible(11); }
-  constexpr nsacr &set_cp11_accessible(bool value) noexcept { return set_cp_accessible(11, value); }
+  constexpr nsacr &set_cp11_accessible(bool value) & noexcept { return set_cp_accessible(11, value); }
 
   [[nodiscard]] constexpr bool nsd32_disabled() const noexcept { return nsacr_bits::nsd32dis::test(raw); }
-  constexpr nsacr &set_nsd32_disabled(bool value) noexcept {
+  constexpr nsacr &set_nsd32_disabled(bool value) & noexcept {
     raw = nsacr_bits::nsd32dis::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool nsase_disabled() const noexcept { return nsacr_bits::nsasedis::test(raw); }
-  constexpr nsacr &set_nsase_disabled(bool value) noexcept {
+  constexpr nsacr &set_nsase_disabled(bool value) & noexcept {
     raw = nsacr_bits::nsasedis::set_bit(raw, value);
     return *this;
   }
@@ -693,103 +693,103 @@ struct hcr {
   [[nodiscard]] static constexpr hcr from_raw(std::uint32_t value) noexcept { return hcr{value}; }
 
   [[nodiscard]] constexpr bool vm() const noexcept { return hcr_bits::vm::test(raw); }
-  constexpr hcr &set_vm(bool value) noexcept {
+  constexpr hcr &set_vm(bool value) & noexcept {
     raw = hcr_bits::vm::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool set_way_invalidation_override() const noexcept { return hcr_bits::swio::test(raw); }
-  constexpr hcr &set_set_way_invalidation_override(bool value) noexcept {
+  constexpr hcr &set_set_way_invalidation_override(bool value) & noexcept {
     raw = hcr_bits::swio::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool protected_table_walk() const noexcept { return hcr_bits::ptw::test(raw); }
-  constexpr hcr &set_protected_table_walk(bool value) noexcept {
+  constexpr hcr &set_protected_table_walk(bool value) & noexcept {
     raw = hcr_bits::ptw::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool fiq_to_hyp() const noexcept { return hcr_bits::fmo::test(raw); }
-  constexpr hcr &set_fiq_to_hyp(bool value) noexcept {
+  constexpr hcr &set_fiq_to_hyp(bool value) & noexcept {
     raw = hcr_bits::fmo::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool irq_to_hyp() const noexcept { return hcr_bits::imo::test(raw); }
-  constexpr hcr &set_irq_to_hyp(bool value) noexcept {
+  constexpr hcr &set_irq_to_hyp(bool value) & noexcept {
     raw = hcr_bits::imo::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool external_abort_to_hyp() const noexcept { return hcr_bits::amo::test(raw); }
-  constexpr hcr &set_external_abort_to_hyp(bool value) noexcept {
+  constexpr hcr &set_external_abort_to_hyp(bool value) & noexcept {
     raw = hcr_bits::amo::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool default_cacheability() const noexcept { return hcr_bits::dc::test(raw); }
-  constexpr hcr &set_default_cacheability(bool value) noexcept {
+  constexpr hcr &set_default_cacheability(bool value) & noexcept {
     raw = hcr_bits::dc::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr unsigned barrier_shareability_upgrade() const noexcept { return hcr_bits::bsu::get(raw); }
-  constexpr hcr &set_barrier_shareability_upgrade(unsigned value) noexcept {
+  constexpr hcr &set_barrier_shareability_upgrade(unsigned value) & noexcept {
     raw = hcr_bits::bsu::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool trap_wfi() const noexcept { return hcr_bits::twi::test(raw); }
-  constexpr hcr &set_trap_wfi(bool value) noexcept {
+  constexpr hcr &set_trap_wfi(bool value) & noexcept {
     raw = hcr_bits::twi::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool trap_wfe() const noexcept { return hcr_bits::twe::test(raw); }
-  constexpr hcr &set_trap_wfe(bool value) noexcept {
+  constexpr hcr &set_trap_wfe(bool value) & noexcept {
     raw = hcr_bits::twe::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool trap_smc() const noexcept { return hcr_bits::tsc::test(raw); }
-  constexpr hcr &set_trap_smc(bool value) noexcept {
+  constexpr hcr &set_trap_smc(bool value) & noexcept {
     raw = hcr_bits::tsc::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool trap_tlb_maintenance() const noexcept { return hcr_bits::ttlb::test(raw); }
-  constexpr hcr &set_trap_tlb_maintenance(bool value) noexcept {
+  constexpr hcr &set_trap_tlb_maintenance(bool value) & noexcept {
     raw = hcr_bits::ttlb::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool tvm() const noexcept { return hcr_bits::tvm::test(raw); }
-  constexpr hcr &set_tvm(bool value) noexcept {
+  constexpr hcr &set_tvm(bool value) & noexcept {
     raw = hcr_bits::tvm::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool trap_general_exceptions() const noexcept { return hcr_bits::tge::test(raw); }
-  constexpr hcr &set_trap_general_exceptions(bool value) noexcept {
+  constexpr hcr &set_trap_general_exceptions(bool value) & noexcept {
     raw = hcr_bits::tge::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool trap_dc_zva() const noexcept { return hcr_bits::tdz::test(raw); }
-  constexpr hcr &set_trap_dc_zva(bool value) noexcept {
+  constexpr hcr &set_trap_dc_zva(bool value) & noexcept {
     raw = hcr_bits::tdz::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool hyp_call_disabled() const noexcept { return hcr_bits::hcd::test(raw); }
-  constexpr hcr &set_hyp_call_disabled(bool value) noexcept {
+  constexpr hcr &set_hyp_call_disabled(bool value) & noexcept {
     raw = hcr_bits::hcd::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool trap_vm_reads() const noexcept { return hcr_bits::trvm::test(raw); }
-  constexpr hcr &set_trap_vm_reads(bool value) noexcept {
+  constexpr hcr &set_trap_vm_reads(bool value) & noexcept {
     raw = hcr_bits::trvm::set_bit(raw, value);
     return *this;
   }
@@ -835,31 +835,31 @@ struct vtcr {
   [[nodiscard]] static constexpr vtcr from_raw(std::uint32_t value) noexcept { return vtcr{value}; }
 
   [[nodiscard]] constexpr unsigned t0sz() const noexcept { return vtcr_bits::t0sz::get(raw); }
-  constexpr vtcr &set_t0sz(unsigned value) noexcept {
+  constexpr vtcr &set_t0sz(unsigned value) & noexcept {
     raw = vtcr_bits::t0sz::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr unsigned sl0() const noexcept { return vtcr_bits::sl0::get(raw); }
-  constexpr vtcr &set_sl0(unsigned value) noexcept {
+  constexpr vtcr &set_sl0(unsigned value) & noexcept {
     raw = vtcr_bits::sl0::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr unsigned irgn0() const noexcept { return vtcr_bits::irgn0::get(raw); }
-  constexpr vtcr &set_irgn0(unsigned value) noexcept {
+  constexpr vtcr &set_irgn0(unsigned value) & noexcept {
     raw = vtcr_bits::irgn0::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr unsigned orgn0() const noexcept { return vtcr_bits::orgn0::get(raw); }
-  constexpr vtcr &set_orgn0(unsigned value) noexcept {
+  constexpr vtcr &set_orgn0(unsigned value) & noexcept {
     raw = vtcr_bits::orgn0::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr unsigned sh0() const noexcept { return vtcr_bits::sh0::get(raw); }
-  constexpr vtcr &set_sh0(unsigned value) noexcept {
+  constexpr vtcr &set_sh0(unsigned value) & noexcept {
     raw = vtcr_bits::sh0::set(raw, value);
     return *this;
   }
@@ -895,7 +895,7 @@ struct vttbr {
 
   [[nodiscard]] constexpr std::uint64_t base_addr() const noexcept { return vttbr_bits::baddr::get(raw) << 1; }
   /** @brief Sets the stage-2 translation table base address. `addr`'s bit 0 must be `0` (masked off regardless). */
-  constexpr vttbr &set_base_addr(std::uint64_t addr) noexcept {
+  constexpr vttbr &set_base_addr(std::uint64_t addr) & noexcept {
     raw = vttbr_bits::baddr::set(raw, addr >> 1);
     return *this;
   }
@@ -903,7 +903,7 @@ struct vttbr {
   [[nodiscard]] constexpr std::uint8_t vmid() const noexcept {
     return static_cast<std::uint8_t>(vttbr_bits::vmid::get(raw));
   }
-  constexpr vttbr &set_vmid(std::uint8_t value) noexcept {
+  constexpr vttbr &set_vmid(std::uint8_t value) & noexcept {
     raw = vttbr_bits::vmid::set(raw, value);
     return *this;
   }

@@ -286,9 +286,9 @@ public:
   [[nodiscard]] bool is_write_locked_by_current() const noexcept { return m_lock.is_write_locked_by_current(); }
 
   /** @brief Direct access to the underlying `RwLock`, e.g. for diagnostics that don't fit this wrapper's API. */
-  [[nodiscard]] RwLock &underlying() noexcept RELOCO_LIFETIMEBOUND { return m_lock; }
+  [[nodiscard]] RwLock &underlying() & noexcept RELOCO_LIFETIMEBOUND { return m_lock; }
   /** @brief `const`-qualified overload of `underlying()`. */
-  [[nodiscard]] const RwLock &underlying() const noexcept RELOCO_LIFETIMEBOUND { return m_lock; }
+  [[nodiscard]] const RwLock &underlying() const & noexcept RELOCO_LIFETIMEBOUND { return m_lock; }
 
 private:
   RwLock m_lock;

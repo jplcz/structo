@@ -111,9 +111,9 @@ public:
   }
 
 private:
-  std::uint32_t initial_spins_;
-  std::uint32_t max_spins_;
-  std::uint32_t spins_;
+  std::uint32_t initial_spins_{};
+  std::uint32_t max_spins_{};
+  std::uint32_t spins_{};
 };
 
 } // namespace structo::sync

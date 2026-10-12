@@ -344,7 +344,7 @@ public:
    * backend need not require an explicit `cancel()` first).
    */
   [[nodiscard]] result<void> try_start(timer_mode mode, duration period) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->try_start(ctx_, mode, period);
   }
@@ -354,7 +354,7 @@ public:
    * timer is not an error.
    */
   [[nodiscard]] result<void> cancel() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->cancel(ctx_);
   }
@@ -365,7 +365,7 @@ public:
    * was never started/was `cancel`ed, reports `false`.
    */
   [[nodiscard]] result<bool> is_active() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->is_active(ctx_);
   }
@@ -381,7 +381,7 @@ public:
    * expiry).
    */
   [[nodiscard]] result<void> try_wait() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->try_wait(ctx_);
   }
@@ -399,7 +399,7 @@ public:
    * `timer_traits::remaining`, or if the timer is not currently active.
    */
   [[nodiscard]] result<duration> remaining() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->remaining(ctx_);
   }
@@ -412,7 +412,7 @@ public:
    * `timer_traits::capabilities`.
    */
   [[nodiscard]] result<timer_capabilities> capabilities() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->capabilities(ctx_);
   }
@@ -439,7 +439,7 @@ public:
    * `timer_traits::set_callback`/`clear_callback` pair.
    */
   [[nodiscard]] result<void> set_callback(function_ref<void()> cb) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->set_callback(ctx_, cb);
   }
@@ -452,7 +452,7 @@ public:
    * `timer_traits::set_callback`/`clear_callback` pair.
    */
   [[nodiscard]] result<void> clear_callback() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->clear_callback(ctx_);
   }
@@ -481,7 +481,7 @@ public:
    * but issuing it explicitly keeps `restart`'s intent unambiguous even
    * on a backend that needs it. */
   [[nodiscard]] result<void> restart(timer_mode mode, duration period) const noexcept {
-    auto c = cancel();
+    const auto c = cancel();
     if (!c)
       return c;
     return try_start(mode, period);
@@ -496,7 +496,7 @@ public:
    * whatever the backend itself reports.
    */
   [[nodiscard]] result<void> wait(std::uint32_t max_spins = default_max_spins) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     for (std::uint32_t i = 0; i < max_spins; ++i) {
       auto r = vtbl_->try_wait(ctx_);

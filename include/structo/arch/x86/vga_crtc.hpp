@@ -98,8 +98,8 @@ public:
    * lambda capture), so it can be passed directly as that callback.
    */
   [[nodiscard]] reloco::result<void> move_cursor(std::size_t x, std::size_t y, std::size_t columns) noexcept {
-    std::uint16_t offset = static_cast<std::uint16_t>(y * columns + x);
-    if (auto r = write_reg(reg_cursor_location_high, static_cast<std::uint8_t>(offset >> 8)); !r)
+    const std::uint16_t offset = static_cast<std::uint16_t>(y * columns + x);
+    if (const auto r = write_reg(reg_cursor_location_high, static_cast<std::uint8_t>(offset >> 8)); !r)
       return r;
     return write_reg(reg_cursor_location_low, static_cast<std::uint8_t>(offset & 0xFF));
   }
@@ -111,7 +111,7 @@ public:
    * cursor, `(0, 15)` for a full-height block cursor).
    */
   [[nodiscard]] reloco::result<void> enable_cursor(std::uint8_t start, std::uint8_t end) noexcept {
-    if (auto r = write_reg(reg_cursor_start, static_cast<std::uint8_t>(start & 0x1F)); !r)
+    if (const auto r = write_reg(reg_cursor_start, static_cast<std::uint8_t>(start & 0x1F)); !r)
       return r;
     return write_reg(reg_cursor_end, static_cast<std::uint8_t>(end & 0x1F));
   }
@@ -123,14 +123,14 @@ public:
 
 private:
   [[nodiscard]] reloco::result<void> write_reg(std::uint8_t index, std::uint8_t value) noexcept {
-    if (auto r = ports_.write(structo::io_address<std::uint8_t, structo::port_io_space>{index_port_}, index); !r)
+    if (const auto r = ports_.write(structo::io_address<std::uint8_t, structo::port_io_space>{index_port_}, index); !r)
       return r;
     return ports_.write(structo::io_address<std::uint8_t, structo::port_io_space>{data_port_}, value);
   }
 
   structo::io_space_ref<structo::port_io_space> ports_;
-  std::uint16_t index_port_;
-  std::uint16_t data_port_;
+  std::uint16_t index_port_{};
+  std::uint16_t data_port_{};
 };
 
 } // namespace structo::arch::x86

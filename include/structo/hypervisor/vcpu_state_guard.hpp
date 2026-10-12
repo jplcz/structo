@@ -194,7 +194,7 @@ public:
   [[nodiscard]] constexpr bool is_armed() const noexcept { return m_armed; }
 
   /** @brief The host's register snapshot, captured on construction and pending restoration. */
-  [[nodiscard]] constexpr const state_type &host_state() const noexcept { return m_host_state; }
+  [[nodiscard]] constexpr const state_type &host_state() const & noexcept { return m_host_state; }
 
 private:
   state_type *m_guest_state;

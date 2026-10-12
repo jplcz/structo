@@ -43,11 +43,11 @@ public:
     cfg_len_ = 0;
   }
 
-  [[nodiscard]] const hw::usb_host_controller_ref &controller() const noexcept { return ctrl_; }
+  [[nodiscard]] const hw::usb_host_controller_ref &controller() const & noexcept { return ctrl_; }
   [[nodiscard]] std::uint8_t address() const noexcept { return address_; }
   [[nodiscard]] hw::usb_speed speed() const noexcept { return speed_; }
   [[nodiscard]] unsigned port() const noexcept { return port_; }
-  [[nodiscard]] const device_descriptor &descriptor() const noexcept { return desc_; }
+  [[nodiscard]] const device_descriptor &descriptor() const & noexcept { return desc_; }
   [[nodiscard]] config_view config() const noexcept {
     return config_view{reloco::span<const std::uint8_t>(cfg_storage_.data(), cfg_len_)};
   }
@@ -80,7 +80,7 @@ public:
   /** @brief Control transfer on EP0. Result is the number of data-stage bytes (`error::io_error` on STALL etc.). */
   [[nodiscard]] reloco::task<std::size_t> control(hw::usb_setup_packet setup,
                                                   reloco::span<std::uint8_t> data = {}) const noexcept {
-    hw::usb_completion c = co_await ctrl_.control(control_pipe(), setup, data);
+    const hw::usb_completion c = co_await ctrl_.control(control_pipe(), setup, data);
     auto r = c.to_result();
     if (!r)
       co_return reloco::unexpected(r.error());
@@ -89,7 +89,7 @@ public:
 
   /** @brief SET_INTERFACE (select an alternate setting) and reset the toggles of its endpoints. */
   [[nodiscard]] reloco::task<void> set_interface(const interface_info &itf) const noexcept {
-    hw::usb_setup_packet s{request_type::standard_out_interface, request::set_interface, itf.alt, itf.number, 0};
+    const hw::usb_setup_packet s{request_type::standard_out_interface, request::set_interface, itf.alt, itf.number, 0};
     auto r = co_await control(s);
     if (!r)
       co_await reloco::unexpected(r.error());
@@ -101,7 +101,7 @@ public:
   [[nodiscard]] reloco::task<void> clear_halt(const hw::usb_pipe &pipe) const noexcept {
     const std::uint8_t addr =
         static_cast<std::uint8_t>(pipe.endpoint | (pipe.direction == hw::usb_direction::in ? 0x80 : 0));
-    hw::usb_setup_packet s{request_type::standard_out_endpoint, request::clear_feature, feature_endpoint_halt, addr, 0};
+    const hw::usb_setup_packet s{request_type::standard_out_endpoint, request::clear_feature, feature_endpoint_halt, addr, 0};
     auto r = co_await control(s);
     if (!r)
       co_await reloco::unexpected(r.error());
@@ -111,7 +111,7 @@ public:
   /** @brief Reads string descriptor `index` (English) as ASCII into `out` (non-ASCII becomes '?'); returns length. */
   [[nodiscard]] reloco::task<std::size_t> get_string(std::uint8_t index, reloco::span<char> out) const noexcept {
     reloco::array<std::uint8_t, 128> buf{};
-    hw::usb_setup_packet s{request_type::standard_in_device, request::get_descriptor,
+    const hw::usb_setup_packet s{request_type::standard_in_device, request::get_descriptor,
                            static_cast<std::uint16_t>((descriptor_type::string << 8) | index), 0x0409,
                            static_cast<std::uint16_t>(buf.size())};
     auto rn = co_await control(s, reloco::span<std::uint8_t>(buf.data(), buf.size()));
@@ -150,7 +150,7 @@ public:
   explicit usb_host(hw::usb_host_controller_ref ctrl, delay_fn delay = nullptr, void *delay_ctx = nullptr) noexcept
       : ctrl_(ctrl), delay_(delay), delay_ctx_(delay_ctx) {}
 
-  [[nodiscard]] const hw::usb_host_controller_ref &controller() const noexcept { return ctrl_; }
+  [[nodiscard]] const hw::usb_host_controller_ref &controller() const & noexcept { return ctrl_; }
 
   /**
    * @brief Resets `port`, assigns an address, reads descriptors and selects the first configuration into `dev`.
@@ -190,7 +190,7 @@ public:
       auto rn = co_await dev.control(get_desc(descriptor_type::device, 0, 8), reloco::span<std::uint8_t>(dd.data(), 8));
       if (!rn)
         co_await reloco::unexpected(rn.error());
-      std::size_t n = *rn;
+      const std::size_t n = *rn;
       if (n < 8 || dd[1] != descriptor_type::device || dd[7] == 0)
         co_await reloco::unexpected(reloco::error::invalid_argument);
       dev.max_packet0_ = dd[7];
@@ -200,7 +200,7 @@ public:
     if (addr == 0)
       co_await reloco::unexpected(reloco::error::capacity_exceeded);
     {
-      hw::usb_setup_packet s{request_type::standard_out_device, request::set_address, addr, 0, 0};
+      const hw::usb_setup_packet s{request_type::standard_out_device, request::set_address, addr, 0, 0};
       auto r = co_await dev.control(s);
       if (!r) {
         free_address(addr);
@@ -208,7 +208,7 @@ public:
       }
     }
     dev.address_ = addr;
-    if (delay_)
+    if (delay_ != nullptr)
       (void)co_await delay_(delay_ctx_, 2);
 
     {
@@ -216,7 +216,7 @@ public:
                                      reloco::span<std::uint8_t>(dd.data(), dd.size()));
       if (!rn)
         co_await reloco::unexpected(rn.error());
-      std::size_t n = *rn;
+      const std::size_t n = *rn;
       auto parsed = parse_device_descriptor(reloco::span<const std::uint8_t>(dd.data(), n));
       if (!parsed)
         co_await reloco::unexpected(parsed.error());
@@ -225,12 +225,12 @@ public:
 
     // Configuration header first (total length), then the whole thing.
     reloco::array<std::uint8_t, 9> hdr{};
-    auto hdr_span = reloco::span(hdr.data(), hdr.size());
+    const auto hdr_span = reloco::span(hdr.data(), hdr.size());
     {
       auto rn = co_await dev.control(get_desc(descriptor_type::configuration, 0, 9), hdr_span);
       if (!rn)
         co_await reloco::unexpected(rn.error());
-      std::size_t n = *rn;
+      const std::size_t n = *rn;
       if (n < 9 || hdr[1] != descriptor_type::configuration)
         co_await reloco::unexpected(reloco::error::invalid_argument);
     }
@@ -244,13 +244,13 @@ public:
                                      reloco::span<std::uint8_t>(dev.cfg_storage_.data(), total));
       if (!rn)
         co_await reloco::unexpected(rn.error());
-      std::size_t n = *rn;
+      const std::size_t n = *rn;
       if (n != total)
         co_await reloco::unexpected(reloco::error::invalid_argument);
       dev.cfg_len_ = n;
     }
 
-    hw::usb_setup_packet sc{request_type::standard_out_device, request::set_configuration,
+    const hw::usb_setup_packet sc{request_type::standard_out_device, request::set_configuration,
                             dev.config().configuration_value(), 0, 0};
     auto rc = co_await dev.control(sc);
     if (!rc)
@@ -285,8 +285,8 @@ private:
   }
 
   hw::usb_host_controller_ref ctrl_;
-  delay_fn delay_;
-  void *delay_ctx_;
+  delay_fn delay_{};
+  void *delay_ctx_{};
   reloco::array<std::uint32_t, 4> used_ = {1, 0, 0, 0}; // address 0 is reserved
 };
 

@@ -82,7 +82,7 @@ public:
   }
 
   /** The remembered runs (unordered). Valid until the next `add`/`clear`. */
-  [[nodiscard]] reloco::span<const pfn_range> runs() const noexcept {
+  [[nodiscard]] reloco::span<const pfn_range> runs() const & noexcept {
     // span::first() is lifetime-bound to the span member itself; build the view over the storage directly.
     return reloco::span<const pfn_range>(storage_.data(), count_);
   }
@@ -128,8 +128,8 @@ public:
   }
 
 private:
-  std::uint64_t cursor_;
-  std::uint64_t end_;
+  std::uint64_t cursor_{};
+  std::uint64_t end_{};
   reloco::span<const pfn_range> done_;
 };
 
@@ -138,7 +138,7 @@ template <typename Page> struct window_page {
   std::uint64_t pfn;
   std::reference_wrapper<Page> ref;
 
-  [[nodiscard]] Page &page() const noexcept { return ref.get(); }
+  [[nodiscard]] Page &page() const & noexcept { return ref.get(); }
 };
 
 /** Iterates the descriptors of one window as `window_page<Page>`. */

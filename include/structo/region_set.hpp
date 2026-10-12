@@ -34,10 +34,10 @@ class region_set : public inline_vector<memory_region<PhysInt>, Capacity> {
 public:
   constexpr region_set() noexcept = default;
 
-  region_set(inline_vector<memory_region<PhysInt>, Capacity> &&other) noexcept
+  explicit region_set(inline_vector<memory_region<PhysInt>, Capacity> &&other) noexcept
       : inline_vector<memory_region<PhysInt>, Capacity>(std::move(other)) {}
 
-  region_set &operator=(inline_vector<memory_region<PhysInt>, Capacity> &&other) noexcept {
+  region_set &operator=(inline_vector<memory_region<PhysInt>, Capacity> &&other) & noexcept {
     inline_vector<memory_region<PhysInt>, Capacity>::operator=(std::move(other));
     return *this;
   }

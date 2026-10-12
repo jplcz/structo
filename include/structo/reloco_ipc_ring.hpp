@@ -190,7 +190,7 @@ public:
     }
 
     void commit(size_type bytes) noexcept RELOCO_SET_TYPESTATE(consumed) {
-      if (p_) {
+      if (p_ != nullptr) {
         p_->commit(bytes);
         p_ = nullptr;
       }
@@ -215,9 +215,9 @@ private:
    */
   [[nodiscard]] result<std::pair<span<uint8_t>, span<uint8_t>>>
   write_slices(size_type min_bytes) & noexcept RELOCO_LIFETIMEBOUND {
-    uint64_t w = RELOCO_IPC_LOAD_RELAXED(&ctx_.page->write_idx);
+    const uint64_t w = RELOCO_IPC_LOAD_RELAXED(&ctx_.page->write_idx);
     uint64_t r = ctx_.cached_read_idx;
-    uint32_t cap = ctx_.capacity;
+    const uint32_t cap = ctx_.capacity;
     uint64_t in_use = w - r;
 
     if (in_use >= cap || cap - in_use < min_bytes) {
@@ -241,12 +241,12 @@ private:
     // checked, so the narrowing to uint32_t is lossless, and
     // `physical_w` is strictly less than the validated power-of-two
     // `cap`, so `cap - physical_w` cannot underflow.
-    uint32_t available = reloco_ipc_available_from_in_use(in_use, cap);
-    uint32_t physical_w = reloco_ipc_offset_in_page(w, cap);
-    uint32_t first_chunk = reloco_ipc_first_chunk_len(physical_w, cap, available);
+    const uint32_t available = reloco_ipc_available_from_in_use(in_use, cap);
+    const uint32_t physical_w = reloco_ipc_offset_in_page(w, cap);
+    const uint32_t first_chunk = reloco_ipc_first_chunk_len(physical_w, cap, available);
 
     uint8_t *payload = ctx_.page->payload;
-    span<uint8_t> s1(payload + physical_w, first_chunk);
+    const span<uint8_t> s1(payload + physical_w, first_chunk);
     span<uint8_t> s2;
     if (first_chunk < available) {
       s2 = span<uint8_t>(payload, available - first_chunk);
@@ -338,7 +338,7 @@ public:
     }
 
     void consume(size_type bytes) noexcept RELOCO_SET_TYPESTATE(consumed) {
-      if (c_) {
+      if (c_ != nullptr) {
         c_->consume(bytes);
         c_ = nullptr;
       }
@@ -363,9 +363,9 @@ private:
    */
   [[nodiscard]] result<std::pair<span<const uint8_t>, span<const uint8_t>>>
   read_slices(size_type min_bytes) & noexcept RELOCO_LIFETIMEBOUND {
-    uint64_t r = RELOCO_IPC_LOAD_RELAXED(&ctx_.page->read_idx);
+    const uint64_t r = RELOCO_IPC_LOAD_RELAXED(&ctx_.page->read_idx);
     uint64_t w = ctx_.cached_write_idx;
-    uint32_t cap = ctx_.capacity;
+    const uint32_t cap = ctx_.capacity;
     uint64_t available = w - r;
 
     if (available < min_bytes) {
@@ -390,12 +390,12 @@ private:
     // validated power-of-two `cap`, so `cap - physical_r` cannot
     // underflow.
     RELOCO_ASSERT(available <= cap, "reloco_ipc_ring: available must not exceed capacity");
-    uint32_t available32 = static_cast<uint32_t>(available);
-    uint32_t physical_r = reloco_ipc_offset_in_page(r, cap);
-    uint32_t first_chunk = reloco_ipc_first_chunk_len(physical_r, cap, available32);
+    const uint32_t available32 = static_cast<uint32_t>(available);
+    const uint32_t physical_r = reloco_ipc_offset_in_page(r, cap);
+    const uint32_t first_chunk = reloco_ipc_first_chunk_len(physical_r, cap, available32);
 
     const uint8_t *payload = ctx_.page->payload;
-    span<const uint8_t> s1(payload + physical_r, first_chunk);
+    const span<const uint8_t> s1(payload + physical_r, first_chunk);
     span<const uint8_t> s2;
     if (first_chunk < available32) {
       s2 = span<const uint8_t>(payload, available32 - first_chunk);

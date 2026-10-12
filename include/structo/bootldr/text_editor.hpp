@@ -236,7 +236,7 @@ public:
     return n;
   }
   [[nodiscard]] bool modified() const noexcept { return modified_; }
-  [[nodiscard]] reloco::string_view text() const noexcept { return buf_->view(); }
+  [[nodiscard]] reloco::string_view text() const & noexcept { return buf_->view(); }
 
   /** @brief Sets the screen size used for scrolling and PageUp/PageDown; the last row is the status bar. */
   void set_screen(std::size_t rows, std::size_t cols) noexcept {
@@ -249,7 +249,7 @@ public:
   // ---- editing ----------------------------------------------------------------------------------
 
   [[nodiscard]] reloco::result<void> insert(char c) noexcept {
-    if (auto r = buf_->try_insert(pos_, reloco::string_view(&c, 1)); !r)
+    if (const auto r = buf_->try_insert(pos_, reloco::string_view(&c, 1)); !r)
       return r;
     ++pos_;
     modified_ = true;
@@ -259,7 +259,7 @@ public:
 
   [[nodiscard]] reloco::result<void> insert_text(reloco::string_view s) noexcept {
     for (std::size_t i = 0; i < s.size(); ++i)
-      if (auto r = insert(s[i]); !r)
+      if (const auto r = insert(s[i]); !r)
         return r;
     return {};
   }
@@ -268,7 +268,7 @@ public:
   [[nodiscard]] reloco::result<void> insert_tab() noexcept {
     std::size_t n = tab_width_ - column() % tab_width_;
     while (n-- > 0)
-      if (auto r = insert(' '); !r)
+      if (const auto r = insert(' '); !r)
         return r;
     return {};
   }
@@ -414,39 +414,39 @@ public:
    */
   [[nodiscard]] reloco::result<void> render(const hw::uart_ref &uart) noexcept {
     scroll_to_cursor();
-    if (auto r = uart.write_string("\x1b[?25l"); !r) // hide the cursor while drawing
+    if (const auto r = uart.write_string("\x1b[?25l"); !r) // hide the cursor while drawing
       return r;
 
     std::size_t offset = line_offset(top_line_);
     bool have_line = true;
     for (std::size_t row = 0; row < rows_; ++row) {
-      if (auto r = move_to(uart, row + 1, 1); !r)
+      if (const auto r = move_to(uart, row + 1, 1); !r)
         return r;
       if (have_line) {
         const std::size_t le = line_end(offset);
-        if (auto r = write_clipped(uart, offset, le); !r)
+        if (const auto r = write_clipped(uart, offset, le); !r)
           return r;
         if (le >= buf_->size())
           have_line = false;
         else
           offset = le + 1;
-      } else if (auto r = uart.write_string("~"); !r) {
+      } else if (const auto r = uart.write_string("~"); !r) {
         return r;
       }
-      if (auto r = uart.write_string("\x1b[K"); !r)
+      if (const auto r = uart.write_string("\x1b[K"); !r)
         return r;
     }
 
-    if (auto r = move_to(uart, rows_ + 1, 1); !r)
+    if (const auto r = move_to(uart, rows_ + 1, 1); !r)
       return r;
     const auto status = microfmt::format<96>("\x1b[7m Ln {}, Col {} {}  ^S save  ^X quit  {}", line() + 1, column() + 1,
                                              modified_ ? "[modified]" : "", message_);
-    if (auto r = uart.write_string(status.view()); !r)
+    if (const auto r = uart.write_string(status.view()); !r)
       return r;
-    if (auto r = uart.write_string("\x1b[K\x1b[0m"); !r)
+    if (const auto r = uart.write_string("\x1b[K\x1b[0m"); !r)
       return r;
 
-    if (auto r = move_to(uart, line() - top_line_ + 1, column() - left_col_ + 1); !r)
+    if (const auto r = move_to(uart, line() - top_line_ + 1, column() - left_col_ + 1); !r)
       return r;
     return uart.write_string("\x1b[?25h");
   }
@@ -497,14 +497,14 @@ private:
   reloco::result<void> write_clipped(const hw::uart_ref &uart, std::size_t begin, std::size_t end) const noexcept {
     for (std::size_t i = begin + left_col_; i < end && i < begin + left_col_ + cols_; ++i) {
       const auto c = static_cast<std::uint8_t>((*buf_)[i]);
-      if (auto r = uart.put_byte(c < 0x20 || c == 0x7f ? std::uint8_t{'?'} : c); !r)
+      if (const auto r = uart.put_byte(c < 0x20 || c == 0x7f ? std::uint8_t{'?'} : c); !r)
         return r;
     }
     return {};
   }
 
-  reloco::string *buf_;
-  std::size_t tab_width_;
+  reloco::string *buf_{};
+  std::size_t tab_width_{};
   std::size_t pos_ = 0;
   std::size_t want_col_ = 0; // column kept while moving through shorter lines
   std::size_t top_line_ = 0;

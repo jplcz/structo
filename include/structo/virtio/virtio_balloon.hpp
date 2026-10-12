@@ -106,7 +106,7 @@ public:
   /** @brief Pages currently in the balloon (inflated minus deflated). */
   [[nodiscard]] std::uint64_t inflated() const noexcept { return inflated_; }
 
-  [[nodiscard]] const balloon::stats &stats() const noexcept { return stats_; }
+  [[nodiscard]] const balloon::stats &stats() const & noexcept { return stats_; }
 
   /** @brief Services queue @p qidx (0 = inflate, 1 = deflate). */
   template <typename QueueView, typename Mem>

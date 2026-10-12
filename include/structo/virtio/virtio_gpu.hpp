@@ -219,7 +219,7 @@ public:
   /** @brief Marks the display configuration changed; follow with the transport's `notify_config_changed()`. */
   void notify_display_changed() noexcept { events_ |= gpu::event_display; }
 
-  [[nodiscard]] const gpu::stats &stats() const noexcept { return stats_; }
+  [[nodiscard]] const gpu::stats &stats() const & noexcept { return stats_; }
 
   /** @brief Live resources. */
   [[nodiscard]] std::size_t resource_count() const noexcept {
@@ -289,7 +289,7 @@ private:
     r = resource{};
   }
 
-  resource *find(std::uint32_t id) noexcept {
+  resource *find(std::uint32_t id) & noexcept {
     if (id == 0)
       return nullptr;
     for (auto &r : res_)

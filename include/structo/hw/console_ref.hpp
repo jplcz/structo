@@ -205,10 +205,10 @@ public:
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
 
   /** @brief Number of character columns, `0` if unbound. */
-  [[nodiscard]] std::size_t columns() const noexcept { return vtbl_ ? vtbl_->columns(ctx_) : 0; }
+  [[nodiscard]] std::size_t columns() const noexcept { return vtbl_ != nullptr ? vtbl_->columns(ctx_) : 0; }
 
   /** @brief Number of character rows, `0` if unbound. */
-  [[nodiscard]] std::size_t rows() const noexcept { return vtbl_ ? vtbl_->rows(ctx_) : 0; }
+  [[nodiscard]] std::size_t rows() const noexcept { return vtbl_ != nullptr ? vtbl_->rows(ctx_) : 0; }
 
   // --------------------------------------------------------------------
   // Current colors (used by write_char/put/write; does not touch any
@@ -236,11 +236,11 @@ public:
    * is unbound or has zero columns/rows). Forwards the new position to
    * the backend's optional hardware cursor, if implemented. */
   void set_cursor(std::size_t x, std::size_t y) noexcept {
-    std::size_t cols = columns();
-    std::size_t r = rows();
+    const std::size_t cols = columns();
+    const std::size_t r = rows();
     cursor_x_ = (cols == 0) ? 0 : (x >= cols ? cols - 1 : x);
     cursor_y_ = (r == 0) ? 0 : (y >= r ? r - 1 : y);
-    if (vtbl_) {
+    if (vtbl_ != nullptr) {
       vtbl_->move_cursor(ctx_, cursor_x_, cursor_y_);
     }
   }
@@ -248,7 +248,7 @@ public:
   /** @brief Shows/hides the hardware cursor, if the backend implements
    * the optional `set_cursor_visible`; otherwise a no-op. */
   void set_cursor_visible(bool visible) noexcept {
-    if (vtbl_) {
+    if (vtbl_ != nullptr) {
       vtbl_->set_cursor_visible(ctx_, visible);
     }
   }
@@ -262,7 +262,7 @@ public:
    * @return `error::out_of_bounds` if `(x, y)` falls outside
    * `[0, columns()) x [0, rows())`; `error::unsupported_operation` if unbound. */
   result<void> put_char(std::size_t x, std::size_t y, char ch, console_color fg, console_color bg) noexcept {
-    if (!vtbl_) {
+    if (vtbl_ == nullptr) {
       return unexpected(error::unsupported_operation);
     }
     if (x >= columns() || y >= rows()) {
@@ -277,7 +277,7 @@ public:
    * `error::unsupported_operation` if unbound, or if the backend does
    * not implement the optional `console_traits::get_cell`. */
   [[nodiscard]] result<console_cell> get_char(std::size_t x, std::size_t y) const noexcept {
-    if (!vtbl_) {
+    if (vtbl_ == nullptr) {
       return unexpected(error::unsupported_operation);
     }
     if (x >= columns() || y >= rows()) {
@@ -294,13 +294,13 @@ public:
    * clipped to the console's bounds. */
   void fill_rect(std::size_t x, std::size_t y, std::size_t w, std::size_t h, char ch, console_color fg,
                  console_color bg) noexcept {
-    if (!vtbl_) {
+    if (vtbl_ == nullptr) {
       return;
     }
-    std::size_t cols = columns();
-    std::size_t r = rows();
-    std::size_t x1 = (x + w > cols) ? cols : x + w;
-    std::size_t y1 = (y + h > r) ? r : y + h;
+    const std::size_t cols = columns();
+    const std::size_t r = rows();
+    const std::size_t x1 = (x + w > cols) ? cols : x + w;
+    const std::size_t y1 = (y + h > r) ? r : y + h;
     if (x >= cols || y >= r || x >= x1 || y >= y1) {
       return;
     }
@@ -327,11 +327,11 @@ public:
    * implement `get_cell`.
    */
   void scroll_up(std::size_t lines, console_color fg, console_color bg) noexcept {
-    if (!vtbl_ || lines == 0) {
+    if (vtbl_ == nullptr || lines == 0) {
       return;
     }
-    std::size_t cols = columns();
-    std::size_t r = rows();
+    const std::size_t cols = columns();
+    const std::size_t r = rows();
     if (lines >= r) {
       clear(fg, bg);
       return;
@@ -362,7 +362,7 @@ public:
    * on top of.
    */
   void write_char(char ch) noexcept {
-    if (!vtbl_) {
+    if (vtbl_ == nullptr) {
       return;
     }
     vtbl_->put_cell(ctx_, cursor_x_, cursor_y_, ch, fg_, bg_);
@@ -378,7 +378,7 @@ public:
    * `write_char`.
    */
   void put(char ch) noexcept {
-    if (!vtbl_) {
+    if (vtbl_ == nullptr) {
       return;
     }
     switch (ch) {
@@ -390,7 +390,7 @@ public:
       set_cursor(0, cursor_y_);
       break;
     case '\t': {
-      std::size_t next = (cursor_x_ / 8 + 1) * 8;
+      const std::size_t next = (cursor_x_ / 8 + 1) * 8;
       set_cursor(next, cursor_y_);
       break;
     }
@@ -429,8 +429,8 @@ private:
   static void sink_write_thunk(void *ctx, string_view sv) noexcept { static_cast<console_ref *>(ctx)->write(sv); }
 
   void advance_cursor() noexcept {
-    std::size_t cols = columns();
-    std::size_t r = rows();
+    const std::size_t cols = columns();
+    const std::size_t r = rows();
     if (cols == 0 || r == 0) {
       return;
     }
@@ -446,13 +446,13 @@ private:
     }
     cursor_x_ = x;
     cursor_y_ = y;
-    if (vtbl_) {
+    if (vtbl_ != nullptr) {
       vtbl_->move_cursor(ctx_, cursor_x_, cursor_y_);
     }
   }
 
   void newline() noexcept {
-    std::size_t r = rows();
+    const std::size_t r = rows();
     if (r == 0) {
       return;
     }
@@ -462,7 +462,7 @@ private:
       y = r - 1;
     }
     cursor_y_ = y;
-    if (vtbl_) {
+    if (vtbl_ != nullptr) {
       vtbl_->move_cursor(ctx_, cursor_x_, cursor_y_);
     }
   }

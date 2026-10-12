@@ -147,6 +147,8 @@ public:
   [[nodiscard]] span<const unsigned long> words() const & noexcept {
     return span<const unsigned long>(words_, word_count_);
   }
+
+  [[nodiscard]] span<const unsigned long> words() const && = delete;
   [[nodiscard]] std::size_t nbits() const noexcept { return nbits_; }
 
 private:

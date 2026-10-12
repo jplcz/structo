@@ -348,6 +348,8 @@ public:
     return span<const std::uint64_t>(words_, word_count);
   }
 
+  [[nodiscard]] constexpr span<const std::uint64_t> words() const && = delete;
+
   // ---------------------------------------------------------------------------
   // Atomic Per-CPU Operations (lock-free, GCC/Clang `__atomic_*` builtins)
   // ---------------------------------------------------------------------------
@@ -798,21 +800,21 @@ public:
     return r;
   }
 
-  constexpr cpu_mask &operator|=(const cpu_mask &other) noexcept {
+  constexpr cpu_mask &operator|=(const cpu_mask &other) & noexcept {
     for (std::size_t i = 0; i < word_count; ++i) {
       words_[i] |= other.words_[i];
     }
     return *this;
   }
 
-  constexpr cpu_mask &operator&=(const cpu_mask &other) noexcept {
+  constexpr cpu_mask &operator&=(const cpu_mask &other) & noexcept {
     for (std::size_t i = 0; i < word_count; ++i) {
       words_[i] &= other.words_[i];
     }
     return *this;
   }
 
-  constexpr cpu_mask &operator^=(const cpu_mask &other) noexcept {
+  constexpr cpu_mask &operator^=(const cpu_mask &other) & noexcept {
     for (std::size_t i = 0; i < word_count; ++i) {
       words_[i] ^= other.words_[i];
     }
@@ -820,7 +822,7 @@ public:
   }
 
   /** @brief Clears every bit in `other` from `*this` (set difference, in place). */
-  constexpr cpu_mask &operator-=(const cpu_mask &other) noexcept {
+  constexpr cpu_mask &operator-=(const cpu_mask &other) & noexcept {
     for (std::size_t i = 0; i < word_count; ++i) {
       words_[i] &= ~other.words_[i];
     }
@@ -853,7 +855,7 @@ public:
 
     [[nodiscard]] constexpr std::size_t operator*() const noexcept { return pos_; }
 
-    constexpr const_iterator &operator++() noexcept {
+    constexpr const_iterator &operator++() & noexcept {
       auto next = mask_->lowest_set_from(pos_ + 1);
       pos_ = next.has_value() ? next.value() : MaxCpus;
       return *this;

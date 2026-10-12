@@ -79,7 +79,7 @@ public:
   }
 
   /** @brief The backing buffer this device was constructed with. */
-  [[nodiscard]] span<std::byte> storage() const noexcept RELOCO_LIFETIMEBOUND { return storage_; }
+  [[nodiscard]] span<std::byte> storage() const & noexcept RELOCO_LIFETIMEBOUND { return storage_; }
 
 private:
   span<std::byte> storage_;
@@ -138,7 +138,7 @@ public:
   }
 
   /** @brief The backing buffer this device was constructed with. */
-  [[nodiscard]] span<const std::byte> storage() const noexcept RELOCO_LIFETIMEBOUND { return storage_; }
+  [[nodiscard]] span<const std::byte> storage() const & noexcept RELOCO_LIFETIMEBOUND { return storage_; }
 
 private:
   span<const std::byte> storage_;

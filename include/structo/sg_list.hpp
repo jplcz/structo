@@ -163,6 +163,8 @@ public:
   /** @copydoc base() & */
   [[nodiscard]] const Container &base() const & noexcept RELOCO_LIFETIMEBOUND { return c_; }
 
+  [[nodiscard]] const Container &base() const && = delete;
+
 private:
   Container c_;
 };

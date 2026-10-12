@@ -189,7 +189,7 @@ struct hcca {
   reloco::array<le32, 32> interrupt_table;
   le32 frame_and_pad;
   le32 done_head;
-  reloco::array<std::uint8_t, 120> reserved;
+  reloco::array<std::uint8_t, 120> reserved{};
 };
 
 static_assert(sizeof(le32) == 4 && alignof(le32) == 4);
@@ -586,8 +586,8 @@ private:
     return ohci::reg_rh_port_status + 4u * port;
   }
 
-  [[nodiscard]] ohci::hcca *hcca_at() noexcept { return sched_.template at<ohci::hcca>(hcca_off); }
-  [[nodiscard]] ohci::ed *ed_at(std::size_t i) noexcept {
+  [[nodiscard]] ohci::hcca *hcca_at() & noexcept { return sched_.template at<ohci::hcca>(hcca_off); }
+  [[nodiscard]] ohci::ed *ed_at(std::size_t i) & noexcept {
     return sched_.template at<ohci::ed>(ed_off + i * sizeof(ohci::ed));
   }
   [[nodiscard]] std::uint32_t ed_phys(std::size_t i) const noexcept {
@@ -596,7 +596,7 @@ private:
   [[nodiscard]] static constexpr std::size_t td_index(std::size_t r, std::size_t i) noexcept {
     return r * tds_per_res + i;
   }
-  [[nodiscard]] ohci::td *td_at(std::size_t r, std::size_t i) noexcept {
+  [[nodiscard]] ohci::td *td_at(std::size_t r, std::size_t i) & noexcept {
     return sched_.template at<ohci::td>(td_off + td_index(r, i) * sizeof(ohci::td));
   }
   [[nodiscard]] std::uint32_t td_phys(std::size_t r, std::size_t i) const noexcept {
@@ -912,7 +912,7 @@ private:
       if (ack != 0)
         wr(port_reg(p), ack);
     }
-    if (hook_)
+    if (hook_ != nullptr)
       hook_(hook_ctx_);
   }
 

@@ -138,7 +138,7 @@ struct interface_info {
   std::size_t end = 0;   ///< Offset just past its last descriptor (before the next interface).
 
   /** @brief First endpoint of this type and direction, or `nullptr`. */
-  [[nodiscard]] const endpoint_descriptor *find_endpoint(hw::usb_transfer_type t, hw::usb_direction d) const noexcept {
+  [[nodiscard]] const endpoint_descriptor *find_endpoint(hw::usb_transfer_type t, hw::usb_direction d) const & noexcept {
     for (std::size_t i = 0; i < endpoint_count; ++i)
       if (endpoints[i].type() == t && endpoints[i].direction() == d)
         return &endpoints[i];
@@ -153,7 +153,7 @@ public:
   config_view() noexcept = default;
   explicit config_view(reloco::span<const std::uint8_t> bytes) noexcept : b_(bytes) {}
 
-  [[nodiscard]] reloco::span<const std::uint8_t> bytes() const noexcept { return b_; }
+  [[nodiscard]] reloco::span<const std::uint8_t> bytes() const & noexcept { return b_; }
   [[nodiscard]] bool valid() const noexcept { return b_.size() >= 9 && b_[1] == descriptor_type::configuration; }
   /** @brief `bConfigurationValue` to pass to SET_CONFIGURATION. */
   [[nodiscard]] std::uint8_t configuration_value() const noexcept { return valid() ? b_[5] : std::uint8_t{0}; }

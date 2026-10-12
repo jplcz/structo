@@ -265,18 +265,18 @@ extern "C" {
  */
 struct reloco_ipc_spsc_page {
   /* ---- CACHE LINE 0: VALIDATION HEADER ---- */
-  uint32_t magic;
-  uint32_t version;
-  uint32_t flags; /* Reserved, must be 0 (Maintains 16-byte header alignment) */
-  uint32_t untrusted_capacity;
+  uint32_t magic{};
+  uint32_t version{};
+  uint32_t flags{}; /* Reserved, must be 0 (Maintains 16-byte header alignment) */
+  uint32_t untrusted_capacity{};
 
   /* ---- CACHE LINE 1: PRODUCER STATE ---- */
   RELOCO_IPC_ALIGN(RELOCO_IPC_CACHE_LINE)
-  uint64_t write_idx;
+  uint64_t write_idx{};
 
   /* ---- CACHE LINE 2: CONSUMER STATE ---- */
   RELOCO_IPC_ALIGN(RELOCO_IPC_CACHE_LINE)
-  uint64_t read_idx;
+  uint64_t read_idx{};
 
   /* ---- CACHE LINE 3+: PAYLOAD ---- */
   RELOCO_IPC_ALIGN(RELOCO_IPC_CACHE_LINE)
@@ -294,7 +294,7 @@ struct reloco_ipc_spsc_page {
  * @return 0 on success, -1 on fatal mismatch.
  */
 static inline int reloco_ipc_validate_mount(const struct reloco_ipc_spsc_page *page, uint32_t expected_capacity) {
-  if (!page)
+  if (page == nullptr)
     return -1;
   if (page->magic != RELOCO_IPC_MAGIC)
     return -1;
@@ -376,8 +376,8 @@ static inline int reloco_ipc_validate_mount(const struct reloco_ipc_spsc_page *p
   ensures 0 <= \result < cap;
 */
 static inline uint32_t reloco_ipc_offset_in_page(uint64_t idx, uint32_t cap) {
-  uint32_t mask = cap - 1;
-  uint32_t physical = (uint32_t)(idx & mask);
+  const uint32_t mask = cap - 1;
+  const uint32_t physical = (uint32_t)(idx & mask);
   RELOCO_IPC_ASSERT(physical < cap);
   return physical;
 }
@@ -423,7 +423,7 @@ static inline uint32_t reloco_ipc_first_chunk_len(uint32_t physical, uint32_t ca
   ensures in_use + \result == cap;
 */
 static inline uint32_t reloco_ipc_available_from_in_use(uint64_t in_use, uint32_t cap) {
-  uint32_t available = (uint32_t)(cap - in_use);
+  const uint32_t available = (uint32_t)(cap - in_use);
   RELOCO_IPC_ASSERT(available <= cap);
   return available;
 }
@@ -433,9 +433,9 @@ static inline uint32_t reloco_ipc_available_from_in_use(uint64_t in_use, uint32_
  * ========================================================================= */
 
 struct reloco_ipc_producer {
-  struct reloco_ipc_spsc_page *page;
-  uint64_t cached_read_idx;
-  uint32_t capacity; /* Trusted, local copy */
+  struct reloco_ipc_spsc_page *page{};
+  uint64_t cached_read_idx{};
+  uint32_t capacity{}; /* Trusted, local copy */
 };
 
 /**
@@ -462,13 +462,13 @@ static inline int reloco_ipc_producer_init(struct reloco_ipc_producer *p, struct
  */
 static inline reloco_ipc_ssize_t reloco_ipc_try_write(struct reloco_ipc_producer *p, const void *data, uint32_t count) {
   struct reloco_ipc_spsc_page *page = p->page;
-  uint64_t w = RELOCO_IPC_LOAD_RELAXED(&page->write_idx);
+  const uint64_t w = RELOCO_IPC_LOAD_RELAXED(&page->write_idx);
   uint64_t r = p->cached_read_idx;
-  uint32_t cap = p->capacity;
-  uint32_t available;
-  uint32_t physical_w;
-  uint32_t first_chunk;
-  const uint8_t *src;
+  const uint32_t cap = p->capacity;
+  uint32_t available = {};
+  uint32_t physical_w = {};
+  uint32_t first_chunk = {};
+  const uint8_t *src = {};
 
   uint64_t in_use = w - r;
 
@@ -518,9 +518,9 @@ static inline reloco_ipc_ssize_t reloco_ipc_try_write(struct reloco_ipc_producer
  * ========================================================================= */
 
 struct reloco_ipc_consumer {
-  struct reloco_ipc_spsc_page *page;
-  uint64_t cached_write_idx;
-  uint32_t capacity; /* Trusted, local copy */
+  struct reloco_ipc_spsc_page *page{};
+  uint64_t cached_write_idx{};
+  uint32_t capacity{}; /* Trusted, local copy */
 };
 
 /**
@@ -549,12 +549,12 @@ static inline int reloco_ipc_consumer_init(struct reloco_ipc_consumer *c, struct
  */
 static inline reloco_ipc_ssize_t reloco_ipc_try_read(struct reloco_ipc_consumer *c, void *dest, uint32_t max_count) {
   struct reloco_ipc_spsc_page *page = c->page;
-  uint64_t r = RELOCO_IPC_LOAD_RELAXED(&page->read_idx);
+  const uint64_t r = RELOCO_IPC_LOAD_RELAXED(&page->read_idx);
   uint64_t w = c->cached_write_idx;
-  uint32_t cap;
-  uint32_t physical_r;
-  uint32_t first_chunk;
-  uint8_t *dst;
+  uint32_t cap = {};
+  uint32_t physical_r = {};
+  uint32_t first_chunk = {};
+  uint8_t *dst = {};
   uint64_t available = w - r;
 
   cap = c->capacity;

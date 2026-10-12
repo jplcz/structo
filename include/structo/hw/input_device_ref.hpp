@@ -457,33 +457,33 @@ public:
 
   /** @brief What the device is; all-zero when unbound. */
   [[nodiscard]] input_capabilities capabilities() const noexcept {
-    return vtbl_ ? vtbl_->capabilities(ctx_) : input_capabilities{};
+    return vtbl_ != nullptr ? vtbl_->capabilities(ctx_) : input_capabilities{};
   }
 
   /** @brief Whether an event can be read without blocking. */
   [[nodiscard]] result<bool> event_ready() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->event_ready(ctx_);
   }
 
   /** @brief Removes and returns the oldest pending event; fails with `error::try_again` if there is none. */
   [[nodiscard]] result<input_event> try_read_event() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->try_read_event(ctx_);
   }
 
   /** @brief Sets the keyboard LEDs (`input_led` bits); `error::unsupported_operation` if the backend cannot. */
   [[nodiscard]] result<void> set_leds(std::uint8_t mask) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->set_leds(ctx_, mask);
   }
 
   /** @brief Range of an absolute axis; `error::unsupported_operation` if the backend does not report it. */
   [[nodiscard]] result<input_abs_info> abs_info(input_axis axis) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->abs_info(ctx_, axis);
   }
@@ -494,14 +494,14 @@ public:
    * backend has no raw reports.
    */
   [[nodiscard]] result<std::size_t> try_read_report(span<std::uint8_t> dst) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->try_read_report(ctx_, dst);
   }
 
   /** @brief Discards everything pending (e.g. before a "press any key" prompt). */
   [[nodiscard]] result<void> flush() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->flush(ctx_);
   }
@@ -513,14 +513,14 @@ public:
    * (`capabilities().supports_callback`); polling remains available either way.
    */
   [[nodiscard]] result<void> set_callback(function_ref<void()> cb) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->set_callback(ctx_, cb);
   }
 
   /** @brief Unregisters the callback set by `set_callback()`; a no-op if none is set. */
   [[nodiscard]] result<void> clear_callback() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return vtbl_->clear_callback(ctx_);
   }
@@ -534,7 +534,7 @@ public:
    * Fails with `error::timed_out` if none arrives, or whatever the backend reports.
    */
   [[nodiscard]] result<input_event> read_event(std::uint32_t max_spins = default_max_spins) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     for (std::uint32_t i = 0; i < max_spins; ++i) {
       auto ready = vtbl_->event_ready(ctx_);
@@ -551,7 +551,7 @@ public:
    * @return The number of events read (may be `0`).
    */
   [[nodiscard]] result<std::size_t> read_available(span<input_event> dst) const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     std::size_t n = 0;
     while (n < dst.size()) {

@@ -71,7 +71,7 @@ public:
   ipv4_node &operator=(const ipv4_node &) = delete;
 
   [[nodiscard]] ipv4_address address() const noexcept { return cfg_.address; }
-  [[nodiscard]] const ipv4_config &config() const noexcept { return cfg_; }
+  [[nodiscard]] const ipv4_config &config() const & noexcept { return cfg_; }
   [[nodiscard]] bool configured() const noexcept { return cfg_.configured(); }
 
   /** @brief Applies a static or DHCP-learned configuration (`{}` to unconfigure). */

@@ -70,7 +70,7 @@ struct satp {
   [[nodiscard]] static constexpr satp from_raw(std::uint64_t value) noexcept { return satp{value}; }
 
   [[nodiscard]] constexpr satp_mode mode() const noexcept { return static_cast<satp_mode>(satp_bits::mode::get(raw)); }
-  constexpr satp &set_mode(satp_mode value) noexcept {
+  constexpr satp &set_mode(satp_mode value) & noexcept {
     raw = satp_bits::mode::set(raw, static_cast<std::uint64_t>(value));
     return *this;
   }
@@ -78,14 +78,14 @@ struct satp {
   [[nodiscard]] constexpr std::uint16_t asid() const noexcept {
     return static_cast<std::uint16_t>(satp_bits::asid::get(raw));
   }
-  constexpr satp &set_asid(std::uint16_t value) noexcept {
+  constexpr satp &set_asid(std::uint16_t value) & noexcept {
     raw = satp_bits::asid::set(raw, value);
     return *this;
   }
 
   /** @brief The root page-table's physical page number (physical address `>> 12`). */
   [[nodiscard]] constexpr std::uint64_t ppn() const noexcept { return satp_bits::ppn::get(raw); }
-  constexpr satp &set_ppn(std::uint64_t value) noexcept {
+  constexpr satp &set_ppn(std::uint64_t value) & noexcept {
     raw = satp_bits::ppn::set(raw, value);
     return *this;
   }

@@ -133,7 +133,7 @@ public:
      * Traps (via `RELOCO_ASSERT`) on a default-constructed/end-iterator
      * `step` that was never bound to a real table slot.
      */
-    [[nodiscard]] constexpr Entry &entry() const noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] constexpr Entry &entry() const & noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(entry_ != nullptr, "page_table_level_range::step::entry(): step is not bound to a table slot");
       return *entry_;
     }
@@ -180,21 +180,21 @@ public:
      * not eagerly on `operator++`) -- see `recompute()`'s doc comment
      * for why this ordering matters for `reloco::iter()` interop.
      */
-    [[nodiscard]] constexpr const step &operator*() const noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] constexpr const step &operator*() const & noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(owner_ != nullptr && idx_ < entry_count,
                     "page_table_level_range::iterator: dereferencing an invalid or past-the-end iterator");
       recompute();
       return cached_;
     }
     /** @copydoc operator*() */
-    [[nodiscard]] constexpr const step *operator->() const noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] constexpr const step *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(owner_ != nullptr && idx_ < entry_count,
                     "page_table_level_range::iterator: dereferencing an invalid or past-the-end iterator");
       recompute();
       return &cached_;
     }
 
-    constexpr iterator &operator++() noexcept {
+    constexpr iterator &operator++() & noexcept {
       ++idx_;
       return *this;
     }

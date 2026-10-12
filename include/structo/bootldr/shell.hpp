@@ -100,8 +100,8 @@ public:
   shell_command &operator=(const shell_command &) = delete;
   inline ~shell_command();
 
-  [[nodiscard]] reloco::string_view name() const noexcept { return name_; }
-  [[nodiscard]] reloco::string_view help() const noexcept { return help_; }
+  [[nodiscard]] reloco::string_view name() const & noexcept { return name_; }
+  [[nodiscard]] reloco::string_view help() const & noexcept { return help_; }
   [[nodiscard]] bool registered() const noexcept { return shell_ != nullptr; }
 
 private:
@@ -116,8 +116,8 @@ private:
 
   reloco::string_view name_;
   reloco::string_view help_;
-  handler_fn handler_;
-  void *ctx_;
+  handler_fn handler_{};
+  void *ctx_{};
   shell_base *shell_ = nullptr;
 };
 
@@ -146,18 +146,18 @@ public:
       c->shell_ = nullptr;
   }
 
-  [[nodiscard]] scheduler &sched() const noexcept { return *sched_; }
+  [[nodiscard]] scheduler &sched() const & noexcept { return *sched_; }
 
   /** @brief Variables, shell-defined functions and expression functions the lines are evaluated against. */
-  [[nodiscard]] shell_context &context() noexcept { return ctx_; }
-  [[nodiscard]] const shell_context &context() const noexcept { return ctx_; }
+  [[nodiscard]] shell_context &context() & noexcept { return ctx_; }
+  [[nodiscard]] const shell_context &context() const & noexcept { return ctx_; }
 
   /**
    * @brief Registers `cmd`. `error::invalid_state` if it is already registered (here or elsewhere),
    * `error::invalid_argument` for an empty name or one containing blanks, `error::already_exists` for a duplicate name.
    */
   [[nodiscard]] reloco::result<void> add(shell_command &cmd) noexcept {
-    if (cmd.shell_)
+    if (cmd.shell_ != nullptr)
       return reloco::unexpected(reloco::error::invalid_state);
     const reloco::string_view n = cmd.name_;
     if (n.empty())
@@ -165,7 +165,7 @@ public:
     for (std::size_t i = 0; i < n.size(); ++i)
       if (n[i] == ' ' || n[i] == '\t')
         return reloco::unexpected(reloco::error::invalid_argument);
-    if (find(n))
+    if (find(n) != nullptr)
       return reloco::unexpected(reloco::error::already_exists);
     commands_.push_back(cmd);
     cmd.shell_ = this;
@@ -181,7 +181,7 @@ public:
   }
 
   /** @brief The command called `name`, or null. */
-  [[nodiscard]] shell_command *find(reloco::string_view name) noexcept {
+  [[nodiscard]] shell_command *find(reloco::string_view name) & noexcept {
     for (shell_command &c : commands_)
       if (c.name_ == name)
         return &c;
@@ -220,7 +220,7 @@ public:
   [[nodiscard]] reloco::task<void> run_script(reloco::string_view script) noexcept {
     if (depth_ >= max_call_depth)
       co_await reloco::unexpected(reloco::error::out_of_range);
-    depth_guard guard{depth_};
+    const depth_guard guard{depth_};
     std::size_t start = 0;
     for (std::size_t i = 0; i <= script.size(); ++i) {
       if (i != script.size() && script[i] != '\n')
@@ -266,7 +266,7 @@ protected:
     }
   }
 
-  scheduler *sched_;
+  scheduler *sched_{};
   hw::uart_ref uart_;
   shell_context ctx_;
   reloco::sso_string expanded_;        // the statement after substitution; argv_ points into it
@@ -291,7 +291,7 @@ private:
     if (auto r = frame.set_args(reloco::span<char *>(argv_.data(), argc)); !r)
       co_await reloco::unexpected(r.error());
     frame.enter();
-    depth_guard guard{depth_};
+    const depth_guard guard{depth_};
 
     co_await co_await run_statements(body->view());
   }
@@ -318,7 +318,7 @@ private:
 };
 
 inline shell_command::~shell_command() {
-  if (shell_)
+  if (shell_ != nullptr)
     shell_->remove(*this);
 }
 
@@ -327,15 +327,15 @@ class command_call {
 public:
   command_call(shell_base &sh, reloco::span<char *> argv, void *ctx) noexcept : sh_(&sh), argv_(argv), ctx_(ctx) {}
 
-  [[nodiscard]] shell_base &sh() const noexcept { return *sh_; }
+  [[nodiscard]] shell_base &sh() const & noexcept { return *sh_; }
   /** @brief Number of words including the command name. */
   [[nodiscard]] std::size_t argc() const noexcept { return argv_.size(); }
   /** @brief Word `i` (0 = command name); empty if out of range. */
-  [[nodiscard]] reloco::string_view arg(std::size_t i) const noexcept {
+  [[nodiscard]] reloco::string_view arg(std::size_t i) const & noexcept {
     return i < argv_.size() ? reloco::string_view(argv_[i]) : reloco::string_view();
   }
   /** @brief The pointer given to the `shell_command` constructor. */
-  [[nodiscard]] void *ctx() const noexcept { return ctx_; }
+  [[nodiscard]] void *ctx() const & noexcept { return ctx_; }
 
   [[nodiscard]] reloco::result<void> write(reloco::string_view text) const noexcept { return sh_->write(text); }
   /** @brief Formats with microfmt and writes the result; see `shell_base::print`. */
@@ -345,9 +345,9 @@ public:
   }
 
 private:
-  shell_base *sh_;
+  shell_base *sh_{};
   reloco::span<char *> argv_;
-  void *ctx_;
+  void *ctx_{};
 };
 
 inline reloco::task<void> shell_base::run_statement(reloco::string_view text) noexcept {
@@ -387,7 +387,7 @@ inline reloco::task<void> shell_base::help_handler(command_call &call) noexcept 
   auto &self = *static_cast<shell_base *>(call.ctx());
   if (call.argc() == 2) { // "help <command>"
     shell_command *c = self.find(call.arg(1));
-    if (!c)
+    if (c == nullptr)
       co_await reloco::unexpected(reloco::error::not_found);
     (void)call.print("{}\n", c->help_);
     co_return;
@@ -447,7 +447,7 @@ inline reloco::task<void> shell_base::function_handler(command_call &call) noexc
   }
   if (call.argc() != 3)
     co_await reloco::unexpected(reloco::error::invalid_argument);
-  if (self.find(call.arg(1))) // a command of that name would hide the function
+  if (self.find(call.arg(1)) != nullptr) // a command of that name would hide the function
     co_await reloco::unexpected(reloco::error::already_exists);
   if (auto r = self.ctx_.define_function(call.arg(1), call.arg(2)); !r)
     co_await reloco::unexpected(r.error());
@@ -523,7 +523,7 @@ public:
   [[nodiscard]] static reloco::task<void> execute_script(shell &sh, reloco::string_view script) noexcept {
     if (sh.busy_ || !sh.line_.empty())
       co_await reloco::unexpected(reloco::error::busy);
-    busy_guard guard{sh.busy_};
+    const busy_guard guard{sh.busy_};
     co_await co_await sh.run_script(script);
   }
 
@@ -536,7 +536,7 @@ private:
 
   // Runs line_ as one statement (busy_ keeps execute() out meanwhile), then empties it.
   static reloco::task<void> run_line(shell &sh) noexcept {
-    busy_guard guard{sh.busy_};
+    const busy_guard guard{sh.busy_};
     auto r = co_await sh.run_statements(sh.line_.view());
     sh.line_.clear();
     if (!r)

@@ -156,11 +156,11 @@ public:
   [[nodiscard]] bool running() const noexcept { return running_; }
   /** @brief True once the node has an address (static or leased). */
   [[nodiscard]] bool ready() const noexcept { return ip_.configured(); }
-  [[nodiscard]] const net::ipv4_config &config() const noexcept { return ip_.config(); }
-  [[nodiscard]] const netstack_stats &stats() const noexcept { return stats_; }
+  [[nodiscard]] const net::ipv4_config &config() const & noexcept { return ip_.config(); }
+  [[nodiscard]] const netstack_stats &stats() const & noexcept { return stats_; }
   [[nodiscard]] net::dhcp_state dhcp_state() const noexcept { return dhcp_.state(); }
   /** @brief The IPv4 endpoint, for future protocol layers. */
-  [[nodiscard]] net::ipv4_node<Mtu> &ip() noexcept { return ip_; }
+  [[nodiscard]] net::ipv4_node<Mtu> &ip() & noexcept { return ip_; }
 
   /** @brief Receives every datagram that is not DHCP, ICMP echo or UDP for a bound `udp_socket` (`nullptr` = drop
    * them). */
@@ -200,7 +200,7 @@ private:
         ++n.stats_.rx_handled;
       } else if (n.deliver_udp(*pkt)) {
         ++n.stats_.rx_handled; // queued on a bound udp_socket
-      } else if (n.handler_) {
+      } else if (n.handler_ != nullptr) {
         ++n.stats_.rx_handled;
         n.handler_(n.handler_ctx_, *pkt);
       } else {
@@ -213,7 +213,7 @@ private:
   static reloco::task<void> timer_loop(netstack &n) noexcept {
     for (;;) {
       n.sync_ppp();
-      if (n.eth_) {
+      if (n.eth_ != nullptr) {
         n.eth_sync_(n.eth_, n.ip_.config());
         (void)co_await n.eth_service_(n.eth_);
       }
@@ -227,7 +227,7 @@ private:
   }
 
   void sync_ppp() noexcept {
-    if (!ppp_)
+    if (ppp_ == nullptr)
       return;
     if (ppp_->ip_up()) {
       const auto want = ppp_->ipv4();

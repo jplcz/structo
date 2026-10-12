@@ -265,15 +265,15 @@ public:
       return reloco::nullopt;
     }
     const std::size_t word_count = words.size();
-    std::size_t word_idx = start / bits_per_word;
-    unsigned long remaining = words.unsafe_at(word_idx) >> (start % bits_per_word);
+    const std::size_t word_idx = start / bits_per_word;
+    const unsigned long remaining = words.unsafe_at(word_idx) >> (start % bits_per_word);
     if (remaining != 0) {
-      std::size_t bit = start + static_cast<std::size_t>(__builtin_ctzl(remaining));
+      const std::size_t bit = start + static_cast<std::size_t>(__builtin_ctzl(remaining));
       return bit < nbits ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
     }
     for (std::size_t i = word_idx + 1; i < word_count; ++i) {
       if (words.unsafe_at(i) != 0) {
-        std::size_t bit = i * bits_per_word + static_cast<std::size_t>(__builtin_ctzl(words.unsafe_at(i)));
+        const std::size_t bit = i * bits_per_word + static_cast<std::size_t>(__builtin_ctzl(words.unsafe_at(i)));
         return bit < nbits ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
       }
     }
@@ -298,16 +298,16 @@ public:
       return reloco::nullopt;
     }
     const std::size_t word_count = words.size();
-    std::size_t word_idx = start / bits_per_word;
-    unsigned long available = (~words.unsafe_at(word_idx)) >> (start % bits_per_word);
+    const std::size_t word_idx = start / bits_per_word;
+    const unsigned long available = (~words.unsafe_at(word_idx)) >> (start % bits_per_word);
     if (available != 0) {
-      std::size_t bit = start + static_cast<std::size_t>(__builtin_ctzl(available));
+      const std::size_t bit = start + static_cast<std::size_t>(__builtin_ctzl(available));
       return bit < nbits ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
     }
     for (std::size_t i = word_idx + 1; i < word_count; ++i) {
-      unsigned long inverted = ~words.unsafe_at(i);
+      const unsigned long inverted = ~words.unsafe_at(i);
       if (inverted != 0) {
-        std::size_t bit = i * bits_per_word + static_cast<std::size_t>(__builtin_ctzl(inverted));
+        const std::size_t bit = i * bits_per_word + static_cast<std::size_t>(__builtin_ctzl(inverted));
         return bit < nbits ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
       }
     }
@@ -324,12 +324,12 @@ public:
   [[nodiscard]] static reloco::optional<std::size_t> highest_set(span<const unsigned long> words,
                                                                  std::size_t nbits) noexcept {
     for (std::size_t word_idx = words.size(); word_idx-- > 0;) {
-      unsigned long w = words.unsafe_at(word_idx);
+      const unsigned long w = words.unsafe_at(word_idx);
       if (w == 0) {
         continue;
       }
-      std::size_t bit = (bits_per_word - 1) - static_cast<std::size_t>(__builtin_clzl(w));
-      std::size_t result = word_idx * bits_per_word + bit;
+      const std::size_t bit = (bits_per_word - 1) - static_cast<std::size_t>(__builtin_clzl(w));
+      const std::size_t result = word_idx * bits_per_word + bit;
       return result < nbits ? reloco::optional<std::size_t>(result) : reloco::nullopt;
     }
     return reloco::nullopt;
@@ -727,7 +727,7 @@ public:
   [[nodiscard]] RELOCO_UNSAFE_BUFFER_USAGE static bool
   unsafe_atomic_test(span<const unsigned long> words, std::size_t index,
                      std::memory_order order = std::memory_order_seq_cst) noexcept {
-    unsigned long w = __atomic_load_n(&words.unsafe_at(index / bits_per_word), to_atomic_order(order));
+    const unsigned long w = __atomic_load_n(&words.unsafe_at(index / bits_per_word), to_atomic_order(order));
     return (w & (1ul << (index % bits_per_word))) != 0;
   }
 
@@ -808,8 +808,8 @@ public:
   RELOCO_UNSAFE_BUFFER_USAGE static bool
   unsafe_atomic_test_and_set(span<unsigned long> words, std::size_t index,
                              std::memory_order order = std::memory_order_seq_cst) noexcept {
-    unsigned long bit = 1ul << (index % bits_per_word);
-    unsigned long prev = __atomic_fetch_or(&words.unsafe_at(index / bits_per_word), bit, to_atomic_order(order));
+    const unsigned long bit = 1ul << (index % bits_per_word);
+    const unsigned long prev = __atomic_fetch_or(&words.unsafe_at(index / bits_per_word), bit, to_atomic_order(order));
     return (prev & bit) != 0;
   }
 
@@ -817,8 +817,8 @@ public:
   RELOCO_UNSAFE_BUFFER_USAGE static bool
   unsafe_atomic_test_and_clear(span<unsigned long> words, std::size_t index,
                                std::memory_order order = std::memory_order_seq_cst) noexcept {
-    unsigned long bit = 1ul << (index % bits_per_word);
-    unsigned long prev = __atomic_fetch_and(&words.unsafe_at(index / bits_per_word), ~bit, to_atomic_order(order));
+    const unsigned long bit = 1ul << (index % bits_per_word);
+    const unsigned long prev = __atomic_fetch_and(&words.unsafe_at(index / bits_per_word), ~bit, to_atomic_order(order));
     return (prev & bit) != 0;
   }
 
@@ -826,8 +826,8 @@ public:
   RELOCO_UNSAFE_BUFFER_USAGE static bool
   unsafe_atomic_test_and_toggle(span<unsigned long> words, std::size_t index,
                                 std::memory_order order = std::memory_order_seq_cst) noexcept {
-    unsigned long bit = 1ul << (index % bits_per_word);
-    unsigned long prev = __atomic_fetch_xor(&words.unsafe_at(index / bits_per_word), bit, to_atomic_order(order));
+    const unsigned long bit = 1ul << (index % bits_per_word);
+    const unsigned long prev = __atomic_fetch_xor(&words.unsafe_at(index / bits_per_word), bit, to_atomic_order(order));
     return (prev & bit) != 0;
   }
 
@@ -855,16 +855,16 @@ public:
       return reloco::nullopt;
     }
     const std::size_t word_count = words.size();
-    std::size_t word_idx = start / bits_per_word;
-    unsigned long remaining = atomic_word(words, word_idx, order) >> (start % bits_per_word);
+    const std::size_t word_idx = start / bits_per_word;
+    const unsigned long remaining = atomic_word(words, word_idx, order) >> (start % bits_per_word);
     if (remaining != 0) {
-      std::size_t bit = start + static_cast<std::size_t>(__builtin_ctzl(remaining));
+      const std::size_t bit = start + static_cast<std::size_t>(__builtin_ctzl(remaining));
       return bit < nbits ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
     }
     for (std::size_t i = word_idx + 1; i < word_count; ++i) {
-      unsigned long w = atomic_word(words, i, order);
+      const unsigned long w = atomic_word(words, i, order);
       if (w != 0) {
-        std::size_t bit = i * bits_per_word + static_cast<std::size_t>(__builtin_ctzl(w));
+        const std::size_t bit = i * bits_per_word + static_cast<std::size_t>(__builtin_ctzl(w));
         return bit < nbits ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
       }
     }
@@ -897,22 +897,22 @@ public:
       return reloco::nullopt;
     }
     const std::size_t word_count = words.size();
-    std::size_t start_word = start / bits_per_word;
+    const std::size_t start_word = start / bits_per_word;
     for (std::size_t word_idx = start_word; word_idx < word_count; ++word_idx) {
-      std::size_t word_base = word_idx * bits_per_word;
-      std::size_t low_bound = word_idx == start_word ? start % bits_per_word : 0;
+      const std::size_t word_base = word_idx * bits_per_word;
+      const std::size_t low_bound = word_idx == start_word ? start % bits_per_word : 0;
       unsigned long expected = __atomic_load_n(&words.unsafe_at(word_idx), to_atomic_order(order));
       for (;;) {
-        unsigned long available = ~expected >> low_bound;
+        const unsigned long available = ~expected >> low_bound;
         if (available == 0) {
           break; // this word is exhausted (from low_bound onward); move to the next word
         }
-        std::size_t bit_in_word = low_bound + static_cast<std::size_t>(__builtin_ctzl(available));
+        const std::size_t bit_in_word = low_bound + static_cast<std::size_t>(__builtin_ctzl(available));
         std::size_t index = word_base + bit_in_word;
         if (index >= nbits) {
           break;
         }
-        unsigned long desired = expected | (1ul << bit_in_word);
+        const unsigned long desired = expected | (1ul << bit_in_word);
         if (__atomic_compare_exchange_n(&words.unsafe_at(word_idx), &expected, desired, /*weak=*/true,
                                         to_atomic_order(order), to_atomic_order(order))) {
           return index;

@@ -102,21 +102,21 @@ public:
     const std::uint8_t lcr = line_control_byte(cfg);
 
     // DLAB=1 to expose DLL/DLM at offsets 0/1 instead of RBR/THR/IER.
-    if (auto r = write_reg(reg_lcr, static_cast<std::uint8_t>(lcr | dlab_bit)); !r)
+    if (const auto r = write_reg(reg_lcr, static_cast<std::uint8_t>(lcr | dlab_bit)); !r)
       return r;
-    if (auto r = write_reg(reg_dll, static_cast<std::uint8_t>(divisor & 0xFF)); !r)
+    if (const auto r = write_reg(reg_dll, static_cast<std::uint8_t>(divisor & 0xFF)); !r)
       return r;
-    if (auto r = write_reg(reg_dlm, static_cast<std::uint8_t>((divisor >> 8) & 0xFF)); !r)
+    if (const auto r = write_reg(reg_dlm, static_cast<std::uint8_t>((divisor >> 8) & 0xFF)); !r)
       return r;
     // DLAB=0: back to the normal RBR/THR/IER register view.
-    if (auto r = write_reg(reg_lcr, lcr); !r)
+    if (const auto r = write_reg(reg_lcr, lcr); !r)
       return r;
     // Enable + clear the 14-byte FIFOs.
-    if (auto r = write_reg(reg_fcr, 0xC7); !r)
+    if (const auto r = write_reg(reg_fcr, 0xC7); !r)
       return r;
     // DTR | RTS, no loopback; no interrupts are enabled (IER left 0),
     // matching uart_ref's polled-only scope.
-    if (auto r = write_reg(reg_mcr, 0x03); !r)
+    if (const auto r = write_reg(reg_mcr, 0x03); !r)
       return r;
 
     cfg_ = cfg;
@@ -124,7 +124,7 @@ public:
   }
 
   /** @brief The settings last successfully applied via `configure()`. */
-  [[nodiscard]] constexpr const structo::hw::uart_config &current_config() const noexcept { return cfg_; }
+  [[nodiscard]] constexpr const structo::hw::uart_config &current_config() const & noexcept { return cfg_; }
 
   /** @brief Whether the transmit holding register is empty (`LSR` bit 5). */
   [[nodiscard]] reloco::result<bool> tx_ready() noexcept {
@@ -228,7 +228,7 @@ private:
   }
 
   structo::io_space_ref<structo::port_io_space> ports_;
-  std::uint16_t base_;
+  std::uint16_t base_{};
   structo::hw::uart_config cfg_{};
 };
 

@@ -91,7 +91,7 @@ public:
 
   [[nodiscard]] std::size_t operator*() const noexcept { return pos_; }
 
-  bitmap_bit_iterator &operator++() noexcept {
+  bitmap_bit_iterator &operator++() & noexcept {
     auto next = bitmap_utils::lowest_set_from(words_, nbits_, pos_ + 1);
     pos_ = next.has_value() ? *next : nbits_;
     return *this;
@@ -539,28 +539,28 @@ public:
   }
 
   /** @brief Sets every bit `other` has set (set union, in place). Traps if `nbits()` differ. */
-  template <typename OtherBitmap> Derived &operator|=(const OtherBitmap &other) noexcept {
+  template <typename OtherBitmap> Derived &operator|=(const OtherBitmap &other) & noexcept {
     RELOCO_ASSERT(derived().nbits() == other.nbits(), "bitmap_ops: operator|=() size mismatch");
     bitmap_utils::union_with(derived().words(), other.words());
     return derived();
   }
 
   /** @brief Clears every bit `other` doesn't have set (set intersection, in place). Traps if `nbits()` differ. */
-  template <typename OtherBitmap> Derived &operator&=(const OtherBitmap &other) noexcept {
+  template <typename OtherBitmap> Derived &operator&=(const OtherBitmap &other) & noexcept {
     RELOCO_ASSERT(derived().nbits() == other.nbits(), "bitmap_ops: operator&=() size mismatch");
     bitmap_utils::intersect_with(derived().words(), other.words());
     return derived();
   }
 
   /** @brief Flips every bit `other` has set (symmetric difference, in place). Traps if `nbits()` differ. */
-  template <typename OtherBitmap> Derived &operator^=(const OtherBitmap &other) noexcept {
+  template <typename OtherBitmap> Derived &operator^=(const OtherBitmap &other) & noexcept {
     RELOCO_ASSERT(derived().nbits() == other.nbits(), "bitmap_ops: operator^=() size mismatch");
     bitmap_utils::symmetric_difference_with(derived().words(), other.words());
     return derived();
   }
 
   /** @brief Clears every bit `other` has set (set difference, in place). Traps if `nbits()` differ. */
-  template <typename OtherBitmap> Derived &operator-=(const OtherBitmap &other) noexcept {
+  template <typename OtherBitmap> Derived &operator-=(const OtherBitmap &other) & noexcept {
     RELOCO_ASSERT(derived().nbits() == other.nbits(), "bitmap_ops: operator-=() size mismatch");
     bitmap_utils::subtract(derived().words(), other.words());
     return derived();
@@ -570,8 +570,8 @@ public:
   void invert() noexcept { bitmap_utils::invert(derived().words(), derived().nbits()); }
 
 private:
-  [[nodiscard]] Derived &derived() noexcept { return static_cast<Derived &>(*this); }
-  [[nodiscard]] const Derived &derived() const noexcept { return static_cast<const Derived &>(*this); }
+  [[nodiscard]] Derived &derived() & noexcept { return static_cast<Derived &>(*this); }
+  [[nodiscard]] const Derived &derived() const & noexcept { return static_cast<const Derived &>(*this); }
 };
 
 } // namespace structo

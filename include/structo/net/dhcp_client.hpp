@@ -69,7 +69,7 @@ public:
   [[nodiscard]] dhcp_state state() const noexcept { return state_; }
 
   /** @brief The leased configuration while BOUND/RENEWING, else nullptr. */
-  [[nodiscard]] const ipv4_config *config() const noexcept { return has_config_ ? &config_ : nullptr; }
+  [[nodiscard]] const ipv4_config *config() const & noexcept { return has_config_ ? &config_ : nullptr; }
 
   /** @brief Restarts from INIT (e.g. after a link-up event). The current lease, if any, is dropped. */
   void restart() noexcept {
@@ -216,10 +216,10 @@ private:
     config_.netmask = m.netmask;
     config_.gateway = m.gateway;
     config_.dns = m.dns;
-    const std::uint32_t lease = m.lease_seconds ? m.lease_seconds : default_lease_s;
+    const std::uint32_t lease = m.lease_seconds != 0 ? m.lease_seconds : default_lease_s;
     config_.lease_seconds = lease;
     infinite_ = lease == 0xFFFFFFFFu;
-    const std::uint64_t t1 = m.renew_seconds && m.renew_seconds < lease ? m.renew_seconds : lease / 2;
+    const std::uint64_t t1 = m.renew_seconds != 0 && m.renew_seconds < lease ? m.renew_seconds : lease / 2;
     renew_at_ms_ = now_ms + t1 * 1000;
     lease_end_ms_ = now_ms + static_cast<std::uint64_t>(lease) * 1000;
     has_config_ = true;
@@ -227,8 +227,8 @@ private:
     state_ = dhcp_state::bound;
   }
 
-  hw::net_mac_address mac_;
-  std::uint32_t xid_;
+  hw::net_mac_address mac_{};
+  std::uint32_t xid_{};
   dhcp_state state_ = dhcp_state::init;
   dhcp_message offer_{};
   bool offer_pending_ = false;

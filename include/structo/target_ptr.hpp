@@ -610,7 +610,7 @@ private:
    */
   template <typename F> auto with_scratch_buffer(std::size_t size, F &&fill_and_consume) const noexcept {
     if (size <= stack_inline_threshold) {
-      std::byte storage[stack_inline_threshold];
+      std::byte storage[stack_inline_threshold] = {};
       return fill_and_consume(span<std::byte>(storage, size));
     } else {
       RELOCO_BEGIN_UNSAFE_BUFFER_USAGE

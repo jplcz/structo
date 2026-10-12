@@ -78,6 +78,8 @@ public:
   [[nodiscard]] span<const unsigned long> words() const & noexcept {
     return span<const unsigned long>(words_.data(), word_count);
   }
+
+  [[nodiscard]] span<const unsigned long> words() const && = delete;
   [[nodiscard]] static constexpr std::size_t nbits() noexcept { return N; }
 
   // ---------------------------------------------------------------------------

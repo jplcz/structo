@@ -81,25 +81,25 @@ struct cr0 {
   [[nodiscard]] static constexpr cr0 from_raw(std::uint64_t value) noexcept { return cr0{value}; }
 
   [[nodiscard]] constexpr bool protected_mode_enabled() const noexcept { return cr0_bits::pe::test(raw); }
-  constexpr cr0 &set_protected_mode_enabled(bool value) noexcept {
+  constexpr cr0 &set_protected_mode_enabled(bool value) & noexcept {
     raw = cr0_bits::pe::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool write_protect() const noexcept { return cr0_bits::wp::test(raw); }
-  constexpr cr0 &set_write_protect(bool value) noexcept {
+  constexpr cr0 &set_write_protect(bool value) & noexcept {
     raw = cr0_bits::wp::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool cache_disabled() const noexcept { return cr0_bits::cd::test(raw); }
-  constexpr cr0 &set_cache_disabled(bool value) noexcept {
+  constexpr cr0 &set_cache_disabled(bool value) & noexcept {
     raw = cr0_bits::cd::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool paging_enabled() const noexcept { return cr0_bits::pg::test(raw); }
-  constexpr cr0 &set_paging_enabled(bool value) noexcept {
+  constexpr cr0 &set_paging_enabled(bool value) & noexcept {
     raw = cr0_bits::pg::set_bit(raw, value);
     return *this;
   }
@@ -107,7 +107,7 @@ struct cr0 {
 #if defined(__i386__) || defined(__x86_64__)
   /** @brief Reads the live `CR0` register. Privileged (CPL0); not unit tested. */
   [[nodiscard]] static cr0 read() noexcept {
-    std::uint64_t value;
+    std::uint64_t value = {};
     asm volatile("mov %%cr0, %0" : "=r"(value));
     return cr0{value};
   }
@@ -138,13 +138,13 @@ struct cr3 {
   [[nodiscard]] static constexpr cr3 from_raw(std::uint64_t value) noexcept { return cr3{value}; }
 
   [[nodiscard]] constexpr bool page_write_through() const noexcept { return cr3_bits::pwt::test(raw); }
-  constexpr cr3 &set_page_write_through(bool value) noexcept {
+  constexpr cr3 &set_page_write_through(bool value) & noexcept {
     raw = cr3_bits::pwt::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool page_cache_disabled() const noexcept { return cr3_bits::pcd::test(raw); }
-  constexpr cr3 &set_page_cache_disabled(bool value) noexcept {
+  constexpr cr3 &set_page_cache_disabled(bool value) & noexcept {
     raw = cr3_bits::pcd::set_bit(raw, value);
     return *this;
   }
@@ -152,14 +152,14 @@ struct cr3 {
   [[nodiscard]] constexpr std::uint16_t pcid() const noexcept {
     return static_cast<std::uint16_t>(cr3_bits::pcid::get(raw));
   }
-  constexpr cr3 &set_pcid(std::uint16_t value) noexcept {
+  constexpr cr3 &set_pcid(std::uint16_t value) & noexcept {
     raw = cr3_bits::pcid::set(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr std::uint64_t base_addr() const noexcept { return cr3_bits::base_addr::get(raw) << 12; }
   /** @brief Sets the top-level page-table base address. `addr`'s low 12 bits must be `0` (masked off regardless). */
-  constexpr cr3 &set_base_addr(std::uint64_t addr) noexcept {
+  constexpr cr3 &set_base_addr(std::uint64_t addr) & noexcept {
     raw = cr3_bits::base_addr::set(raw, addr >> 12);
     return *this;
   }
@@ -167,7 +167,7 @@ struct cr3 {
 #if defined(__i386__) || defined(__x86_64__)
   /** @brief Reads the live `CR3` register. Privileged (CPL0); not unit tested. */
   [[nodiscard]] static cr3 read() noexcept {
-    std::uint64_t value;
+    std::uint64_t value = {};
     asm volatile("mov %%cr3, %0" : "=r"(value));
     return cr3{value};
   }
@@ -194,37 +194,37 @@ struct cr4 {
   [[nodiscard]] static constexpr cr4 from_raw(std::uint64_t value) noexcept { return cr4{value}; }
 
   [[nodiscard]] constexpr bool pae() const noexcept { return cr4_bits::pae::test(raw); }
-  constexpr cr4 &set_pae(bool value) noexcept {
+  constexpr cr4 &set_pae(bool value) & noexcept {
     raw = cr4_bits::pae::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool page_global_enabled() const noexcept { return cr4_bits::pge::test(raw); }
-  constexpr cr4 &set_page_global_enabled(bool value) noexcept {
+  constexpr cr4 &set_page_global_enabled(bool value) & noexcept {
     raw = cr4_bits::pge::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool pcide() const noexcept { return cr4_bits::pcide::test(raw); }
-  constexpr cr4 &set_pcide(bool value) noexcept {
+  constexpr cr4 &set_pcide(bool value) & noexcept {
     raw = cr4_bits::pcide::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool smep() const noexcept { return cr4_bits::smep::test(raw); }
-  constexpr cr4 &set_smep(bool value) noexcept {
+  constexpr cr4 &set_smep(bool value) & noexcept {
     raw = cr4_bits::smep::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool smap() const noexcept { return cr4_bits::smap::test(raw); }
-  constexpr cr4 &set_smap(bool value) noexcept {
+  constexpr cr4 &set_smap(bool value) & noexcept {
     raw = cr4_bits::smap::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool la57() const noexcept { return cr4_bits::la57::test(raw); }
-  constexpr cr4 &set_la57(bool value) noexcept {
+  constexpr cr4 &set_la57(bool value) & noexcept {
     raw = cr4_bits::la57::set_bit(raw, value);
     return *this;
   }
@@ -232,7 +232,7 @@ struct cr4 {
 #if defined(__i386__) || defined(__x86_64__)
   /** @brief Reads the live `CR4` register. Privileged (CPL0); not unit tested. */
   [[nodiscard]] static cr4 read() noexcept {
-    std::uint64_t value;
+    std::uint64_t value = {};
     asm volatile("mov %%cr4, %0" : "=r"(value));
     return cr4{value};
   }
@@ -259,13 +259,13 @@ struct efer {
   [[nodiscard]] static constexpr efer from_raw(std::uint64_t value) noexcept { return efer{value}; }
 
   [[nodiscard]] constexpr bool syscall_enabled() const noexcept { return efer_bits::sce::test(raw); }
-  constexpr efer &set_syscall_enabled(bool value) noexcept {
+  constexpr efer &set_syscall_enabled(bool value) & noexcept {
     raw = efer_bits::sce::set_bit(raw, value);
     return *this;
   }
 
   [[nodiscard]] constexpr bool long_mode_enabled() const noexcept { return efer_bits::lme::test(raw); }
-  constexpr efer &set_long_mode_enabled(bool value) noexcept {
+  constexpr efer &set_long_mode_enabled(bool value) & noexcept {
     raw = efer_bits::lme::set_bit(raw, value);
     return *this;
   }
@@ -274,7 +274,7 @@ struct efer {
   [[nodiscard]] constexpr bool long_mode_active() const noexcept { return efer_bits::lma::test(raw); }
 
   [[nodiscard]] constexpr bool no_execute_enabled() const noexcept { return efer_bits::nxe::test(raw); }
-  constexpr efer &set_no_execute_enabled(bool value) noexcept {
+  constexpr efer &set_no_execute_enabled(bool value) & noexcept {
     raw = efer_bits::nxe::set_bit(raw, value);
     return *this;
   }
@@ -282,15 +282,15 @@ struct efer {
 #if defined(__i386__) || defined(__x86_64__)
   /** @brief Reads the live `EFER` MSR via `rdmsr`. Privileged (CPL0); not unit tested. */
   [[nodiscard]] static efer read() noexcept {
-    std::uint32_t lo, hi;
+    std::uint32_t lo = {}, hi = {};
     asm volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(msr_address));
     return efer{(static_cast<std::uint64_t>(hi) << 32) | lo};
   }
 
   /** @brief Writes `raw` to the live `EFER` MSR via `wrmsr`. Privileged (CPL0); not unit tested. */
   void write() const noexcept {
-    std::uint32_t lo = static_cast<std::uint32_t>(raw);
-    std::uint32_t hi = static_cast<std::uint32_t>(raw >> 32);
+    const std::uint32_t lo = static_cast<std::uint32_t>(raw);
+    const std::uint32_t hi = static_cast<std::uint32_t>(raw >> 32);
     asm volatile("wrmsr" ::"a"(lo), "d"(hi), "c"(msr_address) : "memory");
   }
 #endif // defined(__i386__) || defined(__x86_64__)

@@ -184,7 +184,7 @@ public:
   [[nodiscard]] reloco::result<phys_addr<void, to_space>> translate(addr_type a, std::size_t len) const noexcept {
     return translator_(a, len);
   }
-  [[nodiscard]] Inner &inner() const noexcept { return *inner_; }
+  [[nodiscard]] Inner &inner() const & noexcept { return *inner_; }
 
 private:
   Translator translator_;

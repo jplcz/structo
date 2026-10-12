@@ -120,7 +120,7 @@ public:
   [[nodiscard]] bool allocate(Env &env, std::size_t size, std::size_t align) noexcept {
     reset();
     usb_dma_buffer b = env.dma_alloc(size, align);
-    if (!b.virt)
+    if (b.virt == nullptr)
       return false;
     b.size = size;
     const reloco::span<std::uint8_t> all(static_cast<std::uint8_t *>(b.virt), size);
@@ -138,9 +138,9 @@ public:
   }
 
   [[nodiscard]] explicit operator bool() const noexcept { return buf_.virt != nullptr; }
-  [[nodiscard]] void *virt() const noexcept { return buf_.virt; }
+  [[nodiscard]] void *virt() const & noexcept { return buf_.virt; }
   /** @brief The whole block as a byte span (empty if unallocated). */
-  [[nodiscard]] reloco::span<std::uint8_t> as_span() const noexcept {
+  [[nodiscard]] reloco::span<std::uint8_t> as_span() const & noexcept {
     return reloco::span<std::uint8_t>(static_cast<std::uint8_t *>(buf_.virt), buf_.size);
   }
   /** @brief Copies `src` into the block at `offset` (bounds-checked). */
@@ -166,7 +166,7 @@ public:
   /** @brief Bus address of byte `offset` into the block. */
   [[nodiscard]] std::uint64_t phys_at(std::size_t offset) const noexcept { return buf_.phys + offset; }
   /** @brief Typed view of the hardware structure at byte `offset` (bounds-checked; `offset` must be aligned for T). */
-  template <typename T> [[nodiscard]] T *at(std::size_t offset = 0) const noexcept {
+  template <typename T> [[nodiscard]] T *at(std::size_t offset = 0) const & noexcept {
     const reloco::span<std::uint8_t> whole = as_span();
     (void)whole.subspan(offset, sizeof(T)); // the bounds check; the address is formed as an integer
     return reinterpret_cast<T *>(reinterpret_cast<std::uintptr_t>(buf_.virt) + offset);
@@ -192,7 +192,7 @@ public:
   [[nodiscard]] static constexpr std::size_t capacity() noexcept { return N; }
 
   /** @brief Claims a free slot for `t` with default-initialized state; nullptr if the table is full. */
-  [[nodiscard]] slot *acquire(usb_transfer &t) noexcept {
+  [[nodiscard]] slot *acquire(usb_transfer &t) & noexcept {
     for (auto &s : slots_) {
       if (!s.xfer) {
         s.xfer = &t;
@@ -203,7 +203,7 @@ public:
     return nullptr;
   }
 
-  [[nodiscard]] slot *find(const usb_transfer &t) noexcept {
+  [[nodiscard]] slot *find(const usb_transfer &t) & noexcept {
     for (auto &s : slots_)
       if (s.xfer == &t)
         return &s;
@@ -216,7 +216,7 @@ public:
     s.st = State{};
   }
 
-  [[nodiscard]] slot &operator[](std::size_t i) noexcept { return slots_[i]; }
+  [[nodiscard]] slot &operator[](std::size_t i) & noexcept { return slots_[i]; }
   [[nodiscard]] std::size_t in_use() const noexcept {
     std::size_t n = 0;
     for (const auto &s : slots_)

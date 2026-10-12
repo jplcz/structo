@@ -155,7 +155,7 @@ public:
 
   /** @brief Reads the raw counter, masked to `counter_bits()` significant bits. */
   [[nodiscard]] result<cycles> read() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     auto raw = vtbl_->read_counter(ctx_);
     if (!raw)
@@ -165,7 +165,7 @@ public:
 
   /** @brief Counting frequency in Hz; `error::invalid_argument` if the backend reports 0. */
   [[nodiscard]] result<std::uint64_t> frequency_hz() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     std::uint64_t hz = vtbl_->frequency_hz(ctx_);
     if (hz == 0)
@@ -175,14 +175,14 @@ public:
 
   /** @brief Counter width in bits, 1..64. */
   [[nodiscard]] result<unsigned> counter_bits() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return clamp_bits(vtbl_->counter_bits(ctx_));
   }
 
   /** @brief Largest raw value the counter reaches before wrapping to 0. */
   [[nodiscard]] result<cycles> max_value() const noexcept {
-    if (!vtbl_)
+    if (vtbl_ == nullptr)
       return unexpected(error::unsupported_operation);
     return cycles{mask_of(clamp_bits(vtbl_->counter_bits(ctx_)))};
   }
@@ -318,7 +318,7 @@ public:
     auto s = step();
     if (!s)
       return unexpected(s.error());
-    if (glitch)
+    if (glitch != nullptr)
       *glitch = s.value().glitch;
     return clk_.to_duration(s.value().elapsed);
   }
@@ -348,7 +348,7 @@ public:
   /** @brief Last raw sample taken. */
   [[nodiscard]] constexpr cycles last() const noexcept { return last_; }
   [[nodiscard]] constexpr bool primed() const noexcept { return primed_; }
-  [[nodiscard]] constexpr const clock_ref &clock() const noexcept { return clk_; }
+  [[nodiscard]] constexpr const clock_ref &clock() const & noexcept { return clk_; }
 
 private:
   clock_ref clk_{};
@@ -441,7 +441,7 @@ public:
                                            return nullopt;
                                          }
                                          failed = false;
-                                         std::uint64_t d = (now.value().raw() - decode(cur)) & max.value().raw();
+                                         const std::uint64_t d = (now.value().raw() - decode(cur)) & max.value().raw();
                                          if (d == 0) {
                                            out = clock_step{};
                                            return nullopt;
@@ -484,7 +484,7 @@ public:
   /** @brief Number of glitches seen (by any CPU) since `reset()`. */
   [[nodiscard]] std::uint64_t glitch_count() const noexcept { return glitches_.load(std::memory_order_relaxed); }
 
-  [[nodiscard]] const clock_ref &clock() const noexcept { return clk_; }
+  [[nodiscard]] const clock_ref &clock() const & noexcept { return clk_; }
 
 private:
   static constexpr std::uint64_t unprimed_inf = ~std::uint64_t{0};
@@ -492,7 +492,7 @@ private:
 
   // Stored as raw + 1 so that 0 stays reserved; the "infinite" sentinel is kept free the same way.
   static constexpr std::uint64_t encode(std::uint64_t raw) noexcept {
-    std::uint64_t e = raw + 1;
+    const std::uint64_t e = raw + 1;
     if (e == 0)
       return 1;
     return e == unprimed_inf ? unprimed_inf - 1 : e;

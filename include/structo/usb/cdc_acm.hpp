@@ -53,7 +53,7 @@ public:
       co_await reloco::unexpected(data.error());
     const endpoint_descriptor *in = data->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::in);
     const endpoint_descriptor *out = data->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::out);
-    if (!in || !out)
+    if (in == nullptr || out == nullptr)
       co_await reloco::unexpected(reloco::error::not_found);
     if (in->max_packet == 0 || in->max_packet > max_packet_limit || out->max_packet == 0 ||
         out->max_packet > max_packet_limit)

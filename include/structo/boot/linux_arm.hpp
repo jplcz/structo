@@ -157,7 +157,7 @@ public:
   using item_type = result<atag>;
 
   [[nodiscard]] static result<atag_reader> try_create(span<const std::byte> list) noexcept {
-    auto size = boot_bytes::read_le_at<uint32_t>(list, 0);
+    const auto size = boot_bytes::read_le_at<uint32_t>(list, 0);
     auto tag = boot_bytes::read_le_at<uint32_t>(list, 4);
     if (!size || !tag)
       return unexpected(error::out_of_bounds);
@@ -227,7 +227,7 @@ private:
     ++length;
   if (length == t.payload.size())
     return unexpected(error::invalid_argument); // No terminating NUL.
-  auto text = t.payload.first(length);
+  const auto text = t.payload.first(length);
   return string_view(reinterpret_cast<const char *>(text.data()), length);
 }
 
@@ -257,31 +257,31 @@ public:
   [[nodiscard]] result<void> add_core() noexcept { return put_header(2, atag_tag::core); }
 
   [[nodiscard]] result<void> add_mem(uint32_t start, uint32_t size) noexcept {
-    if (auto r = put_header(4, atag_tag::mem); !r)
+    if (const auto r = put_header(4, atag_tag::mem); !r)
       return r;
-    if (auto r = put_word(size); !r)
+    if (const auto r = put_word(size); !r)
       return r;
     return put_word(start);
   }
 
   [[nodiscard]] result<void> add_initrd2(uint32_t start, uint32_t size) noexcept {
-    if (auto r = put_header(4, atag_tag::initrd2); !r)
+    if (const auto r = put_header(4, atag_tag::initrd2); !r)
       return r;
-    if (auto r = put_word(start); !r)
+    if (const auto r = put_word(start); !r)
       return r;
     return put_word(size);
   }
 
   [[nodiscard]] result<void> add_serial(uint32_t low, uint32_t high) noexcept {
-    if (auto r = put_header(4, atag_tag::serial); !r)
+    if (const auto r = put_header(4, atag_tag::serial); !r)
       return r;
-    if (auto r = put_word(low); !r)
+    if (const auto r = put_word(low); !r)
       return r;
     return put_word(high);
   }
 
   [[nodiscard]] result<void> add_revision(uint32_t rev) noexcept {
-    if (auto r = put_header(3, atag_tag::revision); !r)
+    if (const auto r = put_header(3, atag_tag::revision); !r)
       return r;
     return put_word(rev);
   }
@@ -289,7 +289,7 @@ public:
   /** @brief `ATAG_CMDLINE`: @p text plus a terminating NUL, padded to a whole number of words. */
   [[nodiscard]] result<void> add_cmdline(string_view text) noexcept {
     const std::size_t padded = (text.size() + 1 + 3) / 4 * 4;
-    if (auto r = put_header(static_cast<uint32_t>(2 + padded / 4), atag_tag::cmdline); !r)
+    if (const auto r = put_header(static_cast<uint32_t>(2 + padded / 4), atag_tag::cmdline); !r)
       return r;
     auto dst = buf_.try_subspan(cursor_, padded);
     if (!dst)
@@ -302,7 +302,7 @@ public:
 
   /** @brief Writes the terminating `ATAG_NONE` (size 0). */
   [[nodiscard]] result<void> finish() noexcept {
-    if (auto r = put_word(0); !r)
+    if (const auto r = put_word(0); !r)
       return r;
     return put_word(static_cast<uint32_t>(atag_tag::none));
   }
@@ -312,13 +312,13 @@ public:
 
 private:
   [[nodiscard]] result<void> put_word(uint32_t v) noexcept {
-    if (auto r = boot_bytes::write_le_at<uint32_t>(buf_, cursor_, v); !r)
+    if (const auto r = boot_bytes::write_le_at<uint32_t>(buf_, cursor_, v); !r)
       return unexpected(error::capacity_exceeded);
     cursor_ += 4;
     return {};
   }
   [[nodiscard]] result<void> put_header(uint32_t size_words, atag_tag tag) noexcept {
-    if (auto r = put_word(size_words); !r)
+    if (const auto r = put_word(size_words); !r)
       return r;
     return put_word(static_cast<uint32_t>(tag));
   }

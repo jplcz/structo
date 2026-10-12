@@ -80,7 +80,7 @@ template <> struct hw_rng_traits<structo::arch::x86::rdrand_rng> {
   /** @brief Whether `CPUID.01H:ECX.RDRAND[bit 30]` reports `RDRAND` support on this core. */
   [[nodiscard]] static bool is_available(structo::arch::x86::rdrand_rng &) noexcept {
 #if defined(__i386__) || defined(__x86_64__)
-    std::uint32_t eax, ebx, ecx, edx;
+    std::uint32_t eax = {}, ebx = {}, ecx = {}, edx = {};
 #if defined(__x86_64__)
     asm volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(1), "c"(0));
 #else
@@ -104,12 +104,12 @@ template <> struct hw_rng_traits<structo::arch::x86::rdrand_rng> {
    */
   [[nodiscard]] static result<std::uint64_t> try_generate64(structo::arch::x86::rdrand_rng &) noexcept {
 #if defined(__x86_64__)
-    std::uint64_t value;
-    std::uint8_t ok;
+    std::uint64_t value = {};
+    std::uint8_t ok = {};
     asm volatile("rdrand %0\n\t"
                  "setc %1"
                  : "=r"(value), "=qm"(ok));
-    if (!ok)
+    if (ok == 0)
       return unexpected(error::try_again);
     return value;
 #elif defined(__i386__)
@@ -136,7 +136,7 @@ template <> struct hw_rng_traits<structo::arch::x86::rdseed_rng> {
   /** @brief Whether `CPUID.(EAX=07H,ECX=0H):EBX.RDSEED[bit 18]` reports `RDSEED` support on this core. */
   [[nodiscard]] static bool is_available(structo::arch::x86::rdseed_rng &) noexcept {
 #if defined(__i386__) || defined(__x86_64__)
-    std::uint32_t eax, ebx, ecx, edx;
+    std::uint32_t eax = {}, ebx = {}, ecx = {}, edx = {};
 #if defined(__x86_64__)
     asm volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(7), "c"(0));
 #else
@@ -159,12 +159,12 @@ template <> struct hw_rng_traits<structo::arch::x86::rdseed_rng> {
    */
   [[nodiscard]] static result<std::uint64_t> try_generate64(structo::arch::x86::rdseed_rng &) noexcept {
 #if defined(__x86_64__)
-    std::uint64_t value;
-    std::uint8_t ok;
+    std::uint64_t value = {};
+    std::uint8_t ok = {};
     asm volatile("rdseed %0\n\t"
                  "setc %1"
                  : "=r"(value), "=qm"(ok));
-    if (!ok)
+    if (ok == 0)
       return unexpected(error::try_again);
     return value;
 #elif defined(__i386__)

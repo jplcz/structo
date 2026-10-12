@@ -277,7 +277,7 @@ private:
 
   span<const std::byte> struct_region_;
   span<const std::byte> strings_region_;
-  std::size_t cursor_;
+  std::size_t cursor_{};
   bool done_{false};
 };
 
@@ -453,6 +453,8 @@ public:
     return nodes_[index];
   }
 
+  [[nodiscard]] const fdt_index_node &node(std::size_t index) const && = delete;
+
   /** @brief Fallible access to node `index`, failing with
    * `error::out_of_bounds` instead of asserting. */
   [[nodiscard]] result<const fdt_index_node *> try_node(std::size_t index) const & noexcept RELOCO_LIFETIMEBOUND {
@@ -480,7 +482,7 @@ public:
    * walk can fetch just the name without spelling out `node(index).name`.
    * Asserts if `index` is out of bounds; use `try_name_of` if `index` may
    * be untrusted. */
-  [[nodiscard]] string_view name_of(std::size_t index) const noexcept RELOCO_LIFETIMEBOUND { return node(index).name; }
+  [[nodiscard]] string_view name_of(std::size_t index) const & noexcept RELOCO_LIFETIMEBOUND { return node(index).name; }
 
   /** @brief Fallible variant of `name_of`, failing with
    * `error::out_of_bounds` instead of asserting if `index >=
@@ -514,7 +516,7 @@ public:
    * never descending into children -- decoded on demand from the blob.
    * Asserts if `index` is out of bounds; use `try_properties` if `index`
    * may be untrusted. */
-  [[nodiscard]] fdt_index_property_iterator properties(std::size_t index) const noexcept {
+  [[nodiscard]] fdt_index_property_iterator properties(std::size_t index) const & noexcept {
     return fdt_index_property_iterator(struct_region_, strings_region_, node(index).body_offset);
   }
 
@@ -614,7 +616,7 @@ public:
   /** @brief A flat, preorder view of every indexed node -- no
    * child/sibling hopping needed when the whole tree, in declaration
    * order, is what's wanted. */
-  [[nodiscard]] span<const fdt_index_node> all_nodes() const noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] span<const fdt_index_node> all_nodes() const & noexcept RELOCO_LIFETIMEBOUND {
     return span<const fdt_index_node>(nodes_.data(), nodes_.size());
   }
 
