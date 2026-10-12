@@ -1,0 +1,78 @@
+# log_ring_sink
+
+`structo/log_ring_sink.hpp` — a microfmt *extended* log sink that stores every record in an
+**external reloco byte ring** as a typed frame, for a reader (log daemon, console pump, crash dump)
+to drain later. Requires C++20 (microfmt's extended sinks use concepts); it is excluded from the
+C++17 header check.
+
+## Frame format
+
+Everything is encoded directly into the `char` ring; there are no pointers to writer memory.
+
+```
+| log_ring_header | written tag "WEND" | logger name | file name | message |
+|<------------------------ header.frame_size bytes ------------------------>|
+```
+
+- `log_ring_header`: magic, `frame_size`, `seq`, level, `time`, `log_meta` (pid/tid/cpu/flags),
+  source line/column, and the three text lengths. Fixed size, trivially copyable, no arrays.
+- Written tag: 4 bytes stored after the header; a frame without it is counted as corrupt.
+- Text: the three strings back to back. The ring may wrap, so readers get a `log_ring_text` with
+  two spans; `copy_to()` copies from a logical offset across the wrap.
+
+Text that cannot fit the ring is truncated (name, then file, then message) and counted.
+
+## Full-ring policy
+
+| Record | Ring full |
+| --- | --- |
+| no-wait (`can_wait` clear: IRQ, early boot) | oldest *whole* frames are evicted; counted in `overwritten_messages` / `overwritten_bytes`; `seq` shows the gap to the reader |
+| can-wait (thread) | the fan-out already waited using `full()`; if space raced away the new record is dropped (`dropped`) |
+
+`space_needed(msg)` returns the exact frame bytes (0 if it can never fit) and `full_impl(msg)` is
+true while free space is smaller than that.
+
+## Example
+
+```cpp
+// External storage for the ring: a static (or reserved-memory) byte array owned by the platform.
+static char log_storage[16 * 1024];
+// Ring view over that storage; any ring derived from reloco::detail::unowned_ring_base<char> works.
+reloco::outline_ring_buffer<char> ring(reloco::span<char>(log_storage));
+
+// The sink. Arg 1: the external ring (must outlive the sink). Template arg: the lock protecting the
+// ring and the sink's counters (must be usable from IRQ context if no-wait records come from IRQs).
+structo::log_ring_sink<reloco::spin_lock> sink(ring);
+
+// Attach it to a logger/fan-out. The tag selects the traits specialization; the last argument is the
+// minimum level this sink stores.
+microfmt::log::extended_log_sink s(structo::log_ring_sink_tag<reloco::spin_lock>{}, sink,
+                                   microfmt::log::level::info);
+
+// Optional: let a fan-out wake can-wait writers when the reader frees space.
+sink.set_space_notifier(fanout.notifier());
+
+// Reader (log daemon). Hold sink.lock() while touching the ring, copy out what you need, and do the
+// slow work (UART, disk) after unlocking.
+for (;;) {
+  char line[160];
+  std::size_t n = 0;
+  bool got = false;
+
+  sink.lock().lock();
+  auto r = sink.read_one([&](const structo::log_ring_header &h, structo::log_ring_text text) {
+    // Message part starts after the name and file parts of the concatenated text.
+    n = text.copy_to(h.name_len + h.file_len, reloco::span<char>(line));
+    got = true;
+  });
+  sink.lock().unlock();
+
+  if (!r || !*r) break;          // error (ring was cleared to resync) or ring empty
+  if (got) uart_write(line, n);  // no lock held
+  sink.notify_space();           // call WITHOUT the lock: the fan-out takes its channel lock before
+                                 // calling full()/log(), which take the sink lock
+}
+```
+
+`read_one` consumes one frame, passing it to the callback only if the written tag is intact; a
+corrupt frame is skipped and counted in `stats().corrupt`. `stats()` must be read under the lock.

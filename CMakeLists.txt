@@ -489,7 +489,9 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_netstack.cpp
         tests/test_ppp.cpp
         tests/test_shell.cpp
-        tests/test_debug_menu.cpp)
+        tests/test_debug_menu.cpp
+        # microfmt's extended log sinks need C++20 concepts.
+        tests/test_log_ring_sink.cpp)
     target_link_libraries(jplcz_structo_coroutine_tests PRIVATE
         jplcz_structo jplcz_structo_warnings GTest::gtest_main)
     # "At least C++20", not exactly 20: a newer global standard is kept.
@@ -578,6 +580,10 @@ if(JPLCZ_STRUCTO_BUILD_HEADER_CHECKS)
             list(APPEND headers_of_${category} "${rel_header}")
         endforeach()
         list(REMOVE_DUPLICATES categories)
+        # log_ring_sink.hpp builds on microfmt's extended log sinks, which need C++20.
+        if(std LESS 20)
+            list(REMOVE_ITEM headers_of_root "log_ring_sink.hpp")
+        endif()
         foreach(category ${categories})
             string(REPLACE "/" "_" flat_name "${category}")
             set(src "${check_dir}/${flat_name}.cpp")
