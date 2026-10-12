@@ -60,7 +60,7 @@ enum class fdt_event_kind : uint8_t { begin_node, end_node, property };
 /** @brief A property's name and raw value bytes, borrowed directly from
  * the span the owning `fdt_reader` was created from. Valid only while
  * that span (and the `fdt_reader`/event that produced it) is alive. */
-struct fdt_property_view {
+struct RELOCO_POINTER fdt_property_view {
   string_view name;
   span<const std::byte> value;
 
@@ -97,7 +97,7 @@ struct fdt_property_view {
  * the node currently open. `node_name` is meaningful only when
  * `kind == begin_node`; `prop` only when `kind == property`. Both borrow
  * directly from the span the owning `fdt_reader` was created from. */
-struct fdt_event {
+struct RELOCO_POINTER fdt_event {
   fdt_event_kind kind{};
   string_view node_name;
   fdt_property_view prop;

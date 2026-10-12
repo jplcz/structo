@@ -162,8 +162,8 @@ public:
 
   /** @brief Fixed, per-bound-backend-type dispatch table. */
   struct vtable {
-    result<std::uint64_t> (*generate64)(void *ctx) noexcept;
-    bool (*is_available)(void *ctx) noexcept;
+    result<std::uint64_t> (*generate64)(void *ctx) noexcept {};
+    bool (*is_available)(void *ctx) noexcept {};
   };
 
   /** @brief Constructs an unbound ref. */

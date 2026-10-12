@@ -218,12 +218,12 @@ class RELOCO_POINTER mmio_device_ref {
 public:
   /** @brief Fixed, per-bound-backend-type dispatch table. */
   struct vtable {
-    std::size_t (*size)(void *ctx) noexcept;
-    result<void> (*read)(void *ctx, std::uint64_t offset, span<std::byte> dst) noexcept;
-    result<void> (*write)(void *ctx, std::uint64_t offset, span<const std::byte> src) noexcept;
-    bool (*is_read_only)(void *ctx) noexcept;
-    bool (*is_available)(void *ctx) noexcept;
-    result<void> (*reset)(void *ctx) noexcept;
+    std::size_t (*size)(void *ctx) noexcept {};
+    result<void> (*read)(void *ctx, std::uint64_t offset, span<std::byte> dst) noexcept {};
+    result<void> (*write)(void *ctx, std::uint64_t offset, span<const std::byte> src) noexcept {};
+    bool (*is_read_only)(void *ctx) noexcept {};
+    bool (*is_available)(void *ctx) noexcept {};
+    result<void> (*reset)(void *ctx) noexcept {};
   };
 
   /** @brief Constructs an unbound ref. */

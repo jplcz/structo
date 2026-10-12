@@ -69,7 +69,11 @@ public:
   [[nodiscard]] dhcp_state state() const noexcept { return state_; }
 
   /** @brief The leased configuration while BOUND/RENEWING, else nullptr. */
-  [[nodiscard]] const ipv4_config *config() const & noexcept { return has_config_ ? &config_ : nullptr; }
+  [[nodiscard]] const ipv4_config *config() const & noexcept RELOCO_LIFETIMEBOUND {
+    return has_config_ ? &config_ : nullptr;
+  }
+
+  [[nodiscard]] const ipv4_config *config() const && = delete;
 
   /** @brief Restarts from INIT (e.g. after a link-up event). The current lease, if any, is dropped. */
   void restart() noexcept {

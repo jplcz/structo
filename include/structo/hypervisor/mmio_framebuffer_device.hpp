@@ -129,7 +129,7 @@ template <> struct pixel_format_id<hw::gray8> {
  * allocator-owned and page-aligned, or bound over caller-supplied external memory) plus a small trapped
  * "virtual GPU control" register window. Move-only. See the @file-level docs.
  */
-template <typename PixelFormat> class mmio_framebuffer_device {
+template <typename PixelFormat> class RELOCO_POINTER mmio_framebuffer_device {
 public:
   using pixel_format = PixelFormat;
   static constexpr std::size_t bytes_per_pixel = PixelFormat::bytes_per_pixel;
@@ -279,8 +279,10 @@ public:
   /** @brief The underlying pixel buffer: both the hypervisor-side rendering surface (every `hw::framebuffer`
    * drawing helper works directly on it) and, for the owned-allocation path, the span the embedding
    * hypervisor should map directly into guest physical memory. */
-  [[nodiscard]] hw::framebuffer<PixelFormat> &pixels() & noexcept { return fb_; }
-  [[nodiscard]] const hw::framebuffer<PixelFormat> &pixels() const & noexcept { return fb_; }
+  [[nodiscard]] hw::framebuffer<PixelFormat> &pixels() & noexcept RELOCO_LIFETIMEBOUND { return fb_; }
+  [[nodiscard]] const hw::framebuffer<PixelFormat> &pixels() const & noexcept RELOCO_LIFETIMEBOUND { return fb_; }
+
+  [[nodiscard]] const hw::framebuffer<PixelFormat> &pixels() const && = delete;
 
   /** @brief Whether this device owns its backing allocation (`try_allocate`/`try_create`) as opposed to
    * being bound over external memory (`try_bind_external`). */

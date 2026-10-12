@@ -69,7 +69,7 @@ template <> struct page_table_entry_traits<arm::lpae::stage2_tag> {
                                                             unsigned mem_attr, bool final_level = true, bool af = true,
                                                             bool xn = false) noexcept {
     std::uint64_t raw = bits::valid::set(0, 1);
-    raw = bits::page_or_block::set(raw, final_level ? 1 : 0);
+    raw = bits::page_or_block::set(raw, static_cast<unsigned long>(final_level ? 1 : 0));
     raw = bits::s2ap::set(raw, s2ap);
     raw = bits::sh::set(raw, sh);
     raw = bits::mem_attr::set(raw, mem_attr);

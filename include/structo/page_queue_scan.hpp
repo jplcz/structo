@@ -74,7 +74,7 @@ struct page_queue_no_skip {
 };
 
 template <typename Ops, typename Lockable, typename Skip = page_queue_no_skip>
-class page_queue_scan
+class RELOCO_POINTER page_queue_scan
     : public reloco::iterator_adaptor<page_queue_scan<Ops, Lockable, Skip>, typename Ops::handle_type> {
 public:
   using handle_type = typename Ops::handle_type;
@@ -127,7 +127,7 @@ public:
   }
 
   /** Runs `fn` with the queue lock held (the lock is not held in the loop body itself). */
-  template <typename Fn> void locked(Fn &&fn) {
+  template <typename Fn> void locked(Fn &&fn) noexcept {
     lock_.lock();
     fn();
     lock_.unlock();
@@ -191,13 +191,14 @@ private:
  * @endcode
  */
 template <typename Ops, typename Lockable, typename Skip = page_queue_no_skip>
-class page_queue_chunked_scan : public reloco::iterator_adaptor<page_queue_chunked_scan<Ops, Lockable, Skip>,
-                                                                typename Ops::handle_type> {
+class page_queue_chunked_scan
+    : public reloco::iterator_adaptor<page_queue_chunked_scan<Ops, Lockable, Skip>, typename Ops::handle_type> {
 public:
   using handle_type = typename Ops::handle_type;
   using item_type = handle_type;
 
-  /** @param chunks Number of slices the whole queue is split into (0 is treated as 1). Other args as `page_queue_scan`. */
+  /** @param chunks Number of slices the whole queue is split into (0 is treated as 1). Other args as `page_queue_scan`.
+   */
   page_queue_chunked_scan(Ops &ops, Lockable &lock, handle_type marker, std::size_t chunks, Skip skip = Skip{}) noexcept
       : chunks_(chunks == 0 ? 1 : chunks), scan_(ops, lock, marker, 0, skip) {}
 
@@ -225,15 +226,13 @@ public:
     return r;
   }
 
-  template <typename Fn> void locked(Fn &&fn) { scan_.locked(static_cast<Fn &&>(fn)); }
+  template <typename Fn> void locked(Fn &&fn) noexcept { scan_.locked(static_cast<Fn &&>(fn)); }
 
   /** True once the tail was reached (the marker is already unlinked). */
   [[nodiscard]] bool done() const noexcept { return scan_.done(); }
 
   /** Drops the cursor (unlinking the marker) so the next `chunk()` starts again from the head. */
-  void restart() noexcept {
-    scan_.restart();
-  }
+  void restart() noexcept { scan_.restart(); }
 
 private:
   std::size_t chunks_;
@@ -271,9 +270,8 @@ private:
  * @endcode
  */
 template <typename Ops, typename Lockable, typename Queue, typename Skip = page_queue_no_skip>
-class page_queue_requeue_scan
-    : public reloco::iterator_adaptor<page_queue_requeue_scan<Ops, Lockable, Queue, Skip>,
-                                      typename Ops::handle_type> {
+class RELOCO_POINTER page_queue_requeue_scan
+    : public reloco::iterator_adaptor<page_queue_requeue_scan<Ops, Lockable, Queue, Skip>, typename Ops::handle_type> {
 public:
   using handle_type = typename Ops::handle_type;
   using item_type = handle_type;
@@ -306,7 +304,7 @@ public:
    * Runs `fn(queue)` with the queue lock held (use it to move/requeue the page just returned) and refunds that
    * page's visit. Call it at most once per returned page.
    */
-  template <typename Fn> void requeue(Fn &&fn) {
+  template <typename Fn> void requeue(Fn &&fn) noexcept {
     lock_.lock();
     fn(queue_);
     lock_.unlock();
@@ -314,14 +312,14 @@ public:
   }
 
   /** Runs `fn(queue)` with the queue lock held; the visit is still charged. */
-  template <typename Fn> void locked(Fn &&fn) {
+  template <typename Fn> void locked(Fn &&fn) noexcept {
     lock_.lock();
     fn(queue_);
     lock_.unlock();
   }
 
-  [[nodiscard]] Queue &queue() & noexcept { return queue_; }
-  [[nodiscard]] Lockable &queue_lock() & noexcept { return lock_; }
+  [[nodiscard]] Queue &queue() & noexcept RELOCO_LIFETIMEBOUND { return queue_; }
+  [[nodiscard]] Lockable &queue_lock() & noexcept RELOCO_LIFETIMEBOUND { return lock_; }
   void finish() noexcept { scan_.finish(); }
   [[nodiscard]] std::size_t visited() const noexcept { return scan_.visited(); }
   [[nodiscard]] std::size_t examined() const noexcept { return examined_; }

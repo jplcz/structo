@@ -171,7 +171,7 @@ template <typename Space> struct virtq_memory_traits<virtq_memory_ref<Space>, Sp
  * 16-bit accessors), so the policy's bounds check covers the whole access.
  * Translation errors are returned unchanged and nothing reaches @p Inner.
  */
-template <typename Translator, typename Inner> class translating_virtq_memory {
+template <typename Translator, typename Inner> class RELOCO_POINTER translating_virtq_memory {
 public:
   using from_space = typename Translator::from_space;
   using to_space = typename Translator::to_space;
@@ -184,7 +184,9 @@ public:
   [[nodiscard]] reloco::result<phys_addr<void, to_space>> translate(addr_type a, std::size_t len) const noexcept {
     return translator_(a, len);
   }
-  [[nodiscard]] Inner &inner() const & noexcept { return *inner_; }
+  [[nodiscard]] Inner &inner() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
+
+  [[nodiscard]] Inner &inner() const && = delete;
 
 private:
   Translator translator_;

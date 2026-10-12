@@ -159,7 +159,7 @@ struct page_table_entry_traits<arm64::stage1_ns_tag<LeafPageTraits>>
                                                             bool uxn = false) noexcept {
     using bits = structo::arch::detail::vmsa::stage1_bits;
     std::uint64_t raw = bits::valid::set(0, 1);
-    raw = bits::table_or_page::set(raw, final_level ? 1 : 0);
+    raw = bits::table_or_page::set(raw, static_cast<unsigned long>(final_level ? 1 : 0));
     raw = bits::ap::set(raw, ap);
     raw = bits::sh::set(raw, sh);
     raw = bits::attr_indx::set(raw, attr_indx);
@@ -219,7 +219,7 @@ struct page_table_entry_traits<arm64::stage1_secure_tag<LeafPageTraits>>
                                                             bool uxn = false) noexcept {
     using bits = structo::arch::detail::vmsa::stage1_bits;
     std::uint64_t raw = bits::valid::set(0, 1);
-    raw = bits::table_or_page::set(raw, final_level ? 1 : 0);
+    raw = bits::table_or_page::set(raw, static_cast<unsigned long>(final_level ? 1 : 0));
     raw = bits::ns::set_bit(raw, ns);
     raw = bits::ap::set(raw, ap);
     raw = bits::sh::set(raw, sh);
@@ -266,7 +266,7 @@ struct page_table_entry_traits<arm64::stage1_secure_el2_tag<LeafPageTraits>>
                                                             bool uxn = false) noexcept {
     using bits = structo::arch::detail::vmsa::stage1_bits;
     std::uint64_t raw = bits::valid::set(0, 1);
-    raw = bits::table_or_page::set(raw, final_level ? 1 : 0);
+    raw = bits::table_or_page::set(raw, static_cast<unsigned long>(final_level ? 1 : 0));
     raw = bits::ap::set(raw, ap);
     raw = bits::sh::set(raw, sh);
     raw = bits::attr_indx::set(raw, attr_indx);

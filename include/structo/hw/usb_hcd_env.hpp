@@ -73,7 +73,7 @@
 namespace structo::hw {
 
 /** @brief A block of DMA-able memory: CPU pointer + the address the controller uses. */
-struct usb_dma_buffer {
+struct RELOCO_COPYABLE RELOCO_POINTER usb_dma_buffer {
   void *virt = nullptr;
   std::uint64_t phys = 0;
   std::size_t size = 0;
@@ -99,7 +99,7 @@ struct is_usb_hcd_env<
 template <typename Env> inline constexpr bool is_usb_hcd_env_v = detail::is_usb_hcd_env<Env>::value;
 
 /** @brief Owning handle to zeroed DMA memory obtained from an `Env`; freed on destruction. */
-template <typename Env> class usb_dma_block {
+template <typename Env> class RELOCO_POINTER usb_dma_block {
 public:
   usb_dma_block() noexcept = default;
   usb_dma_block(const usb_dma_block &) = delete;
@@ -138,11 +138,15 @@ public:
   }
 
   [[nodiscard]] explicit operator bool() const noexcept { return buf_.virt != nullptr; }
-  [[nodiscard]] void *virt() const & noexcept { return buf_.virt; }
+  [[nodiscard]] void *virt() const & noexcept RELOCO_LIFETIMEBOUND { return buf_.virt; }
+
+  [[nodiscard]] void *virt() const && = delete;
   /** @brief The whole block as a byte span (empty if unallocated). */
-  [[nodiscard]] reloco::span<std::uint8_t> as_span() const & noexcept {
+  [[nodiscard]] reloco::span<std::uint8_t> as_span() const & noexcept RELOCO_LIFETIMEBOUND {
     return reloco::span<std::uint8_t>(static_cast<std::uint8_t *>(buf_.virt), buf_.size);
   }
+
+  [[nodiscard]] reloco::span<std::uint8_t> as_span() const && = delete;
   /** @brief Copies `src` into the block at `offset` (bounds-checked). */
   void copy_in(std::size_t offset, reloco::span<const std::uint8_t> src) const noexcept {
     if (src.empty())
@@ -166,7 +170,7 @@ public:
   /** @brief Bus address of byte `offset` into the block. */
   [[nodiscard]] std::uint64_t phys_at(std::size_t offset) const noexcept { return buf_.phys + offset; }
   /** @brief Typed view of the hardware structure at byte `offset` (bounds-checked; `offset` must be aligned for T). */
-  template <typename T> [[nodiscard]] T *at(std::size_t offset = 0) const & noexcept {
+  template <typename T> [[nodiscard]] T *at(std::size_t offset = 0) const & noexcept RELOCO_LIFETIMEBOUND {
     const reloco::span<std::uint8_t> whole = as_span();
     (void)whole.subspan(offset, sizeof(T)); // the bounds check; the address is formed as an integer
     return reinterpret_cast<T *>(reinterpret_cast<std::uintptr_t>(buf_.virt) + offset);
@@ -184,7 +188,7 @@ private:
  */
 template <typename State, std::size_t N> class usb_transfer_table {
 public:
-  struct slot {
+  struct RELOCO_COPYABLE RELOCO_POINTER slot {
     usb_transfer *xfer = nullptr; ///< nullptr = free.
     State st{};
   };
@@ -192,7 +196,7 @@ public:
   [[nodiscard]] static constexpr std::size_t capacity() noexcept { return N; }
 
   /** @brief Claims a free slot for `t` with default-initialized state; nullptr if the table is full. */
-  [[nodiscard]] slot *acquire(usb_transfer &t) & noexcept {
+  [[nodiscard]] slot *acquire(usb_transfer &t) & noexcept RELOCO_LIFETIMEBOUND {
     for (auto &s : slots_) {
       if (!s.xfer) {
         s.xfer = &t;
@@ -203,7 +207,7 @@ public:
     return nullptr;
   }
 
-  [[nodiscard]] slot *find(const usb_transfer &t) & noexcept {
+  [[nodiscard]] slot *find(const usb_transfer &t) & noexcept RELOCO_LIFETIMEBOUND {
     for (auto &s : slots_)
       if (s.xfer == &t)
         return &s;
@@ -216,7 +220,7 @@ public:
     s.st = State{};
   }
 
-  [[nodiscard]] slot &operator[](std::size_t i) & noexcept { return slots_[i]; }
+  [[nodiscard]] slot &operator[](std::size_t i) & noexcept RELOCO_LIFETIMEBOUND { return slots_[i]; }
   [[nodiscard]] std::size_t in_use() const noexcept {
     std::size_t n = 0;
     for (const auto &s : slots_)

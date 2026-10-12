@@ -84,8 +84,8 @@ inline constexpr std::size_t xmodem_max_packet = 3 + xmodem_max_block + 2;
   for (std::uint8_t b : data) {
     crc = static_cast<std::uint16_t>(crc ^ (static_cast<std::uint16_t>(b) << 8));
     for (int i = 0; i < 8; ++i)
-      crc = static_cast<std::uint16_t>((crc & 0x8000u) ? (static_cast<unsigned>(crc << 1) ^ 0x1021u)
-                                                       : static_cast<unsigned>(crc << 1));
+      crc = static_cast<std::uint16_t>((crc & 0x8000u) != 0 ? (static_cast<unsigned>(crc << 1) ^ 0x1021u)
+                                                            : static_cast<unsigned>(crc << 1));
   }
   return crc;
 }
@@ -147,7 +147,7 @@ public:
   explicit constexpr xmodem_receiver(const xmodem_config &cfg = {}) noexcept : cfg_(cfg), crc_(cfg.use_crc) {}
 
   /** @brief Reply that opens the transfer (`'C'` in CRC mode, else NAK). */
-  [[nodiscard]] span<const std::uint8_t> start() & noexcept {
+  [[nodiscard]] span<const std::uint8_t> start() & noexcept RELOCO_LIFETIMEBOUND {
     reply_[0] = crc_ ? xmodem_ctl::crc_request : xmodem_ctl::nak;
     reply_len_ = 1;
     return reply();
@@ -210,10 +210,18 @@ public:
   }
 
   /** @brief Bytes (0 or 1) to transmit back to the sender after the last call. */
-  [[nodiscard]] span<const std::uint8_t> reply() const & noexcept { return span<const std::uint8_t>(reply_, reply_len_); }
+  [[nodiscard]] span<const std::uint8_t> reply() const & noexcept RELOCO_LIFETIMEBOUND {
+    return span<const std::uint8_t>(reply_, reply_len_);
+  }
+
+  [[nodiscard]] span<const std::uint8_t> reply() const && = delete;
 
   /** @brief Payload of the packet signalled by `xmodem_event::block`; valid until the next `on_byte`. */
-  [[nodiscard]] span<const std::uint8_t> block() const & noexcept { return span<const std::uint8_t>(buf_.data(), size_); }
+  [[nodiscard]] span<const std::uint8_t> block() const & noexcept RELOCO_LIFETIMEBOUND {
+    return span<const std::uint8_t>(buf_.data(), size_);
+  }
+
+  [[nodiscard]] span<const std::uint8_t> block() const && = delete;
 
   /** @brief Packets delivered so far (duplicates excluded). */
   [[nodiscard]] constexpr std::uint32_t blocks_received() const noexcept { return delivered_; }
@@ -336,7 +344,7 @@ private:
  * The first transfer byte must be the receiver's `'C'` or NAK, which
  * selects CRC or checksum mode. The last block is padded with `SUB`.
  */
-class xmodem_sender {
+class RELOCO_POINTER xmodem_sender {
 public:
   explicit constexpr xmodem_sender(span<const std::uint8_t> image, const xmodem_config &cfg = {}) noexcept
       : cfg_(cfg), image_(image) {}
@@ -384,9 +392,11 @@ public:
   }
 
   /** @brief Bytes to put on the wire after a `transmit` (or `failed`, which holds CAN) event. */
-  [[nodiscard]] span<const std::uint8_t> packet() const & noexcept {
+  [[nodiscard]] span<const std::uint8_t> packet() const & noexcept RELOCO_LIFETIMEBOUND {
     return span<const std::uint8_t>(pkt_.data(), pkt_len_);
   }
+
+  [[nodiscard]] span<const std::uint8_t> packet() const && = delete;
 
   /** @brief Whether CRC-16 mode was negotiated. */
   [[nodiscard]] constexpr bool crc_mode() const noexcept { return crc_; }

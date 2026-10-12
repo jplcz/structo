@@ -185,12 +185,12 @@ class RELOCO_POINTER otp_storage_ref {
 public:
   /** @brief Fixed, per-bound-backend-type dispatch table. */
   struct vtable {
-    std::size_t (*size_bytes)(void *ctx) noexcept;
-    result<void> (*read)(void *ctx, std::size_t offset, span<std::byte> dst) noexcept;
-    result<void> (*program)(void *ctx, std::size_t offset, span<const std::byte> bits) noexcept;
-    bool (*is_locked)(void *ctx, std::size_t offset, std::size_t len) noexcept;
-    result<void> (*try_lock)(void *ctx, std::size_t offset, std::size_t len) noexcept;
-    bool (*is_available)(void *ctx) noexcept;
+    std::size_t (*size_bytes)(void *ctx) noexcept {};
+    result<void> (*read)(void *ctx, std::size_t offset, span<std::byte> dst) noexcept {};
+    result<void> (*program)(void *ctx, std::size_t offset, span<const std::byte> bits) noexcept {};
+    bool (*is_locked)(void *ctx, std::size_t offset, std::size_t len) noexcept {};
+    result<void> (*try_lock)(void *ctx, std::size_t offset, std::size_t len) noexcept {};
+    bool (*is_available)(void *ctx) noexcept {};
   };
 
   /** @brief Constructs an unbound ref. */

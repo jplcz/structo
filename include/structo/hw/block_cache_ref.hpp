@@ -97,7 +97,7 @@ public:
   [[nodiscard]] std::size_t dirty_count() const noexcept {
     std::size_t n = 0;
     for (std::size_t i = 0; i < slots_; ++i)
-      if (slot_flags(i) & flag_dirty)
+      if ((slot_flags(i) & flag_dirty) != 0)
         ++n;
     return n;
   }
@@ -247,7 +247,7 @@ private:
   }
 
   [[nodiscard]] result<void> write_back(std::size_t s) const noexcept {
-    if (!(slot_flags(s) & flag_dirty))
+    if ((slot_flags(s) & flag_dirty) == 0)
       return {};
     if (const auto r = dev_.try_write_blocks(slot_lba(s), span<const std::byte>(slot_data(s))); !r)
       return r;
@@ -257,7 +257,7 @@ private:
 
   [[nodiscard]] bool find(std::uint64_t lba, std::size_t &out) const noexcept {
     for (std::size_t i = 0; i < slots_; ++i) {
-      if ((slot_flags(i) & flag_valid) && slot_lba(i) == lba) {
+      if ((slot_flags(i) & flag_valid) != 0 && slot_lba(i) == lba) {
         out = i;
         return true;
       }
@@ -276,7 +276,7 @@ private:
     }
     bool have_free = false;
     for (std::size_t i = 0; i < slots_; ++i) {
-      if (!(slot_flags(i) & flag_valid)) {
+      if ((slot_flags(i) & flag_valid) == 0) {
         s = i;
         have_free = true;
         break;
@@ -302,7 +302,7 @@ private:
   // Discards (writing dirty ones back first when @p write_dirty) cached blocks overlapping [lba, lba + n).
   [[nodiscard]] result<void> sync_range(std::uint64_t lba, std::uint64_t n, bool write_dirty) const noexcept {
     for (std::size_t i = 0; i < slots_; ++i) {
-      if (!(slot_flags(i) & flag_valid))
+      if ((slot_flags(i) & flag_valid) == 0)
         continue;
       const std::uint64_t l = slot_lba(i);
       if (l < lba || l - lba >= n)

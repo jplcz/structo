@@ -74,7 +74,7 @@ namespace structo::arch::arm {
  * `io_space_ref<device_io_space>`. Adapt to `structo::hw::uart_ref` via
  * the `uart_traits<pl011_uart>` specialization below.
  */
-class pl011_uart {
+class RELOCO_POINTER pl011_uart {
 public:
   /** @brief Binds this driver to @p regs and the register window
    * starting at @p base (a byte offset into @p regs's address space --
@@ -149,7 +149,11 @@ public:
   }
 
   /** @brief The settings last successfully applied via `configure()`. */
-  [[nodiscard]] constexpr const structo::hw::uart_config &current_config() const & noexcept { return cfg_; }
+  [[nodiscard]] constexpr const structo::hw::uart_config &current_config() const & noexcept RELOCO_LIFETIMEBOUND {
+    return cfg_;
+  }
+
+  [[nodiscard]] constexpr const structo::hw::uart_config &current_config() const && = delete;
 
   /** @brief Whether the transmit FIFO is not full (`UARTFR.TXFF` clear). */
   [[nodiscard]] reloco::result<bool> tx_ready() noexcept {

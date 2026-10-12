@@ -126,7 +126,8 @@ struct structo_early_rendezvous_state {
  */
 static inline int structo_early_rendezvous_wait(struct structo_early_rendezvous_state *state, size_t num_cores,
                                                 void (*spin_wait)(void),
-                                                void (*on_spin)(size_t arrived, void *user_data), void *user_data) {
+                                                void (*on_spin)(size_t arrived, void *user_data),
+                                                void *user_data) noexcept {
   const unsigned int threshold = (num_cores == 0) ? 1u : (unsigned int)num_cores;
   const unsigned int generation = __atomic_load_n(&state->generation, __ATOMIC_ACQUIRE);
 

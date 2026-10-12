@@ -239,7 +239,7 @@ enum class irq_polarity : std::uint8_t {
  * two settings FreeBSD's `PIC_MAP_INTR`/`PIC_SETUP_INTR` negotiate
  * between a bus's devicetree/ACPI description and the PIC driver.
  */
-struct irq_config {
+struct RELOCO_COPYABLE irq_config {
   irq_trigger trigger = irq_trigger::conform;
   irq_polarity polarity = irq_polarity::conform;
 
@@ -370,7 +370,7 @@ struct irq_map_data {
  * target platform, typically secure/trusted-by-default until a caller
  * explicitly reassigns it).
  */
-class irq_security_domain {
+class RELOCO_COPYABLE irq_security_domain {
 public:
   /** @brief Constructs the default domain, identifier `0`. */
   constexpr irq_security_domain() noexcept = default;
@@ -609,20 +609,20 @@ class RELOCO_POINTER irqc_ref {
 public:
   /** @brief Fixed, per-bound-backend-type dispatch table. */
   struct vtable {
-    result<void> (*enable_intr)(void *ctx, irq_source &src) noexcept;
-    result<void> (*disable_intr)(void *ctx, irq_source &src) noexcept;
+    result<void> (*enable_intr)(void *ctx, irq_source &src) noexcept {};
+    result<void> (*disable_intr)(void *ctx, irq_source &src) noexcept {};
     result<void> (*setup_intr)(void *ctx, irq_source &src, irq_config cfg,
-                               function_ref<void(irq_source &)> handler) noexcept;
-    result<void> (*teardown_intr)(void *ctx, irq_source &src) noexcept;
-    result<std::reference_wrapper<irq_source>> (*map_intr)(void *ctx, const irq_map_data &data) noexcept;
-    result<void> (*assign_cpu)(void *ctx, irq_source &src, std::size_t cpu) noexcept;
-    result<void> (*assign_security_domain)(void *ctx, irq_source &src, irq_security_domain domain) noexcept;
+                               function_ref<void(irq_source &)> handler) noexcept {};
+    result<void> (*teardown_intr)(void *ctx, irq_source &src) noexcept {};
+    result<std::reference_wrapper<irq_source>> (*map_intr)(void *ctx, const irq_map_data &data) noexcept {};
+    result<void> (*assign_cpu)(void *ctx, irq_source &src, std::size_t cpu) noexcept {};
+    result<void> (*assign_security_domain)(void *ctx, irq_source &src, irq_security_domain domain) noexcept {};
     result<void> (*send_ipi)(void *ctx, span<const std::uint64_t> target_mask, irq_security_domain domain,
-                             std::uint32_t ipi_id) noexcept;
-    result<void> (*pre_ithread)(void *ctx, irq_source &src) noexcept;
-    result<void> (*post_ithread)(void *ctx, irq_source &src) noexcept;
-    result<void> (*post_filter)(void *ctx, irq_source &src) noexcept;
-    result<irqc_capabilities> (*capabilities)(void *ctx) noexcept;
+                             std::uint32_t ipi_id) noexcept {};
+    result<void> (*pre_ithread)(void *ctx, irq_source &src) noexcept {};
+    result<void> (*post_ithread)(void *ctx, irq_source &src) noexcept {};
+    result<void> (*post_filter)(void *ctx, irq_source &src) noexcept {};
+    result<irqc_capabilities> (*capabilities)(void *ctx) noexcept {};
   };
 
   /** @brief Constructs an unbound ref. */
@@ -792,7 +792,7 @@ public:
    * whether @p src was actually enabled beforehand), `enable_intr(src)`
    * again on destruction, but only if it was.
    */
-  class [[nodiscard]] scoped_mask {
+  class [[nodiscard]] RELOCO_POINTER scoped_mask {
   public:
     scoped_mask(const scoped_mask &) = delete;
     scoped_mask &operator=(const scoped_mask &) = delete;

@@ -100,7 +100,7 @@ namespace structo::sync {
  * serves both lock types for a given `Traits`.
  * @tparam N Pool capacity; must be at least 1.
  */
-template <typename Traits, std::size_t N> class queue_lock_node_stack {
+template <typename Traits, std::size_t N> class RELOCO_POINTER queue_lock_node_stack {
 public:
   static_assert(N > 0, "queue_lock_node_stack requires at least one node");
 
@@ -108,7 +108,7 @@ public:
    * layered on top, entirely separate from the node's own queue-wait
    * link (`queue_spin_lock<Traits>::node::next_`) -- this `next` is only
    * ever touched while the node sits unused in this pool. */
-  struct node_imp : queue_spin_lock<Traits>::node {
+  struct RELOCO_POINTER node_imp : queue_spin_lock<Traits>::node {
     node_imp *next = nullptr;
   };
 
@@ -127,7 +127,7 @@ public:
    * Traps (via `RELOCO_ASSERT`) if the pool is exhausted -- every node
    * is already on loan to a still-live guard.
    */
-  [[nodiscard]] node_imp *pop() & noexcept {
+  [[nodiscard]] node_imp *pop() & noexcept RELOCO_LIFETIMEBOUND {
     if (!initialized_)
       RELOCO_UNLIKELY { do_init(); }
     RELOCO_ASSERT(top_ != nullptr, "queue_lock_node_stack: exhausted (too many nested lock acquisitions)");

@@ -62,7 +62,7 @@ using namespace reloco;
  * @brief Runtime-sized bitmap managing its own heap-allocated
  * `unsigned long[]` buffer. Move-only; see the @file-level docs.
  */
-class dynamic_bitmap : public bitmap_ops<dynamic_bitmap> {
+class RELOCO_POINTER dynamic_bitmap : public bitmap_ops<dynamic_bitmap> {
 public:
   /** @brief Constructs an empty (`nbits() == 0`), storage-less bitmap bound to `alloc`. Never fails. */
   constexpr explicit dynamic_bitmap(allocator_ref alloc = default_allocator()) noexcept : alloc_(alloc) {}
@@ -143,8 +143,10 @@ public:
 
   // ---- `bitmap_ops<Derived>` contract ----
 
-  [[nodiscard]] span<unsigned long> words() & noexcept { return span<unsigned long>(words_, word_count_); }
-  [[nodiscard]] span<const unsigned long> words() const & noexcept {
+  [[nodiscard]] span<unsigned long> words() & noexcept RELOCO_LIFETIMEBOUND {
+    return span<unsigned long>(words_, word_count_);
+  }
+  [[nodiscard]] span<const unsigned long> words() const & noexcept RELOCO_LIFETIMEBOUND {
     return span<const unsigned long>(words_, word_count_);
   }
 

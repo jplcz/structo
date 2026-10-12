@@ -60,7 +60,7 @@ inline constexpr std::uint8_t slip_esc_esc = 0xDD;
 [[nodiscard]] constexpr std::size_t slip_encoded_size(span<const std::uint8_t> data) noexcept {
   std::size_t n = 2;
   for (std::uint8_t b : data)
-    n += (b == slip_end || b == slip_esc) ? 2 : 1;
+    n += static_cast<std::size_t>((b == slip_end || b == slip_esc) ? 2 : 1);
   return n;
 }
 
@@ -99,7 +99,7 @@ inline constexpr std::uint8_t slip_esc_esc = 0xDD;
  * (bad escape sequence, or longer than the buffer) is discarded at its
  * terminating END and counted in `dropped()`; decoding then resumes.
  */
-class slip_decoder {
+class RELOCO_POINTER slip_decoder {
 public:
   explicit slip_decoder(span<std::uint8_t> buf) noexcept : buf_(buf) {}
 
@@ -147,7 +147,11 @@ public:
   }
 
   /** @brief The frame completed by the last `push()` that returned true. */
-  [[nodiscard]] span<const std::uint8_t> frame() const & noexcept { return {buf_.data(), done_ ? len_ : 0}; }
+  [[nodiscard]] span<const std::uint8_t> frame() const & noexcept RELOCO_LIFETIMEBOUND {
+    return {buf_.data(), done_ ? len_ : 0};
+  }
+
+  [[nodiscard]] span<const std::uint8_t> frame() const && = delete;
 
   /** @brief Number of malformed/oversized frames discarded so far. */
   [[nodiscard]] std::size_t dropped() const noexcept { return dropped_; }
@@ -178,7 +182,7 @@ private:
  * queued at a time: while the previous one is still draining `try_send`
  * returns `error::try_again`.
  */
-template <std::size_t Mtu = 1006> class slip_device {
+template <std::size_t Mtu = 1006> class RELOCO_POINTER slip_device {
 public:
   explicit slip_device(uart_ref uart) noexcept : uart_(uart), dec_(span<std::uint8_t>(rx_)) {}
   slip_device(const slip_device &) = delete;

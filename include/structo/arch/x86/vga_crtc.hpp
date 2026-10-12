@@ -63,7 +63,7 @@ namespace structo::arch::x86 {
  * against any backend emulating the same two ports (e.g. a
  * hypervisor's trapped-I/O emulation), matching `pic_8259`'s approach.
  */
-class vga_crtc {
+class RELOCO_POINTER vga_crtc {
 public:
   /** @brief Standard color/CGA-compatible CRTC port pair. */
   static constexpr std::uint16_t color_index_port = 0x3D4;

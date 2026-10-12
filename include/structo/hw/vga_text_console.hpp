@@ -47,7 +47,7 @@ namespace hw {
  * @brief Backend wrapping a raw 2-bytes-per-cell VGA text buffer,
  * adaptable to @ref console_ref. See the @file-level docs above.
  */
-class vga_text_console {
+class RELOCO_POINTER vga_text_console {
 public:
   /** @brief Hook invoked with `(x, y)` whenever the logical cursor
    * moves, so a caller can forward it to real CRTC registers. */
@@ -82,7 +82,9 @@ public:
   [[nodiscard]] constexpr std::size_t rows() const noexcept { return rows_; }
 
   /** @brief The raw backing buffer this console was bound to. */
-  [[nodiscard]] constexpr reloco::span<std::byte> raw() const & noexcept { return buffer_; }
+  [[nodiscard]] constexpr reloco::span<std::byte> raw() const & noexcept RELOCO_LIFETIMEBOUND { return buffer_; }
+
+  [[nodiscard]] constexpr reloco::span<std::byte> raw() const && = delete;
 
   /** @brief Writes `ch`/`fg`/`bg` at `(x, y)`. UB if out of bounds;
    * callers normally reach this only through a bounds-checked
@@ -114,9 +116,11 @@ private:
                    reloco::optional<cursor_sink> on_move_cursor) noexcept
       : buffer_(buffer), columns_(columns), rows_(rows), on_move_cursor_(on_move_cursor) {}
 
-  [[nodiscard]] reloco::span<std::byte> cell_ptr(std::size_t x, std::size_t y) const & noexcept {
+  [[nodiscard]] reloco::span<std::byte> cell_ptr(std::size_t x, std::size_t y) const & noexcept RELOCO_LIFETIMEBOUND {
     return buffer_.subspan((y * columns_ + x) * 2, 2);
   }
+
+  [[nodiscard]] reloco::span<std::byte> cell_ptr(std::size_t x, std::size_t y) const && = delete;
 
   /** @brief Packs `fg`/`bg` into the standard VGA attribute byte:
    * bits 3-0 foreground (0-15), bits 6-4 background (masked to 0-7:

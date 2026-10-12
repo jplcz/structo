@@ -73,7 +73,7 @@ template <typename T, typename Traits> class snapshot_domain {
 
 public:
   /** Pins the snapshot that was current at `read()`; releases it on destruction. */
-  class [[nodiscard]] read_guard {
+  class [[nodiscard]] RELOCO_POINTER read_guard {
   public:
     read_guard(const read_guard &) = delete;
     read_guard &operator=(const read_guard &) = delete;
@@ -87,9 +87,11 @@ public:
       }
     }
 
-    [[nodiscard]] const T &get() const & noexcept { return dom_.slots_[slot_]; }
-    [[nodiscard]] const T &operator*() const & noexcept { return get(); }
-    [[nodiscard]] const T *operator->() const & noexcept { return &dom_.slots_[slot_]; }
+    [[nodiscard]] const T &get() const & noexcept RELOCO_LIFETIMEBOUND { return dom_.slots_[slot_]; }
+
+    [[nodiscard]] const T &get() const && = delete;
+    [[nodiscard]] const T &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return get(); }
+    [[nodiscard]] const T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return &dom_.slots_[slot_]; }
 
   private:
     friend class snapshot_domain;
@@ -123,7 +125,7 @@ public:
    * Builds the next value with `build(const T &current) -> reloco::result<T>`, publishes it, and waits until
    * no reader can see the previous one. On a build error nothing changes.
    */
-  template <typename F> [[nodiscard]] reloco::result<void> update(F &&build) {
+  template <typename F> [[nodiscard]] reloco::result<void> update(F &&build) noexcept {
     return do_update(std::forward<F>(build), true);
   }
 
@@ -131,26 +133,30 @@ public:
    * Like `update`, but returns right after publishing. The previous value may still be read; call
    * `synchronize()` before releasing what it referenced. A following update waits first if needed.
    */
-  template <typename F> [[nodiscard]] reloco::result<void> update_async(F &&build) {
+  template <typename F> [[nodiscard]] reloco::result<void> update_async(F &&build) noexcept {
     return do_update(std::forward<F>(build), false);
   }
 
   /** Blocks until no reader holds a value older than the current one. */
-  void synchronize() {
+  void synchronize() noexcept {
     writer_lock lock(mutex_);
     synchronize_locked();
   }
 
   /** Writer-side view of the current value; only meaningful while updates are excluded by the caller. */
-  [[nodiscard]] const T &current_for_writer() const & noexcept { return slots_[active_.load(std::memory_order_acquire)]; }
+  [[nodiscard]] const T &current_for_writer() const & noexcept RELOCO_LIFETIMEBOUND {
+    return slots_[active_.load(std::memory_order_acquire)];
+  }
+
+  [[nodiscard]] const T &current_for_writer() const && = delete;
 
 private:
   struct alignas(64) shard_counter {
     std::atomic<std::uint32_t> count{0};
   };
 
-  struct writer_lock {
-    explicit writer_lock(typename Traits::mutex_type &m) : m_(m) { m_.lock(); }
+  struct RELOCO_POINTER writer_lock {
+    explicit writer_lock(typename Traits::mutex_type &m) noexcept : m_(m) { m_.lock(); }
     ~writer_lock() { m_.unlock(); }
     writer_lock(const writer_lock &) = delete;
     writer_lock &operator=(const writer_lock &) = delete;
@@ -174,7 +180,7 @@ private:
     return true;
   }
 
-  template <typename F> reloco::result<void> do_update(F &&build, bool wait) {
+  template <typename F> reloco::result<void> do_update(F &&build, bool wait) noexcept {
     writer_lock lock(mutex_);
     synchronize_locked(); // the slot we are about to overwrite must have no readers
     const std::size_t cur = active_.load(std::memory_order_relaxed);
@@ -193,7 +199,7 @@ private:
     return {};
   }
 
-  void synchronize_locked() {
+  void synchronize_locked() noexcept {
     if (!drain_pending_) {
       return;
     }

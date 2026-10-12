@@ -302,14 +302,14 @@ public:
 
   /** @brief Fixed, per-bound-backend-type dispatch table. */
   struct vtable {
-    result<void> (*try_start)(void *ctx, timer_mode mode, duration period) noexcept;
-    result<void> (*cancel)(void *ctx) noexcept;
-    result<bool> (*is_active)(void *ctx) noexcept;
-    result<void> (*try_wait)(void *ctx) noexcept;
-    result<duration> (*remaining)(void *ctx) noexcept;
-    result<timer_capabilities> (*capabilities)(void *ctx) noexcept;
-    result<void> (*set_callback)(void *ctx, function_ref<void()> cb) noexcept;
-    result<void> (*clear_callback)(void *ctx) noexcept;
+    result<void> (*try_start)(void *ctx, timer_mode mode, duration period) noexcept {};
+    result<void> (*cancel)(void *ctx) noexcept {};
+    result<bool> (*is_active)(void *ctx) noexcept {};
+    result<void> (*try_wait)(void *ctx) noexcept {};
+    result<duration> (*remaining)(void *ctx) noexcept {};
+    result<timer_capabilities> (*capabilities)(void *ctx) noexcept {};
+    result<void> (*set_callback)(void *ctx, function_ref<void()> cb) noexcept {};
+    result<void> (*clear_callback)(void *ctx) noexcept {};
   };
 
   /** @brief Constructs an unbound ref. */

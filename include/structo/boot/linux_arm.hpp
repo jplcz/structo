@@ -133,7 +133,7 @@ enum class atag_tag : uint32_t {
 };
 
 /** @brief One ATAG: its tag value and raw payload (the bytes after the 8-byte header). */
-struct atag {
+struct RELOCO_POINTER atag {
   atag_tag tag{};
   span<const std::byte> payload{};
 };
@@ -249,7 +249,7 @@ template <typename Map> [[nodiscard]] result<void> try_fill_memory_map(atag_read
 
 /** @brief Builds an ATAGS list in caller-owned, writable memory. Tags must be added in the order they
  * should appear; `add_core()` first and `finish()` last. */
-class atag_writer {
+class RELOCO_POINTER atag_writer {
 public:
   explicit atag_writer(span<std::byte> buffer) noexcept : buf_(buffer) {}
 

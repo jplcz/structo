@@ -182,13 +182,13 @@ class RELOCO_POINTER block_device_ref {
 public:
   /** @brief Fixed, per-bound-backend-type dispatch table. */
   struct vtable {
-    std::size_t (*block_size)(void *ctx) noexcept;
-    std::uint64_t (*block_count)(void *ctx) noexcept;
-    result<void> (*read_blocks)(void *ctx, std::uint64_t lba, span<std::byte> dst) noexcept;
-    result<void> (*write_blocks)(void *ctx, std::uint64_t lba, span<const std::byte> src) noexcept;
-    result<void> (*flush)(void *ctx) noexcept;
-    bool (*is_read_only)(void *ctx) noexcept;
-    bool (*is_available)(void *ctx) noexcept;
+    std::size_t (*block_size)(void *ctx) noexcept {};
+    std::uint64_t (*block_count)(void *ctx) noexcept {};
+    result<void> (*read_blocks)(void *ctx, std::uint64_t lba, span<std::byte> dst) noexcept {};
+    result<void> (*write_blocks)(void *ctx, std::uint64_t lba, span<const std::byte> src) noexcept {};
+    result<void> (*flush)(void *ctx) noexcept {};
+    bool (*is_read_only)(void *ctx) noexcept {};
+    bool (*is_available)(void *ctx) noexcept {};
   };
 
   /** @brief Constructs an unbound ref. */

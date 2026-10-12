@@ -67,7 +67,7 @@ namespace structo::bootldr {
  * @brief Per-device pass-through controller: remembers the transfers in flight so that, on unplug, they can be
  * completed with `disconnected` even if the controller driver does not do it, and rejects new ones.
  */
-class usb_device_gate {
+class RELOCO_POINTER usb_device_gate {
 public:
   usb_device_gate(hw::usb_host_controller_ref real, reloco::allocator_ref alloc) noexcept
       : real_(real), pending_(alloc) {}
@@ -157,12 +157,12 @@ public:
   usb_attached_device &operator=(const usb_attached_device &) = delete;
 
   /** @brief The enumerated device: descriptors, `control()`, pipes, string reads. Transfers fail once it is gone. */
-  [[nodiscard]] usb::usb_device &device() & noexcept { return dev_; }
+  [[nodiscard]] usb::usb_device &device() & noexcept RELOCO_LIFETIMEBOUND { return dev_; }
   [[nodiscard]] unsigned port() const noexcept { return port_; }
   /** @brief True after the device was unplugged. */
   [[nodiscard]] bool gone() const noexcept { return gate_.gone(); }
   /** @brief Set when the device is unplugged: `co_await dev->gone_event().wait()` in a driver coroutine. */
-  [[nodiscard]] scheduler::event &gone_event() & noexcept { return gone_event_; }
+  [[nodiscard]] scheduler::event &gone_event() & noexcept RELOCO_LIFETIMEBOUND { return gone_event_; }
 
 private:
   friend class usb_stack;
@@ -184,7 +184,7 @@ private:
 using usb_device_ptr = reloco::shared_ptr<usb_attached_device>;
 
 /** @brief A device driver: recognises devices and supplies the coroutine that manages one. */
-struct usb_driver {
+struct RELOCO_POINTER usb_driver {
   /** @brief True if this driver handles `dev` (look at `dev.descriptor()` / `dev.config()`). */
   using match_fn = bool (*)(void *ctx, const usb::usb_device &dev) noexcept;
   /** @brief Returns the coroutine managing `dev`; the stack spawns it. Keep `dev` (a shared handle) in the frame. */
@@ -227,7 +227,7 @@ public:
   ~usb_stack() { stop(); }
 
   /** @brief The scheduler, for driver coroutines that need to spawn or sleep. */
-  [[nodiscard]] scheduler &sched() & noexcept { return *sched_; }
+  [[nodiscard]] scheduler &sched() & noexcept RELOCO_LIFETIMEBOUND { return *sched_; }
 
   /** @brief Registers a driver (first match wins, in registration order). May be called while running. */
   [[nodiscard]] reloco::result<void> add_driver(const usb_driver &d) noexcept {
@@ -283,11 +283,11 @@ public:
 
   /** @brief The device currently attached to `port` (null if none). */
   [[nodiscard]] usb_device_ptr attached(unsigned port) const noexcept {
-    return port < ports_.size() ? ports_[port].dev : usb_device_ptr{};
+    return port < ports_.size() ? usb_device_ptr(ports_[port].dev) : usb_device_ptr{};
   }
 
 private:
-  struct port_state {
+  struct RELOCO_POINTER port_state {
     usb_device_ptr dev;
     const usb_driver *driver = nullptr;
     bool failed = false;
@@ -345,12 +345,12 @@ private:
       co_return;
     }
 
-    ps.dev = dev;
+    ps.dev = usb_device_ptr(dev); // shared ownership: the port and the drivers each hold a reference
     for (std::size_t i = 0; i < drivers_.size(); ++i) {
       const usb_driver &d = drivers_[i];
       if (!d.match(d.ctx, dev->device()))
         continue;
-      auto id = sched_->spawn(d.attach(d.ctx, *this, dev));
+      auto id = sched_->spawn(d.attach(d.ctx, *this, usb_device_ptr(dev)));
       if (!id) {
         detach_port(port);
         ps.failed = true;

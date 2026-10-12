@@ -71,7 +71,7 @@ namespace structo::hypervisor {
  * `hw::console_ref` sink via `put()`. See the @file-level docs above
  * for the full rationale and a worked example.
  */
-class mmio_print_device {
+class RELOCO_POINTER mmio_print_device {
 public:
   /** @brief Fixed readback value (matching Bochs's own `0xE9` debug port), purely a presence probe. */
   static inline constexpr std::byte probe_magic{0xE9};
@@ -84,7 +84,9 @@ public:
   constexpr explicit mmio_print_device(hw::console_ref sink) noexcept : sink_(sink) {}
 
   /** @brief The bound sink every write is forwarded to. */
-  [[nodiscard]] constexpr hw::console_ref sink() const & noexcept { return sink_; }
+  [[nodiscard]] constexpr hw::console_ref sink() const & noexcept RELOCO_LIFETIMEBOUND { return sink_; }
+
+  [[nodiscard]] constexpr hw::console_ref sink() const && = delete;
 
 private:
   hw::console_ref sink_;

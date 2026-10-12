@@ -71,9 +71,9 @@
 
 namespace structo::hw {
 
-template <typename Backend> class polled_net_device {
+template <typename Backend> class RELOCO_POINTER polled_net_device {
   // State shared by the two awaiter kinds. Lives in the awaiting coroutine's frame.
-  struct op_base {
+  struct RELOCO_POINTER op_base {
     polled_net_device *dev = nullptr;
     std::coroutine_handle<> waiter{};
     bool parked = false;
@@ -81,7 +81,7 @@ template <typename Backend> class polled_net_device {
 
 public:
   /** @brief Awaitable returned by `receive()`; resumes with `result<size_t>` (frame length). */
-  class [[nodiscard]] receive_awaiter : op_base {
+  class [[nodiscard]] RELOCO_POINTER receive_awaiter : op_base {
   public:
     receive_awaiter(polled_net_device &d, span<std::uint8_t> buf) noexcept
         : buf_(buf), res_(unexpected(error::try_again)) {
@@ -121,7 +121,7 @@ public:
   };
 
   /** @brief Awaitable returned by `send()`; resumes with `result<void>`. */
-  class [[nodiscard]] send_awaiter : op_base {
+  class [[nodiscard]] RELOCO_POINTER send_awaiter : op_base {
   public:
     send_awaiter(polled_net_device &d, span<const std::uint8_t> frame) noexcept
         : frame_(frame), res_(unexpected(error::try_again)) {
@@ -161,7 +161,9 @@ public:
   polled_net_device(const polled_net_device &) = delete;
   polled_net_device &operator=(const polled_net_device &) = delete;
 
-  [[nodiscard]] Backend &backend() const & noexcept { return *be_; }
+  [[nodiscard]] Backend &backend() const & noexcept RELOCO_LIFETIMEBOUND { return *be_; }
+
+  [[nodiscard]] Backend &backend() const && = delete;
 
   /** @brief Awaits one received frame copied into `buf` (must stay valid until resumed). */
   [[nodiscard]] receive_awaiter receive(span<std::uint8_t> buf) noexcept { return receive_awaiter(*this, buf); }

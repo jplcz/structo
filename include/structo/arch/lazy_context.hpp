@@ -299,6 +299,8 @@ public:
   /** @brief `const`-qualified overload of `state()`. */
   [[nodiscard]] constexpr const state_type &state() const & noexcept RELOCO_LIFETIMEBOUND { return m_state; }
 
+  [[nodiscard]] constexpr const state_type &state() const && = delete;
+
   /**
    * @brief Resets the context back to its just-constructed state: severs
    * CPU residency, clears initialized/dirty, and restores `is_constructed()`

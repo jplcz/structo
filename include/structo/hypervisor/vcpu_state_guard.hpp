@@ -109,6 +109,8 @@
  * @endcode
  */
 
+#include <reloco/lifetime.hpp>
+
 #include <type_traits>
 #include <utility>
 
@@ -194,7 +196,9 @@ public:
   [[nodiscard]] constexpr bool is_armed() const noexcept { return m_armed; }
 
   /** @brief The host's register snapshot, captured on construction and pending restoration. */
-  [[nodiscard]] constexpr const state_type &host_state() const & noexcept { return m_host_state; }
+  [[nodiscard]] constexpr const state_type &host_state() const & noexcept RELOCO_LIFETIMEBOUND { return m_host_state; }
+
+  [[nodiscard]] constexpr const state_type &host_state() const && = delete;
 
 private:
   state_type *m_guest_state;

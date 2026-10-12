@@ -97,11 +97,11 @@ class RELOCO_POINTER net_device_ref {
 public:
   /** @brief Fixed, per-bound-backend-type dispatch table. */
   struct vtable {
-    std::size_t (*mtu)(const void *ctx) noexcept;
-    result<bool> (*link_up)(void *ctx) noexcept;
-    result<net_mac_address> (*mac_address)(void *ctx) noexcept;
-    task<void> (*send)(void *ctx, span<const std::uint8_t> frame) noexcept;
-    task<std::size_t> (*receive)(void *ctx, span<std::uint8_t> dst) noexcept;
+    std::size_t (*mtu)(const void *ctx) noexcept {};
+    result<bool> (*link_up)(void *ctx) noexcept {};
+    result<net_mac_address> (*mac_address)(void *ctx) noexcept {};
+    task<void> (*send)(void *ctx, span<const std::uint8_t> frame) noexcept {};
+    task<std::size_t> (*receive)(void *ctx, span<std::uint8_t> dst) noexcept {};
   };
 
   constexpr net_device_ref() noexcept = default;

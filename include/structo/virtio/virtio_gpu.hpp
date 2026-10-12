@@ -126,7 +126,7 @@ struct extent {
 };
 
 /** @brief Read-only view of a host resource's pixels, bytes B,G,R,A/X per pixel. */
-struct surface {
+struct RELOCO_POINTER surface {
   reloco::span<const std::byte> pixels;
   std::uint32_t width = 0;
   std::uint32_t height = 0;
@@ -180,7 +180,7 @@ struct has_cursor<
  * Not copyable or movable: it owns allocator blocks and the transport holds a reference to it.
  */
 template <typename GuestSpace, typename Display, std::size_t MaxResources = 16, std::uint32_t Scanouts = 1>
-class virtio_gpu_function {
+class RELOCO_POINTER virtio_gpu_function {
 public:
   static constexpr std::uint32_t device_id = gpu::device_id;
   static constexpr std::uint32_t queue_count = 2; // 0 = control, 1 = cursor
@@ -219,7 +219,9 @@ public:
   /** @brief Marks the display configuration changed; follow with the transport's `notify_config_changed()`. */
   void notify_display_changed() noexcept { events_ |= gpu::event_display; }
 
-  [[nodiscard]] const gpu::stats &stats() const & noexcept { return stats_; }
+  [[nodiscard]] const gpu::stats &stats() const & noexcept RELOCO_LIFETIMEBOUND { return stats_; }
+
+  [[nodiscard]] const gpu::stats &stats() const && = delete;
 
   /** @brief Live resources. */
   [[nodiscard]] std::size_t resource_count() const noexcept {
@@ -254,7 +256,7 @@ private:
     std::uint32_t len = 0;
   };
 
-  struct resource {
+  struct RELOCO_POINTER resource {
     std::uint32_t id = 0; // 0 = free slot
     std::uint32_t format = 0;
     std::uint32_t width = 0;
@@ -289,7 +291,7 @@ private:
     r = resource{};
   }
 
-  resource *find(std::uint32_t id) & noexcept {
+  resource *find(std::uint32_t id) & noexcept RELOCO_LIFETIMEBOUND {
     if (id == 0)
       return nullptr;
     for (auto &r : res_)

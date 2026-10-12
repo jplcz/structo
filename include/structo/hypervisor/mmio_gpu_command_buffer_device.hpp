@@ -220,7 +220,7 @@ inline void execute_gpu_command(hw::gpu_accel_ref &target, const gpu_command &cm
  * synchronously executes a batch of queued commands against a bound `hw::gpu_accel_ref` target on a single
  * MMIO write. See the @file-level docs above. Move-only.
  */
-class mmio_gpu_command_buffer_device {
+class RELOCO_POINTER mmio_gpu_command_buffer_device {
 public:
   /** @brief Bytes per command slot: six packed 4-byte fields (opcode, x0, y0, x1, y1, color); see @ref
    * gpu_command/@ref decode_gpu_command. */
@@ -353,14 +353,18 @@ public:
   }
 
   /** @brief The backend every executed command is forwarded to. */
-  [[nodiscard]] hw::gpu_accel_ref target() const & noexcept { return target_; }
+  [[nodiscard]] hw::gpu_accel_ref target() const & noexcept RELOCO_LIFETIMEBOUND { return target_; }
+
+  [[nodiscard]] hw::gpu_accel_ref target() const && = delete;
 
   /** @brief The directly-mapped command buffer: the embedding hypervisor maps this span into guest
    * physical memory so the guest driver can write @ref gpu_command slots into it with ordinary stores, no
    * VM exit per command. Spans the full page-aligned owned block (which may be somewhat larger than
    * `capacity() * command_slot_size` after page rounding), mirroring `mmio_framebuffer_device::pixels()`'s
    * own "expose the whole owned block" convention. */
-  [[nodiscard]] span<std::byte> command_buffer() & noexcept { return span<std::byte>(owned_base_, owned_size_); }
+  [[nodiscard]] span<std::byte> command_buffer() & noexcept RELOCO_LIFETIMEBOUND {
+    return span<std::byte>(owned_base_, owned_size_);
+  }
 
   /**
    * @brief Synchronously decodes and executes @ref count() commands from the front of @ref

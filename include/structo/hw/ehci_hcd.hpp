@@ -206,7 +206,7 @@ inline void store(std::uint32_t &d, std::uint32_t v) noexcept { static_cast<vola
  * @tparam MaxTransfers number of transfers that may be in flight at once (an extra `MaxTransfers` job
  *   slots absorb unlinked queue heads that wait for the controller to let go of them).
  */
-template <typename Env, std::size_t MaxTransfers = 16> class ehci_hcd {
+template <typename Env, std::size_t MaxTransfers = 16> class RELOCO_POINTER ehci_hcd {
   static_assert(is_usb_hcd_env_v<Env>, "Env does not satisfy the USB host controller Env contract");
   static_assert(MaxTransfers >= 1 && MaxTransfers <= 128);
 
@@ -267,7 +267,7 @@ public:
     iaa_pending_ = false;
     failed_ = false;
 
-    if (hcc_ & ehci::hcc_ac64)
+    if ((hcc_ & ehci::hcc_ac64) != 0)
       op_write(ehci::op_ctrldssegment, 0);
     op_write(ehci::op_periodiclistbase, phys32(frame_list_off));
     op_write(ehci::op_asynclistaddr, phys32(async_dummy_off));
@@ -282,7 +282,7 @@ public:
       return reloco::unexpected(reloco::error::timed_out);
     }
     op_write(ehci::op_configflag, 1); // route all ports to EHCI
-    if (hcs_ & ehci::hcs_ppc)
+    if ((hcs_ & ehci::hcs_ppc) != 0)
       for (unsigned p = 0; p < n_ports_; ++p)
         port_update(p, 0, ehci::port_pp, 0);
     started_ = true;
@@ -310,11 +310,11 @@ public:
     const std::uint32_t sts = op_read(ehci::op_usbsts) & ehci::sts_int_mask;
     if (sts != 0)
       op_write(ehci::op_usbsts, sts);
-    if (sts & ehci::sts_hse)
+    if ((sts & ehci::sts_hse) != 0)
       failed_ = true;
-    if (sts & ehci::sts_iaa)
+    if ((sts & ehci::sts_iaa) != 0)
       on_async_advance();
-    if (sts & ehci::sts_pcd)
+    if ((sts & ehci::sts_pcd) != 0)
       scan_ports();
     reap_periodic();
     if (failed_)
@@ -379,7 +379,7 @@ public:
     if (!started_ || port >= n_ports_)
       co_await reloco::unexpected(reloco::error::invalid_argument);
     std::uint32_t sc = port_read(port);
-    if (!(sc & ehci::port_ccs) || (sc & ehci::port_owner))
+    if ((sc & ehci::port_ccs) == 0 || (sc & ehci::port_owner) != 0)
       co_await reloco::unexpected(reloco::error::not_found);
     port_update(port, ehci::port_ped, ehci::port_pr, 0);
     (void)co_await env_->delay_ms(50);
@@ -390,9 +390,9 @@ public:
       co_await reloco::unexpected(reloco::error::timed_out);
     (void)co_await env_->delay_ms(10);
     sc = port_read(port);
-    if (!(sc & ehci::port_ccs))
+    if ((sc & ehci::port_ccs) == 0)
       co_await reloco::unexpected(reloco::error::not_found);
-    if (!(sc & ehci::port_ped)) {
+    if ((sc & ehci::port_ped) == 0) {
       port_update(port, 0, ehci::port_owner, 0);
       co_await reloco::unexpected(reloco::error::unsupported_operation);
     }
@@ -448,7 +448,7 @@ public:
     }
     const std::uint64_t base = len > 0 ? j.bounce.phys() : 0;
     const std::size_t data_qtds = count_chunks(base, len, mps, !control);
-    if (data_qtds + (control ? 2 : 0) > max_qtds) {
+    if (data_qtds + static_cast<std::size_t>((control ? 2 : 0)) > max_qtds) {
       j = job{};
       return reloco::unexpected(reloco::error::capacity_exceeded);
     }
@@ -462,7 +462,7 @@ public:
     j.length = len;
     j.data_first = control ? 1 : 0;
     j.data_count = static_cast<std::uint8_t>(data_qtds);
-    j.qtd_count = static_cast<std::uint8_t>(data_qtds + (control ? 2 : 0));
+    j.qtd_count = static_cast<std::uint8_t>(data_qtds + static_cast<std::size_t>((control ? 2 : 0)));
     j.toggle_start = control || toggle(p.address, p.endpoint, in);
     j.xfer = &t;
     build_qtds(ji, t, base);
@@ -500,7 +500,7 @@ private:
     unlinked_periodic ///< off the periodic chain; freed once the frame number moved on
   };
 
-  struct job {
+  struct RELOCO_POINTER job {
     job_state state = job_state::free;
     bool periodic = false;
     bool control = false;
@@ -565,7 +565,7 @@ private:
     const std::uint32_t bit = 1u << port;
     bool changed = (changed_mask_ & bit) != 0;
     changed_mask_ &= ~bit;
-    if (sc & ehci::port_csc) {
+    if ((sc & ehci::port_csc) != 0) {
       changed = true;
       port_update(port, 0, 0, ehci::port_csc);
     }
@@ -574,7 +574,7 @@ private:
 
   /// A device that is connected but not enabled and shows the K line state is low-speed: hand the port over.
   bool release_if_low_speed(unsigned port, std::uint32_t sc) noexcept {
-    if ((sc & ehci::port_ccs) && !(sc & (ehci::port_ped | ehci::port_owner)) &&
+    if ((sc & ehci::port_ccs) != 0 && (sc & (ehci::port_ped | ehci::port_owner)) == 0 &&
         (sc & ehci::port_ls_mask) == ehci::port_ls_k) {
       port_update(port, 0, ehci::port_owner, 0);
       return true;
@@ -585,7 +585,7 @@ private:
   void scan_ports() noexcept {
     for (unsigned p = 0; p < n_ports_; ++p) {
       const std::uint32_t sc = port_read(p);
-      if (sc & ehci::port_csc) {
+      if ((sc & ehci::port_csc) != 0) {
         changed_mask_ |= 1u << p;
         port_update(p, 0, 0, ehci::port_csc);
       }
@@ -602,17 +602,23 @@ private:
     return static_cast<std::uint32_t>(mem_.phys_at(off));
   }
   [[nodiscard]] static std::size_t job_off(std::size_t ji) noexcept { return jobs_off + ji * job_stride; }
-  [[nodiscard]] ehci::qh *qh_at(std::size_t ji) const & noexcept { return mem_.template at<ehci::qh>(job_off(ji)); }
+  [[nodiscard]] ehci::qh *qh_at(std::size_t ji) const & noexcept RELOCO_LIFETIMEBOUND {
+    return mem_.template at<ehci::qh>(job_off(ji));
+  }
+
+  [[nodiscard]] ehci::qh *qh_at(std::size_t ji) const && = delete;
   [[nodiscard]] std::size_t qtd_off(std::size_t ji, std::size_t q) const noexcept {
     return job_off(ji) + qtds_in_job_off + q * sizeof(ehci::qtd);
   }
-  [[nodiscard]] ehci::qtd *qtd_at(std::size_t ji, std::size_t q) const & noexcept {
+  [[nodiscard]] ehci::qtd *qtd_at(std::size_t ji, std::size_t q) const & noexcept RELOCO_LIFETIMEBOUND {
     return mem_.template at<ehci::qtd>(qtd_off(ji, q));
   }
 
+  [[nodiscard]] ehci::qtd *qtd_at(std::size_t ji, std::size_t q) const && = delete;
+
   /// Byte offset in `mem_` of the structure a link pointer refers to, or `no_offset`.
   [[nodiscard]] std::size_t off_from_link(std::uint32_t link) const noexcept {
-    if (link & ehci::link_terminate)
+    if ((link & ehci::link_terminate) != 0)
       return no_offset;
     const std::uint64_t a = link & ~std::uint32_t{0x1F};
     if (a < mem_.phys() || a - mem_.phys() >= mem_.size())
@@ -838,9 +844,9 @@ private:
   // ---- completion ----
 
   [[nodiscard]] static usb_status map_error(std::uint32_t tok) noexcept {
-    if (tok & ehci::tok_babble)
+    if ((tok & ehci::tok_babble) != 0)
       return usb_status::babble;
-    if (tok & (ehci::tok_xacterr | ehci::tok_dbe | ehci::tok_mmf))
+    if ((tok & (ehci::tok_xacterr | ehci::tok_dbe | ehci::tok_mmf)) != 0)
       return usb_status::bus_error;
     return usb_status::stall; // halted without an error bit: the device STALLed
   }
@@ -851,12 +857,12 @@ private:
     std::size_t q = 0;
     while (q < j.qtd_count) {
       const std::uint32_t tok = ehci::detail::load(qtd_at(ji, q)->token);
-      if (tok & ehci::tok_halted) {
+      if ((tok & ehci::tok_halted) != 0) {
         o.done = true;
         o.status = map_error(tok);
         return o;
       }
-      if (tok & ehci::tok_active)
+      if ((tok & ehci::tok_active) != 0)
         return o;
       if (q >= j.data_first && q < static_cast<std::size_t>(j.data_first) + j.data_count) {
         const std::size_t left = (tok >> ehci::tok_bytes_shift) & ehci::tok_bytes_mask;

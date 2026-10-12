@@ -88,20 +88,20 @@ struct vmsa_recursive_format {
     std::uint64_t raw = bits::valid::set(0, 1);
     raw = bits::table_or_page::set(raw, 1); // page descriptor at the last level
     raw = bits::attr_indx::set(raw, Mair::index_of(p.cache()));
-    raw = bits::sh::set(raw, p.is_device() ? 0b10 : 0b11);
+    raw = bits::sh::set(raw, static_cast<unsigned long>(p.is_device() ? 0b10 : 0b11));
     raw = bits::af::set(raw, 1);
     if constexpr (secure_world) {
       raw = bits::ns::set_bit(raw, p.security() == security_state::non_secure);
     }
 
     if constexpr (Regime == vmsa_regime::flat) {
-      raw = bits::ap::set(raw, p.kernel_write() ? 0b01 : 0b11);
+      raw = bits::ap::set(raw, static_cast<unsigned long>(p.kernel_write() ? 0b01 : 0b11));
       raw = bits::uxn::set_bit(raw, !p.kernel_exec());
     } else {
       const bool user = p.is_user_visible();
       std::uint64_t ap = 0;
       if (!user) {
-        ap = p.kernel_write() ? 0b00 : 0b10;
+        ap = static_cast<std::uint64_t>(p.kernel_write() ? 0b00 : 0b10);
       } else if (p.user_write() && (!p.kernel_read() || p.kernel_write())) {
         ap = 0b01;
       } else {

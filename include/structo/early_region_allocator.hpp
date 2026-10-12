@@ -198,7 +198,9 @@ public:
   [[nodiscard]] memory_region<PhysInt> largest_region() const noexcept { return regions_.largest_region(); }
 
   /** @brief This allocator's own, private free-region bookkeeping (not the seed it was built from). */
-  [[nodiscard]] const region_set_type &regions() const & noexcept { return regions_; }
+  [[nodiscard]] const region_set_type &regions() const & noexcept RELOCO_LIFETIMEBOUND { return regions_; }
+
+  [[nodiscard]] const region_set_type &regions() const && = delete;
 
 private:
   [[nodiscard]] bool is_entirely_free(PhysInt base, PhysInt size) const noexcept {

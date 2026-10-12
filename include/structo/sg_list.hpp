@@ -207,7 +207,7 @@ private:
  * @tparam PhysInt The raw address/length integer width; must match the
  * originating `sg_list`'s own `phys_int`.
  */
-template <typename PhysInt = std::uint64_t> class sg_list_cursor {
+template <typename PhysInt = std::uint64_t> class RELOCO_POINTER sg_list_cursor {
 public:
   using phys_int = PhysInt;
 

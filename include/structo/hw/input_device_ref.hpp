@@ -161,7 +161,7 @@ enum class input_axis : std::uint16_t {
 };
 
 /** @brief One input event. */
-struct input_event {
+struct RELOCO_COPYABLE input_event {
   input_event_type type = input_event_type::sync;
   std::uint16_t code = 0; ///< meaning depends on `type`, see the table in the @file docs
   std::int32_t value = 0; ///< meaning depends on `type`
@@ -277,7 +277,7 @@ enum class hid_key : std::uint16_t {
     return shift ? static_cast<char>(base - 'a' + 'A') : base;
   }
   if (usage >= 0x1E && usage <= 0x26)
-    return shift ? digits_shifted[usage - 0x1E] : static_cast<char>('1' + (usage - 0x1E));
+    return shift ? digits_shifted[static_cast<unsigned long>(usage - 0x1E)] : static_cast<char>('1' + (usage - 0x1E));
   switch (usage) {
   case 0x27:
     return shift ? ')' : '0';
@@ -424,15 +424,15 @@ public:
 
   /** @brief Fixed, per-bound-backend-type dispatch table. */
   struct vtable {
-    input_capabilities (*capabilities)(void *ctx) noexcept;
-    result<bool> (*event_ready)(void *ctx) noexcept;
-    result<input_event> (*try_read_event)(void *ctx) noexcept;
-    result<void> (*set_leds)(void *ctx, std::uint8_t mask) noexcept;
-    result<input_abs_info> (*abs_info)(void *ctx, input_axis axis) noexcept;
-    result<std::size_t> (*try_read_report)(void *ctx, span<std::uint8_t> dst) noexcept;
-    result<void> (*flush)(void *ctx) noexcept;
-    result<void> (*set_callback)(void *ctx, function_ref<void()> cb) noexcept;
-    result<void> (*clear_callback)(void *ctx) noexcept;
+    input_capabilities (*capabilities)(void *ctx) noexcept {};
+    result<bool> (*event_ready)(void *ctx) noexcept {};
+    result<input_event> (*try_read_event)(void *ctx) noexcept {};
+    result<void> (*set_leds)(void *ctx, std::uint8_t mask) noexcept {};
+    result<input_abs_info> (*abs_info)(void *ctx, input_axis axis) noexcept {};
+    result<std::size_t> (*try_read_report)(void *ctx, span<std::uint8_t> dst) noexcept {};
+    result<void> (*flush)(void *ctx) noexcept {};
+    result<void> (*set_callback)(void *ctx, function_ref<void()> cb) noexcept {};
+    result<void> (*clear_callback)(void *ctx) noexcept {};
   };
 
   /** @brief Constructs an unbound ref. */

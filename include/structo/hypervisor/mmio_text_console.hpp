@@ -94,7 +94,7 @@ namespace structo::hypervisor {
  * buffer ("framebuffer") plus a small trapped "virtual CRTC" register
  * window. Move-only (owns the allocation). See the @file-level docs.
  */
-class mmio_text_console {
+class RELOCO_POINTER mmio_text_console {
 public:
   /** @brief Virtual control-register offsets, each a 4-byte register. */
   static constexpr std::uint64_t control_off_columns = 0;
@@ -219,7 +219,11 @@ public:
    * exceed `columns() * rows() * 2` by up to one page's worth of zeroed padding; only the leading
    * `columns() * rows() * 2` bytes are live cell data. See the @file-level docs' "Two address ranges, one
    * device". */
-  [[nodiscard]] span<std::byte> framebuffer() const & noexcept { return span<std::byte>(owned_base_, owned_size_); }
+  [[nodiscard]] span<std::byte> framebuffer() const & noexcept RELOCO_LIFETIMEBOUND {
+    return span<std::byte>(owned_base_, owned_size_);
+  }
+
+  [[nodiscard]] span<std::byte> framebuffer() const && = delete;
 
   [[nodiscard]] std::size_t cursor_x() const noexcept { return cursor_x_; }
   [[nodiscard]] std::size_t cursor_y() const noexcept { return cursor_y_; }

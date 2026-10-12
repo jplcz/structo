@@ -95,7 +95,7 @@ public:
     explicit iterator(typename tailq_type::const_iterator it) noexcept : it_(it) {}
 
     [[nodiscard]] bool operator!=(const iterator &other) const noexcept { return it_ != other.it_; }
-    [[nodiscard]] os_page_type operator*() const & noexcept { return it_.node(); }
+    [[nodiscard]] os_page_type operator*() const & noexcept RELOCO_LIFETIMEBOUND { return it_.node(); }
     iterator &operator++() & noexcept {
       ++it_;
       return *this;
@@ -118,7 +118,7 @@ public:
     list_.remove(*p);
   }
 
-  [[nodiscard]] os_page_type pop_front() & noexcept { return list_.pop_front(); }
+  [[nodiscard]] os_page_type pop_front() & noexcept RELOCO_LIFETIMEBOUND { return list_.pop_front(); }
 
   [[nodiscard]] iterator begin() const & noexcept { return iterator(list_.begin()); }
   [[nodiscard]] iterator end() const & noexcept { return iterator(list_.end()); }

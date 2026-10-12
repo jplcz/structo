@@ -123,7 +123,7 @@ namespace hw {
  * the caller-owned-mutex precondition on the writer methods, and how
  * `is_monotonic`/`is_per_cpu` are handled.
  */
-class time_manager {
+class RELOCO_POINTER time_manager {
 public:
   /** @brief Upper bound on seqlock retry attempts in `try_monotonic_now`/`try_realtime_now` before giving up
    * with `error::try_again`; see `vdso_clock_reader.hpp`'s identical bound/rationale. */
@@ -384,7 +384,9 @@ public:
   }
 
   /** @brief The bound counter's capabilities, as cached at `try_create` time. */
-  [[nodiscard]] const time_source_capabilities &capabilities() const & noexcept { return caps_; }
+  [[nodiscard]] const time_source_capabilities &capabilities() const & noexcept RELOCO_LIFETIMEBOUND { return caps_; }
+
+  [[nodiscard]] const time_source_capabilities &capabilities() const && = delete;
 
   /** @brief How many `resync()`/`switch_source()` calls (the caller-locked writer path) have observed the
    * counter at or below the high-water mark (a backward step/stutter) and clamped their contribution to zero
@@ -414,7 +416,7 @@ private:
   struct elapsed_sample {
     cycles delta;
     cycles new_high_water;
-    bool backstep;
+    bool backstep{};
   };
 
   time_manager(time_source_ref counter, vdso_clock_source source, time_source_capabilities caps,

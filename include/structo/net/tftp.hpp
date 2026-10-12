@@ -34,7 +34,7 @@ inline constexpr std::size_t tftp_max_packet = 4 + tftp_block_size;
 enum tftp_opcode : std::uint16_t { tftp_rrq = 1, tftp_wrq = 2, tftp_data = 3, tftp_ack = 4, tftp_error = 5 };
 
 /** @brief Decoded server-to-client packet; `data`/`message` view the parsed buffer. */
-struct tftp_packet {
+struct RELOCO_POINTER tftp_packet {
   std::uint16_t opcode = 0;
   std::uint16_t block = 0;      ///< DATA/ACK block number
   std::uint16_t error_code = 0; ///< ERROR code (RFC 1350 appendix)

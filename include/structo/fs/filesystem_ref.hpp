@@ -159,7 +159,11 @@ struct dir_entry {
   /** @brief Size in bytes if the backend knows it cheaply, else 0. */
   std::uint64_t size = 0;
 
-  [[nodiscard]] string_view name_view() const & noexcept { return string_view(name.data(), name_length); }
+  [[nodiscard]] string_view name_view() const & noexcept RELOCO_LIFETIMEBOUND {
+    return string_view(name.data(), name_length);
+  }
+
+  [[nodiscard]] string_view name_view() const && = delete;
 
   /** @brief Copies @p s into `name` (truncating at `max_name_length`). Helper for backends. */
   void set_name(string_view s) noexcept {
@@ -215,22 +219,22 @@ class directory_iterator;
 class RELOCO_POINTER filesystem_ref {
 public:
   struct vtable {
-    result<fs_handle> (*open)(void *, string_view, open_flags) noexcept;
-    result<fs_handle> (*open_dir)(void *, string_view) noexcept;
-    result<void> (*close)(void *, fs_handle) noexcept;
-    result<std::size_t> (*read)(void *, fs_handle, std::uint64_t, span<std::byte>) noexcept;
-    result<std::size_t> (*write)(void *, fs_handle, std::uint64_t, span<const std::byte>) noexcept;
-    result<bool> (*read_dir)(void *, fs_handle, dir_entry &) noexcept;
-    result<file_info> (*stat)(void *, string_view) noexcept;
-    result<file_info> (*fstat)(void *, fs_handle) noexcept;
-    result<void> (*truncate)(void *, fs_handle, std::uint64_t) noexcept;
-    result<void> (*sync)(void *, fs_handle) noexcept;
-    result<void> (*sync_all)(void *) noexcept;
-    result<void> (*mkdir)(void *, string_view) noexcept;
-    result<void> (*remove)(void *, string_view) noexcept;
-    result<void> (*rename)(void *, string_view, string_view) noexcept;
-    result<filesystem_info> (*statfs)(void *) noexcept;
-    bool (*is_read_only)(void *) noexcept;
+    result<fs_handle> (*open)(void *, string_view, open_flags) noexcept {};
+    result<fs_handle> (*open_dir)(void *, string_view) noexcept {};
+    result<void> (*close)(void *, fs_handle) noexcept {};
+    result<std::size_t> (*read)(void *, fs_handle, std::uint64_t, span<std::byte>) noexcept {};
+    result<std::size_t> (*write)(void *, fs_handle, std::uint64_t, span<const std::byte>) noexcept {};
+    result<bool> (*read_dir)(void *, fs_handle, dir_entry &) noexcept {};
+    result<file_info> (*stat)(void *, string_view) noexcept {};
+    result<file_info> (*fstat)(void *, fs_handle) noexcept {};
+    result<void> (*truncate)(void *, fs_handle, std::uint64_t) noexcept {};
+    result<void> (*sync)(void *, fs_handle) noexcept {};
+    result<void> (*sync_all)(void *) noexcept {};
+    result<void> (*mkdir)(void *, string_view) noexcept {};
+    result<void> (*remove)(void *, string_view) noexcept {};
+    result<void> (*rename)(void *, string_view, string_view) noexcept {};
+    result<filesystem_info> (*statfs)(void *) noexcept {};
+    bool (*is_read_only)(void *) noexcept {};
   };
 
   constexpr filesystem_ref() noexcept = default;
@@ -617,6 +621,8 @@ public:
   [[nodiscard]] directory_iterator entries() const & noexcept RELOCO_LIFETIMEBOUND {
     return active_ ? directory_iterator(fs_, handle_) : directory_iterator();
   }
+
+  [[nodiscard]] directory_iterator entries() const && = delete;
 
   /** @brief Closes the directory now and reports the backend's result. */
   [[nodiscard]] result<void> try_close() noexcept {

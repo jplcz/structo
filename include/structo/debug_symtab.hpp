@@ -70,7 +70,7 @@ public:
   /**
    * @brief One resolved lookup result.
    */
-  struct resolved {
+  struct RELOCO_POINTER resolved {
     /** @brief Absolute address of the matched symbol (the nearest symbol
      * at or below the resolved address). */
     std::uint64_t symbol_base{0};
@@ -357,7 +357,7 @@ public:
   }
 
 private:
-  struct name_record {
+  struct RELOCO_POINTER name_record {
     reloco::span<const std::byte> name;
     bool truncated{false};
   };
@@ -417,7 +417,8 @@ private:
 
     last_name = decoded;
     last_name_truncated =
-        length > 0 && length == max_name_len_ && static_cast<std::uint8_t>(decoded[length - 1]) == truncation_marker_;
+        length > 0 && length == max_name_len_ &&
+        static_cast<std::uint8_t>(decoded[static_cast<std::size_t>(length - 1)]) == truncation_marker_;
     last_name_valid = true;
     return name_record{decoded, last_name_truncated};
   }

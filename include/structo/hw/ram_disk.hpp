@@ -54,7 +54,7 @@ namespace hw {
 
 /** @brief Read/write `block_device_traits`-conforming backend over a
  * caller-owned, mutable in-memory buffer. See the @file docs above. */
-class ram_disk {
+class RELOCO_POINTER ram_disk {
 public:
   constexpr ram_disk() noexcept = default;
 
@@ -80,6 +80,8 @@ public:
 
   /** @brief The backing buffer this device was constructed with. */
   [[nodiscard]] span<std::byte> storage() const & noexcept RELOCO_LIFETIMEBOUND { return storage_; }
+
+  [[nodiscard]] span<std::byte> storage() const && = delete;
 
 private:
   span<std::byte> storage_;
@@ -112,7 +114,7 @@ template <> struct block_device_traits<ram_disk> {
 /** @brief Read-only `block_device_traits`-conforming backend over a
  * caller-owned, immutable in-memory buffer -- has no write support at
  * all. See the @file docs above. */
-class read_only_ram_disk {
+class RELOCO_POINTER read_only_ram_disk {
 public:
   constexpr read_only_ram_disk() noexcept = default;
 
@@ -139,6 +141,8 @@ public:
 
   /** @brief The backing buffer this device was constructed with. */
   [[nodiscard]] span<const std::byte> storage() const & noexcept RELOCO_LIFETIMEBOUND { return storage_; }
+
+  [[nodiscard]] span<const std::byte> storage() const && = delete;
 
 private:
   span<const std::byte> storage_;

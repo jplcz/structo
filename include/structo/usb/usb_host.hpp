@@ -30,7 +30,7 @@
 namespace structo::usb {
 
 /** @brief An enumerated, configured device. Created empty, populated by `usb_host::enumerate`. */
-class usb_device {
+class RELOCO_POINTER usb_device {
 public:
   /** @param cfg_storage buffer for the configuration descriptor (a larger descriptor fails with `capacity_exceeded`).
    */
@@ -43,11 +43,15 @@ public:
     cfg_len_ = 0;
   }
 
-  [[nodiscard]] const hw::usb_host_controller_ref &controller() const & noexcept { return ctrl_; }
+  [[nodiscard]] const hw::usb_host_controller_ref &controller() const & noexcept RELOCO_LIFETIMEBOUND { return ctrl_; }
+
+  [[nodiscard]] const hw::usb_host_controller_ref &controller() const && = delete;
   [[nodiscard]] std::uint8_t address() const noexcept { return address_; }
   [[nodiscard]] hw::usb_speed speed() const noexcept { return speed_; }
   [[nodiscard]] unsigned port() const noexcept { return port_; }
-  [[nodiscard]] const device_descriptor &descriptor() const & noexcept { return desc_; }
+  [[nodiscard]] const device_descriptor &descriptor() const & noexcept RELOCO_LIFETIMEBOUND { return desc_; }
+
+  [[nodiscard]] const device_descriptor &descriptor() const && = delete;
   [[nodiscard]] config_view config() const noexcept {
     return config_view{reloco::span<const std::uint8_t>(cfg_storage_.data(), cfg_len_)};
   }
@@ -101,7 +105,8 @@ public:
   [[nodiscard]] reloco::task<void> clear_halt(const hw::usb_pipe &pipe) const noexcept {
     const std::uint8_t addr =
         static_cast<std::uint8_t>(pipe.endpoint | (pipe.direction == hw::usb_direction::in ? 0x80 : 0));
-    const hw::usb_setup_packet s{request_type::standard_out_endpoint, request::clear_feature, feature_endpoint_halt, addr, 0};
+    const hw::usb_setup_packet s{request_type::standard_out_endpoint, request::clear_feature, feature_endpoint_halt,
+                                 addr, 0};
     auto r = co_await control(s);
     if (!r)
       co_await reloco::unexpected(r.error());
@@ -112,8 +117,8 @@ public:
   [[nodiscard]] reloco::task<std::size_t> get_string(std::uint8_t index, reloco::span<char> out) const noexcept {
     reloco::array<std::uint8_t, 128> buf{};
     const hw::usb_setup_packet s{request_type::standard_in_device, request::get_descriptor,
-                           static_cast<std::uint16_t>((descriptor_type::string << 8) | index), 0x0409,
-                           static_cast<std::uint16_t>(buf.size())};
+                                 static_cast<std::uint16_t>((descriptor_type::string << 8) | index), 0x0409,
+                                 static_cast<std::uint16_t>(buf.size())};
     auto rn = co_await control(s, reloco::span<std::uint8_t>(buf.data(), buf.size()));
     if (!rn)
       co_return reloco::unexpected(rn.error());
@@ -150,7 +155,9 @@ public:
   explicit usb_host(hw::usb_host_controller_ref ctrl, delay_fn delay = nullptr, void *delay_ctx = nullptr) noexcept
       : ctrl_(ctrl), delay_(delay), delay_ctx_(delay_ctx) {}
 
-  [[nodiscard]] const hw::usb_host_controller_ref &controller() const & noexcept { return ctrl_; }
+  [[nodiscard]] const hw::usb_host_controller_ref &controller() const & noexcept RELOCO_LIFETIMEBOUND { return ctrl_; }
+
+  [[nodiscard]] const hw::usb_host_controller_ref &controller() const && = delete;
 
   /**
    * @brief Resets `port`, assigns an address, reads descriptors and selects the first configuration into `dev`.
@@ -251,7 +258,7 @@ public:
     }
 
     const hw::usb_setup_packet sc{request_type::standard_out_device, request::set_configuration,
-                            dev.config().configuration_value(), 0, 0};
+                                  dev.config().configuration_value(), 0, 0};
     auto rc = co_await dev.control(sc);
     if (!rc)
       co_await reloco::unexpected(rc.error());
@@ -273,7 +280,7 @@ private:
 
   std::uint8_t alloc_address() noexcept {
     for (unsigned a = 1; a < 128; ++a)
-      if (!(used_[a / 32] & (1u << (a % 32)))) {
+      if ((used_[a / 32] & (1u << (a % 32))) == 0) {
         used_[a / 32] |= 1u << (a % 32);
         return static_cast<std::uint8_t>(a);
       }
@@ -281,7 +288,7 @@ private:
   }
   void free_address(std::uint8_t a) noexcept {
     if (a != 0 && a < 128)
-      used_[a / 32] &= ~(1u << (a % 32));
+      used_[static_cast<unsigned long>(a / 32)] &= ~(1u << (a % 32));
   }
 
   hw::usb_host_controller_ref ctrl_;

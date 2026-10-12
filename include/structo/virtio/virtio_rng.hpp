@@ -48,7 +48,7 @@ inline constexpr std::uint32_t max_request_bytes = 4096; ///< Upper bound served
  * @tparam GuestSpace Address space of the guest's ring/buffer addresses (must match the transport's).
  * @tparam Source Random byte source (see the file comment).
  */
-template <typename GuestSpace, typename Source> class virtio_rng_function {
+template <typename GuestSpace, typename Source> class RELOCO_POINTER virtio_rng_function {
 public:
   static constexpr std::uint32_t device_id = rng::device_id;
   static constexpr std::uint32_t queue_count = 1;

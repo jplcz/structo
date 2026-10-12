@@ -151,7 +151,7 @@ enum class world_entry_kind : std::uint8_t {
  * @tparam Traits Supplies `max_dwell()`/`stuck_warning_threshold()`;
  * see the @file-level docs' `Traits` example.
  */
-template <typename Entry, typename Sched, typename Traits> class sched_world_handoff {
+template <typename Entry, typename Sched, typename Traits> class RELOCO_POINTER sched_world_handoff {
 public:
   /**
    * @param world_thread This CPU's dedicated world-thread `Entry`; must outlive this object. Not copied/enqueued

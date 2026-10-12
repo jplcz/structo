@@ -31,7 +31,8 @@
 
 namespace structo::virtio {
 
-template <typename PixelFormat> class framebuffer_accel_display : public framebuffer_display<PixelFormat> {
+template <typename PixelFormat>
+class RELOCO_POINTER framebuffer_accel_display : public framebuffer_display<PixelFormat> {
 public:
   framebuffer_accel_display(hw::framebuffer<PixelFormat> &fb, hw::gpu_accel_ref accel) noexcept
       : framebuffer_display<PixelFormat>(fb), fb_(&fb), accel_(accel) {}

@@ -205,7 +205,7 @@ namespace structo::hw {
  * @brief OHCI host controller driver over `Env` (see the file-level docs). At most `MaxTransfers` transfers
  * may be in flight; further `submit()` calls fail with `error::try_again`.
  */
-template <typename Env, std::size_t MaxTransfers = 16> class ohci_hcd {
+template <typename Env, std::size_t MaxTransfers = 16> class RELOCO_POINTER ohci_hcd {
   static_assert(is_usb_hcd_env_v<Env>, "Env does not satisfy the USB host controller environment contract");
   static_assert(MaxTransfers >= 1 && MaxTransfers <= 64);
 
@@ -422,13 +422,13 @@ public:
     if (ctl) {
       if (t.length > max_control_data)
         return reloco::unexpected(reloco::error::out_of_range);
-      n_data = t.length != 0 ? 1 : 0;
+      n_data = static_cast<std::size_t>(t.length != 0 ? 1 : 0);
     } else {
       n_data = t.length == 0 ? 1 : (t.length + chunk - 1) / chunk;
       if (n_data > max_data_tds)
         return reloco::unexpected(reloco::error::out_of_range);
     }
-    const std::size_t key = toggle_key(p.address, ctl ? 0 : p.endpoint, ctl ? false : in);
+    const std::size_t key = toggle_key(p.address, static_cast<std::size_t>(ctl ? 0 : p.endpoint), ctl ? false : in);
     for (const resource &r : res_)
       if (r.stage == removal::active && r.key == key)
         return reloco::unexpected(reloco::error::busy);
@@ -556,7 +556,7 @@ private:
   static constexpr std::size_t setup_off = td_off + res_count * tds_per_res * sizeof(ohci::td);
   static constexpr std::size_t total_size = setup_off + res_count * 8;
 
-  struct resource {
+  struct RELOCO_POINTER resource {
     removal stage = removal::free;
     bool touched = false; ///< A TD of this transfer appeared on the done queue.
     bool ctl = false;
@@ -586,8 +586,10 @@ private:
     return ohci::reg_rh_port_status + 4u * port;
   }
 
-  [[nodiscard]] ohci::hcca *hcca_at() & noexcept { return sched_.template at<ohci::hcca>(hcca_off); }
-  [[nodiscard]] ohci::ed *ed_at(std::size_t i) & noexcept {
+  [[nodiscard]] ohci::hcca *hcca_at() & noexcept RELOCO_LIFETIMEBOUND {
+    return sched_.template at<ohci::hcca>(hcca_off);
+  }
+  [[nodiscard]] ohci::ed *ed_at(std::size_t i) & noexcept RELOCO_LIFETIMEBOUND {
     return sched_.template at<ohci::ed>(ed_off + i * sizeof(ohci::ed));
   }
   [[nodiscard]] std::uint32_t ed_phys(std::size_t i) const noexcept {
@@ -596,7 +598,7 @@ private:
   [[nodiscard]] static constexpr std::size_t td_index(std::size_t r, std::size_t i) noexcept {
     return r * tds_per_res + i;
   }
-  [[nodiscard]] ohci::td *td_at(std::size_t r, std::size_t i) & noexcept {
+  [[nodiscard]] ohci::td *td_at(std::size_t r, std::size_t i) & noexcept RELOCO_LIFETIMEBOUND {
     return sched_.template at<ohci::td>(td_off + td_index(r, i) * sizeof(ohci::td));
   }
   [[nodiscard]] std::uint32_t td_phys(std::size_t r, std::size_t i) const noexcept {

@@ -134,9 +134,9 @@ class RELOCO_POINTER clock_ref {
 public:
   /** @brief Fixed, per-bound-backend-type dispatch table. */
   struct vtable {
-    result<std::uint64_t> (*read_counter)(void *ctx) noexcept;
-    std::uint64_t (*frequency_hz)(void *ctx) noexcept;
-    unsigned (*counter_bits)(void *ctx) noexcept;
+    result<std::uint64_t> (*read_counter)(void *ctx) noexcept {};
+    std::uint64_t (*frequency_hz)(void *ctx) noexcept {};
+    unsigned (*counter_bits)(void *ctx) noexcept {};
   };
 
   /** @brief Constructs an unbound ref. */
@@ -246,7 +246,7 @@ struct clock_step {
  * Holds only the last raw sample and the step limit, so it is cheap and
  * can be created per consumer.
  */
-class clock_reader {
+class RELOCO_POINTER clock_reader {
 public:
   constexpr clock_reader() noexcept = default;
 
@@ -348,7 +348,9 @@ public:
   /** @brief Last raw sample taken. */
   [[nodiscard]] constexpr cycles last() const noexcept { return last_; }
   [[nodiscard]] constexpr bool primed() const noexcept { return primed_; }
-  [[nodiscard]] constexpr const clock_ref &clock() const & noexcept { return clk_; }
+  [[nodiscard]] constexpr const clock_ref &clock() const & noexcept RELOCO_LIFETIMEBOUND { return clk_; }
+
+  [[nodiscard]] constexpr const clock_ref &clock() const && = delete;
 
 private:
   clock_ref clk_{};
@@ -362,7 +364,7 @@ private:
  * @brief Lock-free, multi-CPU variant of `clock_reader`; see the
  * file-level docs. Non-copyable and non-movable (it owns atomics).
  */
-class atomic_clock_reader {
+class RELOCO_POINTER atomic_clock_reader {
 public:
   /** @param clk Clock to read; must outlive the reader.
    * @param max_step Largest legitimate forward step; `cycles{0}` selects half the counter range. */
@@ -427,28 +429,29 @@ public:
     clock_step out{};
     error err{};
     bool failed = false;
-    (void)reloco::atomic::fetch_update(last_, std::memory_order_acq_rel, std::memory_order_acquire,
-                                       [&](std::uint64_t cur) noexcept -> optional<std::uint64_t> {
-                                         if (!is_primed(cur)) {
-                                           failed = true;
-                                           err = error::not_initialized;
-                                           return nullopt;
-                                         }
-                                         auto now = clk_.read();
-                                         if (!now) {
-                                           failed = true;
-                                           err = now.error();
-                                           return nullopt;
-                                         }
-                                         failed = false;
-                                         const std::uint64_t d = (now.value().raw() - decode(cur)) & max.value().raw();
-                                         if (d == 0) {
-                                           out = clock_step{};
-                                           return nullopt;
-                                         }
-                                         out = d > limit ? clock_step{cycles{0}, true} : clock_step{cycles{d}, false};
-                                         return encode(now.value().raw());
-                                       });
+    (void)reloco::atomic::fetch_update(
+        last_, std::memory_order_acq_rel, std::memory_order_acquire,
+        [&failed, &err, this, &max, &out, &limit](std::uint64_t cur) noexcept -> optional<std::uint64_t> {
+          if (!is_primed(cur)) {
+            failed = true;
+            err = error::not_initialized;
+            return nullopt;
+          }
+          auto now = clk_.read();
+          if (!now) {
+            failed = true;
+            err = now.error();
+            return nullopt;
+          }
+          failed = false;
+          const std::uint64_t d = (now.value().raw() - decode(cur)) & max.value().raw();
+          if (d == 0) {
+            out = clock_step{};
+            return nullopt;
+          }
+          out = d > limit ? clock_step{cycles{0}, true} : clock_step{cycles{d}, false};
+          return encode(now.value().raw());
+        });
     if (failed)
       return unexpected(err);
 
@@ -484,7 +487,9 @@ public:
   /** @brief Number of glitches seen (by any CPU) since `reset()`. */
   [[nodiscard]] std::uint64_t glitch_count() const noexcept { return glitches_.load(std::memory_order_relaxed); }
 
-  [[nodiscard]] const clock_ref &clock() const & noexcept { return clk_; }
+  [[nodiscard]] const clock_ref &clock() const & noexcept RELOCO_LIFETIMEBOUND { return clk_; }
+
+  [[nodiscard]] const clock_ref &clock() const && = delete;
 
 private:
   static constexpr std::uint64_t unprimed_inf = ~std::uint64_t{0};

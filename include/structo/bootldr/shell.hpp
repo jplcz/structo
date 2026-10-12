@@ -87,7 +87,7 @@ class command_call;
  * @brief A registrable command; owned by the client. Registering links it into the shell (no
  * allocation); destroying it or the shell unlinks it. `name` and `help` are not copied and must outlive it.
  */
-class shell_command {
+class RELOCO_POINTER shell_command {
 public:
   /** @brief Handler coroutine. Fail with `co_await reloco::unexpected(err)` to make the shell print the error. */
   using handler_fn = reloco::task<void> (*)(command_call &) noexcept;
@@ -100,8 +100,12 @@ public:
   shell_command &operator=(const shell_command &) = delete;
   inline ~shell_command();
 
-  [[nodiscard]] reloco::string_view name() const & noexcept { return name_; }
-  [[nodiscard]] reloco::string_view help() const & noexcept { return help_; }
+  [[nodiscard]] reloco::string_view name() const & noexcept RELOCO_LIFETIMEBOUND { return name_; }
+
+  [[nodiscard]] reloco::string_view name() const && = delete;
+  [[nodiscard]] reloco::string_view help() const & noexcept RELOCO_LIFETIMEBOUND { return help_; }
+
+  [[nodiscard]] reloco::string_view help() const && = delete;
   [[nodiscard]] bool registered() const noexcept { return shell_ != nullptr; }
 
 private:
@@ -146,11 +150,15 @@ public:
       c->shell_ = nullptr;
   }
 
-  [[nodiscard]] scheduler &sched() const & noexcept { return *sched_; }
+  [[nodiscard]] scheduler &sched() const & noexcept RELOCO_LIFETIMEBOUND { return *sched_; }
+
+  [[nodiscard]] scheduler &sched() const && = delete;
 
   /** @brief Variables, shell-defined functions and expression functions the lines are evaluated against. */
-  [[nodiscard]] shell_context &context() & noexcept { return ctx_; }
-  [[nodiscard]] const shell_context &context() const & noexcept { return ctx_; }
+  [[nodiscard]] shell_context &context() & noexcept RELOCO_LIFETIMEBOUND { return ctx_; }
+  [[nodiscard]] const shell_context &context() const & noexcept RELOCO_LIFETIMEBOUND { return ctx_; }
+
+  [[nodiscard]] const shell_context &context() const && = delete;
 
   /**
    * @brief Registers `cmd`. `error::invalid_state` if it is already registered (here or elsewhere),
@@ -181,7 +189,7 @@ public:
   }
 
   /** @brief The command called `name`, or null. */
-  [[nodiscard]] shell_command *find(reloco::string_view name) & noexcept {
+  [[nodiscard]] shell_command *find(reloco::string_view name) & noexcept RELOCO_LIFETIMEBOUND {
     for (shell_command &c : commands_)
       if (c.name_ == name)
         return &c;
@@ -296,7 +304,7 @@ private:
     co_await co_await run_statements(body->view());
   }
 
-  struct depth_guard {
+  struct RELOCO_POINTER depth_guard {
     int &depth;
     explicit depth_guard(int &d) noexcept : depth(d) { ++depth; }
     ~depth_guard() { --depth; }
@@ -327,15 +335,21 @@ class command_call {
 public:
   command_call(shell_base &sh, reloco::span<char *> argv, void *ctx) noexcept : sh_(&sh), argv_(argv), ctx_(ctx) {}
 
-  [[nodiscard]] shell_base &sh() const & noexcept { return *sh_; }
+  [[nodiscard]] shell_base &sh() const & noexcept RELOCO_LIFETIMEBOUND { return *sh_; }
+
+  [[nodiscard]] shell_base &sh() const && = delete;
   /** @brief Number of words including the command name. */
   [[nodiscard]] std::size_t argc() const noexcept { return argv_.size(); }
   /** @brief Word `i` (0 = command name); empty if out of range. */
-  [[nodiscard]] reloco::string_view arg(std::size_t i) const & noexcept {
+  [[nodiscard]] reloco::string_view arg(std::size_t i) const & noexcept RELOCO_LIFETIMEBOUND {
     return i < argv_.size() ? reloco::string_view(argv_[i]) : reloco::string_view();
   }
+
+  [[nodiscard]] reloco::string_view arg(std::size_t i) const && = delete;
   /** @brief The pointer given to the `shell_command` constructor. */
-  [[nodiscard]] void *ctx() const & noexcept { return ctx_; }
+  [[nodiscard]] void *ctx() const & noexcept RELOCO_LIFETIMEBOUND { return ctx_; }
+
+  [[nodiscard]] void *ctx() const && = delete;
 
   [[nodiscard]] reloco::result<void> write(reloco::string_view text) const noexcept { return sh_->write(text); }
   /** @brief Formats with microfmt and writes the result; see `shell_base::print`. */
@@ -402,11 +416,11 @@ inline reloco::task<void> shell_base::help_handler(command_call &call) noexcept 
 inline reloco::task<void> shell_base::set_handler(command_call &call) noexcept {
   auto &self = *static_cast<shell_base *>(call.ctx());
   const bool global = call.argc() > 1 && call.arg(1) == "-g";
-  const std::size_t argc = call.argc() - (global ? 1 : 0); // words without "-g"
-  const std::size_t first = global ? 2 : 1;                // index of the name
+  const std::size_t argc = call.argc() - static_cast<std::size_t>((global ? 1 : 0)); // words without "-g"
+  const std::size_t first = static_cast<std::size_t>(global ? 2 : 1);                // index of the name
   if (argc == 1) {
     self.ctx_.for_each_variable(
-        [&](reloco::string_view k, reloco::string_view v) { (void)call.print("{}={}\n", k, v); });
+        [&call](reloco::string_view k, reloco::string_view v) { (void)call.print("{}={}\n", k, v); });
     co_return;
   }
   if (argc == 2 && !global) {
@@ -435,7 +449,7 @@ inline reloco::task<void> shell_base::unset_handler(command_call &call) noexcept
 inline reloco::task<void> shell_base::function_handler(command_call &call) noexcept {
   auto &self = *static_cast<shell_base *>(call.ctx());
   if (call.argc() == 1) {
-    self.ctx_.for_each_function([&](reloco::string_view k, reloco::string_view) { (void)call.print("{}\n", k); });
+    self.ctx_.for_each_function([&call](reloco::string_view k, reloco::string_view) { (void)call.print("{}\n", k); });
     co_return;
   }
   if (call.argc() == 2) {
@@ -528,7 +542,7 @@ public:
   }
 
 private:
-  struct busy_guard {
+  struct RELOCO_POINTER busy_guard {
     bool &flag;
     explicit busy_guard(bool &f) noexcept : flag(f) { flag = true; }
     ~busy_guard() { flag = false; }

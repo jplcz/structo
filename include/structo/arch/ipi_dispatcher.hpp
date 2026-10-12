@@ -259,7 +259,7 @@ private:
   // message is either pushed to exactly one CPU's unicast stack, or to
   // the shared multicast list, never both at once) -- `prev` is left
   // untouched in unicast mode.
-  struct link_type {
+  struct RELOCO_POINTER link_type {
     ipi_message *next = nullptr;
     ipi_message **prev = nullptr;
   };

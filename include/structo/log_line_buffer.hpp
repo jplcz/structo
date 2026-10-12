@@ -89,7 +89,8 @@ public:
     }
   }
 
-  /** @brief Logger name of the following records; the text must outlive the buffer. Flushes a partial line if it changes. */
+  /** @brief Logger name of the following records; the text must outlive the buffer. Flushes a partial line if it
+   * changes. */
   void set_logger_name(microfmt::string_view name RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
     if (name != name_) {
       emit_pending();
@@ -310,9 +311,7 @@ public:
       buf_->print(fmt, args...);
     }
   }
-  [[nodiscard]] microfmt::sink as_sink() const noexcept {
-    return buf_ ? buf_->as_sink() : microfmt::sink{};
-  }
+  [[nodiscard]] microfmt::sink as_sink() const noexcept { return buf_ ? buf_->as_sink() : microfmt::sink{}; }
   void flush() const noexcept {
     if (buf_) {
       buf_->flush();

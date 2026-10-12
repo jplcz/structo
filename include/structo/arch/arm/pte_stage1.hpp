@@ -90,7 +90,7 @@ template <> struct page_table_entry_traits<arm::lpae::stage1_ns_tag> {
                                                             bool ng = false, bool pxn = false,
                                                             bool uxn = false) noexcept {
     std::uint64_t raw = bits::valid::set(0, 1);
-    raw = bits::table_or_page::set(raw, final_level ? 1 : 0);
+    raw = bits::table_or_page::set(raw, static_cast<unsigned long>(final_level ? 1 : 0));
     raw = bits::ap::set(raw, ap);
     raw = bits::sh::set(raw, sh);
     raw = bits::attr_indx::set(raw, attr_indx);
@@ -136,7 +136,7 @@ template <> struct page_table_entry_traits<arm::lpae::stage1_secure_tag> {
                                                             bool final_level = true, bool af = true, bool ng = false,
                                                             bool pxn = false, bool uxn = false) noexcept {
     std::uint64_t raw = bits::valid::set(0, 1);
-    raw = bits::table_or_page::set(raw, final_level ? 1 : 0);
+    raw = bits::table_or_page::set(raw, static_cast<unsigned long>(final_level ? 1 : 0));
     raw = bits::ns::set_bit(raw, ns);
     raw = bits::ap::set(raw, ap);
     raw = bits::sh::set(raw, sh);

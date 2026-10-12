@@ -61,7 +61,7 @@
 
 namespace structo::net {
 
-template <std::size_t Mtu = 1006> class ipv4_node {
+template <std::size_t Mtu = 1006> class RELOCO_POINTER ipv4_node {
 public:
   /** @brief Node with a static address (no netmask/gateway). */
   ipv4_node(hw::net_device_ref dev, ipv4_address local) noexcept : dev_(dev), cfg_(ipv4_config::make_static(local)) {}
@@ -71,7 +71,9 @@ public:
   ipv4_node &operator=(const ipv4_node &) = delete;
 
   [[nodiscard]] ipv4_address address() const noexcept { return cfg_.address; }
-  [[nodiscard]] const ipv4_config &config() const & noexcept { return cfg_; }
+  [[nodiscard]] const ipv4_config &config() const & noexcept RELOCO_LIFETIMEBOUND { return cfg_; }
+
+  [[nodiscard]] const ipv4_config &config() const && = delete;
   [[nodiscard]] bool configured() const noexcept { return cfg_.configured(); }
 
   /** @brief Applies a static or DHCP-learned configuration (`{}` to unconfigure). */
@@ -121,7 +123,7 @@ public:
 
 private:
   // Clears the in-flight flag on every exit path, including destruction of a parked coroutine.
-  struct flag_guard {
+  struct RELOCO_POINTER flag_guard {
     bool &f;
     explicit flag_guard(bool &flag) noexcept : f(flag) { f = true; }
     ~flag_guard() { f = false; }

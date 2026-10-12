@@ -210,7 +210,7 @@ TEST_F(LogRingSink, SyncHookRunsOncePerWriteWithRingState) {
   EXPECT_EQ(probe.last_ring_size, ring.size());
 
   sink.log_impl(make_msg("0123456789", false));
-  EXPECT_EQ(probe.became_non_empty, 1); // no longer an empty -> non-empty edge
+  EXPECT_EQ(probe.became_non_empty, 1);         // no longer an empty -> non-empty edge
   sink.log_impl(make_msg("0123456789", false)); // evicts one
   EXPECT_EQ(probe.calls, 3);
   EXPECT_EQ(probe.evicted, 1u);
@@ -251,9 +251,12 @@ TEST_F(LogRingSink, CorruptWrittenTagIsCountedAndSkipped) {
 }
 
 // Borrowing from a temporary sink must not compile.
-template <typename T> concept lock_borrowable = requires { std::declval<T>().lock(); };
-template <typename T> concept ring_borrowable = requires { std::declval<T>().ring(); };
-template <typename T> concept stats_borrowable = requires { std::declval<T>().stats(); };
+template <typename T>
+concept lock_borrowable = requires { std::declval<T>().lock(); };
+template <typename T>
+concept ring_borrowable = requires { std::declval<T>().ring(); };
+template <typename T>
+concept stats_borrowable = requires { std::declval<T>().stats(); };
 static_assert(!lock_borrowable<sink_t> && !ring_borrowable<sink_t> && !stats_borrowable<sink_t>);
 
 } // namespace

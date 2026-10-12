@@ -167,7 +167,8 @@ static_assert(std::is_trivially_copyable_v<virtq_packed_event> && std::is_standa
  */
 [[nodiscard]] constexpr bool need_event(std::uint16_t event_idx, std::uint16_t new_idx,
                                         std::uint16_t old_idx) noexcept {
-  return static_cast<std::uint16_t>(new_idx - event_idx - 1u) < static_cast<std::uint16_t>(new_idx - old_idx);
+  return static_cast<std::uint16_t>(static_cast<unsigned int>(new_idx - event_idx) - 1u) <
+         static_cast<std::uint16_t>(new_idx - old_idx);
 }
 
 } // namespace structo::virtio

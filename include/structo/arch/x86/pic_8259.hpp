@@ -83,7 +83,7 @@ namespace structo::arch::x86 {
  * than hardcoding `port_io_backend` itself, so this driver stays
  * testable against a fake backend.
  */
-class pic_8259 {
+class RELOCO_POINTER pic_8259 {
 public:
   /** @brief The 8259 pair's fixed port assignments. */
   static constexpr std::uint16_t master_command_port = 0x20;
@@ -159,8 +159,12 @@ public:
   [[nodiscard]] constexpr bool is_initialized() const noexcept { return initialized_; }
 
   /** @brief The `irq_source` for flat IRQ line @p irq (`< num_lines`). */
-  [[nodiscard]] structo::hw::irq_source &line(std::size_t irq) & noexcept { return lines_[irq]; }
-  [[nodiscard]] const structo::hw::irq_source &line(std::size_t irq) const & noexcept { return lines_[irq]; }
+  [[nodiscard]] structo::hw::irq_source &line(std::size_t irq) & noexcept RELOCO_LIFETIMEBOUND { return lines_[irq]; }
+  [[nodiscard]] const structo::hw::irq_source &line(std::size_t irq) const & noexcept RELOCO_LIFETIMEBOUND {
+    return lines_[irq];
+  }
+
+  [[nodiscard]] const structo::hw::irq_source &line(std::size_t irq) const && = delete;
 
 private:
   template <std::size_t... I>

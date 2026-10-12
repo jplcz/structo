@@ -155,14 +155,14 @@ class RELOCO_POINTER gpu_accel_ref {
 public:
   /** @brief Fixed, per-bound-backend-type dispatch table. */
   struct vtable {
-    std::size_t (*width)(void *ctx) noexcept;
-    std::size_t (*height)(void *ctx) noexcept;
-    void (*clear)(void *ctx, rgb_color c) noexcept;
-    void (*fill_rect)(void *ctx, std::size_t x, std::size_t y, std::size_t w, std::size_t h, rgb_color c) noexcept;
-    void (*draw_rect)(void *ctx, std::size_t x, std::size_t y, std::size_t w, std::size_t h, rgb_color c) noexcept;
+    std::size_t (*width)(void *ctx) noexcept {};
+    std::size_t (*height)(void *ctx) noexcept {};
+    void (*clear)(void *ctx, rgb_color c) noexcept {};
+    void (*fill_rect)(void *ctx, std::size_t x, std::size_t y, std::size_t w, std::size_t h, rgb_color c) noexcept {};
+    void (*draw_rect)(void *ctx, std::size_t x, std::size_t y, std::size_t w, std::size_t h, rgb_color c) noexcept {};
     void (*draw_line)(void *ctx, std::ptrdiff_t x0, std::ptrdiff_t y0, std::ptrdiff_t x1, std::ptrdiff_t y1,
-                      rgb_color c) noexcept;
-    result<void> (*put_pixel)(void *ctx, std::size_t x, std::size_t y, rgb_color c) noexcept;
+                      rgb_color c) noexcept {};
+    result<void> (*put_pixel)(void *ctx, std::size_t x, std::size_t y, rgb_color c) noexcept {};
   };
 
   /** @brief Constructs an unbound ref. */

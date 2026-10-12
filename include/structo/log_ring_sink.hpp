@@ -290,7 +290,7 @@ struct RELOCO_POINTER log_ring_sync_info {
  * It runs once per record, with the sink's lock held, so what it publishes is consistent with the ring. It
  * must be short, non-blocking, IRQ-safe if records come from IRQs, and must not log or take the sink's lock.
  */
-class log_ring_sync {
+class RELOCO_POINTER log_ring_sync {
 public:
   using callback = void (*)(void *ctx, const log_ring_sync_info &info) noexcept;
 
@@ -321,7 +321,7 @@ template <typename Lock> struct log_ring_sink_tag {};
  *
  * The ring must be used only through this sink and under its lock once the sink is attached.
  */
-template <typename Lock> class log_ring_sink {
+template <typename Lock> class RELOCO_POINTER log_ring_sink {
 public:
   using lock_type = Lock;
   using ring_type = reloco::detail::unowned_ring_base<char>;
@@ -439,7 +439,7 @@ public:
    * @brief Installs the per-write sync hook (see @ref log_ring_sync); an empty one removes it. Call it before
    * records flow, or with @ref lock held.
    */
-  void set_sync(log_ring_sync hook) & noexcept { sync_ = hook; }
+  void set_sync(log_ring_sync hook) & noexcept { sync_ = std::move(hook); }
 
   /** @brief Registers the callback used by @ref notify_space (e.g. `fanout_log_sink::notifier()`). */
   void set_space_notifier(microfmt::log::space_notifier n) & noexcept { notifier_ = n; }
@@ -452,7 +452,7 @@ public:
   void notify_space() const & noexcept { notifier_.notify(); }
 
 private:
-  struct guard {
+  struct RELOCO_POINTER guard {
     explicit guard(Lock &l) noexcept : l_(l) { l_.lock(); }
     ~guard() noexcept { l_.unlock(); }
     guard(const guard &) = delete;
@@ -460,7 +460,7 @@ private:
     Lock &l_;
   };
 
-  struct plan {
+  struct RELOCO_POINTER plan {
     bool ok{false};
     bool truncated{false};
     microfmt::string_view file{};

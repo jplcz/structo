@@ -73,7 +73,7 @@ enum class key_code : std::uint8_t {
   redraw     ///< Ctrl-L
 };
 
-struct key_event {
+struct RELOCO_COPYABLE key_event {
   key_code code = key_code::none;
   char ch = 0; ///< the character for `key_code::character`
 };
@@ -210,7 +210,7 @@ enum class edit_action : std::uint8_t { none, save, cancel };
  * must not be changed behind its back while editing. Inserting can fail with the allocator's error
  * (`allocation_failed`); the text is then unchanged.
  */
-class text_editor {
+class RELOCO_POINTER text_editor {
 public:
   /** @param tab_width spaces per tab stop (>= 1). The cursor starts at the beginning of the text. */
   explicit text_editor(reloco::string &buf, std::size_t tab_width = 2) noexcept
@@ -236,7 +236,9 @@ public:
     return n;
   }
   [[nodiscard]] bool modified() const noexcept { return modified_; }
-  [[nodiscard]] reloco::string_view text() const & noexcept { return buf_->view(); }
+  [[nodiscard]] reloco::string_view text() const & noexcept RELOCO_LIFETIMEBOUND { return buf_->view(); }
+
+  [[nodiscard]] reloco::string_view text() const && = delete;
 
   /** @brief Sets the screen size used for scrolling and PageUp/PageDown; the last row is the status bar. */
   void set_screen(std::size_t rows, std::size_t cols) noexcept {

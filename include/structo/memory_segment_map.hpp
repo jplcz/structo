@@ -86,7 +86,7 @@ namespace structo {
  */
 template <typename Page, typename Tag, typename PageTraits = page_4k, typename SpaceTag = default_phys_space,
           unsigned SectionShift = 15, typename Index = std::uint16_t>
-class memory_segment_map {
+class RELOCO_POINTER memory_segment_map {
   static_assert(std::is_trivially_copyable_v<Tag>, "segment tags are copied by value");
   static_assert(std::is_unsigned_v<Index>, "Index must be unsigned");
   static_assert(SectionShift < 63, "invalid section size");
@@ -209,7 +209,9 @@ public:
     return pfn_type{segments_[h.segment_index].first_value() + h.page_index};
   }
 
-  [[nodiscard]] constexpr const segment &segment_at(const hit &h) const & noexcept { return segments_[h.segment_index]; }
+  [[nodiscard]] constexpr const segment &segment_at(const hit &h) const & noexcept {
+    return segments_[h.segment_index];
+  }
   [[nodiscard]] constexpr Page &page_at(const hit &h) const & noexcept {
     return segments_[h.segment_index].pages[h.page_index];
   }
@@ -375,9 +377,19 @@ public:
   [[nodiscard]] std::uint64_t generation() const noexcept { return generation_; }
   [[nodiscard]] reloco::optional<hit> find(pfn_type pfn) const noexcept { return view().find(pfn); }
   [[nodiscard]] reloco::optional<hit> find(phys_type addr) const noexcept { return view().find(addr); }
-  [[nodiscard]] const segment &segment_at(const hit &h) const & noexcept { return segments_[h.segment_index]; }
+  [[nodiscard]] const segment &segment_at(const hit &h) const & noexcept RELOCO_LIFETIMEBOUND {
+    return segments_[h.segment_index];
+  }
+
+  [[nodiscard]] const segment &segment_at(const hit &h) const && = delete;
+  // The descriptors live in caller-provided storage (`segment::pages` is a span), not in this object.
+  // NOLINTNEXTLINE(reloco-lifetime-annotations)
   [[nodiscard]] Page &page_at(const hit &h) const & noexcept { return segments_[h.segment_index].pages[h.page_index]; }
-  [[nodiscard]] const Tag &tag_at(const hit &h) const & noexcept { return segments_[h.segment_index].tag; }
+  [[nodiscard]] const Tag &tag_at(const hit &h) const & noexcept RELOCO_LIFETIMEBOUND {
+    return segments_[h.segment_index].tag;
+  }
+
+  [[nodiscard]] const Tag &tag_at(const hit &h) const && = delete;
   [[nodiscard]] reloco::optional<hit> find_page(const Page &page) const noexcept { return view().find_page(page); }
   [[nodiscard]] pfn_type pfn_of(const hit &h) const noexcept { return view().pfn_of(h); }
 

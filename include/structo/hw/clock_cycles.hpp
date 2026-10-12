@@ -90,7 +90,7 @@ namespace hw {
  * take" result of `checked_sub`-ing one reading from another). See the
  * file-level docs above for the full rationale.
  */
-class cycles {
+class RELOCO_COPYABLE cycles {
 public:
   using value_type = std::uint64_t;
 

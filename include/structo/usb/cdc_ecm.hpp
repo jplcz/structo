@@ -27,7 +27,7 @@
 
 namespace structo::usb {
 
-class cdc_ecm {
+class RELOCO_POINTER cdc_ecm {
 public:
   static constexpr std::uint8_t subtype_ethernet = 0x0F;
   /** @brief Receive buffers must hold a full frame: 14-byte header + MTU. */
@@ -79,8 +79,8 @@ public:
     }
 
     // Packet filter: directed + broadcast + all-multicast.
-    const hw::usb_setup_packet s{request_type::class_out_interface, cdc::req_set_ethernet_packet_filter, 0x000E, comm->number,
-                           0};
+    const hw::usb_setup_packet s{request_type::class_out_interface, cdc::req_set_ethernet_packet_filter, 0x000E,
+                                 comm->number, 0};
     auto r = co_await dev.control(s);
     if (!r)
       co_await reloco::unexpected(r.error());

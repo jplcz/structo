@@ -30,7 +30,7 @@ inline constexpr std::uint8_t icmp_echo_request = 8;
 inline constexpr std::size_t icmp_echo_header_size = 8;
 
 /** @brief Decoded echo message; `data` views the buffer given to `parse_icmp_echo`. */
-struct icmp_echo {
+struct RELOCO_POINTER icmp_echo {
   std::uint8_t type = 0; ///< `icmp_echo_request` or `icmp_echo_reply`.
   std::uint16_t id = 0;
   std::uint16_t seq = 0;

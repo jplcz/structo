@@ -102,7 +102,7 @@ class wait_list;
 
 // Intrusive wait entry; it lives inside the awaiter, i.e. inside the suspended coroutine frame,
 // so it unlinks itself when that frame is destroyed.
-struct wait_node {
+struct RELOCO_POINTER wait_node {
   // Same layout as FreeBSD TAILQ_ENTRY, as expected by reloco::c_tailq.
   struct {
     wait_node *next = nullptr;
@@ -133,8 +133,8 @@ public:
   }
 
   [[nodiscard]] bool empty() const noexcept { return q_.empty(); }
-  [[nodiscard]] wait_node *first() & noexcept { return q_.front(); }
-  [[nodiscard]] wait_node *after(wait_node *n) & noexcept { return n->link.next; }
+  [[nodiscard]] wait_node *first() & noexcept RELOCO_LIFETIMEBOUND { return q_.front(); }
+  [[nodiscard]] wait_node *after(wait_node *n) & noexcept RELOCO_LIFETIMEBOUND { return n->link.next; }
   void push_back(wait_node *n) noexcept {
     q_.push_back(*n);
     n->owner = this;
@@ -161,7 +161,7 @@ inline void wait_node::unlink() noexcept {
 
 } // namespace detail
 
-class scheduler {
+class RELOCO_POINTER scheduler {
 public:
   using clock_fn = std::uint64_t (*)(void *) noexcept;
   using hook_fn = void (*)(void *) noexcept;
@@ -175,7 +175,9 @@ public:
   ~scheduler() { slots_.clear(); }
 
   /** @brief The scheduler's own bookkeeping allocator (task table); not used for coroutine frames. */
-  [[nodiscard]] reloco::allocator_ref allocator() const & noexcept { return alloc_; }
+  [[nodiscard]] reloco::allocator_ref allocator() const & noexcept RELOCO_LIFETIMEBOUND { return alloc_; }
+
+  [[nodiscard]] reloco::allocator_ref allocator() const && = delete;
 
   /** @brief Monotonic millisecond clock; required for `sleep_for()`/`sleep_until()`. */
   void set_clock(clock_fn fn, void *ctx) noexcept {
@@ -293,7 +295,9 @@ public:
   [[nodiscard]] auto yield() noexcept { return yield_awaiter{*this}; }
 
   /** @brief Awaitable: continue after `ms` milliseconds; result is `error::invalid_state` without a clock. */
-  [[nodiscard]] auto sleep_for(std::uint64_t ms) noexcept { return sleep_awaiter{*this, clock_ != nullptr ? now() + ms : 0}; }
+  [[nodiscard]] auto sleep_for(std::uint64_t ms) noexcept {
+    return sleep_awaiter{*this, clock_ != nullptr ? now() + ms : 0};
+  }
 
   /** @brief Awaitable: continue once the clock reaches `deadline_ms`. */
   [[nodiscard]] auto sleep_until(std::uint64_t deadline_ms) noexcept { return sleep_awaiter{*this, deadline_ms}; }
@@ -305,7 +309,7 @@ public:
   [[nodiscard]] auto join(task_id id) noexcept { return join_awaiter{*this, id}; }
 
   /** @brief A manual-reset flag tasks can wait on. Must outlive its waiters. */
-  class event {
+  class RELOCO_POINTER event {
   public:
     explicit event(scheduler &s) noexcept : s_(&s) {}
     event(const event &) = delete;
@@ -328,9 +332,9 @@ public:
     [[nodiscard]] auto wait_for(std::uint64_t ms) noexcept { return timed_wait_awaiter{*this, ms}; }
 
   private:
-    struct timed_wait_awaiter {
+    struct RELOCO_POINTER timed_wait_awaiter {
       event &e;
-      std::uint64_t ms;
+      std::uint64_t ms{};
       detail::wait_node wait_node_;  // in the event's waiters
       detail::wait_node timer_node_; // in the scheduler's timers; whichever fires first resumes us
       timed_wait_awaiter(event &ev, std::uint64_t t) noexcept : e(ev), ms(t) {}
@@ -354,7 +358,7 @@ public:
       }
     };
 
-    struct wait_awaiter {
+    struct RELOCO_POINTER wait_awaiter {
       event &e;
       detail::wait_node node;
       explicit wait_awaiter(event &ev) noexcept : e(ev) {}
@@ -366,7 +370,7 @@ public:
       void await_resume() const noexcept {}
     };
 
-    scheduler *s_;
+    scheduler *s_{};
     bool set_ = false;
     detail::wait_list waiters_;
   };
@@ -374,12 +378,12 @@ public:
 private:
   static constexpr std::size_t npos = static_cast<std::size_t>(-1);
 
-  struct poller {
+  struct RELOCO_COPYABLE RELOCO_POINTER poller {
     hook_fn fn = nullptr;
     void *ctx = nullptr;
   };
 
-  struct slot {
+  struct RELOCO_COPYABLE slot {
     reloco::task<void> t;
     task_id id = 0;
     bool used = false;
@@ -389,7 +393,7 @@ private:
     reloco::result<void> status;
   };
 
-  struct yield_awaiter {
+  struct RELOCO_POINTER yield_awaiter {
     scheduler &s;
     detail::wait_node node;
     explicit yield_awaiter(scheduler &sc) noexcept : s(sc) {}
@@ -401,9 +405,9 @@ private:
     void await_resume() const noexcept {}
   };
 
-  struct sleep_awaiter {
+  struct RELOCO_POINTER sleep_awaiter {
     scheduler &s;
-    std::uint64_t deadline;
+    std::uint64_t deadline{};
     detail::wait_node node;
     sleep_awaiter(scheduler &sc, std::uint64_t d) noexcept : s(sc), deadline(d) {}
     [[nodiscard]] bool await_ready() const noexcept { return s.clock_ == nullptr; }
@@ -419,9 +423,9 @@ private:
     }
   };
 
-  struct join_awaiter {
+  struct RELOCO_POINTER join_awaiter {
     scheduler &s;
-    task_id id;
+    task_id id{};
     detail::wait_node node;
     join_awaiter(scheduler &sc, task_id i) noexcept : s(sc), id(i) {}
     [[nodiscard]] bool await_ready() const noexcept {

@@ -97,7 +97,7 @@ template <typename Index> struct page_index_difference {
   page_index_range<Index> upper;
 };
 
-template <typename Index> class page_index_range {
+template <typename Index> class RELOCO_COPYABLE page_index_range {
   static_assert(std::is_unsigned_v<Index>, "page_index_range needs an unsigned integer index");
 
 public:

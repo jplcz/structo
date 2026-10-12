@@ -61,7 +61,7 @@ namespace structo::arch::x86 {
  * Adapt to `structo::hw::uart_ref` via the `uart_traits<ns16550_uart>`
  * specialization below.
  */
-class ns16550_uart {
+class RELOCO_POINTER ns16550_uart {
 public:
   /** @brief The four standard PC COM port base addresses. */
   static constexpr std::uint16_t com1_base = 0x3F8;
@@ -124,7 +124,11 @@ public:
   }
 
   /** @brief The settings last successfully applied via `configure()`. */
-  [[nodiscard]] constexpr const structo::hw::uart_config &current_config() const & noexcept { return cfg_; }
+  [[nodiscard]] constexpr const structo::hw::uart_config &current_config() const & noexcept RELOCO_LIFETIMEBOUND {
+    return cfg_;
+  }
+
+  [[nodiscard]] constexpr const structo::hw::uart_config &current_config() const && = delete;
 
   /** @brief Whether the transmit holding register is empty (`LSR` bit 5). */
   [[nodiscard]] reloco::result<bool> tx_ready() noexcept {

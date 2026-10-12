@@ -163,7 +163,7 @@ public:
 
   /** @brief RAII zero-copy transaction for writing one IPC message. */
   class RELOCO_POINTER RELOCO_CONSUMABLE(unconsumed) write_tx {
-    ipc_producer *p_;
+    ipc_producer *p_{};
     std::pair<span<uint8_t>, span<uint8_t>> spans_;
 
     friend class ipc_producer;
@@ -311,7 +311,7 @@ public:
 
   /** @brief RAII zero-copy transaction for reading one IPC message. */
   class RELOCO_POINTER RELOCO_CONSUMABLE(unconsumed) read_tx {
-    ipc_consumer *c_;
+    ipc_consumer *c_{};
     std::pair<span<const uint8_t>, span<const uint8_t>> spans_;
 
     friend class ipc_consumer;

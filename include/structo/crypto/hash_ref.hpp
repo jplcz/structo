@@ -63,7 +63,7 @@ class hash_ref;
 /** @brief A hash computation in progress. Owns the backend's state; movable, not copyable. A default-constructed,
  * moved-from, finished, or failed-to-start operation is inactive and every call fails with
  * `error::invalid_state`. Dropping an active operation releases the backend state. */
-class hash_operation {
+class RELOCO_POINTER hash_operation {
 public:
   hash_operation() noexcept = default;
   hash_operation(const hash_operation &) = delete;
@@ -115,10 +115,10 @@ private:
   friend class hash_ref;
 
   struct vtable {
-    result<void> (*update)(void *state, span<const std::byte> data) noexcept;
-    result<std::size_t> (*finish)(void *state, span<std::byte> out) noexcept;
-    void (*destroy)(void *state) noexcept;
-    void (*move_to)(void *dst, void *src) noexcept;
+    result<void> (*update)(void *state, span<const std::byte> data) noexcept {};
+    result<std::size_t> (*finish)(void *state, span<std::byte> out) noexcept {};
+    void (*destroy)(void *state) noexcept {};
+    void (*move_to)(void *dst, void *src) noexcept {};
   };
 
   template <typename Tag> struct entries {
@@ -163,8 +163,8 @@ private:
 class RELOCO_POINTER hash_ref {
 public:
   struct vtable {
-    result<hash_operation> (*start)(void *ctx, hash_algorithm alg) noexcept;
-    bool (*is_supported)(void *ctx, hash_algorithm alg) noexcept;
+    result<hash_operation> (*start)(void *ctx, hash_algorithm alg) noexcept {};
+    bool (*is_supported)(void *ctx, hash_algorithm alg) noexcept {};
   };
 
   constexpr hash_ref() noexcept = default;
@@ -188,7 +188,9 @@ public:
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
 
   /** @brief Whether the backend implements @p alg. `false` if unbound. */
-  [[nodiscard]] bool is_supported(hash_algorithm alg) const noexcept { return vtbl_ != nullptr && vtbl_->is_supported(ctx_, alg); }
+  [[nodiscard]] bool is_supported(hash_algorithm alg) const noexcept {
+    return vtbl_ != nullptr && vtbl_->is_supported(ctx_, alg);
+  }
 
   /** @brief Starts a computation; the returned operation owns the backend state. */
   [[nodiscard]] result<hash_operation> try_start(hash_algorithm alg) const noexcept {
@@ -210,10 +212,10 @@ public:
 
 private:
   template <typename Traits>
-  static constexpr auto has_is_supported(int) -> decltype((void)&Traits::is_supported, true) {
+  static constexpr auto has_is_supported(int) noexcept -> decltype((void)&Traits::is_supported, true) {
     return true;
   }
-  template <typename Traits> static constexpr bool has_is_supported(...) { return false; }
+  template <typename Traits> static constexpr bool has_is_supported(...) noexcept { return false; }
 
   template <typename Tag> static result<hash_operation> start_entry(void *ctx, hash_algorithm alg) noexcept {
     using traits = hash_traits<Tag>;

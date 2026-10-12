@@ -252,7 +252,9 @@ public:
   /** @brief Staged messages not yet delivered; non-zero after `try_kick(1)` means `try_kick(0)` has work. */
   [[nodiscard]] std::size_t pending() const noexcept { return count_; }
 
-  [[nodiscard]] const rpmsg::stats &stats() const & noexcept { return stats_; }
+  [[nodiscard]] const rpmsg::stats &stats() const & noexcept RELOCO_LIFETIMEBOUND { return stats_; }
+
+  [[nodiscard]] const rpmsg::stats &stats() const && = delete;
 
   /** @brief Services queue @p qidx (0 = deliver staged messages, 1 = dispatch guest messages). */
   template <typename QueueView, typename Mem>
@@ -261,7 +263,7 @@ public:
   }
 
 private:
-  struct endpoint {
+  struct RELOCO_POINTER endpoint {
     std::uint32_t addr = 0;
     rpmsg::rx_fn fn = nullptr;
     void *ctx = nullptr;

@@ -68,7 +68,7 @@
 
 namespace structo::hw {
 
-template <std::size_t Mtu = 1500, std::size_t ArpSlots = 8> class ethernet_device {
+template <std::size_t Mtu = 1500, std::size_t ArpSlots = 8> class RELOCO_POINTER ethernet_device {
   static_assert(Mtu >= 68, "an IPv4 link must carry at least 68 bytes (RFC 791)");
 
 public:
@@ -95,10 +95,12 @@ public:
   ethernet_device(const ethernet_device &) = delete;
   ethernet_device &operator=(const ethernet_device &) = delete;
 
-  [[nodiscard]] const net_mac_address &mac() const & noexcept { return mac_; }
+  [[nodiscard]] const net_mac_address &mac() const & noexcept RELOCO_LIFETIMEBOUND { return mac_; }
+
+  [[nodiscard]] const net_mac_address &mac() const && = delete;
 
   /** @brief Direct access to the ARP cache, e.g. for `add_static()`. */
-  [[nodiscard]] net::arp_table<ArpSlots> &arp() & noexcept { return arp_; }
+  [[nodiscard]] net::arp_table<ArpSlots> &arp() & noexcept RELOCO_LIFETIMEBOUND { return arp_; }
 
   /** @brief Applies address/netmask/gateway; a newly set address is announced with a gratuitous ARP. */
   void configure(const net::ipv4_config &cfg) noexcept {
@@ -109,7 +111,9 @@ public:
       arp_.announce();
   }
 
-  [[nodiscard]] const net::ipv4_config &config() const & noexcept { return cfg_; }
+  [[nodiscard]] const net::ipv4_config &config() const & noexcept RELOCO_LIFETIMEBOUND { return cfg_; }
+
+  [[nodiscard]] const net::ipv4_config &config() const && = delete;
   [[nodiscard]] bool has_pending() const noexcept { return pending_len_ != 0; }
 
   // --- net_device_traits backend interface (IP datagrams) ---
@@ -179,7 +183,7 @@ public:
   [[nodiscard]] reloco::task<void> service() noexcept { (void)co_await service_arp(clock_(clock_ctx_)); }
 
 private:
-  struct flag_guard {
+  struct RELOCO_POINTER flag_guard {
     bool &f;
     explicit flag_guard(bool &flag) noexcept : f(flag) { f = true; }
     ~flag_guard() { f = false; }

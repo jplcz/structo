@@ -61,8 +61,8 @@ class RELOCO_POINTER signature_verifier_ref {
 public:
   struct vtable {
     result<void> (*verify)(void *ctx, signature_scheme scheme, hash_algorithm alg, span<const std::byte> key,
-                           span<const std::byte> digest, span<const std::byte> signature) noexcept;
-    bool (*is_supported)(void *ctx, signature_scheme scheme) noexcept;
+                           span<const std::byte> digest, span<const std::byte> signature) noexcept {};
+    bool (*is_supported)(void *ctx, signature_scheme scheme) noexcept {};
   };
 
   constexpr signature_verifier_ref() noexcept = default;
@@ -103,10 +103,10 @@ public:
 
 private:
   template <typename Traits>
-  static constexpr auto has_is_supported(int) -> decltype((void)&Traits::is_supported, true) {
+  static constexpr auto has_is_supported(int) noexcept -> decltype((void)&Traits::is_supported, true) {
     return true;
   }
-  template <typename Traits> static constexpr bool has_is_supported(...) { return false; }
+  template <typename Traits> static constexpr bool has_is_supported(...) noexcept { return false; }
 
   template <typename Tag>
   static result<void> verify_entry(void *ctx, signature_scheme scheme, hash_algorithm alg, span<const std::byte> key,

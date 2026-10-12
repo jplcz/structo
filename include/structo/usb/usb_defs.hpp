@@ -68,7 +68,7 @@ inline constexpr std::uint8_t cdc_data = 0x0A;
 inline constexpr std::uint16_t any = 0x100;
 
 /** @brief Parsed standard device descriptor. */
-struct device_descriptor {
+struct RELOCO_COPYABLE device_descriptor {
   std::uint16_t bcd_usb = 0;
   std::uint8_t device_class = 0;
   std::uint8_t device_subclass = 0;
@@ -115,7 +115,7 @@ struct endpoint_descriptor {
   std::uint8_t interval = 0;
 
   [[nodiscard]] constexpr hw::usb_direction direction() const noexcept {
-    return (address & 0x80) ? hw::usb_direction::in : hw::usb_direction::out;
+    return (address & 0x80) != 0 ? hw::usb_direction::in : hw::usb_direction::out;
   }
   [[nodiscard]] constexpr hw::usb_transfer_type type() const noexcept {
     return static_cast<hw::usb_transfer_type>(attributes & 3);
@@ -138,22 +138,28 @@ struct interface_info {
   std::size_t end = 0;   ///< Offset just past its last descriptor (before the next interface).
 
   /** @brief First endpoint of this type and direction, or `nullptr`. */
-  [[nodiscard]] const endpoint_descriptor *find_endpoint(hw::usb_transfer_type t, hw::usb_direction d) const & noexcept {
+  [[nodiscard]] const endpoint_descriptor *find_endpoint(hw::usb_transfer_type t,
+                                                         hw::usb_direction d) const & noexcept RELOCO_LIFETIMEBOUND {
     for (std::size_t i = 0; i < endpoint_count; ++i)
       if (endpoints[i].type() == t && endpoints[i].direction() == d)
         return &endpoints[i];
     return nullptr;
   }
+
+  [[nodiscard]] const endpoint_descriptor *find_endpoint(hw::usb_transfer_type t,
+                                                         hw::usb_direction d) const && = delete;
 };
 
 /** @brief Read-only walker over a complete configuration descriptor (config + interface + endpoint + class-specific).
  */
-class config_view {
+class RELOCO_POINTER config_view {
 public:
   config_view() noexcept = default;
   explicit config_view(reloco::span<const std::uint8_t> bytes) noexcept : b_(bytes) {}
 
-  [[nodiscard]] reloco::span<const std::uint8_t> bytes() const & noexcept { return b_; }
+  [[nodiscard]] reloco::span<const std::uint8_t> bytes() const & noexcept RELOCO_LIFETIMEBOUND { return b_; }
+
+  [[nodiscard]] reloco::span<const std::uint8_t> bytes() const && = delete;
   [[nodiscard]] bool valid() const noexcept { return b_.size() >= 9 && b_[1] == descriptor_type::configuration; }
   /** @brief `bConfigurationValue` to pass to SET_CONFIGURATION. */
   [[nodiscard]] std::uint8_t configuration_value() const noexcept { return valid() ? b_[5] : std::uint8_t{0}; }

@@ -90,13 +90,13 @@ template <typename Policy = default_mmu_policy> struct recursive_small_page_form
     std::uint32_t apx = 0;
     std::uint32_t ap = 0;
     if (!user) {
-      apx = p.kernel_write() ? 0 : 1;
+      apx = static_cast<std::uint32_t>(p.kernel_write() ? 0 : 1);
       ap = 0b01;
     } else if (uwrite) {
       ap = 0b11;
     } else {
-      apx = p.kernel_write() ? 0 : 1;
-      ap = apx != 0 ? 0b11 : 0b10;
+      apx = static_cast<std::uint32_t>(p.kernel_write() ? 0 : 1);
+      ap = static_cast<std::uint32_t>(apx != 0 ? 0b11 : 0b10);
     }
     std::uint32_t tex = 0;
     std::uint32_t c = 0;

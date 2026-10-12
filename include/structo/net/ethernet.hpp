@@ -34,7 +34,7 @@ inline constexpr std::size_t ethernet_header_size = 14;
 inline constexpr hw::net_mac_address ethernet_broadcast_mac{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
 /** @brief Decoded Ethernet II frame; `payload` views the input buffer. */
-struct ethernet_frame {
+struct RELOCO_POINTER ethernet_frame {
   hw::net_mac_address dst{};
   hw::net_mac_address src{};
   std::uint16_t ethertype = 0;

@@ -179,7 +179,7 @@ template <typename Lookup>
 
 namespace detail {
 
-template <typename Lookup, typename Call> class expression_parser {
+template <typename Lookup, typename Call> class RELOCO_POINTER expression_parser {
 public:
   expression_parser(reloco::string_view text, const Lookup &lookup, const Call &call) noexcept
       : s_(text), lookup_(lookup), call_(call) {}

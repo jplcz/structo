@@ -72,7 +72,7 @@ inline constexpr std::uint32_t sector_size = 512;
  * @tparam GuestSpace Address space of the guest's ring/buffer addresses (must match the transport's).
  * @tparam Store Backing store (see the file comment).
  */
-template <typename GuestSpace, typename Store> class virtio_blk_function {
+template <typename GuestSpace, typename Store> class RELOCO_POINTER virtio_blk_function {
 public:
   static constexpr std::uint32_t device_id = blk::device_id;
   static constexpr std::uint32_t queue_count = 1;

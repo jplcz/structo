@@ -184,7 +184,11 @@ struct partition_info {
   array<char, 36> name{};
   std::uint8_t name_length = 0;
 
-  [[nodiscard]] string_view name_view() const & noexcept { return string_view(name.data(), name_length); }
+  [[nodiscard]] string_view name_view() const & noexcept RELOCO_LIFETIMEBOUND {
+    return string_view(name.data(), name_length);
+  }
+
+  [[nodiscard]] string_view name_view() const && = delete;
 };
 
 class partition_table;
@@ -194,7 +198,7 @@ class partition_table;
  * A plain copyable value; a `block_device_ref` obtained from it points at this object, so it must stay alive and
  * must not be moved while that ref is in use. Reads, writes and flushes are forwarded to the parent disk with the
  * LBA shifted, so layering a `block_cache_ref` on the whole disk first gives every partition a shared cache. */
-class partition_device {
+class RELOCO_POINTER partition_device {
 public:
   constexpr partition_device() noexcept = default;
 
@@ -335,7 +339,7 @@ public:
     t.scheme_ = partition_scheme::mbr;
     for (std::size_t i = 0; i < 4; ++i) {
       const auto e = detail::decode_mbr_entry(span<const std::byte>(sector),
-                                        detail::mbr_entries_offset + i * detail::mbr_entry_size);
+                                              detail::mbr_entries_offset + i * detail::mbr_entry_size);
       if (!e)
         return unexpected(error::not_found);
     }
@@ -367,9 +371,13 @@ public:
   }
 
   [[nodiscard]] partition_scheme scheme() const noexcept { return scheme_; }
-  [[nodiscard]] block_device_ref device() const & noexcept { return dev_; }
+  [[nodiscard]] block_device_ref device() const & noexcept RELOCO_LIFETIMEBOUND { return dev_; }
+
+  [[nodiscard]] block_device_ref device() const && = delete;
   /** @brief GPT only: the disk GUID. */
-  [[nodiscard]] const guid &disk_guid() const & noexcept { return disk_guid_; }
+  [[nodiscard]] const guid &disk_guid() const & noexcept RELOCO_LIFETIMEBOUND { return disk_guid_; }
+
+  [[nodiscard]] const guid &disk_guid() const && = delete;
   /** @brief GPT only: the primary header was damaged and the backup was used. */
   [[nodiscard]] bool used_backup_header() const noexcept { return used_backup_header_; }
   /** @brief GPT only: capacity of the entry array (used or not). */
@@ -385,7 +393,9 @@ public:
   }
 
   /** @brief A fresh single-pass iterator over the used partitions. */
-  [[nodiscard]] partition_iterator entries() const & noexcept;
+  [[nodiscard]] partition_iterator entries() const & noexcept RELOCO_LIFETIMEBOUND;
+
+  [[nodiscard]] partition_iterator entries() const && = delete;
 
   /** @brief The partition with 1-based @p number; `error::not_found` if the slot is unused. */
   [[nodiscard]] result<partition_info> try_get(std::uint32_t number) const noexcept;
@@ -396,19 +406,21 @@ public:
 
   /** @brief GPT: first partition whose type GUID is @p type. */
   [[nodiscard]] result<partition_info> find_by_type_guid(const guid &type) const noexcept {
-    return find_if([&](const partition_info &p) { return p.scheme == partition_scheme::gpt && p.type_guid == type; });
+    return find_if(
+        [&type](const partition_info &p) { return p.scheme == partition_scheme::gpt && p.type_guid == type; });
   }
   /** @brief GPT: the partition with unique GUID @p id. */
   [[nodiscard]] result<partition_info> find_by_unique_guid(const guid &id) const noexcept {
-    return find_if([&](const partition_info &p) { return p.scheme == partition_scheme::gpt && p.unique_guid == id; });
+    return find_if([&id](const partition_info &p) { return p.scheme == partition_scheme::gpt && p.unique_guid == id; });
   }
   /** @brief GPT: first partition named @p name (exact, ASCII-folded). */
   [[nodiscard]] result<partition_info> find_by_name(string_view name) const noexcept {
-    return find_if([&](const partition_info &p) { return p.scheme == partition_scheme::gpt && p.name_view() == name; });
+    return find_if(
+        [&name](const partition_info &p) { return p.scheme == partition_scheme::gpt && p.name_view() == name; });
   }
   /** @brief MBR: first non-extended partition of type byte @p type. */
   [[nodiscard]] result<partition_info> find_by_mbr_type(std::uint8_t type) const noexcept {
-    return find_if([&](const partition_info &p) {
+    return find_if([&type](const partition_info &p) {
       return p.scheme == partition_scheme::mbr && !p.is_extended && p.mbr_type == type;
     });
   }
@@ -695,7 +707,7 @@ template <typename Pred> inline result<partition_info> partition_table::find_if(
 }
 
 inline result<partition_info> partition_table::try_get(std::uint32_t number) const noexcept {
-  return find_if([&](const partition_info &p) { return p.number == number; });
+  return find_if([&number](const partition_info &p) { return p.number == number; });
 }
 
 } // namespace structo::hw

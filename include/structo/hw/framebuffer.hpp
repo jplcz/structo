@@ -82,7 +82,7 @@ using namespace reloco;
 
 /** @brief A simple 8-bit-per-channel RGB(A) color, independent of any
  * particular `PixelFormat`'s in-memory encoding. */
-struct rgb_color {
+struct RELOCO_COPYABLE rgb_color {
   std::uint8_t r = 0;
   std::uint8_t g = 0;
   std::uint8_t b = 0;
@@ -224,7 +224,7 @@ RELOCO_END_UNSAFE_BUFFER_USAGE
  * `rgb565`/`gray8`, or a caller-supplied type with the same
  * `bytes_per_pixel`/`encode`/`decode` members.
  */
-template <typename PixelFormat> class framebuffer {
+template <typename PixelFormat> class RELOCO_POINTER framebuffer {
 public:
   using pixel_format = PixelFormat;
   static constexpr std::size_t bytes_per_pixel = PixelFormat::bytes_per_pixel;
@@ -258,7 +258,9 @@ public:
   [[nodiscard]] constexpr std::size_t stride_bytes() const noexcept { return stride_bytes_; }
 
   /** @brief The raw backing buffer this framebuffer was bound to. */
-  [[nodiscard]] constexpr span<std::byte> raw() const & noexcept { return buffer_; }
+  [[nodiscard]] constexpr span<std::byte> raw() const & noexcept RELOCO_LIFETIMEBOUND { return buffer_; }
+
+  [[nodiscard]] constexpr span<std::byte> raw() const && = delete;
 
   /**
    * @brief Writes @p color at (@p x, @p y).
@@ -387,17 +389,19 @@ private:
       : buffer_(buffer), width_(width), height_(height), stride_bytes_(stride_bytes) {}
 
   // Callers bounds-check (x, y) against width_/height_ before computing a pointer.
-  [[nodiscard]] std::byte *pixel_ptr(std::size_t x, std::size_t y) & noexcept {
+  [[nodiscard]] std::byte *pixel_ptr(std::size_t x, std::size_t y) & noexcept RELOCO_LIFETIMEBOUND {
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     return buffer_.data() + (y * stride_bytes_) + (x * bytes_per_pixel);
     RELOCO_END_UNSAFE_BUFFER_USAGE
   }
 
-  [[nodiscard]] const std::byte *pixel_ptr(std::size_t x, std::size_t y) const & noexcept {
+  [[nodiscard]] const std::byte *pixel_ptr(std::size_t x, std::size_t y) const & noexcept RELOCO_LIFETIMEBOUND {
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     return buffer_.data() + (y * stride_bytes_) + (x * bytes_per_pixel);
     RELOCO_END_UNSAFE_BUFFER_USAGE
   }
+
+  [[nodiscard]] const std::byte *pixel_ptr(std::size_t x, std::size_t y) const && = delete;
 
   struct clipped_rect {
     std::size_t x0, y0, x1, y1;

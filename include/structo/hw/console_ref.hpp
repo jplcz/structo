@@ -104,7 +104,7 @@ enum class console_color : std::uint8_t {
 };
 
 /** @brief One character cell: a glyph plus its foreground/background color. */
-struct console_cell {
+struct RELOCO_COPYABLE console_cell {
   char ch = ' ';
   console_color fg = console_color::light_gray;
   console_color bg = console_color::black;
@@ -173,12 +173,12 @@ class RELOCO_POINTER console_ref {
 public:
   /** @brief Fixed, per-bound-backend-type dispatch table. */
   struct vtable {
-    void (*put_cell)(void *ctx, std::size_t x, std::size_t y, char ch, console_color fg, console_color bg) noexcept;
-    result<console_cell> (*get_cell)(void *ctx, std::size_t x, std::size_t y) noexcept;
-    std::size_t (*columns)(void *ctx) noexcept;
-    std::size_t (*rows)(void *ctx) noexcept;
-    void (*move_cursor)(void *ctx, std::size_t x, std::size_t y) noexcept;
-    void (*set_cursor_visible)(void *ctx, bool visible) noexcept;
+    void (*put_cell)(void *ctx, std::size_t x, std::size_t y, char ch, console_color fg, console_color bg) noexcept {};
+    result<console_cell> (*get_cell)(void *ctx, std::size_t x, std::size_t y) noexcept {};
+    std::size_t (*columns)(void *ctx) noexcept {};
+    std::size_t (*rows)(void *ctx) noexcept {};
+    void (*move_cursor)(void *ctx, std::size_t x, std::size_t y) noexcept {};
+    void (*set_cursor_visible)(void *ctx, bool visible) noexcept {};
   };
 
   /** @brief Constructs an unbound ref. */

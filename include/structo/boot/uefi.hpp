@@ -66,7 +66,7 @@ namespace boot_bytes = structo::boot::detail;
 // ============================================================================
 
 /** @brief `EFI_GUID`: 16 bytes, fields little-endian in memory. */
-struct guid {
+struct RELOCO_COPYABLE guid {
   uint32_t data1 = 0;
   uint16_t data2 = 0;
   uint16_t data3 = 0;
@@ -409,7 +409,7 @@ public:
                                                               unsigned pointer_bits = 64) noexcept {
     if (pointer_bits != 32 && pointer_bits != 64)
       return unexpected(error::invalid_argument);
-    const std::size_t stride = pointer_bits == 64 ? 24 : 20;
+    const std::size_t stride = static_cast<std::size_t>(pointer_bits == 64 ? 24 : 20);
     if (table.size() % stride != 0)
       return unexpected(error::invalid_argument);
     return config_table_reader(table, stride);

@@ -122,7 +122,7 @@ enum class uart_flow_control : std::uint8_t { none, rts_cts, xon_xoff };
  * only the settings every UART user cares about regardless of the
  * concrete hardware underneath.
  */
-struct uart_config {
+struct RELOCO_COPYABLE uart_config {
   std::uint32_t baud_rate = 115200;
   uart_data_bits data_bits = uart_data_bits::eight;
   uart_parity parity = uart_parity::none;
@@ -194,12 +194,12 @@ public:
 
   /** @brief Fixed, per-bound-backend-type dispatch table. */
   struct vtable {
-    result<void> (*configure)(void *ctx, const uart_config &cfg) noexcept;
-    result<uart_config> (*current_config)(void *ctx) noexcept;
-    result<bool> (*tx_ready)(void *ctx) noexcept;
-    result<bool> (*rx_ready)(void *ctx) noexcept;
-    result<void> (*try_put_byte)(void *ctx, std::uint8_t b) noexcept;
-    result<std::uint8_t> (*try_get_byte)(void *ctx) noexcept;
+    result<void> (*configure)(void *ctx, const uart_config &cfg) noexcept {};
+    result<uart_config> (*current_config)(void *ctx) noexcept {};
+    result<bool> (*tx_ready)(void *ctx) noexcept {};
+    result<bool> (*rx_ready)(void *ctx) noexcept {};
+    result<void> (*try_put_byte)(void *ctx, std::uint8_t b) noexcept {};
+    result<std::uint8_t> (*try_get_byte)(void *ctx) noexcept {};
   };
 
   /** @brief Constructs an unbound ref. */

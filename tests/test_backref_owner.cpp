@@ -28,6 +28,12 @@ struct holder {
   reloco::intrusive_splay_tree_hook<holder> tree_link;
 };
 
+// Compares the locked target with @p expected without letting the pointer outlive the lock guard.
+template <typename P> bool targets(P &p, const void *expected) {
+  const auto guard = p.lock();
+  return guard.get() == expected;
+}
+
 // `Container` adapter #1: FreeBSD vm_object::memq-style walk-everything tail queue.
 template <typename Holder, auto Hook> struct tailq_container {
   reloco::c_tailq<Holder, Hook> list;
@@ -103,11 +109,11 @@ TEST(BackrefOwnerTest, TailqAttachLinksAndSetsBackref) {
 
   auto r = reg.attach(o, h);
   ASSERT_TRUE(r.has_value());
-  EXPECT_EQ(h.parent.lock().get(), &o);
+  EXPECT_TRUE(targets(h.parent, &o));
   EXPECT_FALSE(reg.empty());
 
   reg.detach(h);
-  EXPECT_EQ(h.parent.lock().get(), nullptr);
+  EXPECT_TRUE(targets(h.parent, nullptr));
   EXPECT_TRUE(reg.empty());
 }
 
@@ -117,10 +123,10 @@ TEST(BackrefOwnerTest, TailqTryAttachAndTryDetachRoundTrip) {
   tailq_registry reg;
 
   ASSERT_TRUE(reg.try_attach(o, h).has_value());
-  EXPECT_EQ(h.parent.lock().get(), &o);
+  EXPECT_TRUE(targets(h.parent, &o));
 
   ASSERT_TRUE(reg.try_detach(h).has_value());
-  EXPECT_EQ(h.parent.lock().get(), nullptr);
+  EXPECT_TRUE(targets(h.parent, nullptr));
 }
 
 TEST(BackrefOwnerTest, TailqDetachAllClearsEveryHolder) {
@@ -135,9 +141,9 @@ TEST(BackrefOwnerTest, TailqDetachAllClearsEveryHolder) {
 
   reg.detach_all();
 
-  EXPECT_EQ(a.parent.lock().get(), nullptr);
-  EXPECT_EQ(b.parent.lock().get(), nullptr);
-  EXPECT_EQ(c.parent.lock().get(), nullptr);
+  EXPECT_TRUE(targets(a.parent, nullptr));
+  EXPECT_TRUE(targets(b.parent, nullptr));
+  EXPECT_TRUE(targets(c.parent, nullptr));
   EXPECT_TRUE(reg.empty());
 }
 
@@ -167,10 +173,10 @@ TEST(BackrefOwnerTest, SplayAttachLinksAndSetsBackref) {
 
   auto r = reg.attach(o, h);
   ASSERT_TRUE(r.has_value());
-  EXPECT_EQ(h.parent.lock().get(), &o);
+  EXPECT_TRUE(targets(h.parent, &o));
 
   reg.detach(h);
-  EXPECT_EQ(h.parent.lock().get(), nullptr);
+  EXPECT_TRUE(targets(h.parent, nullptr));
 }
 
 TEST(BackrefOwnerTest, SplayAttachFailsOnDuplicateKeyAndLeavesBackrefUntouched) {
@@ -184,7 +190,7 @@ TEST(BackrefOwnerTest, SplayAttachFailsOnDuplicateKeyAndLeavesBackrefUntouched) 
   auto r = reg.attach(o, b);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::already_exists);
-  EXPECT_EQ(b.parent.lock().get(), nullptr);
+  EXPECT_TRUE(targets(b.parent, nullptr));
 
   reg.detach(a);
 }
@@ -203,9 +209,9 @@ TEST(BackrefOwnerTest, SplayDetachAllClearsEveryHolder) {
 
   reg.detach_all();
 
-  EXPECT_EQ(a.parent.lock().get(), nullptr);
-  EXPECT_EQ(b.parent.lock().get(), nullptr);
-  EXPECT_EQ(c.parent.lock().get(), nullptr);
+  EXPECT_TRUE(targets(a.parent, nullptr));
+  EXPECT_TRUE(targets(b.parent, nullptr));
+  EXPECT_TRUE(targets(c.parent, nullptr));
   EXPECT_TRUE(reg.empty());
 }
 
@@ -223,7 +229,7 @@ TEST(BackrefOwnerTest, TailqMigrateToMovesHolderAndReassignsBackref) {
 
   EXPECT_TRUE(shadow_pages.empty());
   EXPECT_FALSE(backing_pages.empty());
-  EXPECT_EQ(h.parent.lock().get(), &backing);
+  EXPECT_TRUE(targets(h.parent, &backing));
 
   backing_pages.detach(h);
 }
@@ -241,7 +247,7 @@ TEST(BackrefOwnerTest, TailqTryMigrateToMovesHolderAndReassignsBackref) {
   ASSERT_TRUE(r.has_value());
 
   EXPECT_TRUE(shadow_pages.empty());
-  EXPECT_EQ(h.parent.lock().get(), &backing);
+  EXPECT_TRUE(targets(h.parent, &backing));
 
   backing_pages.detach(h);
 }
@@ -265,7 +271,7 @@ TEST(BackrefOwnerTest, SplayMigrateToFailsOnDuplicateKeyAndRollsBack) {
   EXPECT_EQ(r.error(), reloco::error::already_exists);
 
   // Rolled back: still attached to `shadow`, not `backing`.
-  EXPECT_EQ(migrating.parent.lock().get(), &shadow);
+  EXPECT_TRUE(targets(migrating.parent, &shadow));
   EXPECT_FALSE(shadow_pages.empty());
 
   shadow_pages.detach(migrating);
@@ -286,7 +292,7 @@ TEST(BackrefOwnerTest, SplayMigrateToMovesHolderAndReassignsBackref) {
   ASSERT_TRUE(r.has_value());
 
   EXPECT_TRUE(shadow_pages.empty());
-  EXPECT_EQ(h.parent.lock().get(), &backing);
+  EXPECT_TRUE(targets(h.parent, &backing));
 
   backing_pages.detach(h);
 }
@@ -309,9 +315,9 @@ TEST(BackrefOwnerTest, TailqForEachVisitsEveryHolderWithoutDetaching) {
 
   // Nothing was unlinked or detached.
   EXPECT_FALSE(reg.empty());
-  EXPECT_EQ(a.parent.lock().get(), &o);
-  EXPECT_EQ(b.parent.lock().get(), &o);
-  EXPECT_EQ(c.parent.lock().get(), &o);
+  EXPECT_TRUE(targets(a.parent, &o));
+  EXPECT_TRUE(targets(b.parent, &o));
+  EXPECT_TRUE(targets(c.parent, &o));
 
   reg.detach_all();
 }
@@ -331,9 +337,9 @@ TEST(BackrefOwnerTest, TailqDetachIfDetachesOnlyMatchingHolders) {
   reg.detach_if([](holder &h) noexcept { return h.key >= 2; });
 
   // `a` (key 1) is still attached; `b` and `c` (key >= 2) were detached.
-  EXPECT_EQ(a.parent.lock().get(), &o);
-  EXPECT_EQ(b.parent.lock().get(), nullptr);
-  EXPECT_EQ(c.parent.lock().get(), nullptr);
+  EXPECT_TRUE(targets(a.parent, &o));
+  EXPECT_TRUE(targets(b.parent, nullptr));
+  EXPECT_TRUE(targets(c.parent, nullptr));
   EXPECT_FALSE(reg.empty());
 
   reg.detach(a);
@@ -353,9 +359,9 @@ TEST(BackrefOwnerTest, SplayDetachIfDetachesOnlyMatchingHolders) {
 
   reg.detach_if([](holder &h) noexcept { return h.key == 2; });
 
-  EXPECT_EQ(a.parent.lock().get(), &o);
-  EXPECT_EQ(b.parent.lock().get(), nullptr);
-  EXPECT_EQ(c.parent.lock().get(), &o);
+  EXPECT_TRUE(targets(a.parent, &o));
+  EXPECT_TRUE(targets(b.parent, nullptr));
+  EXPECT_TRUE(targets(c.parent, &o));
 
   reg.detach(a);
   reg.detach(c);

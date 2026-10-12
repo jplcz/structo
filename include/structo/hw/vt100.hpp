@@ -112,7 +112,7 @@ enum class vt100_mode : std::uint16_t {
  * @brief Optional hooks for events a terminal emulator can detect in the byte stream. Every member may be
  * left null. `ctx` is passed as the first argument; string views are valid only for the call's duration.
  */
-struct vt100_callbacks {
+struct RELOCO_COPYABLE RELOCO_POINTER vt100_callbacks {
   void *ctx = nullptr;
   /** BEL (`0x07`) outside an escape sequence. */
   void (*bell)(void *ctx) noexcept = nullptr;
@@ -135,7 +135,7 @@ struct vt100_callbacks {
  * @ref console_ref and drives it from a fed byte stream. See the
  * @file-level docs above for the supported subset.
  */
-class vt100_terminal {
+class RELOCO_POINTER vt100_terminal {
 public:
   constexpr vt100_terminal() noexcept = default;
 
@@ -144,8 +144,10 @@ public:
   constexpr explicit vt100_terminal(console_ref console) noexcept : console_(console) {}
 
   /** @brief The underlying console this terminal drives. */
-  [[nodiscard]] constexpr console_ref &console() & noexcept { return console_; }
-  [[nodiscard]] constexpr const console_ref &console() const & noexcept { return console_; }
+  [[nodiscard]] constexpr console_ref &console() & noexcept RELOCO_LIFETIMEBOUND { return console_; }
+  [[nodiscard]] constexpr const console_ref &console() const & noexcept RELOCO_LIFETIMEBOUND { return console_; }
+
+  [[nodiscard]] constexpr const console_ref &console() const && = delete;
 
   /** @brief Installs event callbacks (copied; `callbacks.ctx` must outlive the terminal's use of it). */
   constexpr void set_callbacks(const vt100_callbacks &callbacks) noexcept { cb_ = callbacks; }
@@ -241,7 +243,7 @@ private:
       console_color::light_blue, console_color::light_magenta, console_color::light_cyan,  console_color::white};
 
   struct rgb3 {
-    int r, g, b;
+    int r{}, g{}, b{};
   };
   // RGB of each console_color, in enum order (CGA/VGA palette), used to map 256/true colours.
   static constexpr reloco::array<rgb3, 16> palette{{{0, 0, 0},
@@ -262,7 +264,7 @@ private:
                                                     {255, 255, 255}}};
 
   // Current graphic rendition. `*_direct` is a console_color index (0..15) set by 256/true-colour SGR.
-  struct attributes {
+  struct RELOCO_COPYABLE attributes {
     int fg = -1;
     int bg = -1;
     int fg_direct = -1;

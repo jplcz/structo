@@ -109,7 +109,7 @@ inline constexpr std::uint32_t irq_config_change = 2;
  * Pops use the indirect-capable overload only on split rings with
  * `INDIRECT_DESC` negotiated.
  */
-template <typename Queue, typename Mem, bool Split> class mmio_queue_view {
+template <typename Queue, typename Mem, bool Split> class RELOCO_POINTER mmio_queue_view {
 public:
   using segment = typename Queue::segment;
   using chain = typename Queue::chain;
@@ -141,7 +141,8 @@ private:
  * @tparam Function Device function (see the file comment for requirements).
  * @tparam MaxQueues Capacity of the queue table; `Function::queue_count` must not exceed it.
  */
-template <typename GuestSpace, typename Mem, typename Function, std::size_t MaxQueues = 4> class virtio_mmio_device {
+template <typename GuestSpace, typename Mem, typename Function, std::size_t MaxQueues = 4>
+class RELOCO_POINTER virtio_mmio_device {
 public:
   using queue = split_virtq_device<GuestSpace, GuestSpace, Mem>;
   using packed_queue = packed_virtq_device<GuestSpace, GuestSpace, Mem>;
@@ -173,7 +174,7 @@ public:
 
   /** @brief Drains queue @p qidx as if the guest had written QueueNotify. */
   [[nodiscard]] reloco::result<void> try_kick(std::uint32_t qidx) noexcept {
-    if (qidx >= Function::queue_count || !(status_ & mmio_reg::status_driver_ok))
+    if (qidx >= Function::queue_count || (status_ & mmio_reg::status_driver_ok) == 0)
       return reloco::unexpected(reloco::error::invalid_state);
     auto &st = queues_[qidx];
     reloco::result<void> r = reloco::unexpected(reloco::error::invalid_state);
@@ -256,7 +257,7 @@ private:
 
   [[nodiscard]] std::uint64_t offered() const noexcept { return fn_->device_features() | transport_features; }
 
-  [[nodiscard]] queue_state *selected() & noexcept {
+  [[nodiscard]] queue_state *selected() & noexcept RELOCO_LIFETIMEBOUND {
     return queue_sel_ < Function::queue_count ? &queues_[queue_sel_] : nullptr;
   }
 
@@ -302,7 +303,7 @@ private:
       break;
     case mmio_reg::driver_features:
       // Features are frozen once the driver has asked for FEATURES_OK.
-      if (status_ & mmio_reg::status_features_ok)
+      if ((status_ & mmio_reg::status_features_ok) != 0)
         break;
       if (driver_sel_ == 0)
         driver_features_ = (driver_features_ & ~std::uint64_t{0xffff'ffffu}) | v;
@@ -370,7 +371,7 @@ private:
       return;
     }
     // Queues may only be brought up after FEATURES_OK and before DRIVER_OK.
-    if (s.ready || !(status_ & mmio_reg::status_features_ok) || (status_ & mmio_reg::status_driver_ok))
+    if (s.ready || (status_ & mmio_reg::status_features_ok) == 0 || (status_ & mmio_reg::status_driver_ok))
       return;
     if (s.num == 0 || s.num > Function::queue_max_size)
       return;
@@ -397,7 +398,7 @@ private:
       reset();
       return;
     }
-    if ((v & mmio_reg::status_features_ok) && !(status_ & mmio_reg::status_features_ok)) {
+    if ((v & mmio_reg::status_features_ok) != 0 && (status_ & mmio_reg::status_features_ok) == 0) {
       const bool ok = (driver_features_ & ~offered()) == 0 && has_feature(driver_features_, feature_version_1) &&
                       !(has_feature(driver_features_, feature_ring_packed) &&
                         has_feature(driver_features_, feature_ring_indirect_desc));

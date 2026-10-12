@@ -64,7 +64,7 @@ class menu_context;
  * allocation); destroying it or the menu unlinks it. `label` and `help` are not copied and must outlive it.
  * Do not remove or destroy an item while its handler runs.
  */
-class menu_item {
+class RELOCO_POINTER menu_item {
 public:
   /** @brief Handler coroutine. Fail with `co_await reloco::unexpected(err)` to make the menu print the error. */
   using handler_fn = reloco::task<void> (*)(menu_context &) noexcept;
@@ -77,8 +77,12 @@ public:
   menu_item &operator=(const menu_item &) = delete;
   inline ~menu_item();
 
-  [[nodiscard]] reloco::string_view label() const & noexcept { return label_; }
-  [[nodiscard]] reloco::string_view help() const & noexcept { return help_; }
+  [[nodiscard]] reloco::string_view label() const & noexcept RELOCO_LIFETIMEBOUND { return label_; }
+
+  [[nodiscard]] reloco::string_view label() const && = delete;
+  [[nodiscard]] reloco::string_view help() const & noexcept RELOCO_LIFETIMEBOUND { return help_; }
+
+  [[nodiscard]] reloco::string_view help() const && = delete;
   [[nodiscard]] bool registered() const noexcept { return menu_ != nullptr; }
 
 private:
@@ -140,7 +144,9 @@ public:
       i->menu_ = nullptr;
   }
 
-  [[nodiscard]] scheduler &sched() const & noexcept { return *sched_; }
+  [[nodiscard]] scheduler &sched() const & noexcept RELOCO_LIFETIMEBOUND { return *sched_; }
+
+  [[nodiscard]] scheduler &sched() const && = delete;
   [[nodiscard]] std::size_t size() const noexcept { return count_; }
 
   /**
@@ -302,7 +308,7 @@ private:
     return (c >= 'a' && c <= 'z') ? c : char{0};
   }
 
-  [[nodiscard]] menu_item *nth(std::size_t n) & noexcept {
+  [[nodiscard]] menu_item *nth(std::size_t n) & noexcept RELOCO_LIFETIMEBOUND {
     for (menu_item &i : items_) {
       if (n-- == 0)
         return &i;
@@ -367,10 +373,16 @@ class menu_context {
 public:
   menu_context(debug_menu &m, key_decoder &dec, void *ctx) noexcept : menu_(&m), dec_(&dec), ctx_(ctx) {}
 
-  [[nodiscard]] debug_menu &menu() const & noexcept { return *menu_; }
-  [[nodiscard]] scheduler &sched() const & noexcept { return menu_->sched(); }
+  [[nodiscard]] debug_menu &menu() const & noexcept RELOCO_LIFETIMEBOUND { return *menu_; }
+
+  [[nodiscard]] debug_menu &menu() const && = delete;
+  [[nodiscard]] scheduler &sched() const & noexcept RELOCO_LIFETIMEBOUND { return menu_->sched(); }
+
+  [[nodiscard]] scheduler &sched() const && = delete;
   /** @brief The pointer given to the `menu_item` constructor. */
-  [[nodiscard]] void *ctx() const & noexcept { return ctx_; }
+  [[nodiscard]] void *ctx() const & noexcept RELOCO_LIFETIMEBOUND { return ctx_; }
+
+  [[nodiscard]] void *ctx() const && = delete;
 
   /** @brief Writes text to the console (`'\n'` becomes `"\r\n"`). */
   [[nodiscard]] reloco::result<void> write(reloco::string_view text) const noexcept { return menu_->write(text); }

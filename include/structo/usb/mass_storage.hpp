@@ -33,7 +33,7 @@
 
 namespace structo::usb {
 
-class mass_storage {
+class RELOCO_POINTER mass_storage {
 public:
   static constexpr std::uint8_t subclass_scsi = 0x06;
   static constexpr std::uint8_t protocol_bot = 0x50;
@@ -171,7 +171,7 @@ private:
     cbw[3] = 'C';
     put32(cbw.as_span().subspan(4, 4), tag);
     put32(cbw.as_span().subspan(8, 4), static_cast<std::uint32_t>(len));
-    cbw[12] = (in && len > 0) ? 0x80 : 0x00;
+    cbw[12] = static_cast<unsigned char>((in && len > 0) ? 0x80 : 0x00);
     cbw[13] = 0; // LUN 0
     cbw[14] = static_cast<std::uint8_t>(cdb.size());
     for (std::size_t i = 0; i < cdb.size(); ++i)
@@ -258,14 +258,16 @@ private:
  * `pump(ctx)` (service the controller: poll its IRQ status, or WFI) until it completes; gives up with
  * `error::timed_out` after `max_pumps` calls, cancelling the transfer.
  */
-class usb_msc_block_device {
+class RELOCO_POINTER usb_msc_block_device {
 public:
   using pump_fn = void (*)(void *ctx) noexcept;
 
   usb_msc_block_device(mass_storage &msc, pump_fn pump, void *ctx, std::size_t max_pumps) noexcept
       : msc_(&msc), pump_(pump), ctx_(ctx), max_pumps_(max_pumps) {}
 
-  [[nodiscard]] mass_storage &storage() const & noexcept { return *msc_; }
+  [[nodiscard]] mass_storage &storage() const & noexcept RELOCO_LIFETIMEBOUND { return *msc_; }
+
+  [[nodiscard]] mass_storage &storage() const && = delete;
 
   reloco::result<void> run(reloco::task<void> t) noexcept {
     t.resume();

@@ -92,7 +92,7 @@ namespace structo {
  * requested width at `base + addr`. See the @file-level docs for the
  * addressing, bounds-checking, barrier, and alignment conventions.
  */
-class mmio_space_backend {
+class RELOCO_POINTER mmio_space_backend {
 public:
   constexpr mmio_space_backend() noexcept = default;
 

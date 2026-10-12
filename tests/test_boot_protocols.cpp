@@ -272,7 +272,8 @@ TEST_F(BootProtocolsTest, UbootEnvLookup) {
 TEST_F(BootProtocolsTest, FipFindsEntriesAndRejectsBadOnes) {
   namespace fip = structo::boot::arm_tf_fip;
   buffer<256> blob;
-  fip::toc_writer w(blob.rw().first(16 + 3 * 40), 0x12345678, std::uint64_t{0x1} << 32);
+  const auto blob_bytes = blob.rw();
+  fip::toc_writer w(blob_bytes.first(16 + 3 * 40), 0x12345678, std::uint64_t{0x1} << 32);
   ASSERT_TRUE(w.add(fip::uuids::trusted_boot_firmware_bl2, 200, 4, 0));
   ASSERT_TRUE(w.add(fip::uuids::non_trusted_firmware_bl33, 210, 8, 0));
   ASSERT_TRUE(w.finish());
@@ -301,7 +302,8 @@ TEST_F(BootProtocolsTest, FipFindsEntriesAndRejectsBadOnes) {
 
   // Payload outside the blob is rejected, as is a missing terminator.
   buffer<256> bad;
-  fip::toc_writer bw(bad.rw().first(16 + 2 * 40));
+  const auto bad_bytes = bad.rw();
+  fip::toc_writer bw(bad_bytes.first(16 + 2 * 40));
   ASSERT_TRUE(bw.add(fip::uuids::hw_config, 250, 100, 0));
   ASSERT_TRUE(bw.finish());
   auto br = fip::fip_reader::try_create(bad.ro());

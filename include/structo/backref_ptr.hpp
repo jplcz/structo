@@ -167,7 +167,9 @@ template <typename T, typename MutexT = reloco::mutex> struct embedded_mutex_cel
     guard(guard &&) noexcept = default;
     guard &operator=(guard &&) noexcept = default;
 
-    [[nodiscard]] T *get() const & noexcept { return *inner_; }
+    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
+
+    [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *inner_ = target; }
     [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **inner_; }
@@ -208,7 +210,9 @@ template <typename T, typename SharedMutexT = reloco::shared_mutex> struct embed
     guard(guard &&) noexcept = default;
     guard &operator=(guard &&) noexcept = default;
 
-    [[nodiscard]] T *get() const & noexcept { return *inner_; }
+    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
+
+    [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *inner_ = target; }
     [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **inner_; }
@@ -226,7 +230,9 @@ template <typename T, typename SharedMutexT = reloco::shared_mutex> struct embed
     read_guard(read_guard &&) noexcept = default;
     read_guard &operator=(read_guard &&) noexcept = default;
 
-    [[nodiscard]] T *get() const & noexcept { return *inner_; }
+    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
+
+    [[nodiscard]] T *get() const && = delete;
     [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **inner_; }
 
@@ -276,7 +282,9 @@ template <typename T> struct embedded_seqlock_cell {
     guard(guard &&) noexcept = default;
     guard &operator=(guard &&) noexcept = default;
 
-    [[nodiscard]] T *get() const & noexcept { return *inner_; }
+    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
+
+    [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *inner_ = target; }
     [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **inner_; }
@@ -327,12 +335,14 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
                      // whichever stripe `table()` hands out below.
 
   /** @brief Proof that this instance's stripe is held. */
-  class [[nodiscard]] guard {
+  class [[nodiscard]] RELOCO_POINTER guard {
   public:
     guard(guard &&) noexcept = default;
     guard &operator=(guard &&) noexcept = default;
 
-    [[nodiscard]] T *get() const & noexcept { return *slot_; }
+    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+
+    [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *slot_ = target; }
     [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **slot_; }
@@ -382,12 +392,14 @@ struct striped_rw_cell {
 
   /** @brief Exclusive (write) proof: the only `guard` kind that can
    * `reset()`. */
-  class [[nodiscard]] guard {
+  class [[nodiscard]] RELOCO_POINTER guard {
   public:
     guard(guard &&) noexcept = default;
     guard &operator=(guard &&) noexcept = default;
 
-    [[nodiscard]] T *get() const & noexcept { return *slot_; }
+    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+
+    [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *slot_ = target; }
     [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **slot_; }
@@ -403,12 +415,14 @@ struct striped_rw_cell {
   /** @brief Shared (read) proof: `get()` only -- no `reset()`, since any
    * number of these may be concurrently alive across every key hashing
    * to the same stripe. */
-  class [[nodiscard]] read_guard {
+  class [[nodiscard]] RELOCO_POINTER read_guard {
   public:
     read_guard(read_guard &&) noexcept = default;
     read_guard &operator=(read_guard &&) noexcept = default;
 
-    [[nodiscard]] T *get() const & noexcept { return *slot_; }
+    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+
+    [[nodiscard]] T *get() const && = delete;
     [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **slot_; }
 
@@ -471,12 +485,14 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
   using state = T *;
 
   /** @brief Exclusive (write) proof. */
-  class [[nodiscard]] guard {
+  class [[nodiscard]] RELOCO_POINTER guard {
   public:
     guard(guard &&) noexcept = default;
     guard &operator=(guard &&) noexcept = default;
 
-    [[nodiscard]] T *get() const & noexcept { return *slot_; }
+    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+
+    [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *slot_ = target; }
     [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **slot_; }
@@ -594,7 +610,7 @@ public:
    * caveat before dereferencing the result). See `shared_lock()`'s doc
    * comment for why this is a defaulted template.
    */
-  template <typename C = Cell> [[nodiscard]] T *read_unlocked() const & noexcept {
+  template <typename C = Cell> [[nodiscard]] T *read_unlocked() const & noexcept RELOCO_LIFETIMEBOUND {
     return C::read_unlocked(state_, this);
   }
 

@@ -249,6 +249,8 @@ public:
   /** @brief `const`-qualified overload of `borrow(preemption_disabled_token)`. */
   [[nodiscard]] const T &borrow(preemption_disabled_token) const & noexcept RELOCO_LIFETIMEBOUND { return m_value; }
 
+  [[nodiscard]] const T &borrow(preemption_disabled_token) const && = delete;
+
   /**
    * @brief Scoped accessor passing T directly to a closure.
    *

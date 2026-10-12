@@ -43,7 +43,7 @@
 
 namespace structo::hw {
 
-template <std::size_t Mtu = 1500> class ppp_device {
+template <std::size_t Mtu = 1500> class RELOCO_POINTER ppp_device {
 public:
   using clock_fn = std::uint64_t (*)(void *) noexcept;
 
@@ -70,8 +70,10 @@ public:
   [[nodiscard]] reloco::result<bool> link_up() noexcept { return link_.ip_up(); }
 
   /** @brief The negotiation engine, for addresses and states. */
-  [[nodiscard]] net::ppp_link &link() & noexcept { return link_; }
-  [[nodiscard]] const net::ppp_link &link() const & noexcept { return link_; }
+  [[nodiscard]] net::ppp_link &link() & noexcept RELOCO_LIFETIMEBOUND { return link_; }
+  [[nodiscard]] const net::ppp_link &link() const & noexcept RELOCO_LIFETIMEBOUND { return link_; }
+
+  [[nodiscard]] const net::ppp_link &link() const && = delete;
 
   /** @brief Moves pending control frames and queued TX bytes to the UART; never blocks. */
   reloco::result<void> service() noexcept {

@@ -122,7 +122,7 @@ public:
    * can return a genuine `const step &`, which is required for this
    * range to be usable with `reloco::iter()`/`.iter()` (see below).
    */
-  class step {
+  class RELOCO_POINTER step {
   public:
     constexpr step() noexcept = default;
 
@@ -137,6 +137,8 @@ public:
       RELOCO_ASSERT(entry_ != nullptr, "page_table_level_range::step::entry(): step is not bound to a table slot");
       return *entry_;
     }
+
+    [[nodiscard]] constexpr Entry &entry() const && = delete;
     /** @brief The full, level-aligned VA this entry's window starts at (`table_base_va + index * entry_span`). */
     [[nodiscard]] constexpr AddrInt entry_base() const noexcept { return entry_base_; }
     /** @brief Intersection of this entry's full window with the queried `[start, end)`: `max(entry_base, start)`. */
@@ -166,7 +168,7 @@ public:
    * step &` rather than a fresh by-value object, which plain C++
    * `begin()`/`end()`-range consumers such as `reloco::iter()` require.
    */
-  class iterator {
+  class RELOCO_POINTER iterator {
   public:
     using value_type = step;
     using difference_type = std::ptrdiff_t;

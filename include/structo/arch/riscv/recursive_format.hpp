@@ -64,7 +64,7 @@ template <bool Svpbmt = false> struct recursive_pte_format {
       if (!Svpbmt) {
         return reloco::unexpected(reloco::error::unsupported_operation);
       }
-      pbmt = p.is_device() ? 2 : 1;
+      pbmt = static_cast<std::uint64_t>(p.is_device() ? 2 : 1);
     }
     const bool user = p.is_user_visible();
     const bool write = user ? (p.user_write() && (!p.kernel_read() || p.kernel_write())) : p.kernel_write();

@@ -226,7 +226,7 @@ enum class multiboot2_tag_type : uint32_t {
  * (immediately following the 8-byte `type`/`size` header), borrowed
  * directly from whatever span the owning `multiboot2_boot_info_reader`
  * was bound to. */
-struct multiboot2_tag {
+struct RELOCO_POINTER multiboot2_tag {
   multiboot2_tag_type type{};
   /** @brief This tag's total size in bytes, header included, *not*
    * rounded up to the mandatory 8-byte inter-tag padding -- exactly the

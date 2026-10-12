@@ -64,7 +64,7 @@ struct udp_received {
   bool truncated = false;        ///< The datagram was longer than the buffer; the rest was discarded.
 };
 
-class udp_socket {
+class RELOCO_POINTER udp_socket {
 public:
   /** @brief Creates an unbound socket on `stack` (a `netstack`); its heap memory comes from the stack's allocator. */
   explicit udp_socket(udp_demux &stack, std::size_t max_queue = 8) noexcept;
@@ -159,8 +159,12 @@ public:
       s->stack_ = nullptr;
   }
 
-  [[nodiscard]] scheduler &sched() const & noexcept { return *sched_; }
-  [[nodiscard]] reloco::allocator_ref allocator() const & noexcept { return sched_->allocator(); }
+  [[nodiscard]] scheduler &sched() const & noexcept RELOCO_LIFETIMEBOUND { return *sched_; }
+
+  [[nodiscard]] scheduler &sched() const && = delete;
+  [[nodiscard]] reloco::allocator_ref allocator() const & noexcept RELOCO_LIFETIMEBOUND { return sched_->allocator(); }
+
+  [[nodiscard]] reloco::allocator_ref allocator() const && = delete;
 
   /** @brief Delivers `pkt` to the socket bound to its destination port. False if it is not UDP or nobody listens. */
   bool deliver_udp(const net::ipv4_packet &pkt) noexcept {

@@ -154,7 +154,7 @@ struct block_font_8x8 {
  * `framebuffer<PixelFormat>`, adaptable to @ref console_ref. See the
  * @file-level docs above.
  */
-template <typename PixelFormat, typename Font = block_font_8x8> class framebuffer_console {
+template <typename PixelFormat, typename Font = block_font_8x8> class RELOCO_POINTER framebuffer_console {
 public:
   using pixel_format = PixelFormat;
   using font = Font;
@@ -192,7 +192,9 @@ public:
   [[nodiscard]] constexpr std::size_t rows() const noexcept { return rows_; }
 
   /** @brief The underlying framebuffer being rasterized onto. */
-  [[nodiscard]] constexpr const framebuffer<PixelFormat> &pixels() const & noexcept { return fb_; }
+  [[nodiscard]] constexpr const framebuffer<PixelFormat> &pixels() const & noexcept RELOCO_LIFETIMEBOUND { return fb_; }
+
+  [[nodiscard]] constexpr const framebuffer<PixelFormat> &pixels() const && = delete;
 
   /** @brief Writes `ch`/`fg`/`bg` at `(x, y)`: updates the shadow cell
    * and rasterizes the glyph. UB if out of bounds; callers normally

@@ -45,7 +45,7 @@ struct device_tree_storage {
  * underlying `fdt_index` is `RELOCO_OWNER`-tagged); `reader` itself is a
  * cheap, copyable cursor over the same caller-owned blob the index was
  * built from. */
-struct device_tree {
+struct RELOCO_POINTER device_tree {
   structo::fdt::fdt_reader reader;
   structo::fdt::fdt_index<reloco::external_vector> index;
 

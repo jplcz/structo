@@ -158,7 +158,7 @@ inline constexpr std::uint16_t estatus_1000fd = 0x2000;
 enum class mii_speed : std::uint16_t { none = 0, mbps10 = 10, mbps100 = 100, mbps1000 = 1000 };
 
 /** @brief Result of `mii_phy::poll`. */
-struct mii_link {
+struct RELOCO_COPYABLE mii_link {
   bool up = false; ///< Link established (and, with autonegotiation, completed).
   mii_speed speed = mii_speed::none;
   bool full_duplex = false;
@@ -168,7 +168,7 @@ struct mii_link {
 class mii_phy;
 
 /** @brief Optional per-PHY-model hooks, installed with `mii_phy::set_quirks()` (match on `mii_phy::id()`). */
-struct mii_quirks {
+struct RELOCO_COPYABLE RELOCO_POINTER mii_quirks {
   /** @brief Called at the end of `reset()` (errata writes, clock/RGMII delay setup ...). */
   reloco::result<void> (*post_reset)(void *ctx, const mdio_bus_ref &bus, unsigned phy) noexcept = nullptr;
   /** @brief Called by `poll()` with the generic result; may replace it using vendor status registers. */
@@ -229,7 +229,7 @@ public:
       auto v = read(mii::reg_bmcr);
       if (!v)
         return reloco::unexpected(v.error());
-      if (!(*v & mii::bmcr_reset)) {
+      if ((*v & mii::bmcr_reset) == 0) {
         last_ = {};
         if (quirks_.post_reset != nullptr)
           return quirks_.post_reset(quirks_.ctx, bus_, addr_);
@@ -295,18 +295,18 @@ public:
       return reloco::unexpected(bmcr.error());
 
     mii_link l;
-    if (*bmsr & mii::bmsr_link) {
-      if (*bmcr & mii::bmcr_an_enable) {
-        if (*bmsr & mii::bmsr_an_complete) {
+    if ((*bmsr & mii::bmsr_link) != 0) {
+      if ((*bmcr & mii::bmcr_an_enable) != 0) {
+        if ((*bmsr & mii::bmsr_an_complete) != 0) {
           if (auto r = resolve(l); !r)
             return reloco::unexpected(r.error());
         }
       } else {
         l.up = true;
         l.full_duplex = (*bmcr & mii::bmcr_full_duplex) != 0;
-        l.speed = (*bmcr & mii::bmcr_speed1000)  ? mii_speed::mbps1000
-                  : (*bmcr & mii::bmcr_speed100) ? mii_speed::mbps100
-                                                 : mii_speed::mbps10;
+        l.speed = (*bmcr & mii::bmcr_speed1000) != 0  ? mii_speed::mbps1000
+                  : (*bmcr & mii::bmcr_speed100) != 0 ? mii_speed::mbps100
+                                                      : mii_speed::mbps10;
       }
     }
     if (quirks_.read_status != nullptr) {
@@ -346,23 +346,23 @@ private:
       return reloco::unexpected(bmsr.error());
     an_capable_ = (*bmsr & mii::bmsr_an_capable) != 0;
     an_caps_ = 0;
-    if (*bmsr & mii::bmsr_10hd)
+    if ((*bmsr & mii::bmsr_10hd) != 0)
       an_caps_ = static_cast<std::uint16_t>(an_caps_ | mii::an_10hd);
-    if (*bmsr & mii::bmsr_10fd)
+    if ((*bmsr & mii::bmsr_10fd) != 0)
       an_caps_ = static_cast<std::uint16_t>(an_caps_ | mii::an_10fd);
-    if (*bmsr & mii::bmsr_100hd)
+    if ((*bmsr & mii::bmsr_100hd) != 0)
       an_caps_ = static_cast<std::uint16_t>(an_caps_ | mii::an_100hd);
-    if (*bmsr & mii::bmsr_100fd)
+    if ((*bmsr & mii::bmsr_100fd) != 0)
       an_caps_ = static_cast<std::uint16_t>(an_caps_ | mii::an_100fd);
     gbit_ = false;
     gb_caps_ = 0;
-    if (*bmsr & mii::bmsr_extended_status) {
+    if ((*bmsr & mii::bmsr_extended_status) != 0) {
       auto es = read(mii::reg_estatus);
       if (!es)
         return reloco::unexpected(es.error());
-      if (*es & mii::estatus_1000hd)
+      if ((*es & mii::estatus_1000hd) != 0)
         gb_caps_ = static_cast<std::uint16_t>(gb_caps_ | mii::gbcr_1000hd);
-      if (*es & mii::estatus_1000fd)
+      if ((*es & mii::estatus_1000fd) != 0)
         gb_caps_ = static_cast<std::uint16_t>(gb_caps_ | mii::gbcr_1000fd);
       gbit_ = gb_caps_ != 0;
     }
@@ -389,20 +389,20 @@ private:
     }
     const std::uint16_t common = static_cast<std::uint16_t>(*anar & *lpa);
     l.up = true;
-    if (gb_common & mii::gbcr_1000fd) {
+    if ((gb_common & mii::gbcr_1000fd) != 0) {
       l.speed = mii_speed::mbps1000;
       l.full_duplex = true;
-    } else if (gb_common & mii::gbcr_1000hd) {
+    } else if ((gb_common & mii::gbcr_1000hd) != 0) {
       l.speed = mii_speed::mbps1000;
-    } else if (common & mii::an_100fd) {
+    } else if ((common & mii::an_100fd) != 0) {
       l.speed = mii_speed::mbps100;
       l.full_duplex = true;
-    } else if (common & mii::an_100hd) {
+    } else if ((common & mii::an_100hd) != 0) {
       l.speed = mii_speed::mbps100;
-    } else if (common & mii::an_10fd) {
+    } else if ((common & mii::an_10fd) != 0) {
       l.speed = mii_speed::mbps10;
       l.full_duplex = true;
-    } else if (common & mii::an_10hd) {
+    } else if ((common & mii::an_10hd) != 0) {
       l.speed = mii_speed::mbps10;
     } else {
       l.up = false; // no common mode

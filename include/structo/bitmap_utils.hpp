@@ -818,7 +818,8 @@ public:
   unsafe_atomic_test_and_clear(span<unsigned long> words, std::size_t index,
                                std::memory_order order = std::memory_order_seq_cst) noexcept {
     const unsigned long bit = 1ul << (index % bits_per_word);
-    const unsigned long prev = __atomic_fetch_and(&words.unsafe_at(index / bits_per_word), ~bit, to_atomic_order(order));
+    const unsigned long prev =
+        __atomic_fetch_and(&words.unsafe_at(index / bits_per_word), ~bit, to_atomic_order(order));
     return (prev & bit) != 0;
   }
 

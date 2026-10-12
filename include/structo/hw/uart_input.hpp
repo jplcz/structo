@@ -71,7 +71,7 @@ struct uart_input_config {
 };
 
 /** @brief xterm-input decoder over a `uart_ref`, bindable through `input_device_ref`; see the @file docs. */
-class uart_input {
+class RELOCO_POINTER uart_input {
 public:
   explicit uart_input(uart_ref uart, const uart_input_config &cfg = {}) noexcept : uart_(uart), cfg_(cfg) {}
 
@@ -115,12 +115,12 @@ private:
         {U(hid_key::left_shift), U(hid_key::left_ctrl), U(hid_key::left_alt)}};
     const reloco::array<unsigned, 3> mod_bits{{mod_shift, mod_ctrl, mod_alt}};
     for (std::size_t i = 0; i < 3; ++i)
-      if (mods & mod_bits[i])
+      if ((mods & mod_bits[i]) != 0)
         emit(make_key_event(mod_keys[i], input_key_state::pressed));
     emit(make_key_event(usage, input_key_state::pressed));
     emit(make_key_event(usage, input_key_state::released));
     for (std::size_t i = 3; i-- > 0;)
-      if (mods & mod_bits[i])
+      if ((mods & mod_bits[i]) != 0)
         emit(make_key_event(mod_keys[i], input_key_state::released));
     emit(make_sync_event());
   }
@@ -209,12 +209,12 @@ private:
     const std::int32_t y = static_cast<std::int32_t>(params_[2]) - 1;
     emit(make_abs_event(input_axis::x, x));
     emit(make_abs_event(input_axis::y, y));
-    if (b & 64u) { // wheel: 64 = up, 65 = down, 66/67 = horizontal
+    if ((b & 64u) != 0) { // wheel: 64 = up, 65 = down, 66/67 = horizontal
       if (final_byte == 'M') {
-        const std::int32_t d = (b & 1u) ? -1 : 1;
-        emit(make_rel_event((b & 2u) ? input_axis::hwheel : input_axis::wheel, d));
+        const std::int32_t d = (b & 1u) != 0 ? -1 : 1;
+        emit(make_rel_event((b & 2u) != 0 ? input_axis::hwheel : input_axis::wheel, d));
       }
-    } else if (!(b & 32u)) { // 32 = motion without a button change
+    } else if ((b & 32u) == 0) { // 32 = motion without a button change
       static constexpr reloco::array<input_button, 3> buttons{
           {input_button::left, input_button::middle, input_button::right}};
       if ((b & 3u) < 3)
@@ -366,7 +366,7 @@ private:
       }
     case state::csi:
       if (b >= '0' && b <= '9') {
-        cur_ = cur_ * 10 + (b - '0');
+        cur_ = cur_ * 10 + static_cast<std::uint32_t>((b - '0'));
         have_cur_ = true;
       } else if (b == ';') {
         push_param();

@@ -62,7 +62,7 @@ namespace hw {
  * them. See the @file-level docs for the mutual-exclusion precondition
  * this guard does **not** provide.
  */
-class [[nodiscard]] vdso_clock_update_guard {
+class [[nodiscard]] RELOCO_POINTER vdso_clock_update_guard {
 public:
   /** @brief Begins an update: loads the current generation and stores `generation + 1` (odd) with
    * `memory_order_seq_cst`, so no field write below can be observed by a reader before this becomes visible.
@@ -115,7 +115,7 @@ private:
  * all three setters. See the @file-level docs for the mutual-exclusion
  * precondition.
  */
-class vdso_clock_writer {
+class RELOCO_POINTER vdso_clock_writer {
 public:
   /** @param slot The slot this writer publishes to; must outlive it. */
   explicit vdso_clock_writer(vdso_clock_slot &slot) noexcept : slot_(&slot) {}

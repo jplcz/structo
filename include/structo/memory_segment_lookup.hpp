@@ -68,8 +68,8 @@ template <typename Provider> struct static_segment_source {
   class guard {
   public:
     explicit guard(map_type m) noexcept : map_(std::move(m)) {}
-    [[nodiscard]] const map_type *operator->() const & noexcept { return &map_; }
-    [[nodiscard]] const map_type &operator*() const & noexcept { return map_; }
+    [[nodiscard]] const map_type *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return &map_; }
+    [[nodiscard]] const map_type &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return map_; }
 
   private:
     map_type map_;
@@ -107,15 +107,19 @@ template <typename Source, typename PfnHook = scan_page_to_pfn> struct memory_se
   /** Pinned lookup: descriptor of `pfn` or null. See the file comment for the caller's obligations. */
   [[nodiscard]] static page_type *pfn_to_page(std::uint64_t pfn) noexcept {
     auto g = Source::read();
-    auto h = g->find(pfn_type{pfn});
-    return h ? &g->page_at(*h) : nullptr;
+    // The descriptors are pinned (see the file comment), so they may outlive the guard; the map is only a view.
+    const map_type view = *g;
+    auto h = view.find(pfn_type{pfn});
+    return h ? &view.page_at(*h) : nullptr;
   }
 
   /** Pinned lookup from a physical address (any byte inside the page). */
   [[nodiscard]] static page_type *phys_to_page(std::uint64_t phys) noexcept {
     auto g = Source::read();
-    auto h = g->find(phys_type{phys});
-    return h ? &g->page_at(*h) : nullptr;
+    // The descriptors are pinned (see the file comment), so they may outlive the guard; the map is only a view.
+    const map_type view = *g;
+    auto h = view.find(phys_type{phys});
+    return h ? &view.page_at(*h) : nullptr;
   }
 
   /** PFN of a descriptor, or nullopt when it is not part of any published segment. O(segments) unless a `PfnHook` is
@@ -166,7 +170,7 @@ template <typename Source, typename PfnHook = scan_page_to_pfn> struct memory_se
    * Unpinned access: calls `fn(page_type &, const tag_type &)` inside the guard. The descriptor must not
    * escape and `fn` must not block. Returns false when no segment covers `pfn`.
    */
-  template <typename Fn> static bool with_page(std::uint64_t pfn, Fn &&fn) {
+  template <typename Fn> static bool with_page(std::uint64_t pfn, Fn &&fn) noexcept {
     auto g = Source::read();
     auto h = g->find(pfn_type{pfn});
     if (!h) {
@@ -182,13 +186,16 @@ template <typename Source, typename PfnHook = scan_page_to_pfn> struct memory_se
    * stays valid while the caller holds that reference; the caller's hot-remove side must see the reference
    * and retry the page.
    */
-  template <typename TryGet> [[nodiscard]] static page_type *try_get_page(std::uint64_t pfn, TryGet &&try_get) {
+  template <typename TryGet>
+  [[nodiscard]] static page_type *try_get_page(std::uint64_t pfn, TryGet &&try_get) noexcept {
     auto g = Source::read();
-    auto h = g->find(pfn_type{pfn});
+    // The descriptors are pinned (see the file comment), so they may outlive the guard; the map is only a view.
+    const map_type view = *g;
+    auto h = view.find(pfn_type{pfn});
     if (!h) {
       return nullptr;
     }
-    page_type &p = g->page_at(*h);
+    page_type &p = view.page_at(*h);
     return try_get(p) ? &p : nullptr;
   }
 
@@ -196,7 +203,7 @@ template <typename Source, typename PfnHook = scan_page_to_pfn> struct memory_se
    * Visits every backed page in `[first_pfn, first_pfn + count)` as `fn(pfn, page_type &)`, skipping holes,
    * under one guard. `fn` must not block; split long ranges into batches to keep the grace period short.
    */
-  template <typename Fn> static void for_each_page(std::uint64_t first_pfn, std::uint64_t count, Fn &&fn) {
+  template <typename Fn> static void for_each_page(std::uint64_t first_pfn, std::uint64_t count, Fn &&fn) noexcept {
     auto g = Source::read();
     std::uint64_t pfn = first_pfn;
     const std::uint64_t end = first_pfn + count;

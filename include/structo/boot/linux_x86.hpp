@@ -336,7 +336,7 @@ struct memory_range {
 // ============================================================================
 
 /** @brief Bounds-checked, read-only view of a zero page. */
-class boot_params_reader {
+class RELOCO_POINTER boot_params_reader {
 public:
   /** @brief @p page must cover at least the zero page's 4096 bytes. */
   [[nodiscard]] static result<boot_params_reader> try_create(span<const std::byte> page) noexcept {
@@ -461,7 +461,7 @@ private:
 // ============================================================================
 
 /** @brief Builds a zero page in caller-owned, writable memory. */
-class boot_params_writer {
+class RELOCO_POINTER boot_params_writer {
 public:
   /** @brief @p page must be exactly/at least 4096 bytes; it is zeroed by `init_from_setup_header()`. */
   explicit boot_params_writer(span<std::byte> page) noexcept : page_(page) {}
@@ -509,7 +509,9 @@ public:
       return r;
     if (const auto r = boot_bytes::write_le_at<uint32_t>(page_, 0x21C, static_cast<uint32_t>(size)); !r)
       return r;
-    if (const auto r = boot_bytes::write_le_at<uint32_t>(page_, zp::ext_ramdisk_image, static_cast<uint32_t>(phys >> 32)); !r)
+    if (const auto r =
+            boot_bytes::write_le_at<uint32_t>(page_, zp::ext_ramdisk_image, static_cast<uint32_t>(phys >> 32));
+        !r)
       return r;
     return boot_bytes::write_le_at<uint32_t>(page_, zp::ext_ramdisk_size, static_cast<uint32_t>(size >> 32));
   }

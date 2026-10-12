@@ -220,7 +220,7 @@ struct dwc2_config {
  * @brief DWC2 host controller driver over `Env` (see the file-level docs). At most `MaxTransfers` transfers
  * may be in flight; further `submit()` calls fail with `error::try_again`.
  */
-template <typename Env, std::size_t MaxTransfers = 16> class dwc2_hcd {
+template <typename Env, std::size_t MaxTransfers = 16> class RELOCO_POINTER dwc2_hcd {
   static_assert(is_usb_hcd_env_v<Env>, "Env does not satisfy the USB host controller environment contract");
   static_assert(MaxTransfers >= 1 && MaxTransfers <= 16, "the core has at most 16 host channels");
 
@@ -446,7 +446,7 @@ public:
     const bool ctl = p.type == usb_transfer_type::control;
     const bool in = t.is_in();
     const std::size_t mps = p.max_packet;
-    const std::size_t key = toggle_key(p.address, ctl ? 0 : p.endpoint, ctl ? false : in);
+    const std::size_t key = toggle_key(p.address, static_cast<std::size_t>(ctl ? 0 : p.endpoint), ctl ? false : in);
     for (const resource &r : res_)
       if (r.stage != chan_stage::free && r.key == key)
         return reloco::unexpected(reloco::error::busy);
@@ -553,7 +553,7 @@ private:
   static constexpr unsigned max_errors = 3;
   static constexpr std::size_t max_packets_per_run = 1023;
 
-  struct resource {
+  struct RELOCO_POINTER resource {
     chan_stage stage = chan_stage::free;
     phase ph = phase::data;
     bool running = false;  ///< A run was armed and its halt has not been processed yet.
@@ -654,7 +654,7 @@ private:
   }
 
   void program_clocks(usb_speed speed) noexcept {
-    std::uint32_t sel = 0;      // 0: 30/60 MHz PHY clock, 1: 48 MHz, 2: 6 MHz
+    std::uint32_t sel = 0;           // 0: 30/60 MHz PHY clock, 1: 48 MHz, 2: 6 MHz
     std::uint32_t frame_clocks = {}; // PHY clocks per (micro)frame
     if (speed == usb_speed::low) {
       sel = 2;

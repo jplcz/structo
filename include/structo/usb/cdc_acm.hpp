@@ -38,7 +38,7 @@ inline constexpr std::uint8_t req_set_control_line_state = 0x22;
 inline constexpr std::uint8_t req_set_ethernet_packet_filter = 0x43;
 } // namespace cdc
 
-template <std::size_t RxCap = 256, std::size_t TxCap = 256> class cdc_acm {
+template <std::size_t RxCap = 256, std::size_t TxCap = 256> class RELOCO_POINTER cdc_acm {
 public:
   static constexpr std::size_t max_packet_limit = 512;
 

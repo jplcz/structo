@@ -81,7 +81,7 @@
 namespace structo::bootldr {
 
 /** @brief Platform actions behind `reset` and `go`; a null hook leaves its command unregistered. */
-struct generic_commands_hooks {
+struct RELOCO_POINTER generic_commands_hooks {
   void (*reset)(void *ctx) noexcept = nullptr;                     ///< restart the board
   void (*go)(void *ctx, std::uint64_t address) noexcept = nullptr; ///< transfer control to `address`
   /// Fault-safe memory reader used by `md`/`cmp` (`microfmt::memory_reader_fn_t`: returns the bytes read, 0 on a
@@ -91,7 +91,7 @@ struct generic_commands_hooks {
 };
 
 /** @brief The generic command set; owns its `shell_command` objects (unregistered on destruction). */
-class generic_commands {
+class RELOCO_POINTER generic_commands {
 public:
   explicit generic_commands(shell_base &sh, const generic_commands_hooks &hooks = {}) noexcept
       : sh_(&sh), hooks_(hooks), echo_("echo", "echo [words...]: print the arguments", &echo_cmd),
@@ -217,9 +217,11 @@ private:
   }
   RELOCO_END_UNSAFE_BUFFER_USAGE
 
-  [[nodiscard]] microfmt::memory_reader_fn_t reader() const & noexcept {
+  [[nodiscard]] microfmt::memory_reader_fn_t reader() const & noexcept RELOCO_LIFETIMEBOUND {
     return hooks_.read_memory != nullptr ? hooks_.read_memory : &volatile_read;
   }
+
+  [[nodiscard]] microfmt::memory_reader_fn_t reader() const && = delete;
 
   static volatile std::uint8_t *ptr(std::uint64_t address) noexcept {
     return reinterpret_cast<volatile std::uint8_t *>(static_cast<std::uintptr_t>(address));
@@ -501,7 +503,7 @@ private:
     constexpr std::uint32_t fixed[] = {0u, 0xFFFFFFFFu, 0x55555555u, 0xAAAAAAAAu};
     std::uint64_t errors = 0;
     for (std::size_t pass = 0; pass < 5; ++pass) {
-      const auto expected = [&](std::uint64_t i) noexcept {
+      const auto expected = [&pass, &addr](std::uint64_t i) noexcept {
         return pass < 4 ? fixed[pass] : static_cast<std::uint32_t>(*addr + i * 4);
       };
       for (std::uint64_t i = 0; i < words; ++i) {
@@ -542,7 +544,7 @@ private:
       co_return;
     }
     ctx.for_each_variable(
-        [&](reloco::string_view name, reloco::string_view value) { (void)call.print("{}={}\n", name, value); });
+        [&call](reloco::string_view name, reloco::string_view value) { (void)call.print("{}={}\n", name, value); });
   }
 
   // `a op b`: numbers compare unsigned; otherwise only == and != are allowed and compare the text.

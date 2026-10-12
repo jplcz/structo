@@ -59,7 +59,7 @@ using namespace reloco;
  * `span<unsigned long>` + explicit `nbits`. Non-copyable, non-movable;
  * see the @file-level docs for why.
  */
-class bitmap_view : public bitmap_ops<bitmap_view> {
+class RELOCO_POINTER bitmap_view : public bitmap_ops<bitmap_view> {
 public:
   /**
    * @brief Wraps `words` as a bitmap of `nbits` logical bits.
@@ -78,8 +78,8 @@ public:
 
   // ---- `bitmap_ops<Derived>` contract ----
 
-  [[nodiscard]] span<unsigned long> words() & noexcept { return words_; }
-  [[nodiscard]] span<const unsigned long> words() const & noexcept { return words_; }
+  [[nodiscard]] span<unsigned long> words() & noexcept RELOCO_LIFETIMEBOUND { return words_; }
+  [[nodiscard]] span<const unsigned long> words() const & noexcept RELOCO_LIFETIMEBOUND { return words_; }
 
   [[nodiscard]] span<const unsigned long> words() const && = delete;
   [[nodiscard]] std::size_t nbits() const noexcept { return nbits_; }

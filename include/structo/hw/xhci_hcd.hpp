@@ -265,7 +265,7 @@ inline constexpr std::uint32_t ep_type_interrupt_in = 7;
  * Not supported: hubs/transaction translators, isochronous endpoints, streams, SuperSpeed companion burst
  * tuning (max burst is programmed as 0).
  */
-template <typename Env, std::size_t MaxTransfers = 16> class xhci_hcd {
+template <typename Env, std::size_t MaxTransfers = 16> class RELOCO_POINTER xhci_hcd {
   static_assert(is_usb_hcd_env_v<Env>, "Env must satisfy the usb_hcd_env contract (see usb_hcd_env.hpp)");
   static_assert(MaxTransfers > 0);
 
@@ -575,14 +575,18 @@ private:
   using entry = typename table_type::slot;
 
   /** @brief A transfer ring segment (or the command ring): producer side. */
-  struct ring {
+  struct RELOCO_POINTER ring {
     Env *env = nullptr;
     dma_block mem;
     unsigned size = 0;
     unsigned enq = 0;
     bool pcs = true;
 
-    [[nodiscard]] trb *at(unsigned i) const & noexcept { return mem.template at<trb>(i * sizeof(trb)); }
+    [[nodiscard]] trb *at(unsigned i) const & noexcept RELOCO_LIFETIMEBOUND {
+      return mem.template at<trb>(i * sizeof(trb));
+    }
+
+    [[nodiscard]] trb *at(unsigned i) const && = delete;
     [[nodiscard]] std::uint64_t phys(unsigned i) const noexcept { return mem.phys_at(i * sizeof(trb)); }
     [[nodiscard]] std::uint64_t dequeue_ptr() const noexcept { return phys(enq) | (pcs ? 1u : 0u); }
 
@@ -627,7 +631,7 @@ private:
     }
   };
 
-  struct endpoint_state {
+  struct RELOCO_POINTER endpoint_state {
     std::uint8_t dci = 0; ///< 0 = unused entry.
     bool configured = false;
     bool dead = false;
@@ -645,7 +649,7 @@ private:
     dma_block bounce; ///< Bounce buffer of the active TD; kept until the controller is done with it.
   };
 
-  struct slot_state {
+  struct RELOCO_POINTER slot_state {
     slot_phase phase = slot_phase::free;
     bool addr_bsr = false;
     bool pending_final = false; ///< A SET_ADDRESS arrived while the BSR=1 Address Device was still running.
@@ -822,12 +826,14 @@ private:
     }
   }
 
-  [[nodiscard]] const proto_group *group_of(unsigned port) const & noexcept {
+  [[nodiscard]] const proto_group *group_of(unsigned port) const & noexcept RELOCO_LIFETIMEBOUND {
     for (unsigned i = 0; i < n_groups_; ++i)
       if (port >= groups_[i].first && port < static_cast<unsigned>(groups_[i].first) + groups_[i].count)
         return &groups_[i];
     return nullptr;
   }
+
+  [[nodiscard]] const proto_group *group_of(unsigned port) const && = delete;
 
   /** @brief Port speed ID (PSIV) -> usb_speed using the protocol's speed ID table; default table if unknown. */
   [[nodiscard]] usb_speed map_speed(unsigned port, unsigned psiv) const noexcept {
@@ -930,7 +936,8 @@ private:
     return xhci_detail::narrow8(exp > 10 ? 10u : exp);
   }
 
-  [[nodiscard]] endpoint_state *alloc_ep(slot_state &sl, unsigned dci, const usb_pipe &p, bool in) & noexcept {
+  [[nodiscard]] endpoint_state *alloc_ep(slot_state &sl, unsigned dci, const usb_pipe &p,
+                                         bool in) & noexcept RELOCO_LIFETIMEBOUND {
     for (auto &e : sl.eps) {
       if (e.dci != 0)
         continue;
@@ -956,18 +963,28 @@ private:
     return m < 1 ? 1 : m;
   }
 
-  [[nodiscard]] xhci_detail::input_control_context *in_ctrl(slot_state &sl) const & noexcept {
+  [[nodiscard]] xhci_detail::input_control_context *in_ctrl(slot_state &sl) const & noexcept RELOCO_LIFETIMEBOUND {
     return sl.in_ctx.template at<xhci_detail::input_control_context>(0);
   }
-  [[nodiscard]] xhci_detail::slot_context *in_slot(slot_state &sl) const & noexcept {
+
+  [[nodiscard]] xhci_detail::input_control_context *in_ctrl(slot_state &sl) const && = delete;
+  [[nodiscard]] xhci_detail::slot_context *in_slot(slot_state &sl) const & noexcept RELOCO_LIFETIMEBOUND {
     return sl.in_ctx.template at<xhci_detail::slot_context>(ctx_size_);
   }
-  [[nodiscard]] xhci_detail::endpoint_context *in_ep(slot_state &sl, unsigned dci) const & noexcept {
+
+  [[nodiscard]] xhci_detail::slot_context *in_slot(slot_state &sl) const && = delete;
+  [[nodiscard]] xhci_detail::endpoint_context *in_ep(slot_state &sl,
+                                                     unsigned dci) const & noexcept RELOCO_LIFETIMEBOUND {
     return sl.in_ctx.template at<xhci_detail::endpoint_context>((dci + 1u) * ctx_size_);
   }
-  [[nodiscard]] xhci_detail::endpoint_context *out_ep(slot_state &sl, unsigned dci) const & noexcept {
+
+  [[nodiscard]] xhci_detail::endpoint_context *in_ep(slot_state &sl, unsigned dci) const && = delete;
+  [[nodiscard]] xhci_detail::endpoint_context *out_ep(slot_state &sl,
+                                                      unsigned dci) const & noexcept RELOCO_LIFETIMEBOUND {
     return sl.dev_ctx.template at<xhci_detail::endpoint_context>(dci * ctx_size_);
   }
+
+  [[nodiscard]] xhci_detail::endpoint_context *out_ep(slot_state &sl, unsigned dci) const && = delete;
 
   void fill_endpoint_context(xhci_detail::endpoint_context &c, const endpoint_state &ep) const noexcept {
     using namespace xhci_detail;

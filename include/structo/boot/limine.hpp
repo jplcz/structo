@@ -305,7 +305,7 @@ struct framebuffer_info {
 };
 
 /** @brief `limine_uuid`-formatted GUID (little-endian first three fields, as in UEFI). */
-struct uuid {
+struct RELOCO_COPYABLE uuid {
   uint32_t a = 0;
   uint16_t b = 0;
   uint16_t c = 0;
@@ -545,7 +545,7 @@ public:
   }
 
   /** @brief `limine_bootloader_info_response`: bootloader `name` and `version`. */
-  struct bootloader_info {
+  struct RELOCO_POINTER bootloader_info {
     string_view name;
     string_view version;
   };

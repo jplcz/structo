@@ -50,7 +50,7 @@ using pfn_range = page_index_range<std::uint64_t>;
  * `add` returns false when the storage is full; the run is then simply not remembered and the walker will look
  * at those pages again.
  */
-class pfn_range_log {
+class RELOCO_POINTER pfn_range_log {
 public:
   explicit pfn_range_log(reloco::span<pfn_range> storage) noexcept : storage_(storage) {}
 
@@ -82,10 +82,12 @@ public:
   }
 
   /** The remembered runs (unordered). Valid until the next `add`/`clear`. */
-  [[nodiscard]] reloco::span<const pfn_range> runs() const & noexcept {
+  [[nodiscard]] reloco::span<const pfn_range> runs() const & noexcept RELOCO_LIFETIMEBOUND {
     // span::first() is lifetime-bound to the span member itself; build the view over the storage directly.
     return reloco::span<const pfn_range>(storage_.data(), count_);
   }
+
+  [[nodiscard]] reloco::span<const pfn_range> runs() const && = delete;
   [[nodiscard]] std::size_t size() const noexcept { return count_; }
   void clear() noexcept { count_ = 0; }
 
@@ -95,7 +97,7 @@ private:
 };
 
 /** Yields the sub-ranges of `window` not covered by any of `done` (the pages still to inspect). */
-class pending_pfn_iterator : public reloco::iterator_adaptor<pending_pfn_iterator, pfn_range> {
+class RELOCO_POINTER pending_pfn_iterator : public reloco::iterator_adaptor<pending_pfn_iterator, pfn_range> {
 public:
   using item_type = pfn_range;
 
@@ -138,7 +140,9 @@ template <typename Page> struct window_page {
   std::uint64_t pfn;
   std::reference_wrapper<Page> ref;
 
-  [[nodiscard]] Page &page() const & noexcept { return ref.get(); }
+  [[nodiscard]] Page &page() const & noexcept RELOCO_LIFETIMEBOUND { return ref.get(); }
+
+  [[nodiscard]] Page &page() const && = delete;
 };
 
 /** Iterates the descriptors of one window as `window_page<Page>`. */

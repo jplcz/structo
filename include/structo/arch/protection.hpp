@@ -91,7 +91,7 @@ constexpr bool u_can(uprot p, uprot bit) noexcept {
 } // namespace detail
 
 /** Value type combining all attributes of a mapping. */
-class protection {
+class RELOCO_COPYABLE protection {
 public:
   constexpr protection() noexcept = default;
 

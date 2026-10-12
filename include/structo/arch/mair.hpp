@@ -40,7 +40,7 @@ enum class mair_cache : std::uint8_t { non_cacheable, write_through, write_back 
 enum class mair_alloc : std::uint8_t { none = 0, write = 1, read = 2, read_write = 3 };
 
 /** One 8-bit MAIR attribute (Arm ARM D8.6, "MAIR_ELx"). */
-struct mair_attr {
+struct RELOCO_COPYABLE mair_attr {
   std::uint8_t raw{0};
 
   [[nodiscard]] friend constexpr bool operator==(mair_attr a, mair_attr b) noexcept { return a.raw == b.raw; }

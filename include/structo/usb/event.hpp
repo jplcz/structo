@@ -29,7 +29,7 @@ namespace structo::usb {
  */
 class event {
 public:
-  class [[nodiscard]] awaiter {
+  class [[nodiscard]] RELOCO_POINTER awaiter {
   public:
     explicit awaiter(event &e) noexcept : e_(&e) {}
     bool await_ready() noexcept { return e_->signaled_.exchange(false, std::memory_order_acq_rel); }
@@ -44,7 +44,7 @@ public:
     void await_resume() noexcept {}
 
   private:
-    event *e_;
+    event *e_{};
   };
 
   [[nodiscard]] awaiter wait() noexcept { return awaiter{*this}; }

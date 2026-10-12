@@ -172,12 +172,16 @@ struct vdso_clock_page {
   reloco::array<vdso_clock_slot, vdso_clock_id_count> slots{};
 
   /** @brief The slot for @p id. */
-  [[nodiscard]] vdso_clock_slot &slot(vdso_clock_id id) & noexcept { return slots[static_cast<std::uint32_t>(id)]; }
-
-  /** @copydoc slot */
-  [[nodiscard]] const vdso_clock_slot &slot(vdso_clock_id id) const & noexcept {
+  [[nodiscard]] vdso_clock_slot &slot(vdso_clock_id id) & noexcept RELOCO_LIFETIMEBOUND {
     return slots[static_cast<std::uint32_t>(id)];
   }
+
+  /** @copydoc slot */
+  [[nodiscard]] const vdso_clock_slot &slot(vdso_clock_id id) const & noexcept RELOCO_LIFETIMEBOUND {
+    return slots[static_cast<std::uint32_t>(id)];
+  }
+
+  [[nodiscard]] const vdso_clock_slot &slot(vdso_clock_id id) const && = delete;
 };
 
 static_assert(sizeof(vdso_clock_page) == vdso_clock_id_count * sizeof(vdso_clock_slot),

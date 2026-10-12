@@ -53,10 +53,12 @@
 
 #include "log_ring_sink.hpp"
 
+#include <utility>
+
 namespace structo {
 
 /** @brief Append-only view of the stream handed to a format policy. Writes beyond the reserved size are cut. */
-class log_stream_writer {
+class RELOCO_POINTER log_stream_writer {
 public:
   log_stream_writer(reloco::detail::unowned_ring_base<char> &ring, std::size_t budget) noexcept
       : ring_(ring), budget_(budget) {}
@@ -84,9 +86,8 @@ public:
    * cut at the reservation like every other write). The writer must outlive it.
    */
   [[nodiscard]] microfmt::sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return microfmt::sink{this, [](void *ctx, microfmt::string_view sv) noexcept {
-                            static_cast<log_stream_writer *>(ctx)->append(sv);
-                          }};
+    return microfmt::sink{
+        this, [](void *ctx, microfmt::string_view sv) noexcept { static_cast<log_stream_writer *>(ctx)->append(sv); }};
   }
 
   /** @brief Bytes appended so far. */
@@ -123,7 +124,7 @@ template <typename Lock, typename Format> struct log_stream_sink_tag {};
  * @tparam Format Default-constructible policy with `size_t size(const extended_log_msg &) const noexcept` and
  *         `void format(const extended_log_msg &, log_stream_writer &) const noexcept`; see the file comment.
  */
-template <typename Lock, typename Format> class log_stream_sink {
+template <typename Lock, typename Format> class RELOCO_POINTER log_stream_sink {
 public:
   using lock_type = Lock;
   using format_type = Format;
@@ -181,13 +182,13 @@ public:
     ++stats_.written;
     stats_.written_bytes += out.written();
     if (sync_) {
-      sync_(log_ring_sync_info{ring_, static_cast<std::uint32_t>(stats_.written), out.written(), was_empty, 0,
-                               evicted});
+      sync_(
+          log_ring_sync_info{ring_, static_cast<std::uint32_t>(stats_.written), out.written(), was_empty, 0, evicted});
     }
   }
 
   /** @brief Installs the per-record sync hook (see @ref log_ring_sync); empty removes it. */
-  void set_sync(log_ring_sync hook) & noexcept { sync_ = hook; }
+  void set_sync(log_ring_sync hook) & noexcept { sync_ = std::move(hook); }
 
   /** @brief Registers the callback used by @ref notify_space. */
   void set_space_notifier(microfmt::log::space_notifier n) & noexcept { notifier_ = n; }
@@ -196,7 +197,7 @@ public:
   void notify_space() const & noexcept { notifier_.notify(); }
 
 private:
-  struct guard {
+  struct RELOCO_POINTER guard {
     explicit guard(Lock &l) noexcept : l_(l) { l_.lock(); }
     ~guard() noexcept { l_.unlock(); }
     guard(const guard &) = delete;

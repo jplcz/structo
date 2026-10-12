@@ -106,7 +106,7 @@ struct nic_has_multicast<
 
 } // namespace detail
 
-template <typename Driver> class ethernet_nic {
+template <typename Driver> class RELOCO_POINTER ethernet_nic {
 public:
   /** @brief Ethernet header (14) + payload, no FCS. */
   static constexpr std::size_t header_size = 14;
@@ -120,8 +120,10 @@ public:
   /** @param drv Driver to wrap; must outlive this adapter. */
   explicit ethernet_nic(Driver &drv) noexcept : drv_(&drv) {}
 
-  [[nodiscard]] Driver &driver() & noexcept { return *drv_; }
-  [[nodiscard]] const ethernet_nic_stats &stats() const & noexcept { return stats_; }
+  [[nodiscard]] Driver &driver() & noexcept RELOCO_LIFETIMEBOUND { return *drv_; }
+  [[nodiscard]] const ethernet_nic_stats &stats() const & noexcept RELOCO_LIFETIMEBOUND { return stats_; }
+
+  [[nodiscard]] const ethernet_nic_stats &stats() const && = delete;
 
   // --- polled_net_device backend interface (raw Ethernet frames) ---
 

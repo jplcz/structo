@@ -27,7 +27,7 @@ namespace structo::net {
 inline constexpr std::size_t udp_header_size = 8;
 
 /** @brief Decoded UDP datagram; `payload` views the buffer given to `parse_udp`. */
-struct udp_datagram {
+struct RELOCO_POINTER udp_datagram {
   std::uint16_t src_port = 0;
   std::uint16_t dst_port = 0;
   span<const std::uint8_t> payload;

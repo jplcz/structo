@@ -74,7 +74,7 @@ struct stats {
  * @tparam GuestSpace Address space of the guest's ring/buffer addresses (must match the transport's).
  * @tparam Host Page reclaim/restore backend (see the file comment).
  */
-template <typename GuestSpace, typename Host> class virtio_balloon_function {
+template <typename GuestSpace, typename Host> class RELOCO_POINTER virtio_balloon_function {
 public:
   static constexpr std::uint32_t device_id = balloon::device_id;
   static constexpr std::uint32_t queue_count = 2;
@@ -106,7 +106,9 @@ public:
   /** @brief Pages currently in the balloon (inflated minus deflated). */
   [[nodiscard]] std::uint64_t inflated() const noexcept { return inflated_; }
 
-  [[nodiscard]] const balloon::stats &stats() const & noexcept { return stats_; }
+  [[nodiscard]] const balloon::stats &stats() const & noexcept RELOCO_LIFETIMEBOUND { return stats_; }
+
+  [[nodiscard]] const balloon::stats &stats() const && = delete;
 
   /** @brief Services queue @p qidx (0 = inflate, 1 = deflate). */
   template <typename QueueView, typename Mem>

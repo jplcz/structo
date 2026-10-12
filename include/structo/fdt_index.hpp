@@ -99,7 +99,7 @@ inline constexpr std::size_t fdt_index_npos = static_cast<std::size_t>(-1);
 
 /** @brief One indexed node: struct-block position plus `O(1)` navigation
  * links, all resolved once by `fdt_index::try_build`. */
-struct fdt_index_node {
+struct RELOCO_POINTER fdt_index_node {
   /** @brief Offset of this node's `FDT_BEGIN_NODE` token within the
    * blob's struct block. */
   std::size_t struct_offset{};
@@ -482,7 +482,11 @@ public:
    * walk can fetch just the name without spelling out `node(index).name`.
    * Asserts if `index` is out of bounds; use `try_name_of` if `index` may
    * be untrusted. */
-  [[nodiscard]] string_view name_of(std::size_t index) const & noexcept RELOCO_LIFETIMEBOUND { return node(index).name; }
+  [[nodiscard]] string_view name_of(std::size_t index) const & noexcept RELOCO_LIFETIMEBOUND {
+    return node(index).name;
+  }
+
+  [[nodiscard]] string_view name_of(std::size_t index) const && = delete;
 
   /** @brief Fallible variant of `name_of`, failing with
    * `error::out_of_bounds` instead of asserting if `index >=
@@ -516,9 +520,11 @@ public:
    * never descending into children -- decoded on demand from the blob.
    * Asserts if `index` is out of bounds; use `try_properties` if `index`
    * may be untrusted. */
-  [[nodiscard]] fdt_index_property_iterator properties(std::size_t index) const & noexcept {
+  [[nodiscard]] fdt_index_property_iterator properties(std::size_t index) const & noexcept RELOCO_LIFETIMEBOUND {
     return fdt_index_property_iterator(struct_region_, strings_region_, node(index).body_offset);
   }
+
+  [[nodiscard]] fdt_index_property_iterator properties(std::size_t index) const && = delete;
 
   /** @brief Fallible variant of `properties`, failing with
    * `error::out_of_bounds` instead of asserting if `index >=
@@ -619,6 +625,8 @@ public:
   [[nodiscard]] span<const fdt_index_node> all_nodes() const & noexcept RELOCO_LIFETIMEBOUND {
     return span<const fdt_index_node>(nodes_.data(), nodes_.size());
   }
+
+  [[nodiscard]] span<const fdt_index_node> all_nodes() const && = delete;
 
 private:
   fdt_index(node_container nodes, phandle_container phandles, span<const std::byte> struct_region,

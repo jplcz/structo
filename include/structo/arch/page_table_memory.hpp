@@ -77,7 +77,7 @@ namespace structo::arch {
  * @tparam MaxSizeClasses Maximum number of distinct table sizes it can recycle (4 covers every
  * supported format: ordinary tables plus an enlarged root).
  */
-template <typename Phys, std::size_t MaxSizeClasses = 4> class table_arena {
+template <typename Phys, std::size_t MaxSizeClasses = 4> class RELOCO_POINTER table_arena {
 public:
   using phys_type = Phys;
 
@@ -136,7 +136,7 @@ public:
   }
 
   /** @brief The CPU's view of a table; empty if `table` is outside the pool or misaligned. */
-  [[nodiscard]] reloco::span<std::uint64_t> table(Phys table, std::size_t entry_count) & noexcept {
+  [[nodiscard]] reloco::span<std::uint64_t> table(Phys table, std::size_t entry_count) & noexcept RELOCO_LIFETIMEBOUND {
     const std::uint64_t bytes = static_cast<std::uint64_t>(entry_count) * 8;
     if (table.value < base_.value || !is_pow2(entry_count) || table.value % bytes != 0) {
       return {};
@@ -167,7 +167,7 @@ private:
     }
   }
 
-  [[nodiscard]] size_class *find_class(std::size_t entries) & noexcept {
+  [[nodiscard]] size_class *find_class(std::size_t entries) & noexcept RELOCO_LIFETIMEBOUND {
     for (std::size_t i = 0; i < classes_.size(); ++i) {
       if (classes_[i].entries == entries) {
         return &classes_[i];
@@ -176,7 +176,7 @@ private:
     return nullptr;
   }
 
-  [[nodiscard]] size_class *add_class(std::size_t entries) & noexcept {
+  [[nodiscard]] size_class *add_class(std::size_t entries) & noexcept RELOCO_LIFETIMEBOUND {
     for (std::size_t i = 0; i < classes_.size(); ++i) {
       if (classes_[i].entries == 0) {
         classes_[i].entries = entries;

@@ -151,7 +151,7 @@ public:
   }
 
   /** @brief Removes and returns the head entry, or `nullptr` if empty. O(1). */
-  Entry *dequeue() & noexcept {
+  Entry *dequeue() & noexcept RELOCO_LIFETIMEBOUND {
     Entry *entry = queue_.pop_front();
     if (entry != nullptr)
       --size_;
@@ -159,7 +159,7 @@ public:
   }
 
   /** @brief Returns the head entry without removing it, or `nullptr` if empty. O(1). */
-  [[nodiscard]] Entry *peek() const & noexcept { return queue_.front(); }
+  [[nodiscard]] Entry *peek() const & noexcept RELOCO_LIFETIMEBOUND { return queue_.front(); }
 
   [[nodiscard]] Entry *peek() const && = delete;
 
@@ -226,7 +226,7 @@ public:
   }
 
   /** @brief Removes and returns the highest-priority entry, or `nullptr` if empty. O(1). */
-  Entry *dequeue() & noexcept {
+  Entry *dequeue() & noexcept RELOCO_LIFETIMEBOUND {
     Entry *entry = queue_.pop_front();
     if (entry != nullptr)
       --size_;
@@ -234,7 +234,7 @@ public:
   }
 
   /** @brief Returns the highest-priority entry without removing it, or `nullptr` if empty. O(1). */
-  [[nodiscard]] Entry *peek() const & noexcept { return queue_.front(); }
+  [[nodiscard]] Entry *peek() const & noexcept RELOCO_LIFETIMEBOUND { return queue_.front(); }
 
   [[nodiscard]] Entry *peek() const && = delete;
 
@@ -313,7 +313,7 @@ public:
    * non-empty bucket (highest priority), or `nullptr` if every bucket
    * is empty. O(1).
    */
-  Entry *dequeue() & noexcept {
+  Entry *dequeue() & noexcept RELOCO_LIFETIMEBOUND {
     optional<std::size_t> prio = find_first_set();
     if (!prio.has_value())
       return nullptr;
@@ -328,7 +328,7 @@ public:
    * @brief Returns the head of the lowest-numbered non-empty bucket
    * without removing it, or `nullptr` if every bucket is empty. O(1).
    */
-  [[nodiscard]] Entry *peek() const & noexcept {
+  [[nodiscard]] Entry *peek() const & noexcept RELOCO_LIFETIMEBOUND {
     optional<std::size_t> prio = find_first_set();
     if (!prio.has_value())
       return nullptr;

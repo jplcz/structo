@@ -64,7 +64,7 @@ struct variable_less {
 };
 
 /** @brief See the file comment. Not copyable or movable (scopes point back to it). */
-class shell_context {
+class RELOCO_POINTER shell_context {
   using string_map = reloco::flat_map<reloco::string, reloco::string, variable_less>;
 
 public:
@@ -75,7 +75,7 @@ public:
    * @brief One level of the dynamic scope chain: variables and positional parameters. Owned by the caller
    * (typically a stack object in a function call); `enter()`/leaving must nest (LIFO).
    */
-  class scope {
+  class RELOCO_POINTER scope {
   public:
     explicit scope(shell_context &ctx) noexcept : ctx_(&ctx), vars_(ctx.alloc_), args_(ctx.alloc_) {}
     scope(const scope &) = delete;
@@ -114,7 +114,7 @@ public:
 
   private:
     friend class shell_context;
-    shell_context *ctx_;
+    shell_context *ctx_{};
     scope *parent_ = nullptr;
     bool active_ = false;
     string_map vars_;
@@ -126,7 +126,9 @@ public:
   shell_context(const shell_context &) = delete;
   shell_context &operator=(const shell_context &) = delete;
 
-  [[nodiscard]] reloco::allocator_ref allocator() const & noexcept { return alloc_; }
+  [[nodiscard]] reloco::allocator_ref allocator() const & noexcept RELOCO_LIFETIMEBOUND { return alloc_; }
+
+  [[nodiscard]] reloco::allocator_ref allocator() const && = delete;
 
   /** @brief True for `[A-Za-z_][A-Za-z0-9_]*`: the names variables and functions may have. */
   [[nodiscard]] static bool valid_name(reloco::string_view n) noexcept {
@@ -178,7 +180,7 @@ public:
   }
 
   /** @brief Calls `f(name, value)` for every visible variable, innermost scope first, skipping shadowed ones. */
-  template <typename F> void for_each_variable(F &&f) const {
+  template <typename F> void for_each_variable(F &&f) const noexcept {
     for (const scope *s = current_; s != nullptr; s = s->parent_)
       for (const auto &kv : s->vars_) {
         bool shadowed = false;
@@ -214,7 +216,7 @@ public:
     return found->get().second.view();
   }
   /** @brief Calls `f(name, body)` for every defined function. */
-  template <typename F> void for_each_function(F &&f) const {
+  template <typename F> void for_each_function(F &&f) const noexcept {
     for (const auto &kv : functions_)
       f(kv.first.view(), kv.second.view());
   }
@@ -317,9 +319,9 @@ public:
   }
 
 private:
-  struct native_entry {
-    native_fn fn;
-    void *user;
+  struct RELOCO_POINTER native_entry {
+    native_fn fn{};
+    void *user{};
   };
 
   static bool is_name_char(char c, bool first) noexcept {

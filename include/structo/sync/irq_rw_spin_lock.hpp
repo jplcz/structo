@@ -290,6 +290,8 @@ public:
   /** @brief `const`-qualified overload of `underlying()`. */
   [[nodiscard]] const RwLock &underlying() const & noexcept RELOCO_LIFETIMEBOUND { return m_lock; }
 
+  [[nodiscard]] const RwLock &underlying() const && = delete;
+
 private:
   RwLock m_lock;
 };

@@ -152,10 +152,10 @@ struct page_table_entry_traits<arm::short_descriptor::stage1_ns_tag>
   using bits = arm::short_descriptor::detail::l1_bits;
 
   [[nodiscard]] static constexpr phys_type child_table_addr(entry_type e) noexcept {
-    return phys_type{static_cast<std::uint64_t>(bits::table_addr::get(e.value)) << 10};
+    return phys_type{static_cast<std::uint64_t>(bits::table_addr::get(static_cast<unsigned int>(e.value))) << 10};
   }
   [[nodiscard]] static constexpr phys_type leaf_frame_addr(entry_type e) noexcept {
-    return phys_type{static_cast<std::uint64_t>(bits::section_addr::get(e.value)) << 20};
+    return phys_type{static_cast<std::uint64_t>(bits::section_addr::get(static_cast<unsigned int>(e.value))) << 20};
   }
 
   [[nodiscard]] static constexpr entry_type make_table_entry(phys_type child_table, unsigned domain = 0,
@@ -201,14 +201,15 @@ struct page_table_entry_traits<arm::short_descriptor::stage1_secure_tag>
 
   /** @brief `true`: this entry's output region (1MB section, or everything behind this L2 table) is Non-secure. */
   [[nodiscard]] static constexpr bool ns(entry_type e) noexcept {
-    return is_leaf(e) ? bits::ns_section::test(e.value) : bits::ns_table::test(e.value);
+    return is_leaf(e) ? bits::ns_section::test(static_cast<unsigned int>(e.value))
+                      : bits::ns_table::test(static_cast<unsigned int>(e.value));
   }
 
   [[nodiscard]] static constexpr phys_type child_table_addr(entry_type e) noexcept {
-    return phys_type{static_cast<std::uint64_t>(bits::table_addr::get(e.value)) << 10};
+    return phys_type{static_cast<std::uint64_t>(bits::table_addr::get(static_cast<unsigned int>(e.value))) << 10};
   }
   [[nodiscard]] static constexpr phys_type leaf_frame_addr(entry_type e) noexcept {
-    return phys_type{static_cast<std::uint64_t>(bits::section_addr::get(e.value)) << 20};
+    return phys_type{static_cast<std::uint64_t>(bits::section_addr::get(static_cast<unsigned int>(e.value))) << 20};
   }
 
   [[nodiscard]] static constexpr entry_type make_table_entry(phys_type child_table, bool ns_table = false,
@@ -249,26 +250,40 @@ template <> struct page_table_entry_traits<arm::short_descriptor::stage1_l2_tag>
   using phys_type = phys_addr<void, default_phys_space>;
   using bits = arm::short_descriptor::detail::l2_bits;
 
-  [[nodiscard]] static constexpr bool is_present(entry_type e) noexcept { return bits::present::test(e.value); }
+  [[nodiscard]] static constexpr bool is_present(entry_type e) noexcept {
+    return bits::present::test(static_cast<unsigned int>(e.value));
+  }
   /** @brief Always `true`: this table has no further levels, so every present entry here is a leaf. */
   [[nodiscard]] static constexpr bool is_leaf(entry_type e) noexcept { return is_present(e); }
 
-  [[nodiscard]] static constexpr bool execute_never(entry_type e) noexcept { return bits::xn::test(e.value); }
-  [[nodiscard]] static constexpr bool bufferable(entry_type e) noexcept { return bits::b::test(e.value); }
-  [[nodiscard]] static constexpr bool cacheable(entry_type e) noexcept { return bits::c::test(e.value); }
+  [[nodiscard]] static constexpr bool execute_never(entry_type e) noexcept {
+    return bits::xn::test(static_cast<unsigned int>(e.value));
+  }
+  [[nodiscard]] static constexpr bool bufferable(entry_type e) noexcept {
+    return bits::b::test(static_cast<unsigned int>(e.value));
+  }
+  [[nodiscard]] static constexpr bool cacheable(entry_type e) noexcept {
+    return bits::c::test(static_cast<unsigned int>(e.value));
+  }
   [[nodiscard]] static constexpr unsigned ap(entry_type e) noexcept {
-    return static_cast<unsigned>(bits::ap01::get(e.value));
+    return static_cast<unsigned>(bits::ap01::get(static_cast<unsigned int>(e.value)));
   }
   [[nodiscard]] static constexpr unsigned tex(entry_type e) noexcept {
-    return static_cast<unsigned>(bits::tex::get(e.value));
+    return static_cast<unsigned>(bits::tex::get(static_cast<unsigned int>(e.value)));
   }
-  [[nodiscard]] static constexpr bool apx(entry_type e) noexcept { return bits::apx::test(e.value); }
-  [[nodiscard]] static constexpr bool shareable(entry_type e) noexcept { return bits::s::test(e.value); }
-  [[nodiscard]] static constexpr bool not_global(entry_type e) noexcept { return bits::ng::test(e.value); }
+  [[nodiscard]] static constexpr bool apx(entry_type e) noexcept {
+    return bits::apx::test(static_cast<unsigned int>(e.value));
+  }
+  [[nodiscard]] static constexpr bool shareable(entry_type e) noexcept {
+    return bits::s::test(static_cast<unsigned int>(e.value));
+  }
+  [[nodiscard]] static constexpr bool not_global(entry_type e) noexcept {
+    return bits::ng::test(static_cast<unsigned int>(e.value));
+  }
 
   [[nodiscard]] static constexpr phys_type child_table_addr(entry_type) noexcept = delete; // L2 is always a leaf here
   [[nodiscard]] static constexpr phys_type leaf_frame_addr(entry_type e) noexcept {
-    return phys_type{static_cast<std::uint64_t>(bits::addr::get(e.value)) << 12};
+    return phys_type{static_cast<std::uint64_t>(bits::addr::get(static_cast<unsigned int>(e.value))) << 12};
   }
 
   static constexpr entry_type make_table_entry(phys_type) noexcept = delete; // L2 is always a leaf here

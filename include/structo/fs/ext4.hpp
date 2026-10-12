@@ -58,7 +58,7 @@ namespace structo::fs {
 using namespace reloco;
 namespace boot_bytes = structo::boot::detail;
 
-class ext4_filesystem {
+class RELOCO_POINTER ext4_filesystem {
 public:
   /** @brief Size of the open-object table shared by files and directories. */
   static constexpr std::size_t max_open_objects = 8;
@@ -79,7 +79,7 @@ public:
   [[nodiscard]] std::size_t open_count() const noexcept {
     std::size_t n = 0;
     for (const auto &s : slots_)
-      n += s.used ? 1 : 0;
+      n += static_cast<std::size_t>(s.used ? 1 : 0);
     return n;
   }
 
@@ -104,7 +104,7 @@ private:
   // Larger than any file; used as the length of a hole that extends to the end of the file.
   static constexpr std::uint64_t unbounded_run = 1ull << 32;
 
-  struct inode_info {
+  struct RELOCO_COPYABLE inode_info {
     std::uint16_t mode = 0;
     std::uint32_t flags = 0;
     std::uint32_t blocks_512 = 0;
@@ -132,10 +132,14 @@ private:
     std::uint32_t ino = 0;
     array<char, max_name_length> name{};
     std::uint8_t name_length = 0;
-    [[nodiscard]] string_view name_view() const & noexcept { return string_view(name.data(), name_length); }
+    [[nodiscard]] string_view name_view() const & noexcept RELOCO_LIFETIMEBOUND {
+      return string_view(name.data(), name_length);
+    }
+
+    [[nodiscard]] string_view name_view() const && = delete;
   };
 
-  struct slot {
+  struct RELOCO_COPYABLE slot {
     bool used = false;
     bool dir = false;
     inode_info inode;
@@ -172,19 +176,19 @@ private:
     const std::uint32_t rev = le<std::uint32_t>(b, 76);
     inode_size_ = rev == 0 ? 128u : le<std::uint16_t>(b, 88);
     incompat_ = le<std::uint32_t>(b, 96);
-    if (incompat_ & incompat_recover)
+    if ((incompat_ & incompat_recover) != 0)
       return unexpected(error::invalid_state);
-    if (incompat_ & ~incompat_supported & ~incompat_recover)
+    if ((incompat_ & ~incompat_supported & ~incompat_recover) != 0)
       return unexpected(error::unsupported_operation);
 
     inodes_count_ = le<std::uint32_t>(b, 0);
     blocks_count_ = le<std::uint32_t>(b, 4);
-    if (incompat_ & incompat_64bit)
+    if ((incompat_ & incompat_64bit) != 0)
       blocks_count_ |= static_cast<std::uint64_t>(le<std::uint32_t>(b, 336)) << 32;
     first_data_block_ = le<std::uint32_t>(b, 20);
     blocks_per_group_ = le<std::uint32_t>(b, 32);
     inodes_per_group_ = le<std::uint32_t>(b, 40);
-    desc_size_ = (incompat_ & incompat_64bit) ? le<std::uint16_t>(b, 254) : 32u;
+    desc_size_ = (incompat_ & incompat_64bit) != 0 ? le<std::uint16_t>(b, 254) : 32u;
 
     const bool inode_ok = inode_size_ >= 128 && inode_size_ <= bs_ && (inode_size_ & (inode_size_ - 1)) == 0;
     const bool desc_ok = desc_size_ >= 32 && desc_size_ <= bs_ && (desc_size_ & (desc_size_ - 1)) == 0;
@@ -238,9 +242,9 @@ private:
     in.blocks_512 = le<std::uint32_t>(b, 28);
     in.flags = le<std::uint32_t>(b, 32);
     in.file_acl = le<std::uint32_t>(b, 104);
-    if (in.is_reg() || (in.is_dir() && (incompat_ & incompat_largedir)))
+    if (in.is_reg() || (in.is_dir() && (incompat_ & incompat_largedir) != 0))
       in.size |= static_cast<std::uint64_t>(le<std::uint32_t>(b, 108)) << 32;
-    if (in.flags & inode_flag_inline)
+    if ((in.flags & inode_flag_inline) != 0)
       return unexpected(error::unsupported_operation);
     for (std::size_t i = 0; i < in.block.size(); ++i)
       in.block[i] = (*raw)[40 + i];
@@ -384,7 +388,7 @@ private:
   }
 
   [[nodiscard]] result<mapping> map_block(const inode_info &in, std::uint64_t lb) const noexcept {
-    return (in.flags & inode_flag_extents) ? map_extent(in, lb) : map_indirect(in, lb);
+    return (in.flags & inode_flag_extents) != 0 ? map_extent(in, lb) : map_indirect(in, lb);
   }
 
   // Reads file contents; returns bytes read (0 at or past the end of the file).

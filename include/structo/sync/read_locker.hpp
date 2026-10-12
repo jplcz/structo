@@ -44,7 +44,7 @@ namespace structo::sync {
  * @tparam LockT Either `rw_spin_lock<Traits>` or
  * `queue_rw_spin_lock<Traits>` (locked read/shared-side only).
  */
-template <typename LockT> class read_locker {
+template <typename LockT> class RELOCO_POINTER read_locker {
 public:
   using lock_type = LockT;
 
@@ -117,12 +117,14 @@ public:
 
   /** @brief The wrapped lock, or `nullptr` if default-constructed or
    * moved-from. Does not imply ownership -- check `owns_lock()`. */
-  [[nodiscard]] lock_type *mutex() const & noexcept { return lock_; }
+  [[nodiscard]] lock_type *mutex() const & noexcept RELOCO_LIFETIMEBOUND { return lock_; }
+
+  [[nodiscard]] lock_type *mutex() const && = delete;
 
   /** @brief Detaches from the wrapped lock without releasing it,
    * returning it to the caller, who becomes responsible for eventually
    * calling `read_unlock()` on it. Matches `std::shared_lock::release()`. */
-  [[nodiscard]] lock_type *release() & noexcept {
+  [[nodiscard]] lock_type *release() & noexcept RELOCO_LIFETIMEBOUND {
     lock_type *l = lock_;
     lock_ = nullptr;
     owns_ = false;

@@ -66,7 +66,7 @@ enum class usb_direction : std::uint8_t { out = 0, in = 1 };
 enum class usb_transfer_type : std::uint8_t { control = 0, isochronous = 1, bulk = 2, interrupt = 3 };
 
 /** @brief The 8-byte SETUP stage of a control transfer. */
-struct usb_setup_packet {
+struct RELOCO_COPYABLE usb_setup_packet {
   std::uint8_t request_type = 0;
   std::uint8_t request = 0;
   std::uint16_t value = 0;
@@ -89,7 +89,7 @@ struct usb_setup_packet {
 };
 
 /** @brief Where a transfer goes: device address + endpoint + how it behaves. */
-struct usb_pipe {
+struct RELOCO_COPYABLE usb_pipe {
   std::uint8_t address = 0;                     ///< 0 = not yet addressed (default control pipe during enumeration).
   std::uint8_t endpoint = 0;                    ///< Endpoint number 0..15, without the direction bit.
   usb_direction direction = usb_direction::out; ///< Ignored for control pipes (taken from the setup packet).
@@ -117,7 +117,7 @@ enum class usb_status : std::uint8_t {
 };
 
 /** @brief Outcome of one transfer. */
-struct usb_completion {
+struct RELOCO_COPYABLE usb_completion {
   usb_status status = usb_status::ok;
   std::size_t actual = 0;
 
@@ -144,7 +144,7 @@ struct usb_completion {
  * @brief One transfer in flight. Lives in the awaiting coroutine's frame; the controller driver reads the
  * request fields and calls `complete()` exactly once.
  */
-class usb_transfer {
+class RELOCO_POINTER usb_transfer {
 public:
   usb_pipe pipe;
   usb_setup_packet setup; ///< Control transfers only.
@@ -212,16 +212,16 @@ struct usb_has_reset_toggle<
 class RELOCO_POINTER usb_host_controller_ref {
 public:
   struct vtable {
-    unsigned (*port_count)(void *ctx) noexcept;
-    reloco::result<usb_port_status> (*port_status)(void *ctx, unsigned port) noexcept;
-    reloco::task<void> (*reset_port)(void *ctx, unsigned port) noexcept;
-    reloco::result<void> (*submit)(void *ctx, usb_transfer &t) noexcept;
-    void (*cancel)(void *ctx, usb_transfer &t) noexcept;
-    void (*reset_data_toggle)(void *ctx, const usb_pipe &p) noexcept;
+    unsigned (*port_count)(void *ctx) noexcept {};
+    reloco::result<usb_port_status> (*port_status)(void *ctx, unsigned port) noexcept {};
+    reloco::task<void> (*reset_port)(void *ctx, unsigned port) noexcept {};
+    reloco::result<void> (*submit)(void *ctx, usb_transfer &t) noexcept {};
+    void (*cancel)(void *ctx, usb_transfer &t) noexcept {};
+    void (*reset_data_toggle)(void *ctx, const usb_pipe &p) noexcept {};
   };
 
   /** @brief Awaitable transfer: `usb_completion c = co_await ref.in(pipe, buf);`. */
-  class [[nodiscard]] transfer_awaiter : public usb_transfer {
+  class [[nodiscard]] RELOCO_POINTER transfer_awaiter : public usb_transfer {
   public:
     transfer_awaiter(const usb_host_controller_ref &ref, const usb_pipe &p, const usb_setup_packet &s, void *d,
                      std::size_t n) noexcept
@@ -256,7 +256,7 @@ public:
     }
 
   private:
-    const usb_host_controller_ref *ref_;
+    const usb_host_controller_ref *ref_{};
     bool submitted_ = false;
   };
 

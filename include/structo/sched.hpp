@@ -312,7 +312,7 @@ using namespace reloco;
 
 /** @brief `noop_sched<Entry, Hook, PerCpu>`'s per-CPU state-blob type: the FIFO queue plus one
  * `force_next`-pinned slot (see `noop_sched::force_next`). */
-template <typename Entry, auto Hook> struct noop_sched_state {
+template <typename Entry, auto Hook> struct RELOCO_POINTER noop_sched_state {
   fifo_runqueue<Entry, Hook> queue{};
   Entry *pinned = nullptr;
 };
@@ -434,7 +434,8 @@ public:
 
 /** @brief `fixed_priority_sched<...>`'s per-CPU state-blob type: the priority-bucket queue plus one
  * `force_next`-pinned slot (see `fixed_priority_sched::force_next`). */
-template <typename Entry, auto Hook, auto Priority, std::size_t NumPriorities> struct fixed_priority_sched_state {
+template <typename Entry, auto Hook, auto Priority, std::size_t NumPriorities>
+struct RELOCO_POINTER fixed_priority_sched_state {
   priority_bucket_runqueue<Entry, Hook, Priority, NumPriorities> queue{};
   Entry *pinned = nullptr;
 };
@@ -565,7 +566,7 @@ public:
 
 /** @brief `edf_sched<...>`'s per-CPU state-blob type: the deadline-ordered queue plus one
  * `force_next`-pinned slot (see `edf_sched::force_next`). */
-template <typename Entry, auto Hook, auto Deadline> struct edf_sched_state {
+template <typename Entry, auto Hook, auto Deadline> struct RELOCO_POINTER edf_sched_state {
   priority_list_runqueue<Entry, Hook, Deadline> queue{};
   Entry *pinned = nullptr;
 };
@@ -717,7 +718,7 @@ struct ule_task_state {
  * dispatch it before whatever it is actually waiting for has happened. Callers building a protocol on top of
  * `force_next` (see `sched_world_handoff.hpp`) must track this themselves and defer until the entry's own,
  * independent `on_wake` if its block wasn't protocol-arranged. */
-template <typename Entry, auto Hook, auto Priority, std::size_t NumPriorities> struct sched_ule_state {
+template <typename Entry, auto Hook, auto Priority, std::size_t NumPriorities> struct RELOCO_POINTER sched_ule_state {
   priority_bucket_runqueue<Entry, Hook, Priority, NumPriorities> curr{};
   priority_bucket_runqueue<Entry, Hook, Priority, NumPriorities> next{};
   Entry *pinned = nullptr;
@@ -952,7 +953,7 @@ struct bsd_task_state {
  * @note Same caveat as `sched_ule_state`: `force_next` accepts an already-blocked (unlinked) entry
  * mechanically, but forcing one to be dispatched next is only behaviorally safe when its block was arranged
  * as part of the same handoff protocol, not an unrelated wait. */
-template <typename Entry, auto Hook, auto Priority, std::size_t NumPriorities> struct sched_4bsd_state {
+template <typename Entry, auto Hook, auto Priority, std::size_t NumPriorities> struct RELOCO_POINTER sched_4bsd_state {
   priority_bucket_runqueue<Entry, Hook, Priority, NumPriorities> queue{};
   Entry *pinned = nullptr;
 };

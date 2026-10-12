@@ -129,7 +129,7 @@ RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
  * unit-test fakes. The 16-bit accessors go through `volatile` so the compiler
  * cannot elide, merge, or reorder them against the peer.
  */
-template <typename Space> class direct_virtq_memory {
+template <typename Space> class RELOCO_POINTER direct_virtq_memory {
 public:
   using addr_type = phys_addr<void, Space>;
 

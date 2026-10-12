@@ -71,7 +71,7 @@ namespace structo::hw {
  * result. See the @file-level docs for the full combining strategy and
  * rationale.
  */
-class hw_rng_combinator {
+class RELOCO_POINTER hw_rng_combinator {
 public:
   /**
    * @brief Binds a (non-owning) list of sources to combine.

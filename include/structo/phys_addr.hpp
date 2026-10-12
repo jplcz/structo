@@ -299,7 +299,7 @@ public:
   }
 
 private:
-  constexpr explicit dmap_ptr(phys_type v) : paddr_(v) {}
+  constexpr explicit dmap_ptr(phys_type v) noexcept : paddr_(v) {}
 
   phys_type paddr_{nullptr}; // Automatically uses the ~0 initialization
 };

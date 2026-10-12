@@ -58,7 +58,7 @@ struct tftp_options {
   std::size_t max_queue = 4;                         ///< Datagrams the socket may buffer (lock-step needs few).
 };
 
-class tftp_client {
+class RELOCO_POINTER tftp_client {
 public:
   /** Receives each downloaded block in order; an error aborts the transfer and is its result. */
   using sink_fn = reloco::result<void> (*)(void *ctx, reloco::span<const std::uint8_t> block) noexcept;
@@ -241,9 +241,9 @@ public:
   }
 
 private:
-  struct mem_sink {
+  struct RELOCO_POINTER mem_sink {
     reloco::span<std::uint8_t> dst;
-    std::size_t used;
+    std::size_t used{};
     static reloco::result<void> put(void *c, reloco::span<const std::uint8_t> b) noexcept {
       auto &m = *static_cast<mem_sink *>(c);
       if (b.size() > m.dst.size() - m.used)
@@ -255,9 +255,9 @@ private:
     }
   };
 
-  struct mem_source {
+  struct RELOCO_POINTER mem_source {
     reloco::span<const std::uint8_t> src;
-    std::size_t used;
+    std::size_t used{};
     static reloco::result<std::size_t> get(void *c, reloco::span<std::uint8_t> b) noexcept {
       auto &m = *static_cast<mem_source *>(c);
       const std::size_t left = m.src.size() - m.used;
@@ -269,7 +269,7 @@ private:
     }
   };
 
-  struct busy_guard {
+  struct RELOCO_POINTER busy_guard {
     bool &flag;
     explicit busy_guard(bool &f) noexcept : flag(f) { flag = true; }
     ~busy_guard() { flag = false; }

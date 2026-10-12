@@ -63,7 +63,7 @@ inline constexpr std::size_t toc_header_size = 16;
 inline constexpr std::size_t toc_entry_size = 40;
 
 /** @brief A 128-bit UUID as stored in a ToC entry (the raw bytes, in textual order). */
-struct uuid {
+struct RELOCO_COPYABLE uuid {
   uint64_t hi = 0; // bytes 0-7, big-endian
   uint64_t lo = 0; // bytes 8-15, big-endian
 
@@ -139,7 +139,7 @@ struct toc_header {
 };
 
 /** @brief One ToC entry together with its payload, a view into the FIP. */
-struct fip_entry {
+struct RELOCO_POINTER fip_entry {
   uuid id;
   uint64_t offset = 0;
   uint64_t size = 0;
@@ -235,9 +235,10 @@ private:
 };
 
 /** @brief Writes a ToC (header, entries, terminator) into caller-owned memory. Payload placement is the caller's. */
-class toc_writer {
+class RELOCO_POINTER toc_writer {
 public:
-  explicit toc_writer(span<std::byte> out, uint32_t serial_number = toc_header_serial_number, uint64_t flags = 0) noexcept
+  explicit toc_writer(span<std::byte> out, uint32_t serial_number = toc_header_serial_number,
+                      uint64_t flags = 0) noexcept
       : out_(out) {
     if (boot_bytes::write_le_at<uint32_t>(out_, 0, toc_header_name) &&
         boot_bytes::write_le_at<uint32_t>(out_, 4, serial_number) && boot_bytes::write_le_at<uint64_t>(out_, 8, flags))

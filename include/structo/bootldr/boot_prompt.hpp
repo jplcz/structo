@@ -52,7 +52,7 @@ enum class prompt_result : std::uint8_t {
 using prompt_clock_fn = std::uint64_t (*)(void *ctx) noexcept;
 
 /** @brief What to ask for and how long to wait. */
-struct boot_prompt_options {
+struct RELOCO_POINTER boot_prompt_options {
   std::uint8_t key = ' ';                              ///< the approving key
   std::uint32_t timeout_ms = 3000;                     ///< how long to wait for it
   reloco::string_view message = "Press SPACE to boot"; ///< prompt text (no trailing newline)

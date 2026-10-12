@@ -85,7 +85,7 @@ struct netstack_stats {
   std::uint32_t tx_errors = 0;  ///< Failed DHCP transmissions.
 };
 
-template <std::size_t Mtu = 1006> class netstack : public udp_demux {
+template <std::size_t Mtu = 1006> class RELOCO_POINTER netstack : public udp_demux {
 public:
   /** @brief Handler for IPv4 datagrams the stack does not process itself; the packet is valid only during the call. */
   using packet_fn = void (*)(void *ctx, const net::ipv4_packet &pkt) noexcept;
@@ -156,11 +156,15 @@ public:
   [[nodiscard]] bool running() const noexcept { return running_; }
   /** @brief True once the node has an address (static or leased). */
   [[nodiscard]] bool ready() const noexcept { return ip_.configured(); }
-  [[nodiscard]] const net::ipv4_config &config() const & noexcept { return ip_.config(); }
-  [[nodiscard]] const netstack_stats &stats() const & noexcept { return stats_; }
+  [[nodiscard]] const net::ipv4_config &config() const & noexcept RELOCO_LIFETIMEBOUND { return ip_.config(); }
+
+  [[nodiscard]] const net::ipv4_config &config() const && = delete;
+  [[nodiscard]] const netstack_stats &stats() const & noexcept RELOCO_LIFETIMEBOUND { return stats_; }
+
+  [[nodiscard]] const netstack_stats &stats() const && = delete;
   [[nodiscard]] net::dhcp_state dhcp_state() const noexcept { return dhcp_.state(); }
   /** @brief The IPv4 endpoint, for future protocol layers. */
-  [[nodiscard]] net::ipv4_node<Mtu> &ip() & noexcept { return ip_; }
+  [[nodiscard]] net::ipv4_node<Mtu> &ip() & noexcept RELOCO_LIFETIMEBOUND { return ip_; }
 
   /** @brief Receives every datagram that is not DHCP, ICMP echo or UDP for a bound `udp_socket` (`nullptr` = drop
    * them). */

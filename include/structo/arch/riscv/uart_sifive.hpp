@@ -91,7 +91,7 @@ namespace structo::arch::riscv {
  * `io_space_ref<device_io_space>`. Adapt to `structo::hw::uart_ref` via
  * the `uart_traits<sifive_uart>` specialization below.
  */
-class sifive_uart {
+class RELOCO_POINTER sifive_uart {
 public:
   /** @brief Binds this driver to @p regs and the register window
    * starting at @p base (a byte offset into @p regs's address space --
@@ -156,7 +156,11 @@ public:
   }
 
   /** @brief The settings last successfully applied via `configure()`. */
-  [[nodiscard]] constexpr const structo::hw::uart_config &current_config() const & noexcept { return cfg_; }
+  [[nodiscard]] constexpr const structo::hw::uart_config &current_config() const & noexcept RELOCO_LIFETIMEBOUND {
+    return cfg_;
+  }
+
+  [[nodiscard]] constexpr const structo::hw::uart_config &current_config() const && = delete;
 
   /** @brief Whether the transmit FIFO is not full (`txdata` bit 31 clear). */
   [[nodiscard]] reloco::result<bool> tx_ready() noexcept {

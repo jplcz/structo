@@ -109,7 +109,7 @@ public:
    * the analysis to track -- exactly the same reason
    * `reloco::guarded_seqlock`'s lock-free reader path opts out of it.
    */
-  class [[nodiscard]] guard {
+  class [[nodiscard]] RELOCO_POINTER guard {
   public:
     constexpr guard() noexcept = default;
     ~guard() noexcept { reset(); }
@@ -149,7 +149,7 @@ public:
    * seqlock-style reader's own validation, since a `lock_for()` writer
    * cannot be concurrently active while any `shared_guard` is alive).
    */
-  class [[nodiscard]] shared_guard {
+  class [[nodiscard]] RELOCO_POINTER shared_guard {
   public:
     constexpr shared_guard() noexcept = default;
     ~shared_guard() noexcept { reset(); }
@@ -287,8 +287,12 @@ private:
     return static_cast<std::size_t>(x);
   }
 
-  [[nodiscard]] stripe &stripe_for(const void *key) & noexcept { return stripes_[mix(key) % N]; }
-  [[nodiscard]] const stripe &stripe_for(const void *key) const & noexcept { return stripes_[mix(key) % N]; }
+  [[nodiscard]] stripe &stripe_for(const void *key) & noexcept RELOCO_LIFETIMEBOUND { return stripes_[mix(key) % N]; }
+  [[nodiscard]] const stripe &stripe_for(const void *key) const & noexcept RELOCO_LIFETIMEBOUND {
+    return stripes_[mix(key) % N];
+  }
+
+  [[nodiscard]] const stripe &stripe_for(const void *key) const && = delete;
 
   reloco::array<stripe, N> stripes_{};
 };

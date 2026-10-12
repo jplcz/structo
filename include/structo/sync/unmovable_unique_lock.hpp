@@ -89,7 +89,7 @@ struct has_write_lock<LockT,
  * @tparam LockT Either `queue_spin_lock<Traits>` or
  * `queue_rw_spin_lock<Traits>` (locked write/exclusive-side only).
  */
-template <typename LockT> class unmovable_unique_lock {
+template <typename LockT> class RELOCO_POINTER unmovable_unique_lock {
 public:
   using lock_type = LockT;
   using node_type = typename LockT::node;

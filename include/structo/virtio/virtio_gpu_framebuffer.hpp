@@ -29,7 +29,7 @@
 
 namespace structo::virtio {
 
-template <typename PixelFormat> class framebuffer_display {
+template <typename PixelFormat> class RELOCO_POINTER framebuffer_display {
 public:
   explicit framebuffer_display(hw::framebuffer<PixelFormat> &fb) noexcept : fb_(&fb) {}
 

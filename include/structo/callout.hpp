@@ -213,7 +213,7 @@ private:
     F callback;
     duration period;
 
-    void operator()(callout &self) {
+    void operator()(callout &self) noexcept {
       callback(self);
       if (self.active())
         (void)self.reset_periodic(period, callback);

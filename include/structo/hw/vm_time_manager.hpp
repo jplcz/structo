@@ -214,7 +214,7 @@ namespace hw {
  * @tparam Traits Supplies `vcpu_handle`, `apply_offset(vcpu_handle, cycles)`, and
  * `try_read_offset(vcpu_handle) -> result<cycles>`.
  */
-template <typename Traits> class vm_time_manager {
+template <typename Traits> class RELOCO_POINTER vm_time_manager {
 public:
   /** @brief Opaque, hypervisor-defined per-vCPU handle type -- see the @file-level docs. */
   using vcpu_handle = typename Traits::vcpu_handle;
@@ -269,7 +269,9 @@ public:
   /** @brief The bound host counter, e.g. to query `capabilities().clock_hz` for a `cycles`<->`duration`
    * conversion (`clock_cycles.hpp`) the caller needs to translate a wall-clock pause duration into the
    * `cycles` domain @ref rebind/@ref try_guest_now operate in. */
-  [[nodiscard]] constexpr time_source_ref host_counter() const & noexcept { return host_counter_; }
+  [[nodiscard]] constexpr time_source_ref host_counter() const & noexcept RELOCO_LIFETIMEBOUND { return host_counter_; }
+
+  [[nodiscard]] constexpr time_source_ref host_counter() const && = delete;
 
   /**
    * @brief Snapshots every vCPU in @p vcpus (see @ref try_guest_now) into the matching slot of @p

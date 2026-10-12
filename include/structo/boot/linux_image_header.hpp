@@ -65,7 +65,7 @@ inline constexpr unsigned flag_page_size_shift = 1;
 inline constexpr uint64_t flag_phys_placement_any = 1u << 3;
 
 /** @brief Decoded arm64 `Image` header. */
-struct image_header {
+struct RELOCO_COPYABLE image_header {
   uint64_t text_offset = 0;
   uint64_t image_size = 0;
   uint64_t flags = 0;
@@ -123,7 +123,7 @@ inline constexpr uint64_t image_magic_legacy = 0x5643534952;
 inline constexpr uint64_t flag_big_endian = 1u << 0;
 
 /** @brief Decoded RISC-V `Image` header. */
-struct image_header {
+struct RELOCO_COPYABLE image_header {
   uint64_t text_offset = 0;
   uint64_t image_size = 0;
   uint64_t flags = 0;

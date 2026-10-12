@@ -50,7 +50,7 @@ inline constexpr std::uint8_t ip_proto_udp = 17;
 inline constexpr std::size_t ipv4_header_size = 20; ///< Header without options.
 
 /** @brief IPv4 address in network byte order. */
-struct ipv4_address {
+struct RELOCO_COPYABLE ipv4_address {
   reloco::array<std::uint8_t, 4> octets{};
 
   constexpr ipv4_address() noexcept = default;
@@ -87,7 +87,7 @@ struct ipv4_address {
     sum += static_cast<std::uint32_t>((data[i] << 8) | data[i + 1]);
   if (i < data.size())
     sum += static_cast<std::uint32_t>(data[i] << 8);
-  while (sum >> 16)
+  while ((sum >> 16) != 0)
     sum = (sum & 0xFFFFu) + (sum >> 16);
   return static_cast<std::uint16_t>(~sum & 0xFFFFu);
 }
@@ -115,7 +115,7 @@ struct ipv4_header {
 };
 
 /** @brief A validated packet; `payload` views the buffer passed to `parse_ipv4`. */
-struct ipv4_packet {
+struct RELOCO_POINTER ipv4_packet {
   ipv4_header header;
   span<const std::uint8_t> payload;
 };
@@ -136,7 +136,7 @@ struct ipv4_packet {
   if (internet_checksum(span<const std::uint8_t>(p.data(), hlen)) != 0)
     return unexpected(error::invalid_argument);
   const unsigned flags_frag = static_cast<unsigned>((p[6] << 8) | p[7]);
-  if ((flags_frag & 0x2000u) || (flags_frag & 0x1FFFu)) // MF set or non-zero offset
+  if ((flags_frag & 0x2000u) != 0 || (flags_frag & 0x1FFFu) != 0) // MF set or non-zero offset
     return unexpected(error::unsupported_operation);
 
   ipv4_packet out;

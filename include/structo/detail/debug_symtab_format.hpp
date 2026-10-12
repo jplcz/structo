@@ -152,7 +152,7 @@ inline constexpr std::uint8_t name_control_length_mask = 0x7Fu;
  * packed bits always start and end byte-aligned, so a fresh
  * `bit_reader` is constructed per record rather than threading bit
  * position across records. */
-struct bit_reader {
+struct RELOCO_POINTER bit_reader {
   reloco::span<const std::byte> stream;
   std::size_t byte_pos{0};
   unsigned bit_pos{0}; // 0..7; which bit of stream[byte_pos] is next (MSB = 0).
@@ -163,7 +163,7 @@ struct bit_reader {
     if (byte_pos >= stream.size())
       return reloco::unexpected(reloco::error::out_of_bounds);
     const auto byte = static_cast<std::uint8_t>(stream[byte_pos]);
-    const unsigned bit = (byte >> (7u - bit_pos)) & 1u;
+    const unsigned bit = static_cast<unsigned int>((byte >> (7u - bit_pos))) & 1u;
     ++bit_pos;
     if (bit_pos == 8) {
       bit_pos = 0;
@@ -210,7 +210,8 @@ struct bit_reader {
     if (!bit)
       return reloco::unexpected(bit.error());
     code = (code << 1) | *bit;
-    const auto count = static_cast<unsigned>(static_cast<std::uint8_t>(length_counts[len - 1]));
+    const auto count =
+        static_cast<unsigned>(static_cast<std::uint8_t>(length_counts[static_cast<std::size_t>(len - 1)]));
     if (code - first < count) {
       const std::size_t symbol_index = index + (code - first);
       if (symbol_index >= sorted_symbols.size())

@@ -110,7 +110,7 @@ enum class image_type : uint8_t {
 enum class compression : uint8_t { none = 0, gzip = 1, bzip2 = 2, lzma = 3, lzo = 4, lz4 = 5, zstd = 6 };
 
 /** @brief Decoded uImage header. Multi-byte fields are host-order. */
-struct image_header {
+struct RELOCO_COPYABLE image_header {
   uint32_t header_crc = 0;
   uint32_t timestamp = 0;
   uint32_t data_size = 0;
@@ -126,7 +126,7 @@ struct image_header {
 };
 
 /** @brief A verified image: its header and the payload that follows it. */
-struct image_view {
+struct RELOCO_POINTER image_view {
   image_header header;
   span<const std::byte> payload;
 };
@@ -238,12 +238,12 @@ enum class image_format { legacy, fit, unknown };
 }
 
 /** @brief Reader over a U-Boot environment blob: CRC-verified, `key=value` lookups. */
-class env_reader {
+class RELOCO_POINTER env_reader {
 public:
   /** @brief Verifies the CRC-32 (covering everything after the CRC and, if @p redundant, the flags byte).
    * @param redundant `true` for the redundant-environment layout that has a 1-byte flags field. */
   [[nodiscard]] static result<env_reader> try_create(span<const std::byte> blob, bool redundant) noexcept {
-    const std::size_t head = redundant ? 5 : 4;
+    const std::size_t head = static_cast<std::size_t>(redundant ? 5 : 4);
     auto crc = boot_bytes::read_le_at<uint32_t>(blob, 0);
     if (!crc || blob.size() < head)
       return unexpected(error::out_of_bounds);

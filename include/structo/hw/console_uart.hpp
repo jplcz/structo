@@ -87,7 +87,7 @@ using namespace reloco;
 namespace hw {
 
 /** @brief Keyboard + VT100 console presented as a UART backend; see the @file docs. */
-class console_uart {
+class RELOCO_POINTER console_uart {
 public:
   /**
    * @param input Keyboard (or other key-producing device) adapter; must stay valid while the bridge is used.
@@ -99,10 +99,12 @@ public:
   console_uart &operator=(const console_uart &) = delete;
 
   /** @brief The VT100 interpreter (e.g. to reach `console()` for cursor placement or colors). */
-  [[nodiscard]] vt100_terminal &terminal() & noexcept { return term_; }
+  [[nodiscard]] vt100_terminal &terminal() & noexcept RELOCO_LIFETIMEBOUND { return term_; }
 
   /** @brief Settings last given to `configure` (informational only). */
-  [[nodiscard]] const uart_config &config() const & noexcept { return cfg_; }
+  [[nodiscard]] const uart_config &config() const & noexcept RELOCO_LIFETIMEBOUND { return cfg_; }
+
+  [[nodiscard]] const uart_config &config() const && = delete;
 
   /** @brief Whether a translated byte is available, pulling input events as needed. */
   [[nodiscard]] result<bool> rx_ready() noexcept {
@@ -232,7 +234,7 @@ private:
       push_decimal(cx);
       push(';');
       push_decimal(cy);
-      push(release ? 'm' : 'M');
+      push(static_cast<std::uint8_t>(release ? 'm' : 'M'));
     } else {
       // Legacy encoding: one byte per value, offset by 32, so coordinates top out at 223.
       push('M');
@@ -290,7 +292,7 @@ private:
       if (moved && wants_motion) {
         unsigned held = 3;
         for (unsigned b = 3; b-- > 0;) {
-          if (buttons_ & (1u << b))
+          if ((buttons_ & (1u << b)) != 0)
             held = b;
         }
         push_mouse_report(held, false, true);
@@ -372,7 +374,7 @@ private:
     }
 
     if (code >= static_cast<std::uint16_t>(hid_key::f1) && code <= static_cast<std::uint16_t>(hid_key::f12)) {
-      push_function_key(code - static_cast<std::uint16_t>(hid_key::f1) + 1u);
+      push_function_key(static_cast<unsigned int>(code - static_cast<std::uint16_t>(hid_key::f1)) + 1u);
       return;
     }
 

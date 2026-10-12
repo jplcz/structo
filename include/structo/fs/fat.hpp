@@ -55,7 +55,7 @@ namespace boot_bytes = structo::boot::detail;
 
 enum class fat_type : std::uint8_t { fat12, fat16, fat32 };
 
-class fat_filesystem {
+class RELOCO_POINTER fat_filesystem {
 public:
   /** @brief Size of the open-object table shared by files and directories. */
   static constexpr std::size_t max_open_objects = 8;
@@ -77,7 +77,7 @@ public:
   [[nodiscard]] std::size_t open_count() const noexcept {
     std::size_t n = 0;
     for (const auto &s : slots_)
-      n += s.used ? 1 : 0;
+      n += static_cast<std::size_t>(s.used ? 1 : 0);
     return n;
   }
 
@@ -104,11 +104,15 @@ private:
     std::uint32_t cluster = 0;
     std::uint32_t size = 0;
 
-    [[nodiscard]] string_view name_view() const & noexcept { return string_view(name.data(), name_length); }
+    [[nodiscard]] string_view name_view() const & noexcept RELOCO_LIFETIMEBOUND {
+      return string_view(name.data(), name_length);
+    }
+
+    [[nodiscard]] string_view name_view() const && = delete;
     [[nodiscard]] bool is_dir() const noexcept { return (attr & attr_directory) != 0; }
   };
 
-  struct slot {
+  struct RELOCO_COPYABLE slot {
     bool used = false;
     bool dir = false;
     std::uint32_t first_cluster = 0;
@@ -205,7 +209,7 @@ private:
       if (!raw)
         return unexpected(raw.error());
       v = le<std::uint16_t>(span<const std::byte>(*raw), 0);
-      v = (c & 1) ? (v >> 4) : (v & 0x0FFF);
+      v = (c & 1) != 0 ? (v >> 4) : (v & 0x0FFF);
       eoc = 0xFF8;
     } else if (type_ == fat_type::fat16) {
       auto raw = read_at<2>(fat_offset_ + static_cast<std::uint64_t>(c) * 2);
@@ -332,7 +336,7 @@ private:
       const auto attr = static_cast<std::uint8_t>(e[11]);
       if (attr == attr_lfn) {
         const std::size_t seq = first & 0x1F;
-        if (first & 0x40) {
+        if ((first & 0x40) != 0) {
           if (seq == 0 || seq > lfn_max_entries) {
             lfn_expected = 0;
             continue;
@@ -354,7 +358,7 @@ private:
           lfn_expected = static_cast<std::size_t>(-1); // complete; validated by the short entry
         continue;
       }
-      if (attr & attr_volume_id) {
+      if ((attr & attr_volume_id) != 0) {
         lfn_expected = 0;
         continue;
       }
@@ -372,7 +376,7 @@ private:
         for (std::size_t i = 0; i < lfn_len && lfn[i] != 0 && lfn[i] != 0xFFFF; ++i) {
           std::uint32_t cp = lfn[i];
           if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < lfn_len && lfn[i + 1] >= 0xDC00 && lfn[i + 1] < 0xE000) {
-            cp = 0x10000 + ((cp - 0xD800) << 10) + (lfn[i + 1] - 0xDC00);
+            cp = 0x10000 + ((cp - 0xD800) << 10) + static_cast<std::uint32_t>((lfn[i + 1] - 0xDC00));
             ++i;
           }
           append_utf8(out, cp);
@@ -381,7 +385,7 @@ private:
         // 8.3 name: base and extension, space padded; bits 3/4 of byte 12 request lower case (NT convention).
         const bool lower_base = (static_cast<std::uint8_t>(e[12]) & 0x08) != 0;
         const bool lower_ext = (static_cast<std::uint8_t>(e[12]) & 0x10) != 0;
-        const auto put = [&](std::size_t i, bool lower) {
+        const auto put = [&e, &out](std::size_t i, bool lower) {
           char ch = static_cast<char>(e[i]);
           if (lower && ch >= 'A' && ch <= 'Z')
             ch = static_cast<char>(ch - 'A' + 'a');

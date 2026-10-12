@@ -90,7 +90,7 @@ namespace structo::arch::x86 {
  * approach, so this driver stays usable against any backend emulating
  * the same two ports.
  */
-class pit_8253 {
+class RELOCO_POINTER pit_8253 {
 public:
   /** @brief Channel 0's data port -- the PC/AT system-timer channel this driver targets. */
   static constexpr std::uint16_t channel0_data_port = 0x40;

@@ -58,7 +58,8 @@ inline constexpr std::uint16_t ppp_proto_lcp = 0xC021;
   for (std::uint8_t b : data) {
     fcs = static_cast<std::uint16_t>(fcs ^ b);
     for (int i = 0; i < 8; ++i)
-      fcs = static_cast<std::uint16_t>((fcs & 1u) ? (fcs >> 1) ^ 0x8408u : fcs >> 1);
+      fcs = static_cast<std::uint16_t>((fcs & 1u) != 0 ? static_cast<unsigned int>((fcs >> 1)) ^ 0x8408u
+                                                       : static_cast<unsigned int>(fcs >> 1));
   }
   return fcs;
 }
@@ -108,7 +109,7 @@ ppp_encode(std::uint16_t protocol, reloco::span<const std::uint8_t> payload, rel
 }
 
 /** @brief A decoded frame: the PPP protocol number and the information field. */
-struct ppp_frame {
+struct RELOCO_COPYABLE RELOCO_POINTER ppp_frame {
   std::uint16_t protocol = 0;
   reloco::span<const std::uint8_t> payload;
 };
@@ -121,7 +122,7 @@ struct ppp_frame {
  * Frames with a bad FCS, an aborted escape, a bad header or longer than the
  * buffer are discarded at their closing flag and counted in `dropped()`.
  */
-class ppp_decoder {
+class RELOCO_POINTER ppp_decoder {
 public:
   explicit ppp_decoder(reloco::span<std::uint8_t> buf) noexcept : buf_(buf) {}
 

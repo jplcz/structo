@@ -74,8 +74,10 @@ public:
 
   // ---- `bitmap_ops<Derived>` contract ----
 
-  [[nodiscard]] span<unsigned long> words() & noexcept { return span<unsigned long>(words_.data(), word_count); }
-  [[nodiscard]] span<const unsigned long> words() const & noexcept {
+  [[nodiscard]] span<unsigned long> words() & noexcept RELOCO_LIFETIMEBOUND {
+    return span<unsigned long>(words_.data(), word_count);
+  }
+  [[nodiscard]] span<const unsigned long> words() const & noexcept RELOCO_LIFETIMEBOUND {
     return span<const unsigned long>(words_.data(), word_count);
   }
 

@@ -132,7 +132,7 @@ struct slot_map_mapper {
   using space_tag = ExpectedSpace;
 
   /** @brief A slot borrowed from the pool, mapped to the requested physical range. */
-  struct mapped_slot {
+  struct RELOCO_POINTER mapped_slot {
     std::size_t index;
     void *vaddr;
   };
@@ -328,7 +328,7 @@ struct shared_slot_map_mapper {
   using space_tag = ExpectedSpace;
 
   /** @brief A slot borrowed from the pool, mapped to the requested physical range. */
-  struct mapped_slot {
+  struct RELOCO_POINTER mapped_slot {
     std::size_t index;
     void *vaddr;
   };
@@ -619,7 +619,7 @@ public:
   }
 
 private:
-  constexpr explicit slot_map_ptr(phys_type v) : paddr_(v) {}
+  constexpr explicit slot_map_ptr(phys_type v) noexcept : paddr_(v) {}
 
   phys_type paddr_{nullptr}; // Automatically uses the ~0 initialization
 };

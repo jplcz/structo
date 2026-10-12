@@ -845,7 +845,7 @@ public:
   // ---------------------------------------------------------------------------
 
   /** @brief Forward iterator yielding each set CPU index, ascending. */
-  class const_iterator {
+  class RELOCO_POINTER const_iterator {
   public:
     using value_type = std::size_t;
     using difference_type = std::ptrdiff_t;

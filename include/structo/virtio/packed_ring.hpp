@@ -136,7 +136,7 @@ struct packed_driver_slot {
 // ============================================================================
 
 template <typename RingSpace, typename BufSpace, typename Mem, typename Barriers = smp_virtq_barriers>
-class packed_virtq_driver {
+class RELOCO_POINTER packed_virtq_driver {
 public:
   using ring_addrs = packed_ring_addrs<RingSpace>;
   using sg_type = sg_entry<BufSpace, std::uint64_t>;
@@ -412,7 +412,7 @@ private:
 // ============================================================================
 
 template <typename RingSpace, typename BufSpace, typename Mem, typename Barriers = smp_virtq_barriers>
-class packed_virtq_device {
+class RELOCO_POINTER packed_virtq_device {
 public:
   using ring_addrs = packed_ring_addrs<RingSpace>;
   using segment = chain_segment<BufSpace>;

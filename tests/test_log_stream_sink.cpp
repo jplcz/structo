@@ -10,7 +10,6 @@
 
 #include <gtest/gtest.h>
 
-
 namespace {
 
 using namespace structo;
@@ -142,9 +141,12 @@ TEST_F(LogStreamSink, SyncHookFiresPerRecord) {
 }
 
 // Borrowing from a temporary sink or writer must not compile.
-template <typename T> concept lock_borrowable = requires { std::declval<T>().lock(); };
-template <typename T> concept ring_borrowable = requires { std::declval<T>().ring(); };
-template <typename T> concept as_sink_borrowable = requires { std::declval<T>().as_sink(); };
+template <typename T>
+concept lock_borrowable = requires { std::declval<T>().lock(); };
+template <typename T>
+concept ring_borrowable = requires { std::declval<T>().ring(); };
+template <typename T>
+concept as_sink_borrowable = requires { std::declval<T>().as_sink(); };
 static_assert(!lock_borrowable<sink_t> && !ring_borrowable<sink_t> && !as_sink_borrowable<log_stream_writer>);
 
 } // namespace
