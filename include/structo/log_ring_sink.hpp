@@ -92,6 +92,7 @@
 #include <reloco/packed_header.hpp>
 #include <reloco/ring_buffer.hpp>
 #include <reloco/span.hpp>
+#include <reloco/value_ptr.hpp>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -267,7 +268,7 @@ struct log_ring_stats {
 };
 
 /** @brief What a write just did to the ring; passed to the sync hook (see @ref log_ring_sync). */
-struct log_ring_sync_info {
+struct RELOCO_POINTER log_ring_sync_info {
   /** @brief The ring after the write (e.g. to publish `size()` or the free space). */
   const reloco::detail::unowned_ring_base<char> &ring;
   /** @brief Sequence number of the frame just written. */
@@ -294,17 +295,18 @@ public:
   using callback = void (*)(void *ctx, const log_ring_sync_info &info) noexcept;
 
   constexpr log_ring_sync() noexcept = default;
-  constexpr log_ring_sync(void *ctx, callback cb) noexcept : ctx_(ctx), cb_(cb) {}
+  constexpr log_ring_sync(reloco::value_ptr<void> ctx RELOCO_LIFETIME_CAPTURE_BY_THIS, callback cb) noexcept
+      : ctx_(ctx), cb_(cb) {}
 
   void operator()(const log_ring_sync_info &info) const noexcept {
     if (cb_ != nullptr) {
-      cb_(ctx_, info);
+      cb_(ctx_.get(), info);
     }
   }
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return cb_ != nullptr; }
 
 private:
-  void *ctx_{nullptr};
+  reloco::value_ptr<void> ctx_{};
   callback cb_{nullptr};
 };
 
@@ -382,7 +384,7 @@ public:
     const reloco::array<reloco::span<const char>, 4> parts{
         {reloco::span<const char>(log_ring_written_tag.data(), log_ring_written_tag.size()),
          reloco::span<const char>(msg.logger_name.data(), p.header.name_len),
-         reloco::span<const char>(p.file, p.header.file_len),
+         reloco::span<const char>(p.file.data(), p.header.file_len),
          reloco::span<const char>(msg.payload.data(), p.header.message_len)}};
 
     const bool was_empty = ring_.empty();
@@ -461,7 +463,7 @@ private:
   struct plan {
     bool ok{false};
     bool truncated{false};
-    const char *file{""};
+    microfmt::string_view file{};
     log_ring_header header{};
     std::size_t frame_size{0};
   };
@@ -474,10 +476,10 @@ private:
     if (cap < max_frame_overhead) {
       return p;
     }
-    p.file = msg.loc.file_name() != nullptr ? msg.loc.file_name() : "";
+    p.file = msg.loc.file_name() != nullptr ? microfmt::string_view(msg.loc.file_name()) : microfmt::string_view{};
     std::size_t budget = cap - max_frame_overhead;
     const std::size_t want_name = msg.logger_name.size();
-    const std::size_t want_file = std::char_traits<char>::length(p.file);
+    const std::size_t want_file = p.file.size();
     const std::size_t want_msg = msg.payload.size();
 
     log_ring_header &h = p.header;
