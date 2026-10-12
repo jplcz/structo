@@ -10,12 +10,16 @@ C++17 header check.
 Everything is encoded directly into the `char` ring; there are no pointers to writer memory.
 
 ```
-| log_ring_header | written tag "WEND" | logger name | file name | message |
-|<------------------------ header.frame_size bytes ------------------------>|
+| packed header | written tag "WEND" | logger name | file name | message |
+|<-- header bytes + 4 + name_len + file_len + message_len ------------->|
 ```
 
-- `log_ring_header`: magic, `frame_size`, `seq`, level, `time`, `log_meta` (pid/tid/cpu/flags),
-  source line/column, and the three text lengths. Fixed size, trivially copyable, no arrays.
+- Packed header: `log_ring_header_codec` encodes sequence number, level, `time`, `log_meta`
+  (pid/tid/cpu/flags), source line/column and the three text lengths as LEB128 varints (about 20
+  bytes for a typical record, versus ~80 for a fixed struct). The frame size is *not* stored: it is
+  derived from the lengths. The codec plugs into reloco's packed-frame ring API
+  (`try_write_packed_frame_evicting`, `try_consume_packed_frame`, see `reloco/docs/ring-buffer.md`).
+  Readers receive the decoded `log_ring_header`.
 - Written tag: 4 bytes stored after the header; a frame without it is counted as corrupt.
 - Text: the three strings back to back. The ring may wrap, so readers get a `log_ring_text` with
   two spans; `copy_to()` copies from a logical offset across the wrap.
@@ -29,7 +33,7 @@ Text that cannot fit the ring is truncated (name, then file, then message) and c
 | no-wait (`can_wait` clear: IRQ, early boot) | oldest *whole* frames are evicted; counted in `overwritten_messages` / `overwritten_bytes`; `seq` shows the gap to the reader |
 | can-wait (thread) | the fan-out already waited using `full()`; if space raced away the new record is dropped (`dropped`) |
 
-`space_needed(msg)` returns the exact frame bytes (0 if it can never fit) and `full_impl(msg)` is
+`space_needed(msg)` returns the exact frame bytes for the next record (0 if it can never fit; rings smaller than the worst-case frame overhead of 68 bytes store nothing) and `full_impl(msg)` is
 true while free space is smaller than that.
 
 ## Example

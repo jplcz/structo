@@ -12,15 +12,15 @@
  * writer's memory, so a record stays valid after its producer (and its strings) are gone:
  *
  * @code
- *   +------------------+-------------+-----------------------------------------+
- *   | log_ring_header  | written tag | text: logger name | file name | message |
- *   +------------------+-------------+-----------------------------------------+
- *   <------------------------- header.frame_size bytes ------------------------->
+ *   +---------------------+-------------+-----------------------------------------+
+ *   | packed header       | written tag | text: logger name | file name | message |
+ *   +---------------------+-------------+-----------------------------------------+
+ *   <------ header bytes ---------- + 4 + name_len + file_len + message_len ------->
  * @endcode
  *
- * - **header** (`log_ring_header`): a fixed-size trivially-copyable struct with the frame magic and size, a
- *   sequence number, the level, timestamp, the `log_meta` (pid/tid/cpu/flags), the source line/column and the
- *   lengths of the three text parts. It contains no arrays and no pointers.
+ * - **header**: a *packed* encoding (`log_ring_header_codec`, LEB128 varints, typically ~20 bytes) of a sequence
+ *   number, the level, timestamp, the `log_meta` (pid/tid/cpu/flags), the source line/column and the lengths of
+ *   the three text parts. Readers get it decoded as `log_ring_header`. No pointers, no arrays, no padding.
  * - **written tag** (`log_ring_written_tag`): a 32-bit marker stored between the header and the text. It is
  *   the last thing the reader checks; a frame without it is reported as corrupt instead of being decoded.
  * - **text**: the three strings concatenated without separators or terminators (lengths are in the header).
@@ -82,18 +82,20 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <string>
 #include <microfmt/log/extended_sink.hpp>
 #include <reloco/array.hpp>
+#include <reloco/duration.hpp>
+#include <reloco/packed_header.hpp>
 #include <reloco/ring_buffer.hpp>
 #include <reloco/span.hpp>
+#include <string>
 #include <type_traits>
 #include <utility>
 
 namespace structo {
 
-/** @brief Frame-start marker stored in every @ref log_ring_header (ASCII "LOGR"). */
-inline constexpr std::uint32_t log_ring_magic = 0x52474F4CU;
+/** @brief Sync byte that starts every encoded header; lets the decoder reject garbage. */
+inline constexpr std::uint8_t log_ring_sync_byte = 0xA7;
 
 /** @brief Size in bytes of the "written" tag stored between the header and the text of a complete frame. */
 inline constexpr std::size_t log_ring_written_tag_size = 4;
@@ -102,15 +104,12 @@ inline constexpr std::size_t log_ring_written_tag_size = 4;
 inline constexpr reloco::array<char, log_ring_written_tag_size> log_ring_written_tag{{'W', 'E', 'N', 'D'}};
 
 /**
- * @brief Fixed-size frame header, copied byte-for-byte into the ring.
+ * @brief Decoded form of a frame header (what readers see).
  *
- * Trivially copyable, no pointers and no arrays. The text it describes follows the written tag in the ring.
+ * In the ring it is stored *packed* by @ref log_ring_header_codec: varints, no padding, no pointers, no
+ * arrays. The text it describes follows the written tag in the ring.
  */
 struct log_ring_header {
-  /** @brief Always @ref log_ring_magic in a valid frame. */
-  std::uint32_t magic{log_ring_magic};
-  /** @brief Total frame size in ring bytes: header + written tag + all three text parts. */
-  std::uint32_t frame_size{0};
   /** @brief Per-sink sequence number; a jump between consecutive frames means records were overwritten. */
   std::uint32_t seq{0};
   /** @brief Source line (0 when unknown). */
@@ -138,7 +137,78 @@ struct log_ring_header {
   }
 };
 
-static_assert(std::is_trivially_copyable_v<log_ring_header>, "the header is copied into the ring as raw bytes");
+/**
+ * @brief Packed header codec for the ring's packed-frame API (see `reloco/packed_header.hpp`).
+ *
+ * Encoding (all integers are LEB128 varints, so typical values cost 1 byte):
+ * `sync byte | level | seq | pid | tid | cpu+1 | flags | time secs | time nanos | line | column |
+ *  name_len | file_len | message_len`. `cpu` is stored plus one (mod 2^32) so `no_cpu` encodes as 0.
+ * The frame size is not stored: it is the encoded header + written tag + the three text lengths.
+ */
+struct log_ring_header_codec {
+  using header_type = log_ring_header;
+  /** @brief Worst case: sync + level + 12 varints of at most 10 bytes (bound is generous, not tight). */
+  static constexpr std::size_t max_header_size = 64;
+
+  static void encode(const log_ring_header &h, reloco::packed_writer &w) noexcept {
+    const reloco::duration since_epoch = h.time.duration_since(microfmt::instant{});
+    w.put_u8(log_ring_sync_byte);
+    w.put_u8(h.lvl);
+    w.put_varint(h.seq);
+    w.put_varint(h.meta.pid);
+    w.put_varint(h.meta.tid);
+    w.put_varint(static_cast<std::uint32_t>(h.meta.cpu + 1U));
+    w.put_varint(h.meta.flags);
+    w.put_varint(since_epoch.as_secs());
+    w.put_varint(since_epoch.subsec_nanos());
+    w.put_varint(h.line);
+    w.put_varint(h.column);
+    w.put_varint(h.name_len);
+    w.put_varint(h.file_len);
+    w.put_varint(h.message_len);
+  }
+
+  static bool decode(reloco::packed_reader &r, log_ring_header &h) noexcept {
+    if (r.get_u8() != log_ring_sync_byte) {
+      r.set_invalid();
+    }
+    h.lvl = r.get_u8();
+    h.seq = narrow(r, 0xFFFFFFFFU);
+    h.meta.pid = narrow(r, 0xFFFFFFFFU);
+    h.meta.tid = narrow(r, 0xFFFFFFFFU);
+    h.meta.cpu = static_cast<std::uint32_t>(narrow(r, 0xFFFFFFFFU) - 1U);
+    h.meta.flags = narrow(r, 0xFFFFFFFFU);
+    const std::uint64_t secs = r.get_varint();
+    const std::uint64_t nanos = r.get_varint();
+    h.line = narrow(r, 0xFFFFFFFFU);
+    h.column = narrow(r, 0xFFFFFFFFU);
+    h.name_len = static_cast<std::uint16_t>(narrow(r, 0xFFFFU));
+    h.file_len = static_cast<std::uint16_t>(narrow(r, 0xFFFFU));
+    h.message_len = narrow(r, 0xFFFFFFFFU);
+    if (nanos >= reloco::duration::nanos_per_sec || h.lvl > static_cast<std::uint8_t>(microfmt::log::level::off)) {
+      r.set_invalid();
+    }
+    if (r.ok()) {
+      h.time = microfmt::instant{} + (reloco::duration::from_secs(secs) + reloco::duration::from_nanos(nanos));
+    }
+    return r.ok();
+  }
+
+  static std::size_t frame_size(const log_ring_header &h, std::size_t header_bytes) noexcept {
+    return header_bytes + log_ring_written_tag_size + h.text_len();
+  }
+
+private:
+  // Reads a varint and flags the header invalid if it exceeds the field's range.
+  [[nodiscard]] static std::uint32_t narrow(reloco::packed_reader &r, std::uint32_t max) noexcept {
+    const std::uint64_t v = r.get_varint();
+    if (v > max) {
+      r.set_invalid();
+      return 0;
+    }
+    return static_cast<std::uint32_t>(v);
+  }
+};
 
 /**
  * @brief The text area of a frame as the up-to-two contiguous pieces it occupies in the ring.
@@ -208,12 +278,11 @@ public:
   using lock_type = Lock;
   using ring_type = reloco::detail::unowned_ring_base<char>;
 
-  /** @brief Ring bytes taken by the header and the written tag of every frame. */
-  static constexpr std::size_t frame_overhead = sizeof(log_ring_header) + log_ring_written_tag_size;
+  /** @brief Worst-case ring bytes taken by the packed header and the written tag of a frame. */
+  static constexpr std::size_t max_frame_overhead = log_ring_header_codec::max_header_size + log_ring_written_tag_size;
 
   /** @param ring External ring storage; must outlive the sink. */
-  explicit log_ring_sink(ring_type &ring RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ring_(ring) {}
+  explicit log_ring_sink(ring_type &ring RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : ring_(ring) {}
 
   log_ring_sink(const log_ring_sink &) = delete;
   log_ring_sink &operator=(const log_ring_sink &) = delete;
@@ -228,11 +297,13 @@ public:
   [[nodiscard]] const log_ring_stats &stats() const noexcept { return stats_; }
 
   /**
-   * @brief Number of ring bytes the frame for @p msg occupies (after any truncation needed to fit the ring),
-   * or 0 if even an empty-text frame cannot fit.
+   * @brief Exact number of ring bytes the frame for @p msg would occupy right now (after any truncation needed
+   * to fit the ring; the packed header size depends on the next sequence number), or 0 if it can never fit.
+   * Takes the lock itself.
    */
-  [[nodiscard]] std::size_t space_needed(const microfmt::log::extended_log_msg &msg) const noexcept {
-    const plan p = make_plan(msg);
+  [[nodiscard]] std::size_t space_needed(const microfmt::log::extended_log_msg &msg) noexcept {
+    guard g(lock_);
+    const plan p = make_plan(msg, next_seq_);
     return p.ok ? p.frame_size : 0;
   }
 
@@ -241,35 +312,18 @@ public:
    * smaller than @ref space_needed. Takes the lock itself.
    */
   [[nodiscard]] bool full_impl(const microfmt::log::extended_log_msg &msg) noexcept {
-    const plan p = make_plan(msg);
+    guard g(lock_);
+    const plan p = make_plan(msg, next_seq_);
     if (!p.ok) {
       return false; // can never fit: waiting would not help, log_impl drops it
     }
-    guard g(lock_);
     return ring_.free_space() < p.frame_size;
   }
 
   /** @brief Stores @p msg. Takes the lock itself; see the file comment for the full-ring policy. */
   void log_impl(const microfmt::log::extended_log_msg &msg) noexcept {
-    const plan p = make_plan(msg);
-
-    log_ring_header h{};
-    h.frame_size = static_cast<std::uint32_t>(p.frame_size);
-    h.line = msg.loc.line();
-    h.column = msg.loc.column();
-    h.message_len = static_cast<std::uint32_t>(p.msg_len);
-    h.time = msg.time;
-    h.meta = msg.meta;
-    h.name_len = static_cast<std::uint16_t>(p.name_len);
-    h.file_len = static_cast<std::uint16_t>(p.file_len);
-    h.lvl = static_cast<std::uint8_t>(msg.lvl);
-
-    const reloco::array<reloco::span<const char>, 4> parts{
-        {reloco::span<const char>(log_ring_written_tag.data(), log_ring_written_tag.size()),
-         reloco::span<const char>(msg.logger_name.data(), p.name_len),
-         reloco::span<const char>(p.file, p.file_len), reloco::span<const char>(msg.payload.data(), p.msg_len)}};
-
     guard g(lock_);
+    const plan p = make_plan(msg, next_seq_);
     if (!p.ok) {
       ++stats_.dropped;
       return;
@@ -277,6 +331,13 @@ public:
     if (p.truncated) {
       ++stats_.truncated;
     }
+
+    const reloco::array<reloco::span<const char>, 4> parts{
+        {reloco::span<const char>(log_ring_written_tag.data(), log_ring_written_tag.size()),
+         reloco::span<const char>(msg.logger_name.data(), p.header.name_len),
+         reloco::span<const char>(p.file, p.header.file_len),
+         reloco::span<const char>(msg.payload.data(), p.header.message_len)}};
+
     if (ring_.free_space() < p.frame_size) {
       if (msg.meta.can_wait()) {
         ++stats_.dropped;
@@ -284,9 +345,9 @@ public:
       }
       evict_for(p.frame_size);
     }
-    h.seq = next_seq_++;
     // Space is guaranteed now, so the "evicting" writer never has to evict (and never shreds a frame).
-    if (ring_.try_write_frame_evicting(h, parts, &validate).has_value()) {
+    if (ring_.template try_write_packed_frame_evicting<log_ring_header_codec>(p.header, parts).has_value()) {
+      ++next_seq_;
       ++stats_.written;
     } else {
       ++stats_.dropped;
@@ -303,8 +364,8 @@ public:
    *         (the ring is then cleared to resynchronise).
    */
   template <typename Fn> [[nodiscard]] reloco::result<bool> read_one(Fn &&fn) noexcept {
-    auto res = ring_.template try_consume_frame<log_ring_header>(
-        &validate, [&](const log_ring_header &h, reloco::span<const char> c1, reloco::span<const char> c2) {
+    auto res = ring_.template try_consume_packed_frame<log_ring_header_codec>(
+        [&](const log_ring_header &h, reloco::span<const char> c1, reloco::span<const char> c2) {
           if (!take_tag(c1, c2)) {
             ++stats_.corrupt;
             return;
@@ -340,57 +401,64 @@ private:
     bool ok{false};
     bool truncated{false};
     const char *file{""};
-    std::size_t name_len{0};
-    std::size_t file_len{0};
-    std::size_t msg_len{0};
+    log_ring_header header{};
     std::size_t frame_size{0};
   };
 
-  // Clips name, file and message (in that priority) so the frame fits the ring capacity.
-  [[nodiscard]] plan make_plan(const microfmt::log::extended_log_msg &msg) const noexcept {
+  // Builds the header for @p msg with sequence number @p seq, clipping name, file and message (in that
+  // priority) so the frame fits the ring, and computes the exact packed frame size.
+  [[nodiscard]] plan make_plan(const microfmt::log::extended_log_msg &msg, std::uint32_t seq) const noexcept {
     plan p;
     const std::size_t cap = std::min<std::size_t>(ring_.capacity(), 0xFFFFFFFFU);
-    if (cap < frame_overhead) {
+    if (cap < max_frame_overhead) {
       return p;
     }
     p.file = msg.loc.file_name() != nullptr ? msg.loc.file_name() : "";
-    std::size_t budget = cap - frame_overhead;
+    std::size_t budget = cap - max_frame_overhead;
     const std::size_t want_name = msg.logger_name.size();
     const std::size_t want_file = std::char_traits<char>::length(p.file);
     const std::size_t want_msg = msg.payload.size();
 
-    p.name_len = std::min<std::size_t>({want_name, budget, 0xFFFFU});
-    budget -= p.name_len;
-    p.file_len = std::min<std::size_t>({want_file, budget, 0xFFFFU});
-    budget -= p.file_len;
-    p.msg_len = std::min<std::size_t>({want_msg, budget, 0xFFFFFFFFU});
-    p.truncated = p.name_len != want_name || p.file_len != want_file || p.msg_len != want_msg;
-    p.frame_size = frame_overhead + p.name_len + p.file_len + p.msg_len;
-    p.ok = true;
-    return p;
-  }
+    log_ring_header &h = p.header;
+    h.name_len = static_cast<std::uint16_t>(std::min<std::size_t>({want_name, budget, 0xFFFFU}));
+    budget -= h.name_len;
+    h.file_len = static_cast<std::uint16_t>(std::min<std::size_t>({want_file, budget, 0xFFFFU}));
+    budget -= h.file_len;
+    h.message_len = static_cast<std::uint32_t>(std::min<std::size_t>({want_msg, budget, 0xFFFFFFFFU}));
+    h.seq = seq;
+    h.line = msg.loc.line();
+    h.column = msg.loc.column();
+    h.time = msg.time;
+    h.meta = msg.meta;
+    h.lvl = static_cast<std::uint8_t>(msg.lvl);
 
-  // Frame-size validator shared by the writer (eviction), the reader and our own eviction.
-  [[nodiscard]] static std::pair<bool, std::size_t> validate(const log_ring_header &h) noexcept {
-    const bool ok = h.magic == log_ring_magic && h.frame_size >= frame_overhead &&
-                    h.frame_size == frame_overhead + h.text_len();
-    return {ok, ok ? h.frame_size : 0};
+    p.truncated = h.name_len != want_name || h.file_len != want_file || h.message_len != want_msg;
+
+    char scratch[log_ring_header_codec::max_header_size];
+    reloco::packed_writer w{reloco::span<char>(scratch)};
+    log_ring_header_codec::encode(h, w);
+    p.frame_size = log_ring_header_codec::frame_size(h, w.size());
+    p.ok = w.ok();
+    return p;
   }
 
   // Drops whole oldest frames, counting each, until 'needed' bytes are free.
   void evict_for(std::size_t needed) noexcept {
     while (ring_.free_space() < needed) {
-      const auto hdr = ring_.template try_peek_object<log_ring_header>();
-      if (!hdr || !validate(*hdr).first) {
+      log_ring_header oldest{};
+      std::size_t header_bytes = 0;
+      std::size_t oldest_size = 0;
+      if (ring_.template peek_packed_header<log_ring_header_codec>(oldest, header_bytes, oldest_size) !=
+          ring_type::packed_probe::ok) {
         // Unparseable head: resynchronise by dropping everything rather than leaving a shredded frame.
         stats_.overwritten_bytes += ring_.size();
         ++stats_.corrupt;
         ring_.clear();
         return;
       }
-      ring_.consume(hdr->frame_size);
+      ring_.consume(oldest_size);
       ++stats_.overwritten_messages;
-      stats_.overwritten_bytes += hdr->frame_size;
+      stats_.overwritten_bytes += oldest_size;
     }
   }
 

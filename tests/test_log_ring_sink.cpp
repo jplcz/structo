@@ -71,22 +71,41 @@ TEST(LogRingSink, RoundTripsHeaderAndText) {
   EXPECT_TRUE(ring.empty());
 }
 
+TEST(LogRingSink, HeaderIsPackedAndRoundTripsMetadata) {
+  reloco::inline_ring_buffer<char, 512> ring;
+  sink_t sink(ring);
+  auto m = make_msg("x", true);
+  m.meta.cpu = microfmt::log::no_cpu;
+  m.meta.set_user_flags(0x1234);
+  sink.log_impl(m);
+  EXPECT_LT(ring.size(), 100u); // a fixed-size struct header alone would be larger than this frame's header
+
+  drained d;
+  ASSERT_TRUE(pop(sink, d));
+  EXPECT_EQ(d.hdr.meta.cpu, microfmt::log::no_cpu);
+  EXPECT_EQ(d.hdr.meta.user_flags(), 0x1234u);
+  EXPECT_EQ(d.hdr.line, m.loc.line());
+  EXPECT_EQ(d.hdr.column, m.loc.column());
+  EXPECT_EQ(d.hdr.time.duration_since(m.time).as_nanos(), 0u);
+  EXPECT_EQ(m.time.duration_since(d.hdr.time).as_nanos(), 0u);
+}
+
 TEST(LogRingSink, SpaceNeededMatchesFrameAndFullTracksFreeSpace) {
-  reloco::inline_ring_buffer<char, 400> ring;
+  reloco::inline_ring_buffer<char, 200> ring;
   sink_t sink(ring);
   auto m = make_msg("0123456789", true);
   const std::size_t need = sink.space_needed(m);
-  EXPECT_GT(need, sink_t::frame_overhead + 10);
+  EXPECT_GT(need, log_ring_written_tag_size + 10);
   EXPECT_FALSE(sink.full_impl(m));
 
   sink.log_impl(m);
   EXPECT_EQ(ring.size(), need);
   sink.log_impl(m);
-  EXPECT_TRUE(sink.full_impl(m)); // 400 bytes cannot hold a third frame
+  EXPECT_TRUE(sink.full_impl(m)); // 200 bytes cannot hold a third frame
 }
 
 TEST(LogRingSink, CanWaitRecordIsDroppedWhenFullAndOldDataKept) {
-  reloco::inline_ring_buffer<char, 400> ring;
+  reloco::inline_ring_buffer<char, 200> ring;
   sink_t sink(ring);
   auto m = make_msg("0123456789", true);
   sink.log_impl(m);
@@ -98,7 +117,7 @@ TEST(LogRingSink, CanWaitRecordIsDroppedWhenFullAndOldDataKept) {
 }
 
 TEST(LogRingSink, NoWaitRecordEvictsWholeOldestFramesAndReportsThem) {
-  reloco::inline_ring_buffer<char, 400> ring;
+  reloco::inline_ring_buffer<char, 200> ring;
   sink_t sink(ring);
   const std::size_t need = sink.space_needed(make_msg("0123456789", false));
   for (int i = 0; i < 5; ++i) {
@@ -119,7 +138,7 @@ TEST(LogRingSink, NoWaitRecordEvictsWholeOldestFramesAndReportsThem) {
 }
 
 TEST(LogRingSink, WrappedFramesDecodeCorrectly) {
-  reloco::inline_ring_buffer<char, 400> ring;
+  reloco::inline_ring_buffer<char, 200> ring;
   sink_t sink(ring);
   drained d;
   for (int i = 0; i < 20; ++i) {
@@ -142,7 +161,7 @@ TEST(LogRingSink, OversizedTextIsTruncatedToFitRing) {
   drained d;
   ASSERT_TRUE(pop(sink, d));
   EXPECT_LT(d.message.size(), big.size());
-  EXPECT_EQ(d.hdr.frame_size, sink_t::frame_overhead + d.name.size() + d.file.size() + d.message.size());
+  EXPECT_EQ(d.hdr.text_len(), d.name.size() + d.file.size() + d.message.size());
 }
 
 TEST(LogRingSink, RingTooSmallForAnyFrameDropsRecord) {
@@ -173,8 +192,10 @@ TEST(LogRingSink, CorruptWrittenTagIsCountedAndSkipped) {
   sink_t sink(ring);
   sink.log_impl(make_msg("a", false));
   sink.log_impl(make_msg("b", false));
-  // Flip the first frame's written tag (right after its header).
-  ring[sizeof(log_ring_header)] = 0;
+  // Flip the first frame's written tag (right after its packed header).
+  const auto tag_at = ring.find('W');
+  ASSERT_TRUE(tag_at.has_value());
+  ring[*tag_at] = 0;
 
   drained d;
   ASSERT_TRUE(pop(sink, d) == false); // corrupt frame consumed, not delivered
