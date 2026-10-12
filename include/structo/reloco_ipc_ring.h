@@ -238,6 +238,10 @@ RELOCO_FAULT_TAG(consumer_write_idx_refresh);
 extern "C" {
 #endif
 
+/* Plain C shared with kernels: raw pointers, C arrays and non-noexcept functions are the ABI. Opt out of reloco-tidy
+ * (raw pragmas, because this header cannot include reloco). Bounds are validated on every untrusted index. */
+#pragma region reloco_unsafe_begin
+
 #define RELOCO_IPC_MAGIC 0x524C434F /* 'RLCO' */
 #define RELOCO_IPC_VERSION 1
 #define RELOCO_IPC_CACHE_LINE 64
@@ -288,6 +292,7 @@ struct reloco_ipc_spsc_page {
 #elif defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
+
 
 /**
  * @brief Validates the memory page.
@@ -594,6 +599,8 @@ static inline reloco_ipc_ssize_t reloco_ipc_try_read(struct reloco_ipc_consumer 
   RELOCO_IPC_STORE_RELEASE(&page->read_idx, r + max_count);
   return (reloco_ipc_ssize_t)max_count;
 }
+
+#pragma endregion reloco_unsafe_end
 
 #ifdef __cplusplus
 }
