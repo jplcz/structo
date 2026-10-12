@@ -9,6 +9,10 @@
  * (hot-pluggable RAM blocks), each with a caller-defined tag and its array of page descriptors, with an
  * O(1) physical-address -> page descriptor lookup. `fixed_memory_segment_map` owns inline storage.
  *
+ * Each section (`2^SectionShift` pages) may belong to one segment only. For few segments, any alignment or
+ * fine (e.g. 1 MiB) hot-plug blocks without a table, use `linear_memory_segment_map` instead (same API); see
+ * docs/memory_segment_maps.md for how to choose.
+ *
  * ## Snapshot / copy-on-write model
  *
  * A snapshot is never modified. Inserting or removing a segment builds a *new* snapshot in caller-supplied

@@ -6,7 +6,7 @@ SPDX-License-Identifier: BSD-2-Clause
 
 # Memory hotplug guide: segment map, page cache and buddy allocator together
 
-Headers: `structo/memory_segment_map.hpp`, `structo/memory_segment_os_traits.hpp`,
+Headers: `structo/memory_segment_map.hpp`, `structo/linear_memory_segment_map.hpp`, `structo/memory_segment_os_traits.hpp`,
 `structo/snapshot_domain.hpp`, `structo/memory_hotplug.hpp`, `structo/buddy_allocator.hpp`,
 `structo/phys_page.hpp`.
 
@@ -14,6 +14,30 @@ This guide shows how the pieces fit in a general-purpose OS: the physical-memory
 subsystem uses to get from a physical address or PFN to its page descriptor (`struct page`), the
 buddy allocator that hands pages out, a page cache that keeps pages for a long time, and the two
 hotplug operations on top.
+
+## Choosing the segment map
+
+`memory_hotplug`, `memory_segment_lookup` and `memory_segment_os_traits` work with any map that follows the
+[segment map API](memory_segment_maps.md): `fixed_memory_segment_map` (O(1) lookup, section table, one
+segment per section) or `fixed_linear_memory_segment_map` (no table, any alignment, O(segments) lookup).
+
+| Your hotplug unit | Map |
+|---|---|
+| firmware RAM ranges, a few odd-sized regions | `fixed_linear_memory_segment_map<Page, Tag, N>` |
+| 1 MiB (or smaller) blocks, up to ~32 live | `fixed_linear_memory_segment_map` |
+| 128 MiB+ DIMMs/sections across a huge address space | `fixed_memory_segment_map` |
+
+Switching is one `using`; the rest of this guide applies unchanged:
+
+```cpp
+// Hotplug unit is a 1 MiB block; at most 16 live blocks. No section table to size.
+using segments = structo::fixed_linear_memory_segment_map<page, node_tag, 16>;
+structo::memory_hotplug<segments, hotplug_traits> g_mem;   // traits: see snapshot_domain.hpp
+
+// Adjacent 1 MiB blocks are fine here (they would share a section in the sectioned map).
+(void)g_mem.add({segments::pfn_type{0x1000}, 256, node_tag{0}, blk0.as_span()});
+(void)g_mem.add({segments::pfn_type{0x1100}, 256, node_tag{1}, blk1.as_span()});
+```
 
 ## The pieces and who owns what
 
@@ -498,6 +522,63 @@ status memory_add(...) {
 ```
 
 Do not call two writers concurrently without that lock; there is no fallback.
+
+## Use cases and recipes
+
+### Cloud VM: ballooning in 1 MiB blocks
+
+The host asks the guest to give back 8 MiB. Offline the blocks (isolate, drain from the buddy lists), then
+remove each one. Add them back when the host returns the memory.
+
+```cpp
+for (const auto first : victims) {   // first PFN of each already-isolated 1 MiB segment
+  // on_quiesced runs only once no reader can hold a descriptor pointer of that block any more.
+  auto r = g_mem.remove(segments::pfn_type{first}, [](const segments::segment &s) {
+    release_descriptors(s.pages);                                // free the descriptor array
+    hypervisor_unplug(s.first.value << 12, s.page_count << 12);  // hand the memory back (4 KiB pages)
+  });
+  // not_found: it was already removed; the callback was not called.
+}
+```
+
+### Server: DIMM hot-add
+
+Initialize the descriptors, publish, then hand the pages to the allocator. Readers see the whole segment or
+none of it.
+
+```cpp
+init_descriptors(dimm_pages);   // every descriptor valid BEFORE publication
+auto r = g_mem.add({segments::pfn_type{dimm_first_pfn}, dimm_pages.size(), node_tag{node}, dimm_pages});
+if (!r) { return r; }           // already_exists (overlap) / capacity_exceeded: nothing was published
+buddy_free_all(dimm_pages);     // only now may the allocator use it
+```
+
+### Failed add: rolling back
+
+`add` is atomic: on error nothing was published, so undo only what *you* did before it.
+
+```cpp
+auto r = g_mem.add(seg);
+if (!r) {
+  teardown_descriptors(seg.pages);   // your own pre-add work; there is nothing to unpublish
+  return r;
+}
+```
+
+### Batch lookups under one guard
+
+Hold one guard for many lookups; descriptor pointers stay valid until it dies, and a pending `remove` waits.
+
+```cpp
+{
+  auto g = g_mem.read();                       // pin the current snapshot
+  for (const auto pfn : pfns) {
+    if (auto h = g->find(segments::pfn_type{pfn})) {
+      account(g->page_at(*h));                 // valid while 'g' is alive
+    }
+  }
+}                                              // after this, a pending remove may complete
+```
 
 ## Things to keep in mind
 

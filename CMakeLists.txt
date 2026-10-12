@@ -368,6 +368,8 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_phys_translator.cpp
         tests/test_region_set.cpp
         tests/test_memory_segment_map.cpp
+        tests/test_linear_memory_segment_map.cpp
+        tests/test_linear_segment_integration.cpp
         tests/test_snapshot_domain.cpp
         tests/test_memory_segment_lookup.cpp
         tests/test_page_decay.cpp

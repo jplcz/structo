@@ -6,7 +6,8 @@
 
 /** @file memory_hotplug.hpp
  * @brief `structo::memory_hotplug<Map, Traits>`: sequences memory hot-add / hot-remove on top of a
- * `fixed_memory_segment_map` published through a `snapshot_domain`. Every thread always sees one complete,
+ * segment map (`fixed_memory_segment_map` or `fixed_linear_memory_segment_map`, see docs/memory_segment_maps.md)
+ * published through a `snapshot_domain`. Every thread always sees one complete,
  * valid map; removal additionally guarantees that when the caller's `on_quiesced` runs, no thread can still
  * hold a descriptor pointer from the removed segment.
  *
