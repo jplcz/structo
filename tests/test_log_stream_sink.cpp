@@ -4,12 +4,12 @@
 
 #include <structo/log_stream_sink.hpp>
 
+#include <reloco/inline_string.hpp>
 #include <reloco/ring_buffer.hpp>
 #include <reloco/spin_lock.hpp>
 
 #include <gtest/gtest.h>
 
-#include <string>
 
 namespace {
 
@@ -37,46 +37,51 @@ extended_log_msg make_msg(const char *text, bool can_wait) {
   return m;
 }
 
-std::string drain(sink_t &s) {
+using text_t = reloco::inline_string<128>;
+
+struct LogStreamSink : ::testing::Test {};
+
+text_t drain(sink_t &s) {
+  text_t out;
   s.lock().lock();
-  std::string out(s.ring().size(), '\0');
+  EXPECT_TRUE(out.try_resize(s.ring().size()).has_value());
   const std::size_t n = s.read(reloco::span<char>(out.data(), out.size()));
   s.lock().unlock();
-  out.resize(n);
+  EXPECT_TRUE(out.try_resize(n).has_value());
   return out;
 }
 
-TEST(LogStreamSink, FormatsWithOwnerFormatter) {
+TEST_F(LogStreamSink, FormatsWithOwnerFormatter) {
   reloco::inline_ring_buffer<char, 64> ring;
   sink_t sink(ring);
   sink.log_impl(make_msg("hello", true));
   sink.log_impl(make_msg("x", true));
-  EXPECT_EQ(drain(sink), "k: hello\nk: x\n");
+  EXPECT_EQ(drain(sink).view(), "k: hello\nk: x\n");
   EXPECT_EQ(sink.stats().written, 2U);
   EXPECT_EQ(sink.stats().written_bytes, 14U);
 }
 
-TEST(LogStreamSink, NoWaitEvictsOldestBytes) {
+TEST_F(LogStreamSink, NoWaitEvictsOldestBytes) {
   reloco::inline_ring_buffer<char, 16> ring;
   sink_t sink(ring);
   sink.log_impl(make_msg("aaaaaa", false)); // 10 bytes
   sink.log_impl(make_msg("bbbbbb", false)); // needs 4 more bytes evicted
   EXPECT_EQ(sink.stats().overwritten_bytes, 4U);
-  EXPECT_EQ(drain(sink), "aaaaa\nk: bbbbbb\n");
+  EXPECT_EQ(drain(sink).view(), "aaaaa\nk: bbbbbb\n");
 }
 
-TEST(LogStreamSink, CanWaitDropsWhenFullAndReportsFull) {
+TEST_F(LogStreamSink, CanWaitDropsWhenFullAndReportsFull) {
   reloco::inline_ring_buffer<char, 16> ring;
   sink_t sink(ring);
   sink.log_impl(make_msg("aaaaaa", true));
   EXPECT_TRUE(sink.full_impl(make_msg("bbbbbb", true)));
   sink.log_impl(make_msg("bbbbbb", true));
   EXPECT_EQ(sink.stats().dropped, 1U);
-  EXPECT_EQ(drain(sink), "k: aaaaaa\n");
+  EXPECT_EQ(drain(sink).view(), "k: aaaaaa\n");
   EXPECT_FALSE(sink.full_impl(make_msg("bbbbbb", true)));
 }
 
-TEST(LogStreamSink, OversizedRecordIsDropped) {
+TEST_F(LogStreamSink, OversizedRecordIsDropped) {
   reloco::inline_ring_buffer<char, 8> ring;
   sink_t sink(ring);
   sink.log_impl(make_msg("way too long", false));
@@ -84,7 +89,7 @@ TEST(LogStreamSink, OversizedRecordIsDropped) {
   EXPECT_FALSE(sink.full_impl(make_msg("way too long", false)));
 }
 
-TEST(LogStreamSink, FormatterCannotExceedEstimate) {
+TEST_F(LogStreamSink, FormatterCannotExceedEstimate) {
   struct liar {
     std::size_t size(const extended_log_msg &) const noexcept { return 3; }
     void format(const extended_log_msg &, log_stream_writer &out) const noexcept { out.append("abcdef"); }
@@ -97,7 +102,7 @@ TEST(LogStreamSink, FormatterCannotExceedEstimate) {
   sink.lock().unlock();
 }
 
-TEST(LogStreamSink, WriterAsSinkFeedsMicrofmt) {
+TEST_F(LogStreamSink, WriterAsSinkFeedsMicrofmt) {
   struct fmt_format {
     std::size_t size(const extended_log_msg &) const noexcept { return 16; }
     void format(const extended_log_msg &m, log_stream_writer &out) const noexcept {
@@ -109,13 +114,14 @@ TEST(LogStreamSink, WriterAsSinkFeedsMicrofmt) {
   log_stream_sink<reloco::spin_lock, fmt_format> sink(ring);
   sink.log_impl(make_msg("hi", true));
   sink.lock().lock();
-  std::string out(sink.ring().size(), '\0');
-  out.resize(sink.read(reloco::span<char>(out.data(), out.size())));
+  text_t out;
+  EXPECT_TRUE(out.try_resize(sink.ring().size()).has_value());
+  EXPECT_TRUE(out.try_resize(sink.read(reloco::span<char>(out.data(), out.size()))).has_value());
   sink.lock().unlock();
-  EXPECT_EQ(out, "[42] hi\n");
+  EXPECT_EQ(out.view(), "[42] hi\n");
 }
 
-TEST(LogStreamSink, SyncHookFiresPerRecord) {
+TEST_F(LogStreamSink, SyncHookFiresPerRecord) {
   static int calls;
   static std::size_t last_bytes;
   static bool last_was_empty;
@@ -134,5 +140,11 @@ TEST(LogStreamSink, SyncHookFiresPerRecord) {
   EXPECT_EQ(calls, 2);
   EXPECT_EQ(last_bytes, 6U);
 }
+
+// Borrowing from a temporary sink or writer must not compile.
+template <typename T> concept lock_borrowable = requires { std::declval<T>().lock(); };
+template <typename T> concept ring_borrowable = requires { std::declval<T>().ring(); };
+template <typename T> concept as_sink_borrowable = requires { std::declval<T>().as_sink(); };
+static_assert(!lock_borrowable<sink_t> && !ring_borrowable<sink_t> && !as_sink_borrowable<log_stream_writer>);
 
 } // namespace

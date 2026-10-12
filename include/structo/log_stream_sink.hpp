@@ -72,7 +72,7 @@ public:
   }
 
   /** @brief Appends a string view (e.g. `msg.payload`, `msg.logger_name`). */
-  std::size_t append(std::string_view text) noexcept {
+  std::size_t append(microfmt::string_view text) noexcept {
     return append_bytes(reloco::span<const char>(text.data(), text.size()));
   }
 
@@ -83,7 +83,7 @@ public:
    * @brief Adapter for microfmt formatting: the returned `microfmt::sink` appends into this writer (and is
    * cut at the reservation like every other write). The writer must outlive it.
    */
-  [[nodiscard]] microfmt::sink as_sink() noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] microfmt::sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
     return microfmt::sink{this, [](void *ctx, microfmt::string_view sv) noexcept {
                             static_cast<log_stream_writer *>(ctx)->append(sv);
                           }};
@@ -138,13 +138,14 @@ public:
   log_stream_sink &operator=(const log_stream_sink &) = delete;
 
   /** @brief The lock protecting the ring; readers take it while draining. */
-  [[nodiscard]] Lock &lock() noexcept RELOCO_LIFETIMEBOUND { return lock_; }
+  [[nodiscard]] Lock &lock() & noexcept RELOCO_LIFETIMEBOUND { return lock_; }
 
   /** @brief The underlying ring, for readers. Touch it only while holding @ref lock. */
-  [[nodiscard]] ring_type &ring() noexcept RELOCO_LIFETIMEBOUND { return ring_; }
+  [[nodiscard]] ring_type &ring() & noexcept RELOCO_LIFETIMEBOUND { return ring_; }
 
   /** @brief Counters. Call with @ref lock held. */
-  [[nodiscard]] const log_stream_stats &stats() const noexcept { return stats_; }
+  [[nodiscard]] const log_stream_stats &stats() const & noexcept RELOCO_LIFETIMEBOUND { return stats_; }
+  const log_stream_stats &stats() const && = delete; // would dangle: the temporary sink dies first
 
   /** @brief Reads and consumes up to `dest.size()` bytes. **Caller must hold @ref lock.** */
   std::size_t read(reloco::span<char> dest) noexcept { return ring_.read(dest); }

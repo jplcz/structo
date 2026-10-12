@@ -8,11 +8,20 @@ part of the record text. Requires C++20 (excluded from the C++17 header check).
 The buffer has no lock and does no allocation. Give every execution context its own instance:
 `thread_local`, or one per CPU used with preemption disabled.
 
+## Types
+
+| Type | Purpose |
+| --- | --- |
+| `log_line_buffer_base` | Non-template class with *all* the logic (slicing, settings, `print`, `as_sink`, `flush`). Holds only a span over the storage. |
+| `log_line_buffer<N>` | Derives from the base; adds `N` bytes of inline storage. |
+| `outline_log_line_buffer` | Derives from the base; storage is a caller-owned **raw C array** passed to the constructor (`char storage[N]`), e.g. a member of a per-CPU structure. |
+| `log_line_buffer_ref` | Rebindable, copyable type-erased handle to any of the above; forwards the whole API. Use it where the buffer is chosen by context (thread, IRQ, per-CPU). Does not own the buffer. An **empty** reference is safe: every call is a no-op, `pending()`/`capacity()` return 0 and `as_sink()` returns a sink that discards. |
+
 ## API
 
 | Member | Purpose |
 | --- | --- |
-| `log_line_buffer<N>` | Buffer holding up to `N` text bytes of the current line. |
+| `capacity()` | Maximum text bytes per record (storage size). |
 | `set_upstream(extended_log_sink)` | Where records go (a cheap handle, copied). |
 | `set_level(level)` | Severity of following records. |
 | `set_logger_name(string_view)` | Logger name of following records; the text must outlive the buffer. |
@@ -34,6 +43,8 @@ The buffer has no lock and does no allocation. Give every execution context its 
 - A setting that changes the record (level, logger name, meta, upstream) is changed while a partial
   line is pending: the partial line is sent first with its old settings, so one record never mixes
   settings. Setting the same value again keeps the partial line.
+
+Lifetime annotations (`RELOCO_POINTER`, `RELOCO_OWNER`, `RELOCO_LIFETIMEBOUND`, `RELOCO_LIFETIME_CAPTURE_BY_THIS`) let clang flag a ref, sink or logger name that outlives its buffer.
 
 The buffer is never flushed by a destructor: call `flush()` before the context goes away.
 
@@ -75,4 +86,24 @@ Per-CPU variant (e.g. in an IRQ handler, where `can_wait` is clear in the meta):
 // One buffer per CPU; index by the current CPU with preemption/IRQs disabled around the use.
 structo::log_line_buffer<128> irq_lines[max_cpus];
 irq_lines[cpu].write("irq: timer\n");
+```
+
+Outline storage over a raw C array, selected at run time through the erased reference:
+
+```cpp
+// Per-CPU state: the line storage is a raw C array owned by the surrounding structure.
+struct cpu_log {
+  char irq_storage[128];                       // raw array; its size is the record capacity
+  structo::outline_log_line_buffer irq{irq_storage};
+};
+
+thread_local structo::log_line_buffer<160> thread_lines;  // inline storage
+cpu_log &cpu = this_cpu_log();                             // your per-CPU accessor
+
+// Pick the buffer by context; callers only see the erased reference.
+structo::log_line_buffer_ref lines = in_irq() ? structo::log_line_buffer_ref(cpu.irq)
+                                              : structo::log_line_buffer_ref(thread_lines);
+lines.set_upstream(upstream);
+lines.print("{} ticks\n", ticks);
+lines.flush();
 ```

@@ -92,7 +92,7 @@
 #include <reloco/packed_header.hpp>
 #include <reloco/ring_buffer.hpp>
 #include <reloco/span.hpp>
-#include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -220,7 +220,7 @@ private:
  * The three strings are concatenated; use the lengths in @ref log_ring_header to split them. Valid only while
  * the reader still holds the sink's lock (the callback of `read_one`).
  */
-struct log_ring_text {
+struct RELOCO_POINTER log_ring_text {
   reloco::span<const char> first{};
   reloco::span<const char> second{};
 
@@ -334,13 +334,14 @@ public:
   log_ring_sink &operator=(const log_ring_sink &) = delete;
 
   /** @brief The lock protecting the ring; readers take it while pumping messages. */
-  [[nodiscard]] Lock &lock() noexcept RELOCO_LIFETIMEBOUND { return lock_; }
+  [[nodiscard]] Lock &lock() & noexcept RELOCO_LIFETIMEBOUND { return lock_; }
 
   /** @brief The underlying ring, for readers. Touch it only while holding @ref lock. */
-  [[nodiscard]] ring_type &ring() noexcept RELOCO_LIFETIMEBOUND { return ring_; }
+  [[nodiscard]] ring_type &ring() & noexcept RELOCO_LIFETIMEBOUND { return ring_; }
 
   /** @brief Counters. Call with @ref lock held. */
-  [[nodiscard]] const log_ring_stats &stats() const noexcept { return stats_; }
+  [[nodiscard]] const log_ring_stats &stats() const & noexcept RELOCO_LIFETIMEBOUND { return stats_; }
+  const log_ring_stats &stats() const && = delete; // would dangle: the temporary sink dies first
 
   /**
    * @brief Exact number of ring bytes the frame for @p msg would occupy right now (after any truncation needed

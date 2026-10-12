@@ -12,8 +12,12 @@
  * newline is never part of the record text.
  *
  * The buffer holds no locks and does no synchronization: give each execution context its own instance
- * (`thread_local`, or one per CPU used with preemption disabled). Capacity is a template parameter, so there
- * is no allocation.
+ * (`thread_local`, or one per CPU used with preemption disabled). There is no allocation.
+ *
+ * All behaviour lives in the non-template @ref log_line_buffer_base, so code that does not care where the
+ * storage is can take a @ref log_line_buffer_ref (type erasure, chosen at run time by context):
+ *  - @ref log_line_buffer<N>: `N` bytes of inline storage (compile-time capacity),
+ *  - @ref outline_log_line_buffer: storage is a caller-owned raw C array (e.g. in a per-CPU structure).
  *
  * A record is sent upstream when
  *  - a `'\n'` arrives (the text before it; an empty line yields an empty record),
@@ -48,8 +52,8 @@
 #include <microfmt/microfmt.hpp>
 #include <reloco/array.hpp>
 #include <reloco/span.hpp>
+#include <reloco/value_ptr.hpp>
 #include <source_location>
-#include <string_view>
 
 #if __cplusplus < 202002L && !defined(_MSVC_LANG)
 #error "structo/log_line_buffer.hpp needs C++20 (microfmt's extended log sinks use concepts)"
@@ -58,23 +62,17 @@
 namespace structo {
 
 /**
- * @brief Line-slicing buffer in front of an extended log sink; see the file comment.
- * @tparam Capacity Maximum bytes of one record's text (longer lines are split). Must be > 0.
+ * @brief Storage-agnostic line-slicing logic; see the file comment. Not constructible directly: use
+ * @ref log_line_buffer or @ref outline_log_line_buffer, and pass it around as @ref log_line_buffer_ref (or by
+ * reference to this class).
  */
-template <std::size_t Capacity> class log_line_buffer {
-  static_assert(Capacity > 0, "log_line_buffer needs a non-zero capacity");
-
+class RELOCO_POINTER log_line_buffer_base {
 public:
-  /** @brief Maximum text bytes per record. */
-  static constexpr std::size_t capacity = Capacity;
+  log_line_buffer_base(const log_line_buffer_base &) = delete;
+  log_line_buffer_base &operator=(const log_line_buffer_base &) = delete;
 
-  log_line_buffer() noexcept = default;
-
-  /** @param upstream Sink receiving the records (a cheap handle; copied). */
-  explicit log_line_buffer(microfmt::log::extended_log_sink upstream) noexcept : upstream_(upstream) {}
-
-  log_line_buffer(const log_line_buffer &) = delete;
-  log_line_buffer &operator=(const log_line_buffer &) = delete;
+  /** @brief Maximum text bytes per record (the storage size). */
+  [[nodiscard]] std::size_t capacity() const noexcept { return storage_.size(); }
 
   /** @brief Selects the sink records go to. A pending partial line is sent to the old one first. */
   void set_upstream(microfmt::log::extended_log_sink upstream) noexcept {
@@ -91,7 +89,7 @@ public:
   }
 
   /** @brief Logger name of the following records; the text must outlive the buffer. Flushes a partial line if it changes. */
-  void set_logger_name(std::string_view name) noexcept {
+  void set_logger_name(microfmt::string_view name RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (name != name_) {
       emit_pending();
       name_ = name;
@@ -113,11 +111,11 @@ public:
   [[nodiscard]] std::size_t pending() const noexcept { return len_; }
 
   /** @brief Appends @p text, emitting a record for every completed line. */
-  void write(std::string_view text) noexcept {
+  void write(microfmt::string_view text) noexcept {
     while (!text.empty()) {
       const std::size_t nl = text.find('\n');
-      append(nl == std::string_view::npos ? text : text.substr(0, nl));
-      if (nl == std::string_view::npos) {
+      append(nl == microfmt::string_view::npos ? text : text.substr(0, nl));
+      if (nl == microfmt::string_view::npos) {
         return;
       }
       emit(); // a newline always ends a line, even an empty one
@@ -131,10 +129,10 @@ public:
       emit();
       return;
     }
-    if (len_ == Capacity) {
+    if (len_ == storage_.size()) {
       emit();
     }
-    buf_[len_++] = c;
+    storage_[len_++] = c;
   }
 
   /** @brief Formats with microfmt straight into the buffer (`"{}"` placeholders), e.g. `print("{} items\n", n)`. */
@@ -144,9 +142,9 @@ public:
   }
 
   /** @brief `microfmt::sink` adapter writing into this buffer; must not outlive it. */
-  [[nodiscard]] microfmt::sink as_sink() noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] microfmt::sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
     return microfmt::sink{this, [](void *ctx, microfmt::string_view sv) noexcept {
-                            static_cast<log_line_buffer *>(ctx)->write(sv);
+                            static_cast<log_line_buffer_base *>(ctx)->write(sv);
                           }};
   }
 
@@ -156,6 +154,13 @@ public:
     upstream_.flush();
   }
 
+protected:
+  log_line_buffer_base() noexcept = default;
+  ~log_line_buffer_base() = default;
+
+  /** @brief Selects the (non-empty) storage; called once by the derived constructor. */
+  void bind(reloco::span<char> storage RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { storage_ = storage; }
+
 private:
   void emit_pending() noexcept {
     if (len_ != 0) {
@@ -164,14 +169,13 @@ private:
   }
 
   // Appends text that contains no newline, splitting into records whenever the buffer is already full.
-  void append(std::string_view text) noexcept {
+  void append(microfmt::string_view text) noexcept {
     while (!text.empty()) {
-      if (len_ == Capacity) {
+      if (len_ == storage_.size()) {
         emit();
       }
-      const std::size_t n = std::min(text.size(), Capacity - len_);
-      reloco::span<char> whole(buf_);
-      const reloco::span<char> room = whole.subspan(len_, n);
+      const std::size_t n = std::min(text.size(), storage_.size() - len_);
+      const reloco::span<char> room = storage_.subspan(len_, n);
       std::copy_n(text.begin(), n, room.begin());
       len_ += n;
       text.remove_prefix(n);
@@ -182,7 +186,7 @@ private:
     microfmt::log::extended_log_msg msg;
     msg.logger_name = microfmt::string_view(name_.data(), name_.size());
     msg.lvl = lvl_;
-    msg.payload = microfmt::string_view(buf_.data(), len_);
+    msg.payload = microfmt::string_view(storage_.data(), len_);
     msg.loc = loc_;
     msg.meta = meta_;
     len_ = 0; // payload stays valid: the upstream is done with it when log() returns
@@ -190,12 +194,125 @@ private:
   }
 
   microfmt::log::extended_log_sink upstream_{};
-  reloco::array<char, Capacity> buf_{};
+  reloco::span<char> storage_{};
   std::size_t len_{0};
-  std::string_view name_{};
+  microfmt::string_view name_{};
   microfmt::log::level lvl_{microfmt::log::level::info};
   microfmt::log::log_meta meta_{};
   std::source_location loc_{std::source_location::current()};
+};
+
+/**
+ * @brief Line buffer with `Capacity` bytes of inline storage.
+ * @tparam Capacity Maximum bytes of one record's text (longer lines are split). Must be > 0.
+ */
+template <std::size_t Capacity> class RELOCO_OWNER log_line_buffer : public log_line_buffer_base {
+  static_assert(Capacity > 0, "log_line_buffer needs a non-zero capacity");
+
+public:
+  log_line_buffer() noexcept { bind(reloco::span<char>(inline_)); }
+
+  /** @param upstream Sink receiving the records (a cheap handle; copied). */
+  explicit log_line_buffer(microfmt::log::extended_log_sink upstream) noexcept : log_line_buffer() {
+    set_upstream(upstream);
+  }
+
+private:
+  reloco::array<char, Capacity> inline_{};
+};
+
+/**
+ * @brief Line buffer over caller-owned storage given as a raw C array (e.g. a member of a per-CPU structure).
+ * The array must outlive the buffer and be used only through it.
+ */
+class outline_log_line_buffer : public log_line_buffer_base {
+public:
+  /** @param storage Raw C array; its size is the maximum text bytes per record. */
+  template <std::size_t N>
+  explicit outline_log_line_buffer(RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS char (&storage)[N]) noexcept {
+    static_assert(N > 0, "outline_log_line_buffer needs a non-empty array");
+    bind(reloco::span<char>(storage));
+  }
+
+  template <std::size_t N>
+  outline_log_line_buffer(RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS char (&storage)[N],
+                          microfmt::log::extended_log_sink upstream) noexcept
+      : outline_log_line_buffer(storage) {
+    set_upstream(upstream);
+  }
+};
+
+/**
+ * @brief Rebindable, copyable, type-erased handle to any @ref log_line_buffer_base (inline or outline), for
+ * code that picks the buffer by context (thread, IRQ, per-CPU). Forwards the whole API; it does not own the
+ * buffer, which must outlive it.
+ */
+class RELOCO_POINTER log_line_buffer_ref {
+public:
+  constexpr log_line_buffer_ref() noexcept = default;
+  log_line_buffer_ref(log_line_buffer_base &buf RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
+      : buf_(&buf) {}
+  log_line_buffer_ref(log_line_buffer_base &&) = delete; // a temporary would dangle
+
+  [[nodiscard]] explicit operator bool() const noexcept { return static_cast<bool>(buf_); }
+
+  /** @brief The referenced buffer, or `nullptr` when empty. */
+  [[nodiscard]] log_line_buffer_base *get() const noexcept { return buf_.get(); }
+
+  // Every forwarding call below is a no-op on an empty reference (as_sink() returns a sink that discards).
+  void set_upstream(microfmt::log::extended_log_sink u) const noexcept {
+    if (buf_) {
+      buf_->set_upstream(u);
+    }
+  }
+  void set_level(microfmt::log::level l) const noexcept {
+    if (buf_) {
+      buf_->set_level(l);
+    }
+  }
+  void set_logger_name(microfmt::string_view n RELOCO_LIFETIME_CAPTURE_BY_THIS) const noexcept {
+    if (buf_) {
+      buf_->set_logger_name(n);
+    }
+  }
+  void set_meta(const microfmt::log::log_meta &m) const noexcept {
+    if (buf_) {
+      buf_->set_meta(m);
+    }
+  }
+  void set_location(const std::source_location &l) const noexcept {
+    if (buf_) {
+      buf_->set_location(l);
+    }
+  }
+  [[nodiscard]] std::size_t pending() const noexcept { return buf_ ? buf_->pending() : 0; }
+  [[nodiscard]] std::size_t capacity() const noexcept { return buf_ ? buf_->capacity() : 0; }
+  void write(microfmt::string_view t) const noexcept {
+    if (buf_) {
+      buf_->write(t);
+    }
+  }
+  void put(char c) const noexcept {
+    if (buf_) {
+      buf_->put(c);
+    }
+  }
+  template <typename... Args> void print(microfmt::string_view fmt, const Args &...args) const noexcept {
+    if (buf_) {
+      buf_->print(fmt, args...);
+    }
+  }
+  [[nodiscard]] microfmt::sink as_sink() const noexcept {
+    return buf_ ? buf_->as_sink() : microfmt::sink{};
+  }
+  void flush() const noexcept {
+    if (buf_) {
+      buf_->flush();
+    }
+  }
+
+private:
+  reloco::value_ptr<log_line_buffer_base> buf_{};
 };
 
 } // namespace structo

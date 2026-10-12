@@ -4,6 +4,7 @@
 
 #include <structo/log_ring_sink.hpp>
 
+#include <reloco/inline_string.hpp>
 #include <reloco/ring_buffer.hpp>
 #include <reloco/spin_lock.hpp>
 
@@ -11,7 +12,6 @@
 
 #include <cstdint>
 #include <source_location>
-#include <string>
 
 namespace {
 
@@ -33,28 +33,34 @@ extended_log_msg make_msg(const char *text, bool can_wait, level lvl = level::in
   return m;
 }
 
+using text_t = reloco::inline_string<1100>;
+
+struct LogRingSink : ::testing::Test {};
+
 struct drained {
   log_ring_header hdr;
-  std::string name, file, message;
+  text_t name, file, message;
 };
 
 bool pop(sink_t &s, drained &out) {
   s.lock().lock();
   bool got = false;
   auto r = s.read_one([&](const log_ring_header &h, log_ring_text t) {
-    std::string all(t.size(), '\0');
-    EXPECT_EQ(t.copy_to(0, reloco::span<char>(all.data(), all.size())), all.size());
     out.hdr = h;
-    out.name = all.substr(0, h.name_len);
-    out.file = all.substr(h.name_len, h.file_len);
-    out.message = all.substr(h.name_len + h.file_len);
+    text_t all;
+    EXPECT_TRUE(all.try_resize(t.size()).has_value());
+    EXPECT_EQ(t.copy_to(0, reloco::span<char>(all.data(), all.size())), all.size());
+    const microfmt::string_view v = all.view();
+    EXPECT_TRUE(out.name.try_assign(v.substr(0, h.name_len)).has_value());
+    EXPECT_TRUE(out.file.try_assign(v.substr(h.name_len, h.file_len)).has_value());
+    EXPECT_TRUE(out.message.try_assign(v.substr(h.name_len + h.file_len)).has_value());
     got = true;
   });
   s.lock().unlock();
   return r.has_value() && *r && got;
 }
 
-TEST(LogRingSink, RoundTripsHeaderAndText) {
+TEST_F(LogRingSink, RoundTripsHeaderAndText) {
   reloco::inline_ring_buffer<char, 512> ring;
   sink_t sink(ring);
   sink.log_impl(make_msg("hello", true, level::warn));
@@ -65,13 +71,13 @@ TEST(LogRingSink, RoundTripsHeaderAndText) {
   EXPECT_EQ(d.hdr.meta.tid, 9u);
   EXPECT_EQ(d.hdr.meta.cpu, 2u);
   EXPECT_EQ(d.hdr.seq, 0u);
-  EXPECT_EQ(d.name, "kern");
-  EXPECT_EQ(d.message, "hello");
-  EXPECT_NE(d.file.find("test_log_ring_sink"), std::string::npos);
+  EXPECT_EQ(d.name.view(), "kern");
+  EXPECT_EQ(d.message.view(), "hello");
+  EXPECT_NE(d.file.find("test_log_ring_sink"), microfmt::string_view::npos);
   EXPECT_TRUE(ring.empty());
 }
 
-TEST(LogRingSink, HeaderIsPackedAndRoundTripsMetadata) {
+TEST_F(LogRingSink, HeaderIsPackedAndRoundTripsMetadata) {
   reloco::inline_ring_buffer<char, 512> ring;
   sink_t sink(ring);
   auto m = make_msg("x", true);
@@ -90,7 +96,7 @@ TEST(LogRingSink, HeaderIsPackedAndRoundTripsMetadata) {
   EXPECT_EQ(m.time.duration_since(d.hdr.time).as_nanos(), 0u);
 }
 
-TEST(LogRingSink, SpaceNeededMatchesFrameAndFullTracksFreeSpace) {
+TEST_F(LogRingSink, SpaceNeededMatchesFrameAndFullTracksFreeSpace) {
   reloco::inline_ring_buffer<char, 200> ring;
   sink_t sink(ring);
   auto m = make_msg("0123456789", true);
@@ -104,7 +110,7 @@ TEST(LogRingSink, SpaceNeededMatchesFrameAndFullTracksFreeSpace) {
   EXPECT_TRUE(sink.full_impl(m)); // 200 bytes cannot hold a third frame
 }
 
-TEST(LogRingSink, CanWaitRecordIsDroppedWhenFullAndOldDataKept) {
+TEST_F(LogRingSink, CanWaitRecordIsDroppedWhenFullAndOldDataKept) {
   reloco::inline_ring_buffer<char, 200> ring;
   sink_t sink(ring);
   auto m = make_msg("0123456789", true);
@@ -116,7 +122,7 @@ TEST(LogRingSink, CanWaitRecordIsDroppedWhenFullAndOldDataKept) {
   EXPECT_EQ(sink.stats().overwritten_messages, 0u);
 }
 
-TEST(LogRingSink, NoWaitRecordEvictsWholeOldestFramesAndReportsThem) {
+TEST_F(LogRingSink, NoWaitRecordEvictsWholeOldestFramesAndReportsThem) {
   reloco::inline_ring_buffer<char, 200> ring;
   sink_t sink(ring);
   const std::size_t need = sink.space_needed(make_msg("0123456789", false));
@@ -137,24 +143,30 @@ TEST(LogRingSink, NoWaitRecordEvictsWholeOldestFramesAndReportsThem) {
   EXPECT_FALSE(pop(sink, d));
 }
 
-TEST(LogRingSink, WrappedFramesDecodeCorrectly) {
+TEST_F(LogRingSink, WrappedFramesDecodeCorrectly) {
   reloco::inline_ring_buffer<char, 200> ring;
   sink_t sink(ring);
   drained d;
   for (int i = 0; i < 20; ++i) {
-    const std::string text = "msg-" + std::to_string(i);
-    sink.log_impl(make_msg(text.c_str(), false));
+    reloco::inline_string<16> text;
+    EXPECT_TRUE(text.try_append("msg-").has_value());
+    if (i >= 10) {
+      EXPECT_TRUE(text.try_push_back('1').has_value());
+    }
+    EXPECT_TRUE(text.try_push_back(static_cast<char>('0' + i % 10)).has_value());
+    sink.log_impl(make_msg(text.data(), false));
     ASSERT_TRUE(pop(sink, d));
-    EXPECT_EQ(d.message, text);
+    EXPECT_EQ(d.message.view(), text.view());
   }
   EXPECT_EQ(sink.stats().corrupt, 0u);
 }
 
-TEST(LogRingSink, OversizedTextIsTruncatedToFitRing) {
+TEST_F(LogRingSink, OversizedTextIsTruncatedToFitRing) {
   reloco::inline_ring_buffer<char, 160> ring;
   sink_t sink(ring);
-  const std::string big(1000, 'x');
-  sink.log_impl(make_msg(big.c_str(), false));
+  text_t big;
+  EXPECT_TRUE(big.try_resize(1000, 'x').has_value());
+  sink.log_impl(make_msg(big.data(), false));
   EXPECT_EQ(sink.stats().truncated, 1u);
   EXPECT_LE(ring.size(), ring.capacity());
 
@@ -164,7 +176,7 @@ TEST(LogRingSink, OversizedTextIsTruncatedToFitRing) {
   EXPECT_EQ(d.hdr.text_len(), d.name.size() + d.file.size() + d.message.size());
 }
 
-TEST(LogRingSink, RingTooSmallForAnyFrameDropsRecord) {
+TEST_F(LogRingSink, RingTooSmallForAnyFrameDropsRecord) {
   reloco::inline_ring_buffer<char, 16> ring;
   sink_t sink(ring);
   EXPECT_EQ(sink.space_needed(make_msg("x", false)), 0u);
@@ -180,7 +192,7 @@ struct sync_probe {
   std::size_t evicted{0};
 };
 
-TEST(LogRingSink, SyncHookRunsOncePerWriteWithRingState) {
+TEST_F(LogRingSink, SyncHookRunsOncePerWriteWithRingState) {
   reloco::inline_ring_buffer<char, 200> ring;
   sink_t sink(ring);
   sync_probe probe;
@@ -207,7 +219,7 @@ TEST(LogRingSink, SyncHookRunsOncePerWriteWithRingState) {
   EXPECT_EQ(probe.calls, 3);
 }
 
-TEST(LogRingSink, WorksThroughExtendedLogSink) {
+TEST_F(LogRingSink, WorksThroughExtendedLogSink) {
   reloco::inline_ring_buffer<char, 512> ring;
   sink_t sink(ring);
   microfmt::log::extended_log_sink s(log_ring_sink_tag<reloco::spin_lock>{}, sink, level::info);
@@ -217,11 +229,11 @@ TEST(LogRingSink, WorksThroughExtendedLogSink) {
 
   drained d;
   ASSERT_TRUE(pop(sink, d));
-  EXPECT_EQ(d.message, "kept");
+  EXPECT_EQ(d.message.view(), "kept");
   EXPECT_FALSE(pop(sink, d));
 }
 
-TEST(LogRingSink, CorruptWrittenTagIsCountedAndSkipped) {
+TEST_F(LogRingSink, CorruptWrittenTagIsCountedAndSkipped) {
   reloco::inline_ring_buffer<char, 512> ring;
   sink_t sink(ring);
   sink.log_impl(make_msg("a", false));
@@ -235,7 +247,13 @@ TEST(LogRingSink, CorruptWrittenTagIsCountedAndSkipped) {
   ASSERT_TRUE(pop(sink, d) == false); // corrupt frame consumed, not delivered
   EXPECT_EQ(sink.stats().corrupt, 1u);
   ASSERT_TRUE(pop(sink, d));
-  EXPECT_EQ(d.message, "b");
+  EXPECT_EQ(d.message.view(), "b");
 }
+
+// Borrowing from a temporary sink must not compile.
+template <typename T> concept lock_borrowable = requires { std::declval<T>().lock(); };
+template <typename T> concept ring_borrowable = requires { std::declval<T>().ring(); };
+template <typename T> concept stats_borrowable = requires { std::declval<T>().stats(); };
+static_assert(!lock_borrowable<sink_t> && !ring_borrowable<sink_t> && !stats_borrowable<sink_t>);
 
 } // namespace
