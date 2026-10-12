@@ -87,8 +87,12 @@ TEST_F(FixedAsidAllocatorTest, AllocateFailsWhenCapacityExhausted) {
 TEST_F(FixedAsidAllocatorTest, ReserveRemovesAsidFromCirculation) {
   auto alloc = proc4::try_create(8).value();
 
-  ASSERT_TRUE(alloc.reserve(0).has_value());
+  auto reserved = alloc.reserve(0);
+  ASSERT_TRUE(reserved.has_value());
+  EXPECT_TRUE(reserved.value().is_valid());
+  EXPECT_EQ(alloc.slot_of(reserved.value()), 0u);
   EXPECT_EQ(alloc.used_count(), 1u);
+  EXPECT_FALSE(alloc.reserve(0).has_value());
 
   for (std::size_t i = 0; i < proc4::capacity - 1; ++i) {
     auto r = alloc.allocate();

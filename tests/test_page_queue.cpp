@@ -288,4 +288,44 @@ TEST(PageQueueMarkers, DrivesPageQueueScanAndSurvivesRequeue) {
   EXPECT_EQ(q.size(), 4u);
 }
 
+TEST(PageQueueMarkers, RequeueScanRefundsBudgetAndHonoursHardCap) {
+  for (auto &n : g_nodes)
+    n = {};
+  struct lock_t {
+    int depth{0};
+    void lock() noexcept { ++depth; }
+    void unlock() noexcept { --depth; }
+  } lock;
+  page_queue<idx_list, idx_page> q;
+  for (std::uint32_t i = 1; i <= 5; ++i)
+    q.push_back(i);
+
+  auto ops = q.scan_ops();
+  {
+    page_queue_requeue_scan scan(ops, q, lock, 100u, 3, 20);
+    std::vector<std::uint32_t> seen;
+    for (auto p : scan) {
+      seen.push_back(p);
+      if (p <= 2) {
+        scan.requeue([&](auto &queue) {
+          EXPECT_EQ(lock.depth, 1);
+          queue.move_to_back(p);
+        });
+      }
+    }
+    // 1 and 2 were requeued (not charged), 3 pages (3,4,5) used the budget.
+    EXPECT_EQ(seen, (std::vector<std::uint32_t>{1, 2, 3, 4, 5}));
+    EXPECT_EQ(scan.visited(), 3u);
+  }
+  {
+    page_queue_requeue_scan scan(ops, q, lock, 100u, 0, 7);
+    std::size_t n = 0;
+    for (auto p : scan) {
+      ++n;
+      scan.requeue([&](auto &queue) { queue.move_to_back(p); });
+    }
+    EXPECT_EQ(n, 7u);
+  }
+}
+
 } // namespace

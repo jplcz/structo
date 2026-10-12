@@ -115,7 +115,8 @@ single-core targets) that don't need one.
   narrow to ever outnumber `MaxActive` live contexts.
 - `reserve(raw_type asid)` -- permanently removes `asid` from circulation
   (e.g. an architecturally reserved identity-mapping ASID); call before
-  any `allocate()`.
+  any `allocate()`. Returns a valid `context_id` for the reserved asid, or
+  `error::invalid_argument` if out of range or already in use.
 - `allocate(std::size_t slot, context_id prev = {})` -- allocates (or, if
   `prev` is still valid in the current generation, instantly revalidates)
   the ASID for a task/VM about to become resident in `slot`. Returns an

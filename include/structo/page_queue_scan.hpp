@@ -53,6 +53,11 @@
  *   statically).
  * - **Several daemons / queues:** give each scan its own marker. `Ops::first/next_after` must skip every
  *   marker so scans never return each other's markers as pages.
+ * - **Early skip (no lock drop):** pass a `skip` predicate as the 5th argument. It runs *with the queue lock held*
+ *   on each candidate page, before the lock is released; pages it rejects (e.g. busy/wired/locked pages) are
+ *   stepped over inside the same locked step and are never returned, so the body and its lock round-trip are
+ *   avoided. Skipped pages do not count towards `max_visits`. The predicate must be cheap and non-blocking.
+ * - **Chunked pass:** see `page_queue_chunked_scan` below (a separate, retained iterator).
  * - A page re-queued at the tail while being scanned can be returned again; use `max_visits` to bound a pass.
  */
 
@@ -63,8 +68,14 @@
 
 namespace structo {
 
-template <typename Ops, typename Lockable>
-class page_queue_scan : public reloco::iterator_adaptor<page_queue_scan<Ops, Lockable>, typename Ops::handle_type> {
+/** Default skip predicate: never skips. */
+struct page_queue_no_skip {
+  template <typename H> constexpr bool operator()(const H &) const noexcept { return false; }
+};
+
+template <typename Ops, typename Lockable, typename Skip = page_queue_no_skip>
+class page_queue_scan
+    : public reloco::iterator_adaptor<page_queue_scan<Ops, Lockable, Skip>, typename Ops::handle_type> {
 public:
   using handle_type = typename Ops::handle_type;
   using item_type = handle_type;
@@ -74,9 +85,10 @@ public:
    * @param lock       BasicLockable guarding the queue (`lock()` / `unlock()`); held by reference.
    * @param marker     Descriptor used as the in-queue cursor; must not be in the queue at construction.
    * @param max_visits Stop after this many pages (0 = until the tail).
+   * @param skip       `bool(handle_type)`, called with the queue lock held; true = step over the page.
    */
-  page_queue_scan(Ops &ops, Lockable &lock, handle_type marker, std::size_t max_visits = 0) noexcept
-      : ops_(ops), lock_(lock), marker_(marker), max_visits_(max_visits) {}
+  page_queue_scan(Ops &ops, Lockable &lock, handle_type marker, std::size_t max_visits = 0, Skip skip = Skip{}) noexcept
+      : ops_(ops), lock_(lock), marker_(marker), max_visits_(max_visits), skip_(skip) {}
 
   page_queue_scan(const page_queue_scan &) = delete;
   page_queue_scan &operator=(const page_queue_scan &) = delete;
@@ -94,6 +106,9 @@ public:
     }
     lock_.lock();
     reloco::optional<handle_type> found = linked_ ? ops_.next_after(marker_) : ops_.first();
+    while (found && skip_(*found)) {
+      found = ops_.next_after(*found); // stepped over under the same lock hold
+    }
     if (linked_) {
       ops_.remove(marker_);
       linked_ = false;
@@ -130,15 +145,193 @@ public:
   }
 
   [[nodiscard]] std::size_t visited() const noexcept { return visited_; }
+  [[nodiscard]] bool done() const noexcept { return done_; }
+
+  /** Gives back one visit of the budget (the page just returned turned out not to count, e.g. it was requeued). */
+  void uncount() noexcept {
+    if (visited_ != 0) {
+      --visited_;
+    }
+  }
+
+  /** Unlinks the marker and rewinds so the next step starts from the head again. */
+  void restart() noexcept {
+    finish();
+    done_ = false;
+    visited_ = 0;
+  }
 
 private:
   Ops &ops_;
   Lockable &lock_;
   handle_type marker_;
   std::size_t max_visits_;
+  Skip skip_;
   std::size_t visited_{0};
   bool linked_{false};
   bool done_{false};
+};
+
+/**
+ * @brief Retained scan that walks the queue in `chunks` slices, each up to `ceil(size / chunks)` pages.
+ *
+ * Keep this object alive across runs: its in-queue marker is the cursor, so every `chunk(size)` continues where
+ * the previous one stopped. Each chunk is an ordinary scan loop (lock not held in the body, optional skip
+ * predicate run under the lock; skipped pages don't count towards the chunk). `size` is passed per run because
+ * the queue length changes between runs; the chunk length is recomputed from it each time.
+ *
+ * @code
+ * // 'marker': a per-daemon descriptor. 4: the whole queue is covered in about 4 runs.
+ * structo::page_queue_chunked_scan scan(ops, queue_lock, marker, 4, [&](page_handle p) { return is_busy(p); });
+ * // Called once per daemon wake-up (timer tick, memory-pressure event, ...):
+ * for (auto page : scan.chunk(queue_len)) {      // queue_len: current page count of the queue
+ *   process(page);                                // queue lock NOT held; use scan.locked() to validate/move
+ * }
+ * if (scan.done()) scan.restart();               // tail reached: begin a new pass on the next run
+ * @endcode
+ */
+template <typename Ops, typename Lockable, typename Skip = page_queue_no_skip>
+class page_queue_chunked_scan : public reloco::iterator_adaptor<page_queue_chunked_scan<Ops, Lockable, Skip>,
+                                                                typename Ops::handle_type> {
+public:
+  using handle_type = typename Ops::handle_type;
+  using item_type = handle_type;
+
+  /** @param chunks Number of slices the whole queue is split into (0 is treated as 1). Other args as `page_queue_scan`. */
+  page_queue_chunked_scan(Ops &ops, Lockable &lock, handle_type marker, std::size_t chunks, Skip skip = Skip{}) noexcept
+      : chunks_(chunks == 0 ? 1 : chunks), scan_(ops, lock, marker, 0, skip) {}
+
+  page_queue_chunked_scan(const page_queue_chunked_scan &) = delete;
+  page_queue_chunked_scan &operator=(const page_queue_chunked_scan &) = delete;
+
+  /** Starts a run of up to `ceil(size / chunks)` pages (at least 1) and returns the range to loop over. */
+  page_queue_chunked_scan &chunk(std::size_t size) noexcept {
+    limit_ = (size + chunks_ - 1) / chunks_;
+    if (limit_ == 0) {
+      limit_ = 1;
+    }
+    taken_ = 0;
+    return *this;
+  }
+
+  [[nodiscard]] reloco::optional<handle_type> next_impl() noexcept {
+    if (taken_ >= limit_) {
+      return reloco::nullopt; // chunk boundary; marker stays linked
+    }
+    auto r = scan_.next_impl();
+    if (r) {
+      ++taken_;
+    }
+    return r;
+  }
+
+  template <typename Fn> void locked(Fn &&fn) { scan_.locked(static_cast<Fn &&>(fn)); }
+
+  /** True once the tail was reached (the marker is already unlinked). */
+  [[nodiscard]] bool done() const noexcept { return scan_.done(); }
+
+  /** Drops the cursor (unlinking the marker) so the next `chunk()` starts again from the head. */
+  void restart() noexcept {
+    scan_.restart();
+  }
+
+private:
+  std::size_t chunks_;
+  page_queue_scan<Ops, Lockable, Skip> scan_;
+  std::size_t limit_{0};
+  std::size_t taken_{0};
+};
+
+/**
+ * @brief Scan whose body can requeue the page it was handed, without counting it against the budget.
+ *
+ * The usual pattern: the daemon locks the page's cache, re-checks that the page is in the state it expected and,
+ * if it cannot be processed now (busy, wired, ...), moves it elsewhere in the queue. `requeue()` runs your
+ * callback with the queue lock held and a reference to the queue, then returns the page's visit to the budget:
+ * **requeued pages don't count towards `max_visits`** (neither do pages rejected by the skip predicate).
+ *
+ * Requeueing to the *back of the scanned queue* makes the scan see the page again at the tail, so a hard cap
+ * `max_examined` (every page returned, requeued or not; 0 = unlimited) is available to bound the pass.
+ *
+ * @code
+ * // 'queue': the page_queue being scanned; 'queue_lock': its lock; 'marker': per-daemon cursor descriptor;
+ * // 32: process at most 32 pages that were NOT requeued; 256: never examine more than 256 pages in total.
+ * structo::page_queue_requeue_scan scan(ops, queue, queue_lock, marker, 32, 256);
+ * for (auto page : scan) {                          // queue lock NOT held here
+ *   lock_cache_of(page);                            // caller's own locks first (lock order: cache, then queue)
+ *   if (!still_in_expected_state(page)) { unlock_cache_of(page); continue; }
+ *   if (is_busy(page) || is_wired(page)) {
+ *     // Runs under the queue lock; 'q' is the scanned queue. Move the page to the tail and don't charge the budget.
+ *     scan.requeue([&](auto &q) { q.move_to_back(page); });
+ *   } else {
+ *     reclaim(page);                                // counts as a processed page
+ *   }
+ *   unlock_cache_of(page);
+ * }
+ * @endcode
+ */
+template <typename Ops, typename Lockable, typename Queue, typename Skip = page_queue_no_skip>
+class page_queue_requeue_scan
+    : public reloco::iterator_adaptor<page_queue_requeue_scan<Ops, Lockable, Queue, Skip>,
+                                      typename Ops::handle_type> {
+public:
+  using handle_type = typename Ops::handle_type;
+  using item_type = handle_type;
+
+  /**
+   * @param queue        The scanned queue, handed to `requeue()` callbacks.
+   * @param max_visits   Stop after this many pages that were not requeued/skipped (0 = no limit).
+   * @param max_examined Hard cap on pages returned including requeued ones (0 = no limit).
+   */
+  page_queue_requeue_scan(Ops &ops, Queue &queue, Lockable &lock, handle_type marker, std::size_t max_visits = 0,
+                          std::size_t max_examined = 0, Skip skip = Skip{}) noexcept
+      : queue_(queue), lock_(lock), max_examined_(max_examined), scan_(ops, lock, marker, max_visits, skip) {}
+
+  page_queue_requeue_scan(const page_queue_requeue_scan &) = delete;
+  page_queue_requeue_scan &operator=(const page_queue_requeue_scan &) = delete;
+
+  [[nodiscard]] reloco::optional<handle_type> next_impl() noexcept {
+    if (max_examined_ != 0 && examined_ >= max_examined_) {
+      scan_.finish();
+      return reloco::nullopt;
+    }
+    auto r = scan_.next_impl();
+    if (r) {
+      ++examined_;
+    }
+    return r;
+  }
+
+  /**
+   * Runs `fn(queue)` with the queue lock held (use it to move/requeue the page just returned) and refunds that
+   * page's visit. Call it at most once per returned page.
+   */
+  template <typename Fn> void requeue(Fn &&fn) {
+    lock_.lock();
+    fn(queue_);
+    lock_.unlock();
+    scan_.uncount();
+  }
+
+  /** Runs `fn(queue)` with the queue lock held; the visit is still charged. */
+  template <typename Fn> void locked(Fn &&fn) {
+    lock_.lock();
+    fn(queue_);
+    lock_.unlock();
+  }
+
+  [[nodiscard]] Queue &queue() noexcept { return queue_; }
+  [[nodiscard]] Lockable &queue_lock() noexcept { return lock_; }
+  void finish() noexcept { scan_.finish(); }
+  [[nodiscard]] std::size_t visited() const noexcept { return scan_.visited(); }
+  [[nodiscard]] std::size_t examined() const noexcept { return examined_; }
+
+private:
+  Queue &queue_;
+  Lockable &lock_;
+  std::size_t max_examined_;
+  std::size_t examined_{0};
+  page_queue_scan<Ops, Lockable, Skip> scan_;
 };
 
 } // namespace structo

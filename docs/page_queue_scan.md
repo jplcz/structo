@@ -54,6 +54,57 @@ for (auto page : scan) {                                    // queue lock is NOT
 // 'scan' going out of scope unlinks the marker; scan.finish() does it earlier.
 ```
 
+## Early skip and chunked passes
+
+```cpp
+// 5th argument: skip predicate. It runs WITH the queue lock held, on each candidate page, so busy pages are
+// stepped over inside the same locked step: no unlock/relock, no body call. Skipped pages don't count towards
+// max_visits. Keep it cheap and non-blocking (read a flag, never take another lock).
+structo::page_queue_scan scan(ops, queue_lock, marker, /*max_visits=*/0,
+                              [&](page_handle p) { return page_is_busy(p); });
+```
+
+### Chunked iterator (`page_queue_chunked_scan`)
+
+A separate, *retained* iterator: keep the object alive across runs; its marker is the cursor, so each run
+continues where the previous one stopped.
+
+```cpp
+// Constructed once per daemon. 'marker' is the in-queue cursor descriptor; 4 = cover the whole queue in about
+// 4 runs; the optional last argument is the same skip predicate as above (runs under the queue lock).
+structo::page_queue_chunked_scan chunked(ops, queue_lock, marker, 4, [&](page_handle p) { return page_is_busy(p); });
+
+// One call per daemon wake-up. 'queue_len' is the CURRENT page count (it changes between runs); the run visits
+// up to ceil(queue_len / 4) pages. The queue lock is not held in the body.
+for (auto page : chunked.chunk(queue_len)) { process(page); }
+
+if (chunked.done()) chunked.restart();   // tail reached (marker already unlinked): start a new pass next run
+```
+
+### Requeueing iterator (`page_queue_requeue_scan`)
+
+For bodies that lock the page's cache, re-check its state and, if the page cannot be handled now (busy,
+wired, ...), move it within the queue. Requeued pages and skipped pages are not charged against `max_visits`.
+
+```cpp
+// 'queue': the scanned page_queue (handed to requeue callbacks); 32: stop after 32 pages that were NOT
+// requeued; 256: hard cap on pages examined including requeued ones. The cap matters because requeueing to
+// the back of the same queue makes the scan meet the page again at the tail (0 = no cap).
+structo::page_queue_requeue_scan scan(ops, queue, queue_lock, marker, 32, 256);
+for (auto page : scan) {                                    // queue lock NOT held
+  lock_cache_of(page);                                      // lock order: cache lock, then queue lock
+  if (is_busy(page) || is_wired(page)) {
+    scan.requeue([&](auto &q) { q.move_to_back(page); });   // queue lock held; refunds the visit
+  } else {
+    reclaim(page);                                          // counted
+  }
+  unlock_cache_of(page);
+}
+```
+
+`scan.locked(fn)` also passes the queue but keeps the visit charged; `scan.queue()` / `scan.queue_lock()`
+expose both for custom operations.
+
 ## Markers are probe-only
 
 A marker is not a page. The only valid operation on it is the `is_marker()` probe (`page_view::is_marker()`,

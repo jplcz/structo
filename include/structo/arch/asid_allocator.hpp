@@ -540,13 +540,16 @@ public:
    * @brief Permanently removes `asid` from circulation (e.g. an ASID a
    * particular architecture reserves for identity/global mappings).
    * Must be called, if at all, before any `allocate()`.
+   * @return A valid `context_id` for the reserved ASID (usable directly,
+   * e.g. for an identity mapping), or `error::invalid_argument` if `asid`
+   * is out of range or already in use.
    */
-  [[nodiscard]] result<void> reserve(raw_type asid) noexcept {
-    if (asid >= num_asids_) {
+  [[nodiscard]] result<context_id> reserve(raw_type asid) noexcept {
+    if (asid >= num_asids_ || test_bit(asid)) {
       return unexpected(error::invalid_argument);
     }
     mark_used(asid);
-    return {};
+    return context_id(pack(generation_, asid));
   }
 
   /**

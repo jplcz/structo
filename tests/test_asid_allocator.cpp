@@ -99,8 +99,12 @@ TEST_F(AsidAllocatorTest, AllocateRejectsOutOfRangeSlot) {
 TEST_F(AsidAllocatorTest, ReserveRemovesAsidFromCirculation) {
   auto alloc = proc4::try_create(4).value(); // 16 asids
 
-  ASSERT_TRUE(alloc.reserve(0).has_value());
+  auto reserved = alloc.reserve(0);
+  ASSERT_TRUE(reserved.has_value());
+  EXPECT_TRUE(reserved.value().is_valid());
+  EXPECT_EQ(alloc.asid_of(reserved.value()), 0u);
   EXPECT_EQ(alloc.used_count(), 1u);
+  EXPECT_FALSE(alloc.reserve(0).has_value());
 
   // Allocate every remaining asid; none should ever be asid 0.
   for (std::size_t i = 0; i < alloc.num_asids() - 1; ++i) {

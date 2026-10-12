@@ -322,13 +322,17 @@ public:
    * @brief Permanently removes slot `slot` from circulation (e.g. an
    * architecturally reserved identity-mapping ASID). Must be called, if
    * at all, before any `allocate()`.
+   * @return A valid `context_id` for the reserved slot (as `allocate()`
+   * would build it), or `error::invalid_argument` if `slot` is out of
+   * range or already in use.
    */
-  [[nodiscard]] result<void> reserve(raw_type slot) noexcept {
-    if (slot >= Capacity) {
+  [[nodiscard]] result<context_id> reserve(raw_type slot) noexcept {
+    if (slot >= Capacity || test_bit(slot)) {
       return unexpected(error::invalid_argument);
     }
     mark_used(slot);
-    return {};
+    const raw_type seq = bump_seq(slot);
+    return context_id(static_cast<raw_type>((seq << slot_bits) | slot));
   }
 
   /**
@@ -405,6 +409,7 @@ private:
   static inline constexpr std::size_t group_shift = static_cast<std::size_t>(__builtin_ctzll(SeqGroupSize));
   static inline constexpr raw_type slot_mask_ = (slot_bits == 0) ? raw_type{0} : ((raw_type{1} << slot_bits) - 1);
 
+  [[nodiscard]] bool test_bit(raw_type slot) const noexcept { return ((bitmap_[slot / 64] >> (slot % 64)) & 1u) != 0; }
   void mark_used(raw_type slot) noexcept { bitmap_[slot / 64] |= (std::uint64_t{1} << (slot % 64)); }
   void clear_bit(raw_type slot) noexcept { bitmap_[slot / 64] &= ~(std::uint64_t{1} << (slot % 64)); }
 

@@ -192,3 +192,66 @@ TEST_F(PageQueueScan, EmptyQueueYieldsNothing) {
 }
 
 } // namespace
+
+namespace {
+TEST_F(PageQueueScan, SkipPredicateRunsUnderLockAndHidesPages) {
+  auto skip = [&](std::uint32_t p) {
+    EXPECT_GT(lock.depth, 0);
+    return p % 2 == 0;
+  };
+  structo::page_queue_scan scan(q, lock, 30u, 0, skip);
+  std::vector<std::uint32_t> seen;
+  for (auto p : scan)
+    seen.push_back(p);
+  EXPECT_EQ(seen, (std::vector<std::uint32_t>{1, 3, 5}));
+  EXPECT_FALSE(q.any_marker_linked());
+}
+
+TEST_F(PageQueueScan, SkippedTrailingPagesEndScan) {
+  auto skip = [](std::uint32_t p) { return p >= 5; };
+  structo::page_queue_scan scan(q, lock, 30u, 0, skip);
+  std::vector<std::uint32_t> seen;
+  for (auto p : scan)
+    seen.push_back(p);
+  EXPECT_EQ(seen, (std::vector<std::uint32_t>{1, 2, 3, 4}));
+  EXPECT_FALSE(q.any_marker_linked());
+}
+
+TEST_F(PageQueueScan, ChunkedScanRetainsMarkerAcrossRuns) {
+  structo::page_queue_chunked_scan scan(q, lock, 30u, 3);
+  std::vector<std::vector<std::uint32_t>> runs;
+  for (int i = 0; i < 3; ++i) {
+    runs.emplace_back();
+    for (auto p : scan.chunk(6)) {
+      EXPECT_EQ(lock.depth, 0);
+      runs.back().push_back(p);
+    }
+    if (i < 2) {
+      EXPECT_TRUE(q.any_marker_linked()); // cursor retained between runs
+    }
+  }
+  EXPECT_EQ(runs[0], (std::vector<std::uint32_t>{1, 2}));
+  EXPECT_EQ(runs[1], (std::vector<std::uint32_t>{3, 4}));
+  EXPECT_EQ(runs[2], (std::vector<std::uint32_t>{5, 6}));
+  for (auto p : scan.chunk(6))
+    FAIL() << p;
+  EXPECT_TRUE(scan.done());
+  EXPECT_FALSE(q.any_marker_linked());
+  scan.restart();
+  std::size_t n = 0;
+  for (auto p : scan.chunk(6)) {
+    (void)p;
+    ++n;
+  }
+  EXPECT_EQ(n, 2u);
+}
+
+TEST_F(PageQueueScan, ChunkedScanSkipDoesNotCountTowardsChunk) {
+  auto skip = [](std::uint32_t p) { return p == 2; };
+  structo::page_queue_chunked_scan scan(q, lock, 30u, 3, skip);
+  std::vector<std::uint32_t> seen;
+  for (auto p : scan.chunk(6))
+    seen.push_back(p);
+  EXPECT_EQ(seen, (std::vector<std::uint32_t>{1, 3}));
+}
+} // namespace

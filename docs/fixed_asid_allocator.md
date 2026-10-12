@@ -159,7 +159,8 @@ cores).
   of `Capacity` tasks a distinct permanent slot).
 - `reserve(raw_type slot)` -- permanently removes `slot` from circulation
   (e.g. an architecturally reserved identity-mapping ASID); call before
-  any `allocate()`.
+  any `allocate()`. Returns a valid `context_id` for the reserved slot, or
+  `error::invalid_argument` if out of range or already in use.
 - `allocate()` -- hands out a fresh, permanent ASID for a task/VM that is
   about to start existing, packing a bumped cosmetic sequence counter
   into any spare hardware ASID bits above `slot_bits`. Returns
