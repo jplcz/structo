@@ -62,7 +62,7 @@ public:
       : ring_(ring), budget_(budget) {}
 
   /** @brief Appends @p text; returns the bytes actually appended (less than requested only past the reservation). */
-  std::size_t append_bytes(reloco::span<const char> text) noexcept {
+  std::size_t append_bytes(reloco::span<const char> text) & noexcept {
     const std::size_t n = std::min(text.size(), budget_ - used_);
     if (n != 0 && ring_.try_write(text.first(n)).has_value()) {
       used_ += n;
@@ -72,7 +72,7 @@ public:
   }
 
   /** @brief Appends a string view (e.g. `msg.payload`, `msg.logger_name`). */
-  std::size_t append(microfmt::string_view text) noexcept {
+  std::size_t append(microfmt::string_view text) & noexcept {
     return append_bytes(reloco::span<const char>(text.data(), text.size()));
   }
 
@@ -151,14 +151,14 @@ public:
   std::size_t read(reloco::span<char> dest) noexcept { return ring_.read(dest); }
 
   /** @brief Whether @p msg would need to wait (can-wait) or overwrite (no-wait). Takes the lock itself. */
-  [[nodiscard]] bool full_impl(const microfmt::log::extended_log_msg &msg) noexcept {
+  [[nodiscard]] bool full_impl(const microfmt::log::extended_log_msg &msg) & noexcept {
     const std::size_t need = format_.size(msg);
     guard g(lock_);
     return need <= ring_.capacity() && ring_.free_space() < need;
   }
 
   /** @brief Formats and appends @p msg. Takes the lock itself; see the file comment for the policy. */
-  void log_impl(const microfmt::log::extended_log_msg &msg) noexcept {
+  void log_impl(const microfmt::log::extended_log_msg &msg) & noexcept {
     const std::size_t need = format_.size(msg);
     guard g(lock_);
     if (need > ring_.capacity()) {
@@ -187,13 +187,13 @@ public:
   }
 
   /** @brief Installs the per-record sync hook (see @ref log_ring_sync); empty removes it. */
-  void set_sync(log_ring_sync hook) noexcept { sync_ = hook; }
+  void set_sync(log_ring_sync hook) & noexcept { sync_ = hook; }
 
   /** @brief Registers the callback used by @ref notify_space. */
-  void set_space_notifier(microfmt::log::space_notifier n) noexcept { notifier_ = n; }
+  void set_space_notifier(microfmt::log::space_notifier n) & noexcept { notifier_ = n; }
 
   /** @brief Tells waiting writers space was freed. Call **without** @ref lock held (lock-order: see log_ring_sink). */
-  void notify_space() const noexcept { notifier_.notify(); }
+  void notify_space() const & noexcept { notifier_.notify(); }
 
 private:
   struct guard {

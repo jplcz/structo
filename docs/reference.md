@@ -258,6 +258,10 @@ have a linked, standalone page going into more depth.
 |---|---|---|
 | [`debug_symtab.hpp`](debug_symtab.md), [`debug_symtab_resolver.hpp`](debug_symtab_resolver.md) | `debug_symtab_view`, `debug_symtab_resolver_tag` | Allocation-free decoder for the compressed `DSYM` debug symbol table blob format; `try_resolve()` recovers symbol names a release `strip` removed from the shipped binary, from a blob built offline by `scripts/elf_symtab_to_blob.py` and loaded via a caller-owned external memory block; `debug_symtab_resolver.hpp` adapts it to microfmt's `symbol_resolver_traits<Tag>` |
 
+| [`log_ring_sink.hpp`](log_ring_sink.md) | `log_ring_sink<Lock>`, `log_ring_header_codec`, `log_ring_sync` | C++20. microfmt extended log sink storing typed records (packed header + written tag + text) in an external reloco `char` ring: exposed lock for readers, no-wait overwrite with space reporting, per-write sync hook |
+| [`log_stream_sink.hpp`](log_stream_sink.md) | `log_stream_sink<Lock, Format>`, `log_stream_writer` | C++20. microfmt extended log sink appending text produced by an owner-supplied format policy (`size()` estimator + `format()`) to an external byte ring |
+| [`log_line_buffer.hpp`](log_line_buffer.md) | `log_line_buffer_base`, `log_line_buffer<N>`, `outline_log_line_buffer`, `log_line_buffer_ref` | C++20. Fixed-size line buffer (inline or raw-C-array storage, type-erased handle) that slices printf-style text into one log record per line for an upstream `extended_log_sink` |
+
 ## Synchronization & interrupt/preemption guards
 
 | Header | Type(s) | One-line summary |

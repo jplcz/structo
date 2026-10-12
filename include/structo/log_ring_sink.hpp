@@ -350,7 +350,7 @@ public:
    * to fit the ring; the packed header size depends on the next sequence number), or 0 if it can never fit.
    * Takes the lock itself.
    */
-  [[nodiscard]] std::size_t space_needed(const microfmt::log::extended_log_msg &msg) noexcept {
+  [[nodiscard]] std::size_t space_needed(const microfmt::log::extended_log_msg &msg) & noexcept {
     guard g(lock_);
     const plan p = make_plan(msg, next_seq_);
     return p.ok ? p.frame_size : 0;
@@ -360,7 +360,7 @@ public:
    * @brief Whether storing @p msg would need to wait (can-wait) or overwrite (no-wait): the free space is
    * smaller than @ref space_needed. Takes the lock itself.
    */
-  [[nodiscard]] bool full_impl(const microfmt::log::extended_log_msg &msg) noexcept {
+  [[nodiscard]] bool full_impl(const microfmt::log::extended_log_msg &msg) & noexcept {
     guard g(lock_);
     const plan p = make_plan(msg, next_seq_);
     if (!p.ok) {
@@ -370,7 +370,7 @@ public:
   }
 
   /** @brief Stores @p msg. Takes the lock itself; see the file comment for the full-ring policy. */
-  void log_impl(const microfmt::log::extended_log_msg &msg) noexcept {
+  void log_impl(const microfmt::log::extended_log_msg &msg) & noexcept {
     guard g(lock_);
     const plan p = make_plan(msg, next_seq_);
     if (!p.ok) {
@@ -439,17 +439,17 @@ public:
    * @brief Installs the per-write sync hook (see @ref log_ring_sync); an empty one removes it. Call it before
    * records flow, or with @ref lock held.
    */
-  void set_sync(log_ring_sync hook) noexcept { sync_ = hook; }
+  void set_sync(log_ring_sync hook) & noexcept { sync_ = hook; }
 
   /** @brief Registers the callback used by @ref notify_space (e.g. `fanout_log_sink::notifier()`). */
-  void set_space_notifier(microfmt::log::space_notifier n) noexcept { notifier_ = n; }
+  void set_space_notifier(microfmt::log::space_notifier n) & noexcept { notifier_ = n; }
 
   /**
    * @brief Tells waiting writers that space was freed. Call it **without** @ref lock held: a fan-out takes its
    * own channel lock before calling `full()`/`log()` (which take this sink's lock), so notifying under the
    * sink's lock would invert the order.
    */
-  void notify_space() const noexcept { notifier_.notify(); }
+  void notify_space() const & noexcept { notifier_.notify(); }
 
 private:
   struct guard {
@@ -470,7 +470,7 @@ private:
 
   // Builds the header for @p msg with sequence number @p seq, clipping name, file and message (in that
   // priority) so the frame fits the ring, and computes the exact packed frame size.
-  [[nodiscard]] plan make_plan(const microfmt::log::extended_log_msg &msg, std::uint32_t seq) const noexcept {
+  [[nodiscard]] plan make_plan(const microfmt::log::extended_log_msg &msg, std::uint32_t seq) const & noexcept {
     plan p;
     const std::size_t cap = std::min<std::size_t>(ring_.capacity(), 0xFFFFFFFFU);
     if (cap < max_frame_overhead) {
@@ -506,7 +506,7 @@ private:
   }
 
   // Drops whole oldest frames, counting each, until 'needed' bytes are free.
-  void evict_for(std::size_t needed) noexcept {
+  void evict_for(std::size_t needed) & noexcept {
     while (ring_.free_space() < needed) {
       log_ring_header oldest{};
       std::size_t header_bytes = 0;

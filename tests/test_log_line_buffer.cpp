@@ -186,4 +186,8 @@ TEST_F(LogLineBufferRef, EmptyReferenceIsHarmless) {
 template <typename T> concept as_sink_borrowable = requires { std::declval<T>().as_sink(); };
 static_assert(!as_sink_borrowable<log_line_buffer<8>> && !as_sink_borrowable<outline_log_line_buffer>);
 
+template <typename T> concept mutable_on_temporary = requires { std::declval<T>().write(microfmt::string_view{}); };
+static_assert(!mutable_on_temporary<log_line_buffer<8>> && !mutable_on_temporary<outline_log_line_buffer>);
+static_assert(std::is_same_v<decltype(&log_line_buffer_base::flush), void (log_line_buffer_base::*)() & noexcept>);
+
 } // namespace

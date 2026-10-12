@@ -51,6 +51,7 @@
 #include <microfmt/log/extended_sink.hpp>
 #include <microfmt/microfmt.hpp>
 #include <reloco/array.hpp>
+#include <reloco/detail/assert.hpp>
 #include <reloco/span.hpp>
 #include <reloco/value_ptr.hpp>
 #include <source_location>
@@ -75,13 +76,13 @@ public:
   [[nodiscard]] std::size_t capacity() const noexcept { return storage_.size(); }
 
   /** @brief Selects the sink records go to. A pending partial line is sent to the old one first. */
-  void set_upstream(microfmt::log::extended_log_sink upstream) noexcept {
+  void set_upstream(microfmt::log::extended_log_sink upstream) & noexcept {
     emit_pending();
     upstream_ = upstream;
   }
 
   /** @brief Severity of the following records. Sends a pending partial line first if it changes. */
-  void set_level(microfmt::log::level lvl) noexcept {
+  void set_level(microfmt::log::level lvl) & noexcept {
     if (lvl != lvl_) {
       emit_pending();
       lvl_ = lvl;
@@ -89,7 +90,7 @@ public:
   }
 
   /** @brief Logger name of the following records; the text must outlive the buffer. Flushes a partial line if it changes. */
-  void set_logger_name(microfmt::string_view name RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
+  void set_logger_name(microfmt::string_view name RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
     if (name != name_) {
       emit_pending();
       name_ = name;
@@ -97,7 +98,7 @@ public:
   }
 
   /** @brief Execution-context metadata of the following records. Sends a pending partial line first if it changes. */
-  void set_meta(const microfmt::log::log_meta &meta) noexcept {
+  void set_meta(const microfmt::log::log_meta &meta) & noexcept {
     if (meta.pid != meta_.pid || meta.tid != meta_.tid || meta.cpu != meta_.cpu || meta.flags != meta_.flags) {
       emit_pending();
       meta_ = meta;
@@ -105,13 +106,13 @@ public:
   }
 
   /** @brief Source location stamped on records emitted from now on (a partial line gets the latest one). */
-  void set_location(const std::source_location &loc) noexcept { loc_ = loc; }
+  void set_location(const std::source_location &loc) & noexcept { loc_ = loc; }
 
   /** @brief Bytes of the line currently buffered. */
   [[nodiscard]] std::size_t pending() const noexcept { return len_; }
 
   /** @brief Appends @p text, emitting a record for every completed line. */
-  void write(microfmt::string_view text) noexcept {
+  void write(microfmt::string_view text) & noexcept {
     while (!text.empty()) {
       const std::size_t nl = text.find('\n');
       append(nl == microfmt::string_view::npos ? text : text.substr(0, nl));
@@ -124,7 +125,7 @@ public:
   }
 
   /** @brief Appends one character. */
-  void put(char c) noexcept {
+  void put(char c) & noexcept {
     if (c == '\n') {
       emit();
       return;
@@ -149,7 +150,7 @@ public:
   }
 
   /** @brief Sends a pending partial line upstream, then flushes the upstream sink. */
-  void flush() noexcept {
+  void flush() & noexcept {
     emit_pending();
     upstream_.flush();
   }
@@ -159,18 +160,21 @@ protected:
   ~log_line_buffer_base() = default;
 
   /** @brief Selects the (non-empty) storage; called once by the derived constructor. */
-  void bind(reloco::span<char> storage RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { storage_ = storage; }
+  void bind(reloco::span<char> storage RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
+    RELOCO_ASSERT(!storage.empty(), "log_line_buffer needs non-empty storage");
+    storage_ = storage;
+  }
 
 private:
-  void emit_pending() noexcept {
+  void emit_pending() & noexcept {
     if (len_ != 0) {
       emit();
     }
   }
 
   // Appends text that contains no newline, splitting into records whenever the buffer is already full.
-  void append(microfmt::string_view text) noexcept {
-    while (!text.empty()) {
+  void append(microfmt::string_view text) & noexcept {
+    while (!text.empty() && !storage_.empty()) {
       if (len_ == storage_.size()) {
         emit();
       }
@@ -182,7 +186,7 @@ private:
     }
   }
 
-  void emit() noexcept {
+  void emit() & noexcept {
     microfmt::log::extended_log_msg msg;
     msg.logger_name = microfmt::string_view(name_.data(), name_.size());
     msg.lvl = lvl_;
