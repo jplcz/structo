@@ -36,6 +36,26 @@ Text that cannot fit the ring is truncated (name, then file, then message) and c
 `space_needed(msg)` returns the exact frame bytes for the next record (0 if it can never fit; rings smaller than the worst-case frame overhead of 68 bytes store nothing) and `full_impl(msg)` is
 true while free space is smaller than that.
 
+## Sync hook
+
+`set_sync(log_ring_sync(ctx, fn))` installs a single callback that runs **once after every stored
+record** (not for dropped ones), with the sink's lock held. It receives a `log_ring_sync_info`: the
+ring, the frame's `seq` and size, `was_empty` (the empty -> non-empty edge), and how many frames and
+bytes the write evicted. Use it to mirror the ring to the outside, for example publish the byte count
+in shared memory and send an IPI to a VM when the log became non-empty. Keep it short and non-blocking,
+do not log from it, and do not take the sink's lock inside it.
+
+```cpp
+// ctx: whatever the hook needs (here, the shared-memory fill counter and the VM to wake).
+struct vm_log_link { volatile std::uint32_t *shm_used; std::uint32_t vm_id; };
+
+sink.set_sync(structo::log_ring_sync(&link, [](void *ctx, const structo::log_ring_sync_info &info) noexcept {
+  auto &l = *static_cast<vm_log_link *>(ctx);
+  *l.shm_used = static_cast<std::uint32_t>(info.ring.size());  // publish the current ring fill level
+  if (info.was_empty) send_ipi_to_vm(l.vm_id);                  // wake the reader only on empty -> non-empty
+}));
+```
+
 ## Example
 
 ```cpp

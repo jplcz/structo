@@ -39,6 +39,10 @@
  * - **can-wait** (thread): the fan-out sink has already waited for space using `full()`. If space raced away
  *   anyway, the *new* record is dropped (`stats().dropped`) instead of overwriting older data.
  *
+ * An optional **sync hook** (`set_sync`, @ref log_ring_sync) is called once after every stored record, under the
+ * lock, with what the write did (frame size, "ring was empty", evictions) so you can mirror the ring to the
+ * outside, e.g. publish the byte count in shared memory and IPI a VM when the log becomes non-empty.
+ *
  * `full(msg)` and `space_needed(msg)` report exactly how many bytes the frame for `msg` needs, so a fan-out
  * can wait for the reader to free that much.
  *
@@ -262,6 +266,48 @@ struct log_ring_stats {
   std::uint64_t truncated{0};
 };
 
+/** @brief What a write just did to the ring; passed to the sync hook (see @ref log_ring_sync). */
+struct log_ring_sync_info {
+  /** @brief The ring after the write (e.g. to publish `size()` or the free space). */
+  const reloco::detail::unowned_ring_base<char> &ring;
+  /** @brief Sequence number of the frame just written. */
+  std::uint32_t seq;
+  /** @brief Size in ring bytes of the frame just written. */
+  std::size_t frame_bytes;
+  /** @brief True if the ring was empty before this write (the "became non-empty" edge). */
+  bool was_empty;
+  /** @brief Older frames this write evicted (no-wait records on a full ring). */
+  std::size_t evicted_messages;
+  /** @brief Ring bytes freed by those evictions. */
+  std::size_t evicted_bytes;
+};
+
+/**
+ * @brief Single callback a @ref log_ring_sink calls after **each** stored record, to mirror the ring state to
+ * something outside it (update byte counters in shared memory, kick a VM with an IPI, ...).
+ *
+ * It runs once per record, with the sink's lock held, so what it publishes is consistent with the ring. It
+ * must be short, non-blocking, IRQ-safe if records come from IRQs, and must not log or take the sink's lock.
+ */
+class log_ring_sync {
+public:
+  using callback = void (*)(void *ctx, const log_ring_sync_info &info) noexcept;
+
+  constexpr log_ring_sync() noexcept = default;
+  constexpr log_ring_sync(void *ctx, callback cb) noexcept : ctx_(ctx), cb_(cb) {}
+
+  void operator()(const log_ring_sync_info &info) const noexcept {
+    if (cb_ != nullptr) {
+      cb_(ctx_, info);
+    }
+  }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return cb_ != nullptr; }
+
+private:
+  void *ctx_{nullptr};
+  callback cb_{nullptr};
+};
+
 /** @brief Tag selecting the `extended_log_sink_traits` specialization of a @ref log_ring_sink. */
 template <typename Lock> struct log_ring_sink_tag {};
 
@@ -338,6 +384,9 @@ public:
          reloco::span<const char>(p.file, p.header.file_len),
          reloco::span<const char>(msg.payload.data(), p.header.message_len)}};
 
+    const bool was_empty = ring_.empty();
+    const std::uint64_t evicted_messages_before = stats_.overwritten_messages;
+    const std::uint64_t evicted_bytes_before = stats_.overwritten_bytes;
     if (ring_.free_space() < p.frame_size) {
       if (msg.meta.can_wait()) {
         ++stats_.dropped;
@@ -349,6 +398,11 @@ public:
     if (ring_.template try_write_packed_frame_evicting<log_ring_header_codec>(p.header, parts).has_value()) {
       ++next_seq_;
       ++stats_.written;
+      if (sync_) {
+        sync_(log_ring_sync_info{ring_, p.header.seq, p.frame_size, was_empty,
+                                 static_cast<std::size_t>(stats_.overwritten_messages - evicted_messages_before),
+                                 static_cast<std::size_t>(stats_.overwritten_bytes - evicted_bytes_before)});
+      }
     } else {
       ++stats_.dropped;
     }
@@ -377,6 +431,12 @@ public:
     }
     return res;
   }
+
+  /**
+   * @brief Installs the per-write sync hook (see @ref log_ring_sync); an empty one removes it. Call it before
+   * records flow, or with @ref lock held.
+   */
+  void set_sync(log_ring_sync hook) noexcept { sync_ = hook; }
 
   /** @brief Registers the callback used by @ref notify_space (e.g. `fanout_log_sink::notifier()`). */
   void set_space_notifier(microfmt::log::space_notifier n) noexcept { notifier_ = n; }
@@ -488,6 +548,7 @@ private:
   log_ring_stats stats_{};
   std::uint32_t next_seq_{0};
   microfmt::log::space_notifier notifier_{};
+  log_ring_sync sync_{};
 };
 
 } // namespace structo
