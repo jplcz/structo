@@ -50,6 +50,7 @@
 #include <cstdlib>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/span.hpp>
 #include <type_traits>
 
@@ -152,11 +153,16 @@ public:
    * and must not be used again.
    */
   [[nodiscard]] result<size_type> try_write(span<const uint8_t> data) & noexcept {
-    reloco_ipc_ssize_t rc = reloco_ipc_try_write(&ctx_, data.data(), static_cast<uint32_t>(data.size()));
-    if (rc < 0) {
+    const auto len = checked_cast<uint32_t>(data.size());
+    if (!len) {
+      return unexpected(error::invalid_argument); // larger than any ring can hold
+    }
+    const reloco_ipc_ssize_t rc = reloco_ipc_try_write(&ctx_, data.data(), *len);
+    const auto written = checked_cast<size_type>(rc);
+    if (rc < 0 || !written) {
       return unexpected(error::security_violation);
     }
-    return static_cast<size_type>(rc);
+    return *written;
   }
 
   // ---- RAII Zero-Copy Write Transaction ----
@@ -167,7 +173,7 @@ public:
     std::pair<span<uint8_t>, span<uint8_t>> spans_;
 
     friend class ipc_producer;
-    write_tx(ipc_producer *p, std::pair<span<uint8_t>, span<uint8_t>> spans) noexcept
+    write_tx(ipc_producer *p RELOCO_LIFETIMEBOUND, std::pair<span<uint8_t>, span<uint8_t>> spans) noexcept
         RELOCO_RETURN_TYPESTATE(unconsumed)
         : p_(p), spans_(spans) {}
 
@@ -300,11 +306,16 @@ public:
    * and must not be used again.
    */
   [[nodiscard]] result<size_type> try_read(span<uint8_t> dest) & noexcept {
-    reloco_ipc_ssize_t rc = reloco_ipc_try_read(&ctx_, dest.data(), static_cast<uint32_t>(dest.size()));
-    if (rc < 0) {
+    const auto len = checked_cast<uint32_t>(dest.size());
+    if (!len) {
+      return unexpected(error::invalid_argument); // larger than any ring can hold
+    }
+    const reloco_ipc_ssize_t rc = reloco_ipc_try_read(&ctx_, dest.data(), *len);
+    const auto read = checked_cast<size_type>(rc);
+    if (rc < 0 || !read) {
       return unexpected(error::security_violation);
     }
-    return static_cast<size_type>(rc);
+    return *read;
   }
 
   // ---- RAII Zero-Copy Read Transaction ----
@@ -315,7 +326,7 @@ public:
     std::pair<span<const uint8_t>, span<const uint8_t>> spans_;
 
     friend class ipc_consumer;
-    read_tx(ipc_consumer *c, std::pair<span<const uint8_t>, span<const uint8_t>> spans) noexcept
+    read_tx(ipc_consumer *c RELOCO_LIFETIMEBOUND, std::pair<span<const uint8_t>, span<const uint8_t>> spans) noexcept
         RELOCO_RETURN_TYPESTATE(unconsumed)
         : c_(c), spans_(spans) {}
 
@@ -390,7 +401,11 @@ private:
     // validated power-of-two `cap`, so `cap - physical_r` cannot
     // underflow.
     RELOCO_ASSERT(available <= cap, "reloco_ipc_ring: available must not exceed capacity");
-    const uint32_t available32 = static_cast<uint32_t>(available);
+    const auto available_checked = checked_cast<uint32_t>(available);
+    if (!available_checked) {
+      return unexpected(error::security_violation);
+    }
+    const uint32_t available32 = *available_checked;
     const uint32_t physical_r = reloco_ipc_offset_in_page(r, cap);
     const uint32_t first_chunk = reloco_ipc_first_chunk_len(physical_r, cap, available32);
 

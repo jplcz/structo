@@ -293,7 +293,6 @@ struct reloco_ipc_spsc_page {
 #pragma GCC diagnostic pop
 #endif
 
-
 /**
  * @brief Validates the memory page.
  * @return 0 on success, -1 on fatal mismatch.
