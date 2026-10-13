@@ -220,7 +220,7 @@ public:
     s.st = State{};
   }
 
-  [[nodiscard]] slot &operator[](std::size_t i) & noexcept RELOCO_LIFETIMEBOUND { return slots_[i]; }
+  RELOCO_CHECKED [[nodiscard]] slot &operator[](std::size_t i) & noexcept RELOCO_LIFETIMEBOUND { return slots_[i]; }
   [[nodiscard]] std::size_t in_use() const noexcept {
     std::size_t n = 0;
     for (const auto &s : slots_)

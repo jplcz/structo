@@ -238,7 +238,7 @@ public:
       if (!rn)
         co_await reloco::unexpected(rn.error());
       const std::size_t n = *rn;
-      if (n < 9 || hdr[1] != descriptor_type::configuration)
+      if (n < 9 || hdr_span[1] != descriptor_type::configuration)
         co_await reloco::unexpected(reloco::error::invalid_argument);
     }
     const std::size_t total = le16(hdr_span.subspan(2));

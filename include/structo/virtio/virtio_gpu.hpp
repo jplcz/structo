@@ -330,7 +330,9 @@ private:
     return static_cast<std::uint32_t>(total);
   }
 
-  template <typename Mem, typename Chain> std::uint32_t handle_control(Mem &mem, const Chain &c) noexcept {
+  // reloco-borrow-check: `req` views cmd_; the cmd_* handlers only write resp_ and device state, never cmd_.
+  template <typename Mem, typename Chain>
+  RELOCO_BORROW_EXEMPT std::uint32_t handle_control(Mem &mem, const Chain &c) noexcept {
     ++stats_.commands;
     const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(c.readable_bytes, cmd_.size()));
     if (n < gpu::header_size || !try_read_chain(mem, c.readable, 0, reloco::span<std::byte>(cmd_.data(), n)))
@@ -376,7 +378,7 @@ private:
     resp_len = gpu::header_size + body;
     auto rs = resp_.as_span();
     for (std::size_t i = gpu::header_size; i < resp_len; ++i)
-      resp_[i] = std::byte{0};
+      rs[i] = std::byte{0};
     for (std::uint32_t i = 0; i < Scanouts; ++i) {
       auto size = display_->try_display_size(i);
       if (!size || size->width == 0 || size->height == 0)
@@ -574,12 +576,13 @@ private:
 
     std::uint64_t total = 0;
     reloco::array<std::byte, 16 * 16> chunk{};
-    const u32span chunk_span(chunk.data(), chunk.size());
+    const reloco::span<std::byte> chunk_rw(chunk.data(), chunk.size());
+    const u32span chunk_span(chunk_rw);
     std::uint32_t done = 0;
     bool ok = true;
     while (done < count && ok) {
       const std::uint32_t n = std::min<std::uint32_t>(count - done, 16);
-      if (!try_read_chain(mem, c.readable, fixed + entry_wire * done, reloco::span<std::byte>(chunk.data(), n * 16))) {
+      if (!try_read_chain(mem, c.readable, fixed + entry_wire * done, chunk_rw.subspan(0, n * 16))) {
         ok = false;
         break;
       }

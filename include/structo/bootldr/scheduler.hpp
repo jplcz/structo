@@ -69,6 +69,7 @@
 
 #include <reloco/coroutine.hpp>
 #include <reloco/intrusive_c_tailq.hpp>
+#include <reloco/lifetime.hpp>
 
 #if RELOCO_HAS_COROUTINES
 
@@ -143,7 +144,8 @@ public:
     q_.remove(*n);
     n->owner = nullptr;
   }
-  void splice_to(wait_list &dst) noexcept {
+  // reloco-borrow-check: `n` is an intrusive node owned by its awaiter; moving it between lists never frees it.
+  RELOCO_BORROW_EXEMPT void splice_to(wait_list &dst) noexcept {
     for (wait_node *n = first(); n != nullptr; n = first()) {
       remove(n);
       dst.push_back(n);
@@ -458,7 +460,8 @@ private:
     return npos;
   }
 
-  void wake_due_timers() noexcept {
+  // reloco-borrow-check: `n` is an intrusive node owned by its awaiter; removing it from the list never frees it.
+  RELOCO_BORROW_EXEMPT void wake_due_timers() noexcept {
     if (clock_ == nullptr || timers_.empty())
       return;
     const std::uint64_t t = now();
@@ -472,7 +475,8 @@ private:
     }
   }
 
-  void wake_joiners(task_id id) noexcept {
+  // reloco-borrow-check: `n` is an intrusive node owned by its awaiter; removing it from the list never frees it.
+  RELOCO_BORROW_EXEMPT void wake_joiners(task_id id) noexcept {
     for (detail::wait_node *n = joiners_.first(); n != nullptr;) {
       detail::wait_node *next = joiners_.after(n);
       if (n->key == id) {

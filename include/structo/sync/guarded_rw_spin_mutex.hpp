@@ -158,8 +158,8 @@ public:
       return *this;
     }
 
-    [[nodiscard]] const T &operator*() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
-    [[nodiscard]] const T *operator->() const noexcept RELOCO_LIFETIMEBOUND { return &m_owner->m_value; }
+    RELOCO_CHECKED [[nodiscard]] const T &operator*() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
+    RELOCO_CHECKED [[nodiscard]] const T *operator->() const noexcept RELOCO_LIFETIMEBOUND { return &m_owner->m_value; }
 
     /** @brief Read-only access to the protected value; equivalent to `*this` with `const` emphasized at the call site.
      */
@@ -234,8 +234,8 @@ public:
       return *this;
     }
 
-    [[nodiscard]] T &operator*() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
-    [[nodiscard]] T *operator->() const noexcept RELOCO_LIFETIMEBOUND { return &m_owner->m_value; }
+    RELOCO_CHECKED [[nodiscard]] T &operator*() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
+    RELOCO_CHECKED [[nodiscard]] T *operator->() const noexcept RELOCO_LIFETIMEBOUND { return &m_owner->m_value; }
 
     /** @brief Read-only access to the protected value; equivalent to `*this` with `const` emphasized at the call site.
      */

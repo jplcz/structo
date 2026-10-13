@@ -412,7 +412,10 @@ private:
   void *ctx_{};
 };
 
-inline reloco::task<void> debug_menu::run_item(debug_menu &m, std::size_t idx, key_decoder &dec) noexcept {
+// reloco-borrow-check: run_item holds `it` (an item linked into the menu) while printing through the menu; printing
+// never touches the item list.
+RELOCO_BORROW_EXEMPT inline reloco::task<void> debug_menu::run_item(debug_menu &m, std::size_t idx,
+                                                                    key_decoder &dec) noexcept {
   menu_item *it = m.nth(idx);
   if (it == nullptr)
     co_return;

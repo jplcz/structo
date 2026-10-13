@@ -48,7 +48,7 @@ public:
     auto comm = cfg.find_interface(usb_class::cdc, cdc::subclass_acm);
     if (!comm)
       co_await reloco::unexpected(comm.error());
-    auto data = cfg.find_interface(usb_class::cdc_data);
+    const auto data = cfg.find_interface(usb_class::cdc_data);
     if (!data)
       co_await reloco::unexpected(data.error());
     const endpoint_descriptor *in = data->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::in);

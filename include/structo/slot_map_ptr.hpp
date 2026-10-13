@@ -573,11 +573,17 @@ public:
     constexpr explicit operator bool() const noexcept { return m_slot != invalid_slot; }
 
     [[nodiscard]] T *get() const noexcept RELOCO_LIFETIMEBOUND { return m_ptr; }
-    [[nodiscard]] T *operator->() const noexcept RELOCO_LIFETIMEBOUND { return m_ptr; }
+    RELOCO_CHECKED [[nodiscard]] T *operator->() const noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_ASSERT(m_ptr != nullptr, "null dereference");
+      return m_ptr;
+    }
     // `std::add_lvalue_reference_t<T>` (not plain `T&`) so this declaration stays
     // well-formed for `T = void` (yielding `void`); the body is only instantiated
     // if actually called, mirroring `std::shared_ptr<void>::operator*()`.
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return *m_ptr; }
+    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_ASSERT(m_ptr != nullptr, "null dereference");
+      return *m_ptr;
+    }
 
     /** @brief Early explicit unmap before scope exit. Idempotent. */
     void reset() noexcept {

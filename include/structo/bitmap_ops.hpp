@@ -90,7 +90,7 @@ public:
   bitmap_bit_iterator(span<const unsigned long> words, std::size_t nbits, std::size_t pos) noexcept
       : words_(words), nbits_(nbits), pos_(pos) {}
 
-  [[nodiscard]] std::size_t operator*() const noexcept { return pos_; }
+  RELOCO_CHECKED [[nodiscard]] std::size_t operator*() const noexcept { return pos_; }
 
   bitmap_bit_iterator &operator++() & noexcept {
     auto next = bitmap_utils::lowest_set_from(words_, nbits_, pos_ + 1);

@@ -853,7 +853,7 @@ public:
 
     constexpr const_iterator() noexcept = default;
 
-    [[nodiscard]] constexpr std::size_t operator*() const noexcept { return pos_; }
+    RELOCO_CHECKED [[nodiscard]] constexpr std::size_t operator*() const noexcept { return pos_; }
 
     constexpr const_iterator &operator++() & noexcept {
       auto next = mask_->lowest_set_from(pos_ + 1);

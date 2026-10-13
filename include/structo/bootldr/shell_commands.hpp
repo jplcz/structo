@@ -535,7 +535,8 @@ private:
   RELOCO_END_UNSAFE_BUFFER_USAGE
 
   // env [name]
-  static reloco::task<void> env_cmd(command_call &call) noexcept {
+  // reloco-borrow-check: `ctx` views the shell context; usage() only prints and never modifies it.
+  RELOCO_BORROW_EXEMPT static reloco::task<void> env_cmd(command_call &call) noexcept {
     const shell_context &ctx = call.sh().context();
     if (call.argc() > 2)
       co_await reloco::unexpected(usage(call));

@@ -249,8 +249,14 @@ public:
     constexpr explicit operator bool() const noexcept { return m_ptr != nullptr; }
 
     [[nodiscard]] T *get() const noexcept RELOCO_LIFETIMEBOUND { return m_ptr; }
-    [[nodiscard]] T *operator->() const noexcept RELOCO_LIFETIMEBOUND { return m_ptr; }
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return *m_ptr; }
+    RELOCO_CHECKED [[nodiscard]] T *operator->() const noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_ASSERT(m_ptr != nullptr, "null dereference");
+      return m_ptr;
+    }
+    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_ASSERT(m_ptr != nullptr, "null dereference");
+      return *m_ptr;
+    }
 
     /** @brief No-op (the direct map is permanent); present only for API parity with `slot_map_ptr::guard`. */
     void reset() noexcept { m_ptr = nullptr; }

@@ -147,9 +147,9 @@ private:
       return unexpected(error::invalid_argument);
 
     const std::uint32_t bps = le<std::uint16_t>(b, 11);
-    const std::uint32_t spc = static_cast<std::uint8_t>((*sec)[13]);
+    const std::uint32_t spc = static_cast<std::uint8_t>(b[13]);
     const std::uint32_t reserved = le<std::uint16_t>(b, 14);
-    const std::uint32_t nfats = static_cast<std::uint8_t>((*sec)[16]);
+    const std::uint32_t nfats = static_cast<std::uint8_t>(b[16]);
     const std::uint32_t root_entries = le<std::uint16_t>(b, 17);
     std::uint32_t total = le<std::uint16_t>(b, 19);
     if (total == 0)
@@ -324,7 +324,7 @@ private:
       if (!*more)
         return false;
       const span<const std::byte> b(e);
-      const auto first = static_cast<std::uint8_t>(e[0]);
+      const auto first = static_cast<std::uint8_t>(b[0]);
       if (first == 0x00) {
         c.end = true;
         return false;
@@ -333,7 +333,7 @@ private:
         lfn_expected = 0;
         continue;
       }
-      const auto attr = static_cast<std::uint8_t>(e[11]);
+      const auto attr = static_cast<std::uint8_t>(b[11]);
       if (attr == attr_lfn) {
         const std::size_t seq = first & 0x1F;
         if ((first & 0x40) != 0) {
@@ -342,10 +342,10 @@ private:
             continue;
           }
           lfn_len = seq * lfn_chars_per_entry;
-          lfn_sum = static_cast<std::uint8_t>(e[13]);
+          lfn_sum = static_cast<std::uint8_t>(b[13]);
           lfn.fill(0);
           lfn_expected = seq;
-        } else if (lfn_expected == 0 || seq != lfn_expected || static_cast<std::uint8_t>(e[13]) != lfn_sum) {
+        } else if (lfn_expected == 0 || seq != lfn_expected || static_cast<std::uint8_t>(b[13]) != lfn_sum) {
           lfn_expected = 0;
           continue;
         }

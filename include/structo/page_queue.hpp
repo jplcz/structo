@@ -209,7 +209,7 @@ public:
   public:
     iterator() noexcept = default;
     iterator(const page_queue *q RELOCO_LIFETIMEBOUND, reloco::optional<handle_type> cur) noexcept : q_(q), cur_(cur) {}
-    [[nodiscard]] handle_type operator*() const noexcept { return *cur_; }
+    RELOCO_CHECKED [[nodiscard]] handle_type operator*() const noexcept { return *cur_; }
     iterator &operator++() noexcept {
       cur_ = q_->next(*cur_);
       return *this;

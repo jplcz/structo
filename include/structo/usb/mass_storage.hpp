@@ -42,7 +42,7 @@ public:
   static constexpr std::size_t max_chunk_bytes = 16384;
 
   [[nodiscard]] reloco::task<void> attach(usb_device &dev) noexcept {
-    auto itf = dev.config().find_interface(usb_class::mass_storage, subclass_scsi, protocol_bot);
+    const auto itf = dev.config().find_interface(usb_class::mass_storage, subclass_scsi, protocol_bot);
     if (!itf)
       co_await reloco::unexpected(itf.error());
     const endpoint_descriptor *in = itf->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::in);

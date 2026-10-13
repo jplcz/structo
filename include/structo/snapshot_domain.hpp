@@ -48,6 +48,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/lifetime.hpp>
 
 #include <atomic>
 #include <cstddef>
@@ -90,8 +91,10 @@ public:
     [[nodiscard]] const T &get() const & noexcept RELOCO_LIFETIMEBOUND { return dom_.slots_[slot_]; }
 
     [[nodiscard]] const T &get() const && = delete;
-    [[nodiscard]] const T &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return get(); }
-    [[nodiscard]] const T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return &dom_.slots_[slot_]; }
+    RELOCO_CHECKED [[nodiscard]] const T &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return get(); }
+    RELOCO_CHECKED [[nodiscard]] const T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
+      return &dom_.slots_[slot_];
+    }
 
   private:
     friend class snapshot_domain;

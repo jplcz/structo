@@ -135,6 +135,7 @@
 
 #include <cstddef>
 #include <cstring>
+#include <reloco/detail/assert.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/guarded_mutex.hpp>
@@ -174,8 +175,14 @@ template <typename T, typename MutexT = reloco::mutex> struct embedded_mutex_cel
 
     [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *inner_ = target; }
-    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **inner_; }
+    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
+      return *inner_;
+    }
+    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
+      return **inner_;
+    }
 
   private:
     friend struct embedded_mutex_cell;
@@ -220,8 +227,14 @@ template <typename T, typename SharedMutexT = reloco::shared_mutex> struct embed
 
     [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *inner_ = target; }
-    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **inner_; }
+    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
+      return *inner_;
+    }
+    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
+      return **inner_;
+    }
 
   private:
     friend struct embedded_rw_cell;
@@ -242,8 +255,14 @@ template <typename T, typename SharedMutexT = reloco::shared_mutex> struct embed
     [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
 
     [[nodiscard]] T *get() const && = delete;
-    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **inner_; }
+    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
+      return *inner_;
+    }
+    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
+      return **inner_;
+    }
 
   private:
     friend struct embedded_rw_cell;
@@ -298,8 +317,14 @@ template <typename T> struct embedded_seqlock_cell {
 
     [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *inner_ = target; }
-    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **inner_; }
+    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
+      return *inner_;
+    }
+    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
+      return **inner_;
+    }
 
   private:
     friend struct embedded_seqlock_cell;
@@ -359,8 +384,10 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
 
     [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *slot_ = target; }
-    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **slot_; }
+    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+      return **slot_;
+    }
 
   private:
     friend struct striped_mutex_cell;
@@ -419,8 +446,10 @@ struct striped_rw_cell {
 
     [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *slot_ = target; }
-    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **slot_; }
+    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+      return **slot_;
+    }
 
   private:
     friend struct striped_rw_cell;
@@ -444,8 +473,10 @@ struct striped_rw_cell {
     [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
 
     [[nodiscard]] T *get() const && = delete;
-    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **slot_; }
+    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+      return **slot_;
+    }
 
   private:
     friend struct striped_rw_cell;
@@ -518,8 +549,10 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
 
     [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *slot_ = target; }
-    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **slot_; }
+    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+      return **slot_;
+    }
 
   private:
     friend struct striped_seqlock_cell;

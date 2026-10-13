@@ -62,9 +62,8 @@ public:
     }
 
     // Data interface: the alt setting that carries endpoints is the active one.
-    auto data = cfg.find_interface(usb_class::cdc_data, any, any, 1);
-    if (!data)
-      data = cfg.find_interface(usb_class::cdc_data, any, any, 0);
+    const auto alt1 = cfg.find_interface(usb_class::cdc_data, any, any, 1);
+    const auto data = alt1 ? alt1 : cfg.find_interface(usb_class::cdc_data, any, any, 0);
     if (!data)
       co_await reloco::unexpected(data.error());
     const endpoint_descriptor *in = data->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::in);

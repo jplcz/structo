@@ -56,6 +56,7 @@
 #if RELOCO_HAS_COROUTINES
 
 #include <reloco/allocator.hpp>
+#include <reloco/lifetime.hpp>
 #include <reloco/shared_ptr.hpp>
 #include <reloco/vector.hpp>
 
@@ -318,7 +319,8 @@ private:
     dev->gone_event_.set();
   }
 
-  reloco::task<void> attach_port(unsigned port) noexcept {
+  // reloco-borrow-check: `ps`/`d` are slots of the fixed ports_/drivers_ arrays; emit() never resizes them.
+  RELOCO_BORROW_EXEMPT reloco::task<void> attach_port(unsigned port) noexcept {
     while (enumerating_) // enumeration uses address 0: one device at a time
       co_await sched_->yield();
     enumerating_ = true;
@@ -364,7 +366,8 @@ private:
     emit(usb_event_kind::unclaimed, port, dev.get(), {});
   }
 
-  static reloco::task<void> port_loop(usb_stack &s, unsigned port) noexcept {
+  // reloco-borrow-check: `ps` is a slot of the fixed ports_ array; emit() and detach_port() never resize it.
+  RELOCO_BORROW_EXEMPT static reloco::task<void> port_loop(usb_stack &s, unsigned port) noexcept {
     for (;;) {
       auto st = s.hcd_.port_status(port);
       if (st) {
