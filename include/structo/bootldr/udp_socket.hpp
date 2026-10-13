@@ -155,7 +155,7 @@ public:
   udp_demux(const udp_demux &) = delete;
   udp_demux &operator=(const udp_demux &) = delete;
   ~udp_demux() {
-    while (udp_socket *s = sockets_.pop_front())
+    for (udp_socket *s = sockets_.pop_front(); s != nullptr; s = sockets_.pop_front())
       s->stack_ = nullptr;
   }
 

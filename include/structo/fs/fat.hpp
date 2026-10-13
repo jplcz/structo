@@ -90,7 +90,7 @@ private:
   static constexpr std::uint8_t attr_lfn = 0x0F;
 
   // Position inside a directory. `cluster` holds the cluster containing entry `index` (0 for the fixed FAT12/16 root).
-  struct cursor {
+  struct RELOCO_COPYABLE cursor {
     std::uint32_t start = 0;
     std::uint32_t cluster = 0;
     std::uint32_t index = 0;
@@ -598,7 +598,10 @@ template <> struct filesystem_traits<fat_filesystem> {
     if (!si)
       return unexpected(si.error());
     fat_filesystem::found e;
-    auto more = f.next_entry(f.slots_[*si].cur, e);
+    // Advance a copy of the cursor: next_entry() reads f while it updates the cursor.
+    fat_filesystem::cursor cur = f.slots_[*si].cur;
+    auto more = f.next_entry(cur, e);
+    f.slots_[*si].cur = cur;
     if (!more)
       return unexpected(more.error());
     if (!*more)

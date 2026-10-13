@@ -146,7 +146,7 @@ public:
   shell_base(const shell_base &) = delete;
   shell_base &operator=(const shell_base &) = delete;
   ~shell_base() {
-    while (shell_command *c = commands_.pop_front())
+    for (shell_command *c = commands_.pop_front(); c != nullptr; c = commands_.pop_front())
       c->shell_ = nullptr;
   }
 
@@ -383,7 +383,7 @@ inline reloco::task<void> shell_base::run_statement(reloco::string_view text) no
     co_return;
 
   const reloco::string_view name(argv_[0]);
-  if (shell_command *cmd = find(name)) {
+  if (shell_command *cmd = find(name); cmd != nullptr) {
     command_call call{*this, reloco::span<char *>(argv_.data(), *n), cmd->ctx_};
     co_await co_await cmd->handler_(call);
     co_return;

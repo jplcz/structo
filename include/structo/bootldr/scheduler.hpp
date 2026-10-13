@@ -128,7 +128,7 @@ public:
   wait_list &operator=(const wait_list &) = delete;
   // Entries that outlive the list are detached rather than left dangling.
   ~wait_list() {
-    while (wait_node *n = q_.pop_front())
+    for (wait_node *n = q_.pop_front(); n != nullptr; n = q_.pop_front())
       n->owner = nullptr;
   }
 
@@ -144,7 +144,7 @@ public:
     n->owner = nullptr;
   }
   void splice_to(wait_list &dst) noexcept {
-    while (wait_node *n = first()) {
+    for (wait_node *n = first(); n != nullptr; n = first()) {
       remove(n);
       dst.push_back(n);
     }
@@ -276,7 +276,7 @@ public:
       }
     detail::wait_list batch; // tasks that yield again land in ready_ and run next round
     ready_.splice_to(batch);
-    while (detail::wait_node *n = batch.first()) {
+    for (detail::wait_node *n = batch.first(); n != nullptr; n = batch.first()) {
       n->unlink();
       n->h.resume(); // `n` may be gone after this
     }

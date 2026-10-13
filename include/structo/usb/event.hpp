@@ -53,7 +53,7 @@ public:
   /** @brief Wakes the waiter (resuming it inline) or arms the next `wait()`. */
   void notify() noexcept {
     signaled_.store(true, std::memory_order_release);
-    if (void *a = waiter_.exchange(nullptr, std::memory_order_acq_rel))
+    if (void *a = waiter_.exchange(nullptr, std::memory_order_acq_rel); a != nullptr)
       std::coroutine_handle<>::from_address(a).resume();
   }
 

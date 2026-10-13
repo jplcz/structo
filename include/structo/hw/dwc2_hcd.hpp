@@ -648,6 +648,8 @@ private:
       return 30;
     case dwc2_phy::fs_serial:
       return 48;
+    case dwc2_phy::utmi_8bit:
+    case dwc2_phy::ulpi:
     default:
       return 60;
     }

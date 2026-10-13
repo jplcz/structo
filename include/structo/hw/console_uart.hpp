@@ -369,6 +369,40 @@ private:
     case hid_key::page_down:
       push_csi('~', '6');
       return;
+    case hid_key::a:
+    case hid_key::z:
+    case hid_key::n1:
+    case hid_key::n9:
+    case hid_key::n0:
+    case hid_key::escape:
+    case hid_key::tab:
+    case hid_key::space:
+    case hid_key::minus:
+    case hid_key::equal:
+    case hid_key::left_bracket:
+    case hid_key::right_bracket:
+    case hid_key::backslash:
+    case hid_key::semicolon:
+    case hid_key::apostrophe:
+    case hid_key::grave:
+    case hid_key::comma:
+    case hid_key::period:
+    case hid_key::slash:
+    case hid_key::caps_lock:
+    case hid_key::f1:
+    case hid_key::f12:
+    case hid_key::print_screen:
+    case hid_key::scroll_lock:
+    case hid_key::pause:
+    case hid_key::num_lock:
+    case hid_key::left_ctrl:
+    case hid_key::left_shift:
+    case hid_key::left_alt:
+    case hid_key::left_gui:
+    case hid_key::right_ctrl:
+    case hid_key::right_shift:
+    case hid_key::right_alt:
+    case hid_key::right_gui:
     default:
       break;
     }

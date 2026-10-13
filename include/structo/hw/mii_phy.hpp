@@ -270,6 +270,7 @@ public:
     case mii_speed::mbps1000:
       v = static_cast<std::uint16_t>(v | mii::bmcr_speed1000);
       break;
+    case mii_speed::none:
     default:
       return reloco::unexpected(reloco::error::invalid_argument);
     }

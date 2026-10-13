@@ -202,7 +202,7 @@ private:
 
   // Prints "usage: <help>" for the running command and returns the error to fail with.
   static reloco::error usage(command_call &call) noexcept {
-    if (shell_command *c = call.sh().find(call.arg(0)))
+    if (shell_command *c = call.sh().find(call.arg(0)); c != nullptr)
       (void)call.print("usage: {}\n", c->help());
     return reloco::error::invalid_argument;
   }

@@ -188,6 +188,16 @@ enum class status_code : uint64_t {
     return error::try_again;
   case status_code::aborted:
     return error::operation_canceled;
+  case status_code::success:
+  case status_code::load_error:
+  case status_code::device_error:
+  case status_code::volume_corrupted:
+  case status_code::volume_full:
+  case status_code::no_media:
+  case status_code::media_changed:
+  case status_code::no_response:
+  case status_code::not_started:
+  case status_code::already_started:
   default:
     return error::io_error;
   }

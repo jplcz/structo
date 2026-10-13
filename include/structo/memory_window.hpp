@@ -61,7 +61,8 @@ public:
     for (std::size_t i = 0; i < count_; ++i) {
       if (storage_[i].mergeable(r)) {
         r = storage_[i].merge(r);
-        storage_[i] = storage_[--count_];
+        const pfn_range last = storage_[--count_];
+        storage_[i] = last;
         i = static_cast<std::size_t>(-1); // restart: the merged run may now touch others
       }
     }

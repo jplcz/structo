@@ -334,6 +334,8 @@ private:
       if (!failed_ && l.st == ppp_state::ack_rcvd)
         l.st = ppp_state::req_sent;
       break;
+    case ppp_state::closed:
+    case ppp_state::opened:
     default:
       l.timer = false;
       break;
@@ -510,6 +512,8 @@ private:
       send_cr(l);
       l.st = good ? ppp_state::ack_sent : ppp_state::req_sent;
       break;
+    case ppp_state::closed:
+    case ppp_state::closing:
     default:
       break;
     }
@@ -537,6 +541,8 @@ private:
       send_cr(l);
       l.st = ppp_state::req_sent;
       break;
+    case ppp_state::closed:
+    case ppp_state::closing:
     default:
       break;
     }

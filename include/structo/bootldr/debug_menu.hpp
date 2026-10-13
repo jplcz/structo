@@ -140,7 +140,7 @@ public:
   debug_menu &operator=(const debug_menu &) = delete;
   ~debug_menu() {
     stop();
-    while (menu_item *i = items_.pop_front())
+    for (menu_item *i = items_.pop_front(); i != nullptr; i = items_.pop_front())
       i->menu_ = nullptr;
   }
 
@@ -260,6 +260,14 @@ public:
       case key_code::cancel: // Ctrl-C (mapped by read_key) or Ctrl-X
         (void)m.uart_.write_string("\x1b[0m\x1b[2J\x1b[H\x1b[?25h");
         co_return;
+      case key_code::none:
+      case key_code::tab:
+      case key_code::backspace:
+      case key_code::del:
+      case key_code::left:
+      case key_code::right:
+      case key_code::save:
+      case key_code::kill_line:
       default:
         break;
       }

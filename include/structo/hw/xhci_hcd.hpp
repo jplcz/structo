@@ -917,6 +917,8 @@ private:
       return narrow8(ep_type_control);
     case usb_transfer_type::bulk:
       return narrow8(in ? ep_type_bulk_in : ep_type_bulk_out);
+    case usb_transfer_type::isochronous:
+    case usb_transfer_type::interrupt:
     default:
       return narrow8(in ? ep_type_interrupt_in : ep_type_interrupt_out);
     }
@@ -1686,7 +1688,7 @@ private:
     sl.phase = slot_phase::addressed;
     if (sl.usb_addr != 0)
       addr_slot_[sl.usb_addr] = xhci_detail::narrow8(s);
-    if (usb_transfer *t = sl.addr_xfer) {
+    if (usb_transfer *t = sl.addr_xfer; t != nullptr) {
       sl.addr_xfer = nullptr;
       if (entry *e = table_.find(*t)) {
         table_.release(*e);

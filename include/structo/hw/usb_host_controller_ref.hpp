@@ -134,6 +134,9 @@ struct RELOCO_COPYABLE usb_completion {
     case usb_status::cancelled:
     case usb_status::disconnected:
       return reloco::unexpected(reloco::error::operation_canceled);
+    case usb_status::stall:
+    case usb_status::babble:
+    case usb_status::bus_error:
     default:
       return reloco::unexpected(reloco::error::io_error);
     }

@@ -539,6 +539,7 @@ public:
       return next_gpt();
     case partition_scheme::mbr:
       return next_mbr();
+    case partition_scheme::none:
     default:
       done_ = true;
       return nullopt;

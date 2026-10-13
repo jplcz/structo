@@ -475,8 +475,11 @@ public:
    * handler requires.
    */
   void dispatch() noexcept {
-    if (handler_.has_value())
-      handler_.value()(*this);
+    if (handler_.has_value()) {
+      // Call a copy: the handler may re-register or clear handler_ while it runs.
+      const function_ref<void(irq_source &)> handler = handler_.value();
+      handler(*this);
+    }
   }
 
 private:

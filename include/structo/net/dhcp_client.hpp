@@ -167,6 +167,8 @@ public:
       else if (m->type == dhcp_nak)
         restart();
       break;
+    case dhcp_state::init:
+    case dhcp_state::bound:
     default:
       break;
     }

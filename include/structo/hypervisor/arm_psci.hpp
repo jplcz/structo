@@ -200,6 +200,15 @@ encode_psci_function_id(psci_function function, smccc_convention convention = sm
   case psci_function::system_reset2:
   case psci_function::mem_protect_check_range:
     return true;
+  case psci_function::version:
+  case psci_function::cpu_off:
+  case psci_function::migrate_info_type:
+  case psci_function::system_off:
+  case psci_function::system_reset:
+  case psci_function::features:
+  case psci_function::cpu_freeze:
+  case psci_function::set_suspend_mode:
+  case psci_function::mem_protect:
   default:
     return false;
   }

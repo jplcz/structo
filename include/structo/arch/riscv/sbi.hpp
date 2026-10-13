@@ -115,6 +115,9 @@ struct sbiret {
     return error::resource_exhausted;
   case status::timeout:
     return error::timed_out;
+  case status::success:
+  case status::failed:
+  case status::io:
   default:
     return error::io_error;
   }
