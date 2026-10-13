@@ -215,7 +215,7 @@ public:
   }
 
   /** PFN sub-ranges of this window that are not in `done`; feed each to `walk(range)`. */
-  [[nodiscard]] pending_pfn_iterator pending(reloco::span<const pfn_range> done) const & noexcept {
+  [[nodiscard]] pending_pfn_iterator pending(reloco::span<const pfn_range> done) const & noexcept RELOCO_LIFETIMEBOUND {
     return {range(), done};
   }
   [[nodiscard]] pending_pfn_iterator pending(reloco::span<const pfn_range> done) const && noexcept = delete;

@@ -562,7 +562,8 @@ private:
     bool seen_writable = false;
 
     // Validates one copied descriptor and appends it as a segment.
-    auto accept = [&](const virtq_desc &d) noexcept -> reloco::result<void> {
+    auto accept = [&seen_writable, &count, &storage, &writable_bytes, &readable_count,
+                   &readable_bytes](const virtq_desc &d) noexcept -> reloco::result<void> {
       const bool writable = (d.flags & desc_f_write) != 0;
       if (!writable && seen_writable)
         return reloco::unexpected(reloco::error::security_violation);

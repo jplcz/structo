@@ -166,6 +166,9 @@ template <typename T, typename MutexT = reloco::mutex> struct embedded_mutex_cel
   public:
     guard(guard &&) noexcept = default;
     guard &operator=(guard &&) noexcept = default;
+    guard(const guard &) = delete;
+    guard &operator=(const guard &) = delete;
+    ~guard() = default;
 
     [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
 
@@ -209,6 +212,9 @@ template <typename T, typename SharedMutexT = reloco::shared_mutex> struct embed
   public:
     guard(guard &&) noexcept = default;
     guard &operator=(guard &&) noexcept = default;
+    guard(const guard &) = delete;
+    guard &operator=(const guard &) = delete;
+    ~guard() = default;
 
     [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
 
@@ -229,6 +235,9 @@ template <typename T, typename SharedMutexT = reloco::shared_mutex> struct embed
   public:
     read_guard(read_guard &&) noexcept = default;
     read_guard &operator=(read_guard &&) noexcept = default;
+    read_guard(const read_guard &) = delete;
+    read_guard &operator=(const read_guard &) = delete;
+    ~read_guard() = default;
 
     [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
 
@@ -281,6 +290,9 @@ template <typename T> struct embedded_seqlock_cell {
   public:
     guard(guard &&) noexcept = default;
     guard &operator=(guard &&) noexcept = default;
+    guard(const guard &) = delete;
+    guard &operator=(const guard &) = delete;
+    ~guard() = default;
 
     [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
 
@@ -339,6 +351,9 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
   public:
     guard(guard &&) noexcept = default;
     guard &operator=(guard &&) noexcept = default;
+    guard(const guard &) = delete;
+    guard &operator=(const guard &) = delete;
+    ~guard() = default;
 
     [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
 
@@ -396,6 +411,9 @@ struct striped_rw_cell {
   public:
     guard(guard &&) noexcept = default;
     guard &operator=(guard &&) noexcept = default;
+    guard(const guard &) = delete;
+    guard &operator=(const guard &) = delete;
+    ~guard() = default;
 
     [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
 
@@ -419,6 +437,9 @@ struct striped_rw_cell {
   public:
     read_guard(read_guard &&) noexcept = default;
     read_guard &operator=(read_guard &&) noexcept = default;
+    read_guard(const read_guard &) = delete;
+    read_guard &operator=(const read_guard &) = delete;
+    ~read_guard() = default;
 
     [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
 
@@ -489,6 +510,9 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
   public:
     guard(guard &&) noexcept = default;
     guard &operator=(guard &&) noexcept = default;
+    guard(const guard &) = delete;
+    guard &operator=(const guard &) = delete;
+    ~guard() = default;
 
     [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
 

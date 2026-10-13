@@ -64,6 +64,7 @@
 #include <reloco/error.hpp>
 #include <reloco/inline_string.hpp>
 #include <reloco/intrusive_c_tailq.hpp>
+#include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 #include <reloco/sso_string.hpp>
 #include <reloco/sso_vector.hpp>
@@ -306,8 +307,12 @@ private:
 
   struct RELOCO_POINTER depth_guard {
     int &depth;
-    explicit depth_guard(int &d) noexcept : depth(d) { ++depth; }
+    explicit depth_guard(int &d RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : depth(d) { ++depth; }
     ~depth_guard() { --depth; }
+    depth_guard(const depth_guard &) = delete;
+    depth_guard &operator=(const depth_guard &) = delete;
+    depth_guard(depth_guard &&) = delete;
+    depth_guard &operator=(depth_guard &&) = delete;
   };
 
   static reloco::task<void> help_handler(command_call &call) noexcept;
@@ -489,6 +494,10 @@ public:
   shell(scheduler &sched, hw::uart_ref uart, reloco::string_view prompt = "> ") noexcept
       : shell_base(sched, uart), prompt_(prompt) {}
   ~shell() { stop(); }
+  shell(const shell &) = delete;
+  shell &operator=(const shell &) = delete;
+  shell(shell &&) = delete;
+  shell &operator=(shell &&) = delete;
 
   /** @brief Spawns the shell task. `error::invalid_state` if already running. */
   [[nodiscard]] reloco::result<void> start() noexcept {
@@ -544,8 +553,14 @@ public:
 private:
   struct RELOCO_POINTER busy_guard {
     bool &flag;
-    explicit busy_guard(bool &f) noexcept : flag(f) { flag = true; }
+    explicit busy_guard(bool &f RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : flag(f) {
+      flag = true;
+    }
     ~busy_guard() { flag = false; }
+    busy_guard(const busy_guard &) = delete;
+    busy_guard &operator=(const busy_guard &) = delete;
+    busy_guard(busy_guard &&) = delete;
+    busy_guard &operator=(busy_guard &&) = delete;
   };
 
   // Runs line_ as one statement (busy_ keeps execute() out meanwhile), then empties it.

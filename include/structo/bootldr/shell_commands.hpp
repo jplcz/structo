@@ -93,7 +93,8 @@ struct RELOCO_POINTER generic_commands_hooks {
 /** @brief The generic command set; owns its `shell_command` objects (unregistered on destruction). */
 class RELOCO_POINTER generic_commands {
 public:
-  explicit generic_commands(shell_base &sh, const generic_commands_hooks &hooks = {}) noexcept
+  explicit generic_commands(shell_base &sh RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
+                            const generic_commands_hooks &hooks = {}) noexcept
       : sh_(&sh), hooks_(hooks), echo_("echo", "echo [words...]: print the arguments", &echo_cmd),
         sleep_("sleep", "sleep <ms>: wait", &sleep_cmd),
         uptime_("uptime", "uptime: milliseconds on the scheduler clock", &uptime_cmd),
@@ -140,8 +141,8 @@ public:
   [[nodiscard]] reloco::result<void> add_all() noexcept {
     if (const auto r = add_functions(); !r)
       return r;
-    shell_command *all[] = {&echo_,   &sleep_, &uptime_, &md_,    &mw_,  &cp_, &cmp_,   &fill_,
-                            &source_, &crc32_, &find_,   &mtest_, &env_, &if_, &repeat_};
+    const reloco::array<shell_command *, 15> all{&echo_,   &sleep_, &uptime_, &md_,    &mw_,  &cp_, &cmp_,   &fill_,
+                                                 &source_, &crc32_, &find_,   &mtest_, &env_, &if_, &repeat_};
     for (shell_command *c : all)
       if (const auto r = sh_->add(*c); !r)
         return r;
@@ -166,12 +167,13 @@ private:
     if (args.size() != 1)
       return reloco::unexpected(reloco::error::invalid_argument);
     std::uint64_t value = 0; // little-endian hosts fill the low bytes; big-endian ones are shifted below
-    std::uint8_t bytes[8]{};
+    reloco::array<std::uint8_t, 8> bytes{};
     if (static_cast<generic_commands *>(user)->reader()(static_cast<generic_commands *>(user)->hooks_.ctx,
-                                                        static_cast<std::uintptr_t>(args[0]), bytes, width) != width)
+                                                        static_cast<std::uintptr_t>(args[0]), bytes.data(),
+                                                        width) != width)
       return reloco::unexpected(reloco::error::out_of_bounds);
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-    std::memcpy(&value, bytes, width);
+    std::memcpy(&value, bytes.data(), width);
     RELOCO_END_UNSAFE_BUFFER_USAGE;
     if constexpr (std::endian::native == std::endian::big)
       value >>= (8 - width) * 8;
@@ -340,13 +342,14 @@ private:
         // Show the rows around the first difference (up to 4 rows) as a microfmt memory diff.
         const std::uint64_t start = i & ~std::uint64_t{15};
         const std::size_t n = *len - start < 64 ? static_cast<std::size_t>(*len - start) : 64;
-        std::uint8_t wa[64] = {}, wb[64] = {};
-        const std::size_t ra = self.reader()(self.hooks_.ctx, static_cast<std::uintptr_t>(*a + start), wa, n);
-        const std::size_t rb = self.reader()(self.hooks_.ctx, static_cast<std::uintptr_t>(*b + start), wb, n);
+        reloco::array<std::uint8_t, 64> wa{};
+        reloco::array<std::uint8_t, 64> wb{};
+        const std::size_t ra = self.reader()(self.hooks_.ctx, static_cast<std::uintptr_t>(*a + start), wa.data(), n);
+        const std::size_t rb = self.reader()(self.hooks_.ctx, static_cast<std::uintptr_t>(*b + start), wb.data(), n);
         const std::size_t got = ra < rb ? ra : rb;
         (void)call.print("differ at offset {:#x}\n", i);
-        (void)call.print("{}", microfmt::mem_diff(microfmt::span<const std::uint8_t>(wa, got),
-                                                  microfmt::span<const std::uint8_t>(wb, got),
+        (void)call.print("{}", microfmt::mem_diff(microfmt::span<const std::uint8_t>(wa.data(), got),
+                                                  microfmt::span<const std::uint8_t>(wb.data(), got),
                                                   static_cast<std::uintptr_t>(*a + start)));
         co_await reloco::unexpected(reloco::error::invalid_state);
       }
@@ -439,12 +442,12 @@ private:
     if (!addr || !len)
       co_await reloco::unexpected(usage(call));
     std::uint32_t crc = 0xFFFFFFFFu;
-    std::uint8_t part[64] = {};
+    reloco::array<std::uint8_t, 64> part{};
     for (std::uint64_t off = 0; off < *len;) {
-      const std::size_t want = *len - off < sizeof part ? static_cast<std::size_t>(*len - off) : sizeof part;
-      if (self.reader()(self.hooks_.ctx, static_cast<std::uintptr_t>(*addr + off), part, want) != want)
+      const std::size_t want = *len - off < part.size() ? static_cast<std::size_t>(*len - off) : part.size();
+      if (self.reader()(self.hooks_.ctx, static_cast<std::uintptr_t>(*addr + off), part.data(), want) != want)
         co_await reloco::unexpected(reloco::error::out_of_bounds);
-      crc = crc32_update(crc, part, want);
+      crc = crc32_update(crc, part.data(), want);
       off += want;
       if (off % chunk == 0)
         co_await call.sh().sched().yield();
@@ -471,12 +474,12 @@ private:
       co_await reloco::unexpected(usage(call));
     const std::size_t w = static_cast<std::size_t>(*width);
     for (std::uint64_t off = 0; off + w <= *len; off += w) {
-      std::uint8_t bytes[8]{};
-      if (self.reader()(self.hooks_.ctx, static_cast<std::uintptr_t>(*addr + off), bytes, w) != w)
+      reloco::array<std::uint8_t, 8> bytes{};
+      if (self.reader()(self.hooks_.ctx, static_cast<std::uintptr_t>(*addr + off), bytes.data(), w) != w)
         co_await reloco::unexpected(reloco::error::out_of_bounds);
       std::uint64_t got = 0;
       RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-      std::memcpy(&got, bytes, w);
+      std::memcpy(&got, bytes.data(), w);
       RELOCO_END_UNSAFE_BUFFER_USAGE;
       if constexpr (std::endian::native == std::endian::big)
         got >>= (8 - w) * 8;
@@ -500,10 +503,10 @@ private:
       co_await reloco::unexpected(usage(call));
     const std::uint64_t words = *len / 4;
     auto *mem = reinterpret_cast<volatile std::uint32_t *>(static_cast<std::uintptr_t>(*addr));
-    constexpr std::uint32_t fixed[] = {0u, 0xFFFFFFFFu, 0x55555555u, 0xAAAAAAAAu};
+    constexpr reloco::array<std::uint32_t, 4> fixed{0u, 0xFFFFFFFFu, 0x55555555u, 0xAAAAAAAAu};
     std::uint64_t errors = 0;
     for (std::size_t pass = 0; pass < 5; ++pass) {
-      const auto expected = [&pass, &addr](std::uint64_t i) noexcept {
+      const auto expected = [&pass, &addr, &fixed](std::uint64_t i) noexcept {
         return pass < 4 ? fixed[pass] : static_cast<std::uint32_t>(*addr + i * 4);
       };
       for (std::uint64_t i = 0; i < words; ++i) {

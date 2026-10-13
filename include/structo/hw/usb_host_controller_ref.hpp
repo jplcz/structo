@@ -226,15 +226,18 @@ public:
   /** @brief Awaitable transfer: `usb_completion c = co_await ref.in(pipe, buf);`. */
   class [[nodiscard]] RELOCO_POINTER transfer_awaiter : public usb_transfer {
   public:
-    transfer_awaiter(const usb_host_controller_ref &ref, const usb_pipe &p, const usb_setup_packet &s, void *d,
-                     std::size_t n) noexcept
+    transfer_awaiter(const usb_host_controller_ref &ref, const usb_pipe &p, const usb_setup_packet &s,
+                     reloco::span<std::uint8_t> buf) noexcept
         : ref_(&ref) {
       pipe = p;
       setup = s;
-      data = d;
-      length = n;
+      data = buf.data();
+      length = buf.size();
     }
     transfer_awaiter(const transfer_awaiter &) = delete;
+    transfer_awaiter &operator=(const transfer_awaiter &) = delete;
+    transfer_awaiter(transfer_awaiter &&) = delete;
+    transfer_awaiter &operator=(transfer_awaiter &&) = delete;
     ~transfer_awaiter() {
       if (submitted_ && state_.load(std::memory_order_acquire) != done)
         ref_->cancel(*this);
@@ -295,21 +298,22 @@ public:
     usb_pipe p = pipe;
     p.type = usb_transfer_type::control;
     p.endpoint = 0;
-    return transfer_awaiter{*this, p, setup, data.data(), data.size()};
+    return transfer_awaiter{*this, p, setup, data};
   }
 
   /** @brief Bulk/interrupt IN transfer into `buf`; ends on a short packet or when `buf` is full. */
   [[nodiscard]] transfer_awaiter in(const usb_pipe &pipe, reloco::span<std::uint8_t> buf) const noexcept {
     usb_pipe p = pipe;
     p.direction = usb_direction::in;
-    return transfer_awaiter{*this, p, usb_setup_packet{}, buf.data(), buf.size()};
+    return transfer_awaiter{*this, p, usb_setup_packet{}, buf};
   }
 
   /** @brief Bulk/interrupt OUT transfer of `buf` (may be empty: a zero-length packet). */
   [[nodiscard]] transfer_awaiter out(const usb_pipe &pipe, reloco::span<const std::uint8_t> buf) const noexcept {
     usb_pipe p = pipe;
     p.direction = usb_direction::out;
-    return transfer_awaiter{*this, p, usb_setup_packet{}, const_cast<std::uint8_t *>(buf.data()), buf.size()};
+    return transfer_awaiter{*this, p, usb_setup_packet{},
+                            reloco::span<std::uint8_t>(const_cast<std::uint8_t *>(buf.data()), buf.size())};
   }
 
   /** @brief Resets an endpoint's data toggle (no-op if the controller does not need it). */

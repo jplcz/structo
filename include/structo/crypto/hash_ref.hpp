@@ -153,6 +153,7 @@ private:
     other.vtbl_ = nullptr;
   }
 
+  // NOLINTNEXTLINE(reloco-no-c-array): raw aligned storage for the type-erased backend state (placement-new target)
   alignas(operation_storage_align) std::byte storage_[operation_storage_size]{};
   const vtable *vtbl_ = nullptr;
   hash_algorithm alg_ = hash_algorithm::sha256;
@@ -220,7 +221,7 @@ private:
   template <typename Tag> static result<hash_operation> start_entry(void *ctx, hash_algorithm alg) noexcept {
     using traits = hash_traits<Tag>;
     using entry = hash_operation::entries<Tag>;
-    result<typename traits::state_type> state = [&]() {
+    result<typename traits::state_type> state = [ctx, alg]() {
       if constexpr (std::is_void_v<typename traits::context_type>) {
         (void)ctx;
         return traits::try_start(alg);

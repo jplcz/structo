@@ -44,6 +44,7 @@
 #include <structo/hw/vdso_clock_page.hpp>
 
 #include <reloco/duration.hpp>
+#include <reloco/lifetime.hpp>
 
 #include <atomic>
 #include <cstdint>
@@ -68,7 +69,8 @@ public:
    * `memory_order_seq_cst`, so no field write below can be observed by a reader before this becomes visible.
    * @param slot The slot to update; must outlive this guard. The caller must already hold whatever lock
    * serializes concurrent writers to @p slot -- see the @file-level docs. */
-  explicit vdso_clock_update_guard(vdso_clock_slot &slot) noexcept : slot_(&slot) {
+  explicit vdso_clock_update_guard(vdso_clock_slot &slot RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
+      : slot_(&slot) {
     const std::uint32_t gen = slot_->generation.load(std::memory_order_relaxed);
     slot_->generation.store(gen + 1, std::memory_order_seq_cst);
   }
@@ -118,7 +120,8 @@ private:
 class RELOCO_POINTER vdso_clock_writer {
 public:
   /** @param slot The slot this writer publishes to; must outlive it. */
-  explicit vdso_clock_writer(vdso_clock_slot &slot) noexcept : slot_(&slot) {}
+  explicit vdso_clock_writer(vdso_clock_slot &slot RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
+      : slot_(&slot) {}
 
   /** @brief Begins a manual update (see @ref vdso_clock_update_guard) for call sites that want to set only some
    * fields, or set them conditionally. */

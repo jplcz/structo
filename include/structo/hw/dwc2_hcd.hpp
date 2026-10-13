@@ -65,6 +65,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
+#include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 
 #include "usb_hcd_env.hpp"
@@ -613,22 +614,22 @@ private:
   }
 
   [[nodiscard]] reloco::result<void> core_reset() noexcept {
-    if (!spin_until([&] { return (rd(dwc2::reg_grstctl) & dwc2::rst_ahbidle) != 0; }))
+    if (!spin_until([this] { return (rd(dwc2::reg_grstctl) & dwc2::rst_ahbidle) != 0; }))
       return reloco::unexpected(reloco::error::timed_out);
     wr(dwc2::reg_grstctl, dwc2::rst_csftrst);
-    if (!spin_until([&] { return (rd(dwc2::reg_grstctl) & dwc2::rst_csftrst) == 0; }))
+    if (!spin_until([this] { return (rd(dwc2::reg_grstctl) & dwc2::rst_csftrst) == 0; }))
       return reloco::unexpected(reloco::error::timed_out);
-    if (!spin_until([&] { return (rd(dwc2::reg_grstctl) & dwc2::rst_ahbidle) != 0; }))
+    if (!spin_until([this] { return (rd(dwc2::reg_grstctl) & dwc2::rst_ahbidle) != 0; }))
       return reloco::unexpected(reloco::error::timed_out);
     return {};
   }
 
   [[nodiscard]] bool flush_fifos() noexcept {
     wr(dwc2::reg_grstctl, dwc2::rst_txfflsh | (0x10u << dwc2::rst_txfnum_shift));
-    if (!spin_until([&] { return (rd(dwc2::reg_grstctl) & dwc2::rst_txfflsh) == 0; }))
+    if (!spin_until([this] { return (rd(dwc2::reg_grstctl) & dwc2::rst_txfflsh) == 0; }))
       return false;
     wr(dwc2::reg_grstctl, dwc2::rst_rxfflsh);
-    return spin_until([&] { return (rd(dwc2::reg_grstctl) & dwc2::rst_rxfflsh) == 0; });
+    return spin_until([this] { return (rd(dwc2::reg_grstctl) & dwc2::rst_rxfflsh) == 0; });
   }
 
   /** @brief Disables channel `c` and waits (bounded) for it to halt; true if it is idle afterwards. */
@@ -637,7 +638,7 @@ private:
     if ((ch & dwc2::chr_chena) == 0)
       return true;
     wr(ch_reg(c, dwc2::hc_hcchar), ch | dwc2::chr_chena | dwc2::chr_chdis);
-    return spin_until([&] { return (rd(ch_reg(c, dwc2::hc_hcchar)) & dwc2::chr_chena) == 0; });
+    return spin_until([this, c] { return (rd(ch_reg(c, dwc2::hc_hcchar)) & dwc2::chr_chena) == 0; });
   }
 
   // ---- clocks ----

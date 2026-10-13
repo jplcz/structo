@@ -58,6 +58,7 @@
 #include "net_device_ref.hpp"
 
 #include <reloco/coroutine.hpp>
+#include <reloco/lifetime.hpp>
 
 #if RELOCO_HAS_COROUTINES
 
@@ -89,7 +90,8 @@ public:
   template <
       typename Reader,
       std::enable_if_t<std::is_same_v<Reader, clock_reader> || std::is_same_v<Reader, atomic_clock_reader>, int> = 0>
-  ethernet_device(net_device_ref raw, Reader &reader, const net_mac_address &mac = {}) noexcept
+  ethernet_device(net_device_ref raw, Reader &reader,
+                  const net_mac_address &mac RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS = {}) noexcept
       : ethernet_device(raw, &reader_now_ms<Reader>, &reader, mac) {}
 
   ethernet_device(const ethernet_device &) = delete;
@@ -185,8 +187,14 @@ public:
 private:
   struct RELOCO_POINTER flag_guard {
     bool &f;
-    explicit flag_guard(bool &flag) noexcept : f(flag) { f = true; }
+    explicit flag_guard(bool &flag RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : f(flag) {
+      f = true;
+    }
     ~flag_guard() { f = false; }
+    flag_guard(const flag_guard &) = delete;
+    flag_guard &operator=(const flag_guard &) = delete;
+    flag_guard(flag_guard &&) = delete;
+    flag_guard &operator=(flag_guard &&) = delete;
   };
 
   static net_mac_address resolve_mac(net_device_ref raw, const net_mac_address &mac) noexcept {

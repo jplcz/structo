@@ -57,6 +57,8 @@
 
 #include "../hw/net_device_ref.hpp"
 
+#include <reloco/lifetime.hpp>
+
 #include <utility>
 
 namespace structo::net {
@@ -125,8 +127,14 @@ private:
   // Clears the in-flight flag on every exit path, including destruction of a parked coroutine.
   struct RELOCO_POINTER flag_guard {
     bool &f;
-    explicit flag_guard(bool &flag) noexcept : f(flag) { f = true; }
+    explicit flag_guard(bool &flag RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : f(flag) {
+      f = true;
+    }
     ~flag_guard() { f = false; }
+    flag_guard(const flag_guard &) = delete;
+    flag_guard &operator=(const flag_guard &) = delete;
+    flag_guard(flag_guard &&) = delete;
+    flag_guard &operator=(flag_guard &&) = delete;
   };
 
   // The echo data views rx_ while the reply is built into tx_, so they never overlap.

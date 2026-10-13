@@ -48,6 +48,7 @@
 #include "../net/udp.hpp"
 
 #include <reloco/intrusive_c_tailq.hpp>
+#include <reloco/lifetime.hpp>
 #include <reloco/vec_deque.hpp>
 
 #if RELOCO_HAS_COROUTINES

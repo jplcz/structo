@@ -30,6 +30,7 @@
 #if RELOCO_HAS_COROUTINES
 
 #include <cstddef>
+#include <reloco/lifetime.hpp>
 
 namespace structo::usb {
 

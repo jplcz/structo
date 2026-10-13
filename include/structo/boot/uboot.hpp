@@ -181,9 +181,9 @@ enum class image_format { legacy, fit, unknown };
 [[nodiscard]] inline result<uint32_t> try_compute_header_crc(span<const std::byte> blob) noexcept {
   if (blob.size() < image_header_size)
     return unexpected(error::out_of_bounds);
-  const std::byte zeros[4] = {};
+  const reloco::array<std::byte, 4> zeros{};
   uint32_t crc = boot_bytes::crc32(blob.first(4));
-  crc = boot_bytes::crc32_update(crc, span<const std::byte>(zeros, 4));
+  crc = boot_bytes::crc32_update(crc, span<const std::byte>(zeros));
   return boot_bytes::crc32_update(crc, blob.subspan(8, image_header_size - 8));
 }
 
@@ -214,14 +214,14 @@ enum class image_format { legacy, fit, unknown };
     return unexpected(error::out_of_range);
   for (std::size_t i = 0; i < image_header_size; ++i)
     out[i] = std::byte{0};
-  const result<void> steps[] = {
+  const reloco::array<result<void>, 6> steps{{
       boot_bytes::write_be_at<uint32_t>(out, 0, image_magic),
       boot_bytes::write_be_at<uint32_t>(out, 8, fields.timestamp),
       boot_bytes::write_be_at<uint32_t>(out, 12, static_cast<uint32_t>(payload.size())),
       boot_bytes::write_be_at<uint32_t>(out, 16, fields.load),
       boot_bytes::write_be_at<uint32_t>(out, 20, fields.entry),
       boot_bytes::write_be_at<uint32_t>(out, 24, boot_bytes::crc32(payload)),
-  };
+  }};
   for (const auto &s : steps)
     if (!s)
       return unexpected(error::capacity_exceeded);

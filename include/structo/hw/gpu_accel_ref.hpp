@@ -265,7 +265,7 @@ private:
       if (w == 0 || h == 0) {
         return;
       }
-      auto line = [&](std::ptrdiff_t x0, std::ptrdiff_t y0, std::ptrdiff_t x1, std::ptrdiff_t y1) {
+      auto line = [&backend, &c](std::ptrdiff_t x0, std::ptrdiff_t y0, std::ptrdiff_t x1, std::ptrdiff_t y1) {
         traits::draw_line(backend, x0, y0, x1, y1, c);
       };
       auto sx = static_cast<std::ptrdiff_t>(x);

@@ -32,6 +32,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <reloco/array.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
@@ -206,17 +207,17 @@ public:
   /** @brief Writes a single big-endian `<u32>` cell property. */
   [[nodiscard]] result<void> property_u32(string_view name, uint32_t value) & noexcept
       RELOCO_CALLABLE_WHEN("unconsumed") {
-    std::byte buf[4] = {};
-    detail::store_be32(buf, value);
-    return property(name, span<const std::byte>(buf, 4));
+    reloco::array<std::byte, 4> buf{};
+    detail::store_be32(buf.data(), value);
+    return property(name, span<const std::byte>(buf));
   }
 
   /** @brief Writes a single big-endian `<u64>` (two-cell) property. */
   [[nodiscard]] result<void> property_u64(string_view name, uint64_t value) & noexcept
       RELOCO_CALLABLE_WHEN("unconsumed") {
-    std::byte buf[8] = {};
-    detail::store_be64(buf, value);
-    return property(name, span<const std::byte>(buf, 8));
+    reloco::array<std::byte, 8> buf{};
+    detail::store_be64(buf.data(), value);
+    return property(name, span<const std::byte>(buf));
   }
 
   /** @brief Writes an array of big-endian `<u32>` cells (e.g. `reg`, `ranges`). */

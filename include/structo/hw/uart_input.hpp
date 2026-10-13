@@ -54,6 +54,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
+#include <reloco/lifetime.hpp>
 
 #include <cstddef>
 #include <cstdint>

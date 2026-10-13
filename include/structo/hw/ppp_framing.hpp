@@ -30,6 +30,7 @@
  * @endcode
  */
 
+#include <reloco/array.hpp>
 #include <reloco/coroutine.hpp>
 
 #if RELOCO_HAS_COROUTINES
@@ -91,9 +92,9 @@ constexpr void ppp_put(reloco::span<std::uint8_t> out, std::size_t &n, std::uint
 ppp_encode(std::uint16_t protocol, reloco::span<const std::uint8_t> payload, reloco::span<std::uint8_t> out) noexcept {
   if (out.size() < ppp_max_encoded_size(payload.size()))
     return reloco::unexpected(reloco::error::out_of_range);
-  const std::uint8_t head[4] = {ppp_address, ppp_control, static_cast<std::uint8_t>(protocol >> 8),
-                                static_cast<std::uint8_t>(protocol)};
-  std::uint16_t fcs = ppp_fcs16(ppp_fcs_init, reloco::span<const std::uint8_t>(head, 4));
+  const reloco::array<std::uint8_t, 4> head{ppp_address, ppp_control, static_cast<std::uint8_t>(protocol >> 8),
+                                            static_cast<std::uint8_t>(protocol)};
+  std::uint16_t fcs = ppp_fcs16(ppp_fcs_init, reloco::span<const std::uint8_t>(head));
   fcs = ppp_fcs16(fcs, payload);
   fcs = static_cast<std::uint16_t>(~fcs);
   std::size_t n = 0;

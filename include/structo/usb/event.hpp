@@ -12,6 +12,7 @@
 
 #include <reloco/coroutine.hpp>
 #include <reloco/detail/compat.hpp>
+#include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 
 #if RELOCO_HAS_COROUTINES
@@ -31,7 +32,7 @@ class event {
 public:
   class [[nodiscard]] RELOCO_POINTER awaiter {
   public:
-    explicit awaiter(event &e) noexcept : e_(&e) {}
+    explicit awaiter(event &e RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : e_(&e) {}
     bool await_ready() noexcept { return e_->signaled_.exchange(false, std::memory_order_acq_rel); }
     bool await_suspend(std::coroutine_handle<> h) noexcept {
       e_->waiter_.store(h.address(), std::memory_order_release);
@@ -47,7 +48,7 @@ public:
     event *e_{};
   };
 
-  [[nodiscard]] awaiter wait() & noexcept { return awaiter{*this}; }
+  [[nodiscard]] awaiter wait() & noexcept RELOCO_LIFETIMEBOUND { return awaiter{*this}; }
   [[nodiscard]] awaiter wait() && noexcept = delete;
 
   /** @brief Wakes the waiter (resuming it inline) or arms the next `wait()`. */

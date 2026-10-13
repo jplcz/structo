@@ -43,6 +43,7 @@
 #include <microfmt/microfmt.hpp>
 
 #include <reloco/error.hpp>
+#include <reloco/lifetime.hpp>
 #include <reloco/string.hpp>
 #include <reloco/string_view.hpp>
 
@@ -213,7 +214,8 @@ enum class edit_action : std::uint8_t { none, save, cancel };
 class RELOCO_POINTER text_editor {
 public:
   /** @param tab_width spaces per tab stop (>= 1). The cursor starts at the beginning of the text. */
-  explicit text_editor(reloco::string &buf, std::size_t tab_width = 2) noexcept
+  explicit text_editor(reloco::string &buf RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
+                       std::size_t tab_width = 2) noexcept
       : buf_(&buf), tab_width_(tab_width == 0 ? 1 : tab_width) {}
 
   // ---- state ------------------------------------------------------------------------------------

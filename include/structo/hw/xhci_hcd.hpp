@@ -304,7 +304,7 @@ public:
     }
     started_ = false;
     wr(op_ + xhci_detail::op_usbcmd, 0);
-    (void)spin_until([&] { return (rd(op_ + xhci_detail::op_usbsts) & xhci_detail::sts_hch) != 0; });
+    (void)spin_until([this] { return (rd(op_ + xhci_detail::op_usbsts) & xhci_detail::sts_hch) != 0; });
     reloco::array<usb_transfer *, MaxTransfers> pending{};
     std::size_t n = 0;
     for (std::size_t i = 0; i < MaxTransfers; ++i) {
@@ -743,13 +743,13 @@ private:
     // Stop whatever the firmware left running, then reset.
     if ((rd(op_ + op_usbsts) & sts_hch) == 0) {
       wr(op_ + op_usbcmd, rd(op_ + op_usbcmd) & ~cmd_rs);
-      if (!spin_until([&] { return (rd(op_ + op_usbsts) & sts_hch) != 0; }))
+      if (!spin_until([this] { return (rd(op_ + op_usbsts) & sts_hch) != 0; }))
         return reloco::unexpected(reloco::error::timed_out);
     }
     wr(op_ + op_usbcmd, cmd_hcrst);
-    if (!spin_until([&] { return (rd(op_ + op_usbcmd) & cmd_hcrst) == 0; }))
+    if (!spin_until([this] { return (rd(op_ + op_usbcmd) & cmd_hcrst) == 0; }))
       return reloco::unexpected(reloco::error::timed_out);
-    if (!spin_until([&] { return (rd(op_ + op_usbsts) & sts_cnr) == 0; }))
+    if (!spin_until([this] { return (rd(op_ + op_usbsts) & sts_cnr) == 0; }))
       return reloco::unexpected(reloco::error::timed_out);
     if ((rd(op_ + op_pagesize) & 1u) == 0) // only 4 KiB pages are used for scratchpad buffers
       return reloco::unexpected(reloco::error::unsupported_operation);
@@ -791,7 +791,7 @@ private:
     }
     env_->barrier();
     wr(op_ + op_usbcmd, cmd_rs | cmd_inte | cmd_hsee);
-    if (!spin_until([&] { return (rd(op_ + op_usbsts) & sts_hch) == 0; }))
+    if (!spin_until([this] { return (rd(op_ + op_usbsts) & sts_hch) == 0; }))
       return reloco::unexpected(reloco::error::timed_out);
     started_ = true;
     return {};
@@ -807,7 +807,7 @@ private:
       const std::uint32_t id = h & 0xFFu;
       if (id == 1 && (h & (1u << 16)) != 0) { // BIOS owns the controller: request OS ownership
         wr(off, h | (1u << 24));
-        (void)spin_until([&] { return (rd(off) & (1u << 16)) == 0; });
+        (void)spin_until([this, off] { return (rd(off) & (1u << 16)) == 0; });
       } else if (id == 2 && n_groups_ < max_groups) {
         const std::uint32_t dw2 = rd(off + 8);
         proto_group &g = groups_[n_groups_++];
@@ -1237,7 +1237,7 @@ private:
     const bool cycle0 = ep.tr.pcs;
     unsigned first = 0;
     unsigned count = 0;
-    auto put = [&](std::uint64_t param, std::uint32_t status, std::uint32_t control_bits) {
+    auto put = [&ep, &count, &first](std::uint64_t param, std::uint32_t status, std::uint32_t control_bits) {
       const unsigned idx = ep.tr.push(param, status, control_bits, count == 0);
       if (count++ == 0)
         first = idx;
@@ -1395,7 +1395,7 @@ private:
     const unsigned first_data = control ? 1u : 0u;
     const unsigned last_k = static_cast<unsigned>(st.td_trbs) - 1u;
     // Bytes moved by the data TRBs before `k`, plus the part of TRB `k` that was transferred.
-    auto bytes_through = [&]() noexcept -> std::uint32_t {
+    auto bytes_through = [ep, &st, k, first_data, control, last_k, residual]() noexcept -> std::uint32_t {
       std::uint32_t sum = 0;
       for (unsigned j = first_data; j < k; ++j)
         sum += trb_len_at(ep->tr, st, j);

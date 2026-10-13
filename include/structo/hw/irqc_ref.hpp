@@ -830,7 +830,8 @@ public:
     // Stores `ctx_`/`vtbl_` directly (rather than a full `irqc_ref` member)
     // since `irqc_ref` is still an incomplete type at this nested class's
     // own point of definition.
-    scoped_mask(void *ctx, const vtable *vtbl, irq_source &src, bool was_enabled) noexcept
+    scoped_mask(void *ctx, const vtable *vtbl, irq_source &src RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
+                bool was_enabled) noexcept
         : ctx_(ctx), vtbl_(vtbl), src_(&src), was_enabled_(was_enabled), armed_(true) {}
 
     void restore() noexcept {

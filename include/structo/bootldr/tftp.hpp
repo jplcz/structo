@@ -44,6 +44,7 @@
 #include "../net/tftp.hpp"
 
 #include <reloco/array.hpp>
+#include <reloco/lifetime.hpp>
 #include <reloco/string_view.hpp>
 
 #if RELOCO_HAS_COROUTINES
@@ -66,7 +67,8 @@ public:
    * the block size ends the upload (0 is valid). */
   using source_fn = reloco::result<std::size_t> (*)(void *ctx, reloco::span<std::uint8_t> block) noexcept;
 
-  explicit tftp_client(udp_demux &stack, const tftp_options &opts = {}) noexcept
+  explicit tftp_client(udp_demux &stack RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
+                       const tftp_options &opts = {}) noexcept
       : stack_(&stack), opts_(opts), sock_(stack, opts.max_queue) {}
 
   /** @brief Code of the last ERROR packet the server sent (0 if none). */
@@ -87,7 +89,12 @@ public:
       co_await reloco::unexpected(b.error());
     struct closer {
       udp_socket &s;
+      explicit closer(udp_socket &sock) noexcept : s(sock) {}
       ~closer() { s.close(); }
+      closer(const closer &) = delete;
+      closer &operator=(const closer &) = delete;
+      closer(closer &&) = delete;
+      closer &operator=(closer &&) = delete;
     } const close_on_exit{sock_};
 
     reloco::array<std::uint8_t, net::tftp_max_packet> tx{};
@@ -168,7 +175,12 @@ public:
       co_await reloco::unexpected(b.error());
     struct closer {
       udp_socket &s;
+      explicit closer(udp_socket &sock) noexcept : s(sock) {}
       ~closer() { s.close(); }
+      closer(const closer &) = delete;
+      closer &operator=(const closer &) = delete;
+      closer(closer &&) = delete;
+      closer &operator=(closer &&) = delete;
     } const close_on_exit{sock_};
 
     reloco::array<std::uint8_t, net::tftp_max_packet> tx{};
@@ -271,8 +283,14 @@ private:
 
   struct RELOCO_POINTER busy_guard {
     bool &flag;
-    explicit busy_guard(bool &f) noexcept : flag(f) { flag = true; }
+    explicit busy_guard(bool &f RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : flag(f) {
+      flag = true;
+    }
     ~busy_guard() { flag = false; }
+    busy_guard(const busy_guard &) = delete;
+    busy_guard &operator=(const busy_guard &) = delete;
+    busy_guard(busy_guard &&) = delete;
+    busy_guard &operator=(busy_guard &&) = delete;
   };
 
   void reset() noexcept {

@@ -422,7 +422,7 @@ public:
    */
   template <typename Fn> [[nodiscard]] reloco::result<bool> read_one(Fn &&fn) noexcept {
     auto res = ring_.template try_consume_packed_frame<log_ring_header_codec>(
-        [&](const log_ring_header &h, reloco::span<const char> c1, reloco::span<const char> c2) {
+        [this, &fn](const log_ring_header &h, reloco::span<const char> c1, reloco::span<const char> c2) {
           if (!take_tag(c1, c2)) {
             ++stats_.corrupt;
             return;

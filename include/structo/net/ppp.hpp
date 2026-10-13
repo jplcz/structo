@@ -444,13 +444,13 @@ private:
         if (!a.is_unspecified()) {
           pending_peer_ = a;
         } else if (!cfg_.peer_address.is_unspecified()) {
-          const std::uint8_t nk[6] = {3,
-                                      6,
-                                      cfg_.peer_address.octets[0],
-                                      cfg_.peer_address.octets[1],
-                                      cfg_.peer_address.octets[2],
-                                      cfg_.peer_address.octets[3]};
-          add(nak_, nak_len_, bytes(nk, 6));
+          const reloco::array<std::uint8_t, 6> nk{3,
+                                                  6,
+                                                  cfg_.peer_address.octets[0],
+                                                  cfg_.peer_address.octets[1],
+                                                  cfg_.peer_address.octets[2],
+                                                  cfg_.peer_address.octets[3]};
+          add(nak_, nak_len_, bytes(nk.data(), nk.size()));
         } else {
           add(rej_, rej_len_, o);
         }

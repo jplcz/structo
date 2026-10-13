@@ -79,6 +79,7 @@
 #include "console_ref.hpp"
 #include "framebuffer.hpp"
 
+#include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
@@ -100,10 +101,10 @@ struct block_font_8x8 {
   static constexpr std::size_t glyph_height = 8;
 
   [[nodiscard]] static const std::uint8_t *glyph_bitmap(char ch) noexcept {
-    static constexpr std::uint8_t blank[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-    static constexpr std::uint8_t block[8] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    static constexpr reloco::array<std::uint8_t, 8> blank{};
+    static constexpr reloco::array<std::uint8_t, 8> block{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     const bool printable = ch > ' ' && ch < 0x7F;
-    return printable ? block : blank;
+    return printable ? block.data() : blank.data();
   }
 };
 

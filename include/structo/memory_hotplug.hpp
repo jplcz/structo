@@ -72,7 +72,7 @@ public:
 
   /** Publishes `seg`. Descriptors must already be initialized. Does not wait for readers. */
   [[nodiscard]] reloco::result<void> add(const segment &seg) noexcept {
-    return domain_.update_async([&](const Map &cur) -> reloco::result<Map> {
+    return domain_.update_async([&seg](const Map &cur) -> reloco::result<Map> {
       auto c = cur.check_insert(seg);
       if (!c) {
         return reloco::unexpected(c.error());
@@ -88,7 +88,7 @@ public:
    */
   template <typename F> [[nodiscard]] reloco::result<void> remove(pfn_type first, F &&on_quiesced) noexcept {
     reloco::optional<segment> removed;
-    auto r = domain_.update([&](const Map &cur) -> reloco::result<Map> {
+    auto r = domain_.update([first, &removed](const Map &cur) -> reloco::result<Map> {
       auto c = cur.check_remove(first);
       if (!c) {
         return reloco::unexpected(c.error());

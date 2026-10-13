@@ -44,6 +44,7 @@
 #include <reloco/coroutine.hpp>
 #include <reloco/error.hpp>
 #include <reloco/intrusive_c_tailq.hpp>
+#include <reloco/lifetime.hpp>
 #include <reloco/string_view.hpp>
 
 #include <microfmt/formatters/reloco.hpp> // formats reloco::error by name

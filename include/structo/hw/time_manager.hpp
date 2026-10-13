@@ -106,6 +106,7 @@
 
 #include <reloco/duration.hpp>
 #include <reloco/error.hpp>
+#include <reloco/lifetime.hpp>
 
 #include <atomic>
 #include <cstdint>

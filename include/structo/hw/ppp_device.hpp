@@ -40,6 +40,7 @@
 #include "../net/ppp.hpp"
 
 #include <reloco/array.hpp>
+#include <reloco/lifetime.hpp>
 
 namespace structo::hw {
 

@@ -101,7 +101,8 @@ public:
    * (already mapped by the caller). `size == 0` (the default) disables
    * bounds checking -- an unknown/unbounded window.
    */
-  constexpr explicit mmio_space_backend(volatile void *base, std::size_t size = 0) noexcept
+  constexpr explicit mmio_space_backend(volatile void *base RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
+                                        std::size_t size = 0) noexcept
       : base_(static_cast<volatile std::byte *>(base)), size_(size) {}
 
   /** @brief Whether this backend was bound to a non-null window. */

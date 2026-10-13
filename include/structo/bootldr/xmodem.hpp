@@ -47,6 +47,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/function_ref.hpp>
+#include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 #include <structo/hw/uart_ref.hpp>
 
@@ -211,7 +212,7 @@ public:
 
   /** @brief Bytes (0 or 1) to transmit back to the sender after the last call. */
   [[nodiscard]] span<const std::uint8_t> reply() const & noexcept RELOCO_LIFETIMEBOUND {
-    return span<const std::uint8_t>(reply_, reply_len_);
+    return span<const std::uint8_t>(reply_.data(), reply_len_);
   }
 
   [[nodiscard]] span<const std::uint8_t> reply() const && = delete;
@@ -313,7 +314,7 @@ private:
   std::uint8_t cblk_ = 0;
   std::uint8_t expected_ = 1;
   array<std::uint8_t, 2> check_{};
-  std::uint8_t reply_[1]{};
+  reloco::array<std::uint8_t, 1> reply_{};
   std::size_t reply_len_ = 0;
   std::size_t size_ = xmodem_small_block;
   std::size_t pos_ = 0;

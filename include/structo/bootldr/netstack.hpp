@@ -56,6 +56,7 @@
 
 #include "scheduler.hpp"
 #include "udp_socket.hpp"
+#include <reloco/lifetime.hpp>
 
 #include "../hw/ethernet_device.hpp"
 #include "../hw/polled_net_device.hpp"
