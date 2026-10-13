@@ -103,7 +103,11 @@ read_cstring(reloco::span<const std::byte> region, std::size_t start) noexcept {
   if (i == region.size())
     return reloco::unexpected(reloco::error::invalid_argument);
   return std::pair<reloco::string_view, std::size_t>(
-      reloco::string_view(reinterpret_cast<const char *>(region.data() + start), i - start), i + 1);
+      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+      // by the surrounding contract.
+      RELOCO_BEGIN_UNSAFE_CODE reloco::string_view(reinterpret_cast<const char *>(region.data() + start), i - start),
+      i + 1);
+  RELOCO_END_UNSAFE_CODE
 }
 
 } // namespace detail

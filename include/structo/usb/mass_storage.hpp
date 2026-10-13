@@ -75,8 +75,10 @@ public:
   }
 
   [[nodiscard]] reloco::task<void> write_blocks(std::uint64_t lba, reloco::span<const std::uint8_t> src) noexcept {
+    // const_cast to feed a read-only span into a shared transfer path that never writes through it.
+    RELOCO_BEGIN_UNSAFE_CODE
     return transfer_blocks(0x2A, lba, reloco::span<std::uint8_t>(const_cast<std::uint8_t *>(src.data()), src.size()),
-                           false);
+                           RELOCO_END_UNSAFE_CODE false);
   }
 
   /** @brief SYNCHRONIZE CACHE(10): flush the device's write cache. */
@@ -297,11 +299,19 @@ template <> struct block_device_traits<usb::usb_msc_block_device> {
   static bool is_available(dev &d) noexcept { return d.storage().ready(); }
   static reloco::result<void> try_read_blocks(dev &d, std::uint64_t lba, reloco::span<std::byte> dst) noexcept {
     return d.run(d.storage().read_blocks(
-        lba, reloco::span<std::uint8_t>(reinterpret_cast<std::uint8_t *>(dst.data()), dst.size())));
+        // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+        // by the surrounding contract.
+        RELOCO_BEGIN_UNSAFE_CODE lba,
+        reloco::span<std::uint8_t>(reinterpret_cast<std::uint8_t *>(dst.data()), dst.size())));
+    RELOCO_END_UNSAFE_CODE
   }
   static reloco::result<void> try_write_blocks(dev &d, std::uint64_t lba, reloco::span<const std::byte> src) noexcept {
     return d.run(d.storage().write_blocks(
-        lba, reloco::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(src.data()), src.size())));
+        // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+        // by the surrounding contract.
+        RELOCO_BEGIN_UNSAFE_CODE lba,
+        reloco::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(src.data()), src.size())));
+    RELOCO_END_UNSAFE_CODE
   }
   static reloco::result<void> try_flush(dev &d) noexcept { return d.run(d.storage().flush()); }
 };

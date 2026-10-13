@@ -88,7 +88,11 @@ struct RELOCO_POINTER fdt_property_view {
   [[nodiscard]] result<string_view> try_as_string() const noexcept {
     if (value.empty() || value[value.size() - 1] != std::byte{0})
       return unexpected(error::invalid_argument);
+    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
+    // the surrounding contract.
+    RELOCO_BEGIN_UNSAFE_CODE
     return string_view(reinterpret_cast<const char *>(value.data()), value.size() - 1);
+    RELOCO_END_UNSAFE_CODE
   }
 };
 

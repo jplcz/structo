@@ -541,7 +541,11 @@ public:
     auto whole = resolve_(address, length);
     if (!whole)
       return unexpected(whole.error());
+    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
+    // the surrounding contract.
+    RELOCO_BEGIN_UNSAFE_CODE
     return string_view(reinterpret_cast<const char *>(whole->data()), length);
+    RELOCO_END_UNSAFE_CODE
   }
 
   /** @brief `limine_bootloader_info_response`: bootloader `name` and `version`. */

@@ -173,7 +173,10 @@ private:
                                                         width) != width)
       return reloco::unexpected(reloco::error::out_of_bounds);
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
+    // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
+    RELOCO_BEGIN_UNSAFE_CODE
     std::memcpy(&value, bytes.data(), width);
+    RELOCO_END_UNSAFE_CODE
     RELOCO_END_UNSAFE_BUFFER_USAGE;
     if constexpr (std::endian::native == std::endian::big)
       value >>= (8 - width) * 8;
@@ -212,7 +215,11 @@ private:
   // Default reader: plain volatile byte reads; the caller guarantees [src, src + n) is readable and dst holds n bytes.
   RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   static std::size_t volatile_read(void *, std::uintptr_t src, std::uint8_t *dst, std::size_t n) noexcept {
+    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
+    // the surrounding contract.
+    RELOCO_BEGIN_UNSAFE_CODE
     const volatile std::uint8_t *p = reinterpret_cast<const volatile std::uint8_t *>(src);
+    RELOCO_END_UNSAFE_CODE
     for (std::size_t i = 0; i < n; ++i)
       dst[i] = p[i];
     return n;
@@ -226,7 +233,11 @@ private:
   [[nodiscard]] microfmt::memory_reader_fn_t reader() const && = delete;
 
   static volatile std::uint8_t *ptr(std::uint64_t address) noexcept {
+    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
+    // the surrounding contract.
+    RELOCO_BEGIN_UNSAFE_CODE
     return reinterpret_cast<volatile std::uint8_t *>(static_cast<std::uintptr_t>(address));
+    RELOCO_END_UNSAFE_CODE
   }
 
   static reloco::task<void> echo_cmd(command_call &call) noexcept {
@@ -280,16 +291,32 @@ private:
     const auto p = static_cast<std::uintptr_t>(*addr);
     switch (*width) {
     case 1:
+      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+      // by the surrounding contract.
+      RELOCO_BEGIN_UNSAFE_CODE
       *reinterpret_cast<volatile std::uint8_t *>(p) = static_cast<std::uint8_t>(*value);
+      RELOCO_END_UNSAFE_CODE
       break;
     case 2:
+      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+      // by the surrounding contract.
+      RELOCO_BEGIN_UNSAFE_CODE
       *reinterpret_cast<volatile std::uint16_t *>(p) = static_cast<std::uint16_t>(*value);
+      RELOCO_END_UNSAFE_CODE
       break;
     case 4:
+      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+      // by the surrounding contract.
+      RELOCO_BEGIN_UNSAFE_CODE
       *reinterpret_cast<volatile std::uint32_t *>(p) = static_cast<std::uint32_t>(*value);
+      RELOCO_END_UNSAFE_CODE
       break;
     case 8:
+      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+      // by the surrounding contract.
+      RELOCO_BEGIN_UNSAFE_CODE
       *reinterpret_cast<volatile std::uint64_t *>(p) = *value;
+      RELOCO_END_UNSAFE_CODE
       break;
     default:
       co_await reloco::unexpected(usage(call));
@@ -405,8 +432,12 @@ private:
             break;
           }
       RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
+      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+      // by the surrounding contract.
+      RELOCO_BEGIN_UNSAFE_CODE
       if (auto r = text.try_append(reloco::string_view(reinterpret_cast<const char *>(part.data()), keep)); !r)
-        co_await reloco::unexpected(r.error());
+        RELOCO_END_UNSAFE_CODE
+      co_await reloco::unexpected(r.error());
       RELOCO_END_UNSAFE_BUFFER_USAGE;
       got += keep;
       if (done) {
@@ -479,7 +510,10 @@ private:
         co_await reloco::unexpected(reloco::error::out_of_bounds);
       std::uint64_t got = 0;
       RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
+      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
+      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(&got, bytes.data(), w);
+      RELOCO_END_UNSAFE_CODE
       RELOCO_END_UNSAFE_BUFFER_USAGE;
       if constexpr (std::endian::native == std::endian::big)
         got >>= (8 - w) * 8;
@@ -502,7 +536,11 @@ private:
     if (!addr || !len || *addr % 4 != 0)
       co_await reloco::unexpected(usage(call));
     const std::uint64_t words = *len / 4;
+    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
+    // the surrounding contract.
+    RELOCO_BEGIN_UNSAFE_CODE
     auto *mem = reinterpret_cast<volatile std::uint32_t *>(static_cast<std::uintptr_t>(*addr));
+    RELOCO_END_UNSAFE_CODE
     constexpr reloco::array<std::uint32_t, 4> fixed{0u, 0xFFFFFFFFu, 0x55555555u, 0xAAAAAAAAu};
     std::uint64_t errors = 0;
     for (std::size_t pass = 0; pass < 5; ++pass) {

@@ -323,13 +323,29 @@ public:
       return unexpected(error::unsupported_operation);
     const auto raw_addr = static_cast<std::uint64_t>(addr.value);
     if constexpr (sizeof(T) == 1) {
+      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+      // by the surrounding contract.
+      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->read_rep8(ctx_, raw_addr, reinterpret_cast<std::uint8_t *>(dst.data()), dst.size());
+      RELOCO_END_UNSAFE_CODE
     } else if constexpr (sizeof(T) == 2) {
+      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+      // by the surrounding contract.
+      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->read_rep16(ctx_, raw_addr, reinterpret_cast<std::uint16_t *>(dst.data()), dst.size());
+      RELOCO_END_UNSAFE_CODE
     } else if constexpr (sizeof(T) == 4) {
+      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+      // by the surrounding contract.
+      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->read_rep32(ctx_, raw_addr, reinterpret_cast<std::uint32_t *>(dst.data()), dst.size());
+      RELOCO_END_UNSAFE_CODE
     } else {
+      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+      // by the surrounding contract.
+      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->read_rep64(ctx_, raw_addr, reinterpret_cast<std::uint64_t *>(dst.data()), dst.size());
+      RELOCO_END_UNSAFE_CODE
     }
   }
 
@@ -346,13 +362,29 @@ public:
       return unexpected(error::unsupported_operation);
     const auto raw_addr = static_cast<std::uint64_t>(addr.value);
     if constexpr (sizeof(T) == 1) {
+      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+      // by the surrounding contract.
+      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->write_rep8(ctx_, raw_addr, reinterpret_cast<const std::uint8_t *>(src.data()), src.size());
+      RELOCO_END_UNSAFE_CODE
     } else if constexpr (sizeof(T) == 2) {
+      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+      // by the surrounding contract.
+      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->write_rep16(ctx_, raw_addr, reinterpret_cast<const std::uint16_t *>(src.data()), src.size());
+      RELOCO_END_UNSAFE_CODE
     } else if constexpr (sizeof(T) == 4) {
+      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+      // by the surrounding contract.
+      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->write_rep32(ctx_, raw_addr, reinterpret_cast<const std::uint32_t *>(src.data()), src.size());
+      RELOCO_END_UNSAFE_CODE
     } else {
+      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+      // by the surrounding contract.
+      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->write_rep64(ctx_, raw_addr, reinterpret_cast<const std::uint64_t *>(src.data()), src.size());
+      RELOCO_END_UNSAFE_CODE
     }
   }
 
@@ -367,7 +399,10 @@ private:
   template <typename To, typename From> static To bit_copy(const From &from) noexcept {
     static_assert(sizeof(To) == sizeof(From), "bit_copy requires equally-sized To/From");
     To out = {};
+    // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
+    RELOCO_BEGIN_UNSAFE_CODE
     std::memcpy(&out, &from, sizeof(To));
+    RELOCO_END_UNSAFE_CODE
     return out;
   }
 

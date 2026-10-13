@@ -166,19 +166,31 @@ struct dmap_mapper {
       return unexpected(error::out_of_range);
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     std::uintptr_t vaddr = static_cast<std::uintptr_t>(p.value - PhysBase) + VirtBase;
+    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
+    // the surrounding contract.
+    RELOCO_BEGIN_UNSAFE_CODE
     return reinterpret_cast<T *>(vaddr);
+    RELOCO_END_UNSAFE_CODE
     RELOCO_END_UNSAFE_BUFFER_USAGE
   }
 
   template <typename T, typename PhysInt = std::uint64_t>
   [[nodiscard]] static result<phys_addr<T, ExpectedSpace, PhysInt>> to_phys(const T *v) noexcept {
+    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
+    // the surrounding contract.
+    RELOCO_BEGIN_UNSAFE_CODE
     const uintptr_t virt_v = reinterpret_cast<std::uintptr_t>(v);
+    RELOCO_END_UNSAFE_CODE
 
     if (virt_v < VirtBase || virt_v >= (VirtBase + PhysSize))
       return unexpected(error::out_of_range);
 
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
+    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
+    // the surrounding contract.
+    RELOCO_BEGIN_UNSAFE_CODE
     PhysInt paddr = static_cast<PhysInt>(reinterpret_cast<std::uintptr_t>(v) - VirtBase) + PhysBase;
+    RELOCO_END_UNSAFE_CODE
     return phys_addr<T, ExpectedSpace, PhysInt>{paddr};
     RELOCO_END_UNSAFE_BUFFER_USAGE
   }

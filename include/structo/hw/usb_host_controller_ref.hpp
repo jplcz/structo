@@ -312,8 +312,11 @@ public:
   [[nodiscard]] transfer_awaiter out(const usb_pipe &pipe, reloco::span<const std::uint8_t> buf) const noexcept {
     usb_pipe p = pipe;
     p.direction = usb_direction::out;
-    return transfer_awaiter{*this, p, usb_setup_packet{},
-                            reloco::span<std::uint8_t>(const_cast<std::uint8_t *>(buf.data()), buf.size())};
+    return transfer_awaiter{
+        *this, p, usb_setup_packet{},
+        // const_cast to feed a read-only span into a shared transfer path that never writes through it.
+        RELOCO_BEGIN_UNSAFE_CODE reloco::span<std::uint8_t>(const_cast<std::uint8_t *>(buf.data()), buf.size())};
+    RELOCO_END_UNSAFE_CODE
   }
 
   /** @brief Resets an endpoint's data toggle (no-op if the controller does not need it). */

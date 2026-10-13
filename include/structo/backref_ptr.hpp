@@ -589,7 +589,10 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
       // around for the identical reason.
       RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       T *snapshot;
+      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
+      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(&snapshot, &s, sizeof(T *));
+      RELOCO_END_UNSAFE_CODE
       RELOCO_END_UNSAFE_BUFFER_USAGE
       if (table().validate_for(self, start))
         return snapshot;

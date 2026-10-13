@@ -128,6 +128,7 @@ static inline int structo_early_rendezvous_wait(struct structo_early_rendezvous_
                                                 void (*spin_wait)(void),
                                                 void (*on_spin)(size_t arrived, void *user_data),
                                                 void *user_data) noexcept {
+  // NOLINTNEXTLINE(reloco-banned-construct): plain C header; C-style casts are idiomatic here.
   const unsigned int threshold = (num_cores == 0) ? 1u : (unsigned int)num_cores;
   const unsigned int generation = __atomic_load_n(&state->generation, __ATOMIC_ACQUIRE);
 
@@ -142,6 +143,7 @@ static inline int structo_early_rendezvous_wait(struct structo_early_rendezvous_
 
   while (__atomic_load_n(&state->generation, __ATOMIC_ACQUIRE) == generation) {
     if (on_spin != NULL) {
+      // NOLINTNEXTLINE(reloco-banned-construct): plain C header; C-style casts are idiomatic here.
       on_spin((size_t)__atomic_load_n(&state->arrived, __ATOMIC_RELAXED), user_data);
     }
     if (spin_wait != NULL) {

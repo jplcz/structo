@@ -96,7 +96,10 @@ template <> struct block_device_traits<ram_disk> {
     const span<std::byte> storage = b.storage();
     // block_device_ref validates [lba, lba + dst.size() / block_size) against block_count() before dispatching here.
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
+    // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
+    RELOCO_BEGIN_UNSAFE_CODE
     std::memcpy(dst.data(), storage.data() + lba * b.block_size(), dst.size());
+    RELOCO_END_UNSAFE_CODE
     RELOCO_END_UNSAFE_BUFFER_USAGE
     return {};
   }
@@ -105,7 +108,10 @@ template <> struct block_device_traits<ram_disk> {
     const span<std::byte> storage = b.storage();
     // block_device_ref validates [lba, lba + src.size() / block_size) against block_count() before dispatching here.
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
+    // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
+    RELOCO_BEGIN_UNSAFE_CODE
     std::memcpy(storage.data() + lba * b.block_size(), src.data(), src.size());
+    RELOCO_END_UNSAFE_CODE
     RELOCO_END_UNSAFE_BUFFER_USAGE
     return {};
   }
@@ -157,7 +163,10 @@ template <> struct block_device_traits<read_only_ram_disk> {
     const span<const std::byte> storage = b.storage();
     // block_device_ref validates [lba, lba + dst.size() / block_size) against block_count() before dispatching here.
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
+    // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
+    RELOCO_BEGIN_UNSAFE_CODE
     std::memcpy(dst.data(), storage.data() + lba * b.block_size(), dst.size());
+    RELOCO_END_UNSAFE_CODE
     RELOCO_END_UNSAFE_BUFFER_USAGE
     return {};
   }

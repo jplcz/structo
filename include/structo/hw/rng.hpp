@@ -260,7 +260,10 @@ public:
       const std::size_t chunk = dst.size() - filled < sizeof(raw) ? dst.size() - filled : sizeof(raw);
       // chunk <= dst.size() - filled, and sizeof(raw) bounds the source.
       RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
+      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
+      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(dst.data() + filled, &raw, chunk);
+      RELOCO_END_UNSAFE_CODE
       RELOCO_END_UNSAFE_BUFFER_USAGE
       filled += chunk;
     }

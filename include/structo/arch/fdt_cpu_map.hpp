@@ -75,7 +75,11 @@ namespace detail {
   // See structo::fdt::detail::base_node_name for why this is built via the
   // raw data pointer rather than `name.substr(0, at)`.
   RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
+  // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
+  // the surrounding contract.
+  RELOCO_BEGIN_UNSAFE_CODE
   const reloco::string_view result(reinterpret_cast<const char *>(name.data()), at);
+  RELOCO_END_UNSAFE_CODE
   RELOCO_END_UNSAFE_BUFFER_USAGE
   return result;
 }

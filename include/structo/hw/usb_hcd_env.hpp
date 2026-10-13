@@ -173,7 +173,11 @@ public:
   template <typename T> [[nodiscard]] T *at(std::size_t offset = 0) const & noexcept RELOCO_LIFETIMEBOUND {
     const reloco::span<std::uint8_t> whole = as_span();
     (void)whole.subspan(offset, sizeof(T)); // the bounds check; the address is formed as an integer
+    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
+    // the surrounding contract.
+    RELOCO_BEGIN_UNSAFE_CODE
     return reinterpret_cast<T *>(reinterpret_cast<std::uintptr_t>(buf_.virt) + offset);
+    RELOCO_END_UNSAFE_CODE
   }
 
 private:

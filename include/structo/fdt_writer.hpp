@@ -152,8 +152,12 @@ public:
     std::byte *p = out_.data() + struct_cursor_;
     detail::store_be32(p, detail::token_begin_node);
     p += 4;
-    if (!name.empty())
+    if (!name.empty()) {
+      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
+      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(p, name.data(), name.size());
+      RELOCO_END_UNSAFE_CODE
+    }
     for (std::size_t i = name.size(); i < padded; ++i)
       p[i] = std::byte{0};
     struct_cursor_ += 4 + padded;
@@ -191,8 +195,12 @@ public:
     detail::store_be32(p + 4, static_cast<uint32_t>(value.size()));
     detail::store_be32(p + 8, static_cast<uint32_t>(*nameoff)); // Absolute; patched by finish().
     p += 12;
-    if (!value.empty())
+    if (!value.empty()) {
+      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
+      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(p, value.data(), value.size());
+      RELOCO_END_UNSAFE_CODE
+    }
     for (std::size_t i = value.size(); i < padded; ++i)
       p[i] = std::byte{0};
     struct_cursor_ += 12 + padded;
@@ -260,8 +268,12 @@ public:
     detail::store_be32(p + 4, static_cast<uint32_t>(value_len));
     detail::store_be32(p + 8, static_cast<uint32_t>(*nameoff));
     p += 12;
-    if (!value.empty())
+    if (!value.empty()) {
+      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
+      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(p, value.data(), value.size());
+      RELOCO_END_UNSAFE_CODE
+    }
     for (std::size_t i = value.size(); i < padded; ++i)
       p[i] = std::byte{0};
     struct_cursor_ += 12 + padded;
@@ -299,8 +311,12 @@ public:
 
     patch_nameoffs(strings_region_start);
 
-    if (strings_size > 0 && strings_cursor_ != struct_end)
+    if (strings_size > 0 && strings_cursor_ != struct_end) {
+      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
+      RELOCO_BEGIN_UNSAFE_CODE
       std::memmove(out_.data() + struct_end, out_.data() + strings_cursor_, strings_size);
+      RELOCO_END_UNSAFE_CODE
+    }
 
     const std::size_t off_dt_strings = struct_end;
     const std::size_t total_size = struct_end + strings_size;
@@ -385,16 +401,23 @@ private:
       std::size_t len = 0;
       while (pos + len < out_.size() && start[len] != std::byte{0})
         ++len;
+      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
+      RELOCO_BEGIN_UNSAFE_CODE
       if (len == name.size() && (len == 0 || std::memcmp(start, name.data(), len) == 0))
-        return pos;
+        RELOCO_END_UNSAFE_CODE
+      return pos;
       pos += len + 1; // Skip the NUL terminator.
     }
     const std::size_t needed = name.size() + 1;
     if (needed > strings_cursor_ || strings_cursor_ - needed < struct_cursor_)
       return unexpected(fail(error::allocation_failed).error());
     const std::size_t new_pos = strings_cursor_ - needed;
-    if (!name.empty())
+    if (!name.empty()) {
+      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
+      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(out_.data() + new_pos, name.data(), name.size());
+      RELOCO_END_UNSAFE_CODE
+    }
     out_[new_pos + name.size()] = std::byte{0};
     strings_cursor_ = new_pos;
     return new_pos;

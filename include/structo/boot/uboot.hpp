@@ -39,6 +39,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
 #include <reloco/string_view.hpp>
@@ -262,7 +263,11 @@ public:
       if (end == data_.size())
         break; // Unterminated entry.
       const auto raw = data_.subspan(pos, end - pos);
+      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
+      // by the surrounding contract.
+      RELOCO_BEGIN_UNSAFE_CODE
       const string_view entry(reinterpret_cast<const char *>(raw.data()), raw.size());
+      RELOCO_END_UNSAFE_CODE
       if (entry.size() > key.size() && entry[key.size()] == '=' && entry.substr(0, key.size()) == key)
         return optional<string_view>(entry.substr(key.size() + 1));
       pos = end + 1;
