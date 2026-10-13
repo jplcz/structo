@@ -88,7 +88,7 @@ public:
     struct closer {
       udp_socket &s;
       ~closer() { s.close(); }
-    } close_on_exit{sock_};
+    } const close_on_exit{sock_};
 
     reloco::array<std::uint8_t, net::tftp_max_packet> tx{};
     reloco::array<std::uint8_t, net::tftp_max_packet + 8> rx{};
@@ -169,7 +169,7 @@ public:
     struct closer {
       udp_socket &s;
       ~closer() { s.close(); }
-    } close_on_exit{sock_};
+    } const close_on_exit{sock_};
 
     reloco::array<std::uint8_t, net::tftp_max_packet> tx{};
     reloco::array<std::uint8_t, net::tftp_max_packet + 8> rx{};

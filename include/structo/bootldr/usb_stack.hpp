@@ -147,7 +147,7 @@ namespace structo::bootldr {
 class usb_stack;
 
 /** @brief A device the stack enumerated. Shared between the stack and the coroutine(s) managing it. */
-class usb_attached_device {
+class RELOCO_OWNER usb_attached_device {
 public:
   usb_attached_device(scheduler &sched, hw::usb_host_controller_ref real, reloco::allocator_ref alloc,
                       unsigned port) noexcept

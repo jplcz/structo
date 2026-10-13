@@ -47,7 +47,8 @@ public:
     event *e_{};
   };
 
-  [[nodiscard]] awaiter wait() noexcept { return awaiter{*this}; }
+  [[nodiscard]] awaiter wait() & noexcept { return awaiter{*this}; }
+  [[nodiscard]] awaiter wait() && noexcept = delete;
 
   /** @brief Wakes the waiter (resuming it inline) or arms the next `wait()`. */
   void notify() noexcept {

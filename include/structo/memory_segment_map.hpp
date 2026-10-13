@@ -389,6 +389,7 @@ public:
   // The descriptors live in caller-provided storage (`segment::pages` is a span), not in this object.
   // NOLINTNEXTLINE(reloco-lifetime-annotations)
   [[nodiscard]] Page &page_at(const hit &h) const & noexcept { return segments_[h.segment_index].pages[h.page_index]; }
+  [[nodiscard]] Page &page_at(const hit &h) const && noexcept = delete;
   [[nodiscard]] const Tag &tag_at(const hit &h) const & noexcept RELOCO_LIFETIMEBOUND {
     return segments_[h.segment_index].tag;
   }

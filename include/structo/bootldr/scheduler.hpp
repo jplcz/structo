@@ -104,7 +104,7 @@ class wait_list;
 // so it unlinks itself when that frame is destroyed.
 struct RELOCO_POINTER wait_node {
   // Same layout as FreeBSD TAILQ_ENTRY, as expected by reloco::c_tailq.
-  struct {
+  struct RELOCO_COPYABLE RELOCO_POINTER {
     wait_node *next = nullptr;
     wait_node **prev = nullptr;
   } link;
@@ -502,7 +502,7 @@ private:
     for (std::size_t i = 0; i < slots_.size(); ++i) {
       if (!slots_[i].used || !slots_[i].started || slots_[i].finished || !slots_[i].t.done())
         continue;
-      const reloco::result<void> st = slots_[i].t.take();
+      reloco::result<void> st = slots_[i].t.take();
       const reloco::task<void> dead = std::move(slots_[i].t); // frees the frame
       (void)dead;
       finish(i, std::move(st));

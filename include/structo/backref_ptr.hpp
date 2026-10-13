@@ -613,6 +613,7 @@ public:
   template <typename C = Cell> [[nodiscard]] T *read_unlocked() const & noexcept RELOCO_LIFETIMEBOUND {
     return C::read_unlocked(state_, this);
   }
+  template <typename C = Cell> [[nodiscard]] T *read_unlocked() const && noexcept = delete;
 
 private:
   typename Cell::state state_{};

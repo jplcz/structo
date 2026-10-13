@@ -124,7 +124,7 @@ private:
   inline void enqueue(net::ipv4_address src, const net::udp_datagram &d) noexcept;
 
   // Same layout as FreeBSD TAILQ_ENTRY, as expected by reloco::c_tailq.
-  struct {
+  struct RELOCO_COPYABLE RELOCO_POINTER {
     udp_socket *next = nullptr;
     udp_socket **prev = nullptr;
   } link_;

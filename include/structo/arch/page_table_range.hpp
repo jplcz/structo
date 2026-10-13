@@ -117,10 +117,8 @@ public:
    * responsible for.
    *
    * A plain, default-constructible, assignable value type (storing a
-   * pointer rather than a reference to the entry) so that `iterator` can
-   * hold one as a recomputed-in-place cached member and `operator*()`
-   * can return a genuine `const step &`, which is required for this
-   * range to be usable with `reloco::iter()`/`.iter()` (see below).
+   * pointer rather than a reference to the entry). The iterator returns
+   * it by value, so no reference into the iterator is ever vended.
    */
   class RELOCO_POINTER step {
   public:
@@ -160,40 +158,34 @@ public:
   };
 
   /**
-   * @brief Forward iterator yielding a `step` for each touched table
+   * @brief Input iterator yielding a `step` for each touched table
    * index, ascending.
    *
-   * Caches the current `step` as a member (recomputed on construction
-   * and on every increment) so `operator*()` can return a real `const
-   * step &` rather than a fresh by-value object, which plain C++
-   * `begin()`/`end()`-range consumers such as `reloco::iter()` require.
+   * Stateless apart from the index: `operator*()` builds the `step` for
+   * the current index and returns it by value (there is deliberately no
+   * `operator->`: a by-value result has nothing to point into, so use
+   * `(*it).field()`), so nothing is cached or mutated behind a
+   * `const` interface and advancing can never overwrite a step that a
+   * consumer such as `reloco::iter()` still holds.
    */
   class RELOCO_POINTER iterator {
   public:
     using value_type = step;
     using difference_type = std::ptrdiff_t;
-    using iterator_category = std::forward_iterator_tag;
+    using iterator_category = std::input_iterator_tag;
 
     constexpr iterator() noexcept = default;
 
     /**
      * @brief Checked tier: traps (via `RELOCO_ASSERT`) on a default-constructed or past-the-end iterator.
-     * Recomputes `cached_` for the current index on every call (lazily,
-     * not eagerly on `operator++`) -- see `recompute()`'s doc comment
-     * for why this ordering matters for `reloco::iter()` interop.
+     * Computes the step for the current index on every call and returns it **by value**, so no reference into
+     * the iterator is ever vended: advancing, copying and `reloco::iter()` interop (which dereferences, then
+     * advances, then hands the item on) cannot invalidate or overwrite a previously returned step.
      */
-    [[nodiscard]] constexpr const step &operator*() const & noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_CHECKED [[nodiscard]] constexpr step operator*() const noexcept {
       RELOCO_ASSERT(owner_ != nullptr && idx_ < entry_count,
                     "page_table_level_range::iterator: dereferencing an invalid or past-the-end iterator");
-      recompute();
-      return cached_;
-    }
-    /** @copydoc operator*() */
-    [[nodiscard]] constexpr const step *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
-      RELOCO_ASSERT(owner_ != nullptr && idx_ < entry_count,
-                    "page_table_level_range::iterator: dereferencing an invalid or past-the-end iterator");
-      recompute();
-      return &cached_;
+      return make_step();
     }
 
     constexpr iterator &operator++() & noexcept {
@@ -216,34 +208,17 @@ public:
     friend class page_table_level_range;
     constexpr iterator(const page_table_level_range *owner, std::size_t idx) noexcept : owner_(owner), idx_(idx) {}
 
-    /**
-     * @brief Recomputes `cached_` for `idx_`, called only from
-     * `operator*()`/`operator->()`, never from `operator++()`.
-     *
-     * This ordering is required for safe use with `reloco::iter()`:
-     * its `range_iterator::next_impl()` does `item_type ref(*current_);
-     * ++current_; return ref;` -- i.e. it takes a reference via
-     * `operator*()`, *then* advances, *then* hands the still-live
-     * reference to the caller. If `operator++()` recomputed `cached_`
-     * in place, that post-increment recompute would silently overwrite
-     * the very value `ref` still points at before the caller ever reads
-     * it. Confining the recompute to dereference time means advancing
-     * never touches already-vended data.
-     */
-    constexpr void recompute() const noexcept {
-      if (owner_ == nullptr || idx_ >= entry_count) {
-        return;
-      }
-      AddrInt base = owner_->table_base_ + static_cast<AddrInt>(idx_) * entry_span;
-      AddrInt window_end = base + entry_span;
-      AddrInt clipped_start = base > owner_->start_ ? base : owner_->start_;
-      AddrInt clipped_end = window_end < owner_->end_ ? window_end : owner_->end_;
-      cached_ = step(idx_, owner_->table_[idx_], base, clipped_start, clipped_end);
+    /** @brief Builds the step for `idx_`; only called after the bounds assertion. */
+    [[nodiscard]] constexpr step make_step() const noexcept {
+      const AddrInt base = owner_->table_base_ + static_cast<AddrInt>(idx_) * entry_span;
+      const AddrInt window_end = base + entry_span;
+      const AddrInt clipped_start = base > owner_->start_ ? base : owner_->start_;
+      const AddrInt clipped_end = window_end < owner_->end_ ? window_end : owner_->end_;
+      return step(idx_, owner_->table_[idx_], base, clipped_start, clipped_end);
     }
 
     const page_table_level_range *owner_{nullptr};
     std::size_t idx_{0};
-    mutable step cached_{};
   };
 
   /**

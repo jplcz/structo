@@ -113,7 +113,7 @@ private:
   friend class shell;
 
   // Same layout as FreeBSD TAILQ_ENTRY, as expected by reloco::c_tailq.
-  struct {
+  struct RELOCO_COPYABLE RELOCO_POINTER {
     shell_command *next = nullptr;
     shell_command **prev = nullptr;
   } link_;

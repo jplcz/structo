@@ -214,9 +214,10 @@ public:
   }
 
   /** PFN sub-ranges of this window that are not in `done`; feed each to `walk(range)`. */
-  [[nodiscard]] pending_pfn_iterator pending(reloco::span<const pfn_range> done) const noexcept {
+  [[nodiscard]] pending_pfn_iterator pending(reloco::span<const pfn_range> done) const & noexcept {
     return {range(), done};
   }
+  [[nodiscard]] pending_pfn_iterator pending(reloco::span<const pfn_range> done) const && noexcept = delete;
 
 private:
   std::uint64_t first_pfn_{0};

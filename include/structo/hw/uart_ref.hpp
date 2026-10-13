@@ -80,11 +80,11 @@
 #include <reloco/error.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
+#include <reloco/string_view.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <string_view>
 #include <type_traits>
 
 namespace structo {
@@ -348,7 +348,7 @@ public:
    * `write`, additionally translating each `'\n'` into `"\r\n"` (the
    * usual serial-terminal line-ending expectation).
    */
-  [[nodiscard]] result<void> write_string(std::string_view text,
+  [[nodiscard]] result<void> write_string(reloco::string_view text,
                                           std::uint32_t max_spins = default_max_spins) const noexcept {
     for (char c : text) {
       if (c == '\n') {

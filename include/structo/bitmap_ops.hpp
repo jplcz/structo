@@ -58,6 +58,7 @@
 #include <iterator>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
 
@@ -493,15 +494,17 @@ public:
   using iterator = const_iterator;
 
   /** @brief Iterator to the lowest set bit, or `end()` if none is set. */
-  [[nodiscard]] const_iterator begin() const noexcept {
+  [[nodiscard]] const_iterator begin() const & noexcept RELOCO_LIFETIMEBOUND {
     auto first = bitmap_utils::lowest_set_from(derived().words(), derived().nbits(), 0);
     return const_iterator(derived().words(), derived().nbits(), first.has_value() ? *first : derived().nbits());
   }
 
   /** @brief Past-the-end iterator. */
-  [[nodiscard]] const_iterator end() const noexcept {
+  [[nodiscard]] const_iterator end() const & noexcept RELOCO_LIFETIMEBOUND {
     return const_iterator(derived().words(), derived().nbits(), derived().nbits());
   }
+  [[nodiscard]] const_iterator begin() const && noexcept = delete;
+  [[nodiscard]] const_iterator end() const && noexcept = delete;
 
   // ---------------------------------------------------------------------------
   // Rust `bitflags`-Flavored Set Algebra (in place only -- see

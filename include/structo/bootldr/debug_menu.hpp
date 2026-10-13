@@ -89,7 +89,7 @@ private:
   friend class debug_menu;
 
   // Same layout as FreeBSD TAILQ_ENTRY, as expected by reloco::c_tailq.
-  struct {
+  struct RELOCO_COPYABLE RELOCO_POINTER {
     menu_item *next = nullptr;
     menu_item **prev = nullptr;
   } link_;

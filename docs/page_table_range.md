@@ -61,8 +61,8 @@ walk).
   not intersect `[start, end)` -- including every index outside this
   table's own coverage -- are skipped automatically; the caller does not
   need to pre-clip the range to this table.
-- `begin()`/`end()` -- forward iterator yielding `step` by `const`
-  reference, ascending index. Ref-qualified `const &` (an rvalue
+- `begin()`/`end()` -- input iterator yielding `step` by value
+  (no `operator->`: write `(*it).index()`), ascending index. Ref-qualified `const &` (an rvalue
   `page_table_level_range` cannot have `begin()`/`end()` called on it
   directly, matching every other `reloco`/`structo` range type) --
   always bind the range to a named variable (or a range-for loop, which
