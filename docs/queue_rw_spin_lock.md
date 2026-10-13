@@ -94,3 +94,9 @@ second `read_lock()` from a context that already holds one is not
 tracked or guarded against.
 
 See also: [`rw_spin_lock.md`](rw_spin_lock.md), [`queue_spin_lock.md`](queue_spin_lock.md), [`kernel_spin_lock.md`](kernel_spin_lock.md), [`backoff.md`](backoff.md), [`softlock_detector.md`](softlock_detector.md).
+
+## Scoped guards and call wrappers
+
+`scoped_read_lock()` / `scoped_write_lock()` return RAII guards whose `token()` is a `lock_held_token`;
+`with_read_lock(f)` / `with_write_lock(f)` run `f()` or `f(lock_held_token)` with the lock held. See
+[lock_guards.md](lock_guards.md).

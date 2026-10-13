@@ -105,3 +105,9 @@ auto g = lock.lock(qnode);
 See also: [`irq_rw_spin_lock.md`](irq_rw_spin_lock.md), [`irq_guard.md`](irq_guard.md),
 [`spinlock_entry_guard.md`](spinlock_entry_guard.md), [`kernel_spin_lock.md`](kernel_spin_lock.md),
 [`ticket_spin_lock.md`](ticket_spin_lock.md), [`queue_spin_lock.md`](queue_spin_lock.md).
+
+## Call wrappers
+
+`with_lock(f)` (`with_read_lock(f)` / `with_write_lock(f)` for the reader/writer variants) runs `f()` or
+`f(token)` with the `IrqLocker` engaged and the lock held; `token` is the locker's proof token. Queue-based
+locks use an internal node. See [lock_guards.md](lock_guards.md).

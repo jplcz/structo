@@ -120,6 +120,7 @@ decltype(queued_counter)::node n;
   guard still holds its side (false after `unlock()` or being moved
   from).
 - `read_guard::irq_locker()` / `write_guard::irq_locker()` -- direct
+- `read_guard::token()` / `write_guard::token()` -- zero-sized proof token of the engaged `IrqLocker`, for callees that demand proof of atomic context. Valid only while the guard is held.
   access to the underlying `IrqLocker`.
 - `reader_count()`, `is_read_locked()`, `is_write_locked()`,
   `is_locked()`, `is_write_locked_by_current()` -- forwarded to the
@@ -136,3 +137,8 @@ decltype(queued_counter)::node n;
 See also: [`guarded_spin_mutex.md`](guarded_spin_mutex.md), [`irq_rw_spin_lock.md`](irq_rw_spin_lock.md),
 [`irq_guard.md`](irq_guard.md), [`spinlock_entry_guard.md`](spinlock_entry_guard.md),
 [`rw_spin_lock.md`](rw_spin_lock.md), [`queue_rw_spin_lock.md`](queue_rw_spin_lock.md).
+
+## Call wrappers
+
+`with_lock(f)` (`with_read_lock(f)` / `with_write_lock(f)`) runs `f(value, token)`, `f(value)` or `f()` with the
+lock held; see [lock_guards.md](lock_guards.md).

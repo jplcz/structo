@@ -52,6 +52,7 @@
  * before ever touching the mutex's own lock word.
  */
 
+#include <reloco/atomic_context.hpp>
 #include <reloco/lifetime.hpp>
 #include <type_traits>
 #include <utility>
@@ -76,7 +77,7 @@ template <typename Traits> class spinlock_entry_guard;
  *
  *   void touch_spin_protected_state(spinlock_entered_token se);
  */
-class spinlock_entered_token {
+class RELOCO_ATOMIC_TOKEN spinlock_entered_token {
 private:
   struct private_tag {};
   explicit constexpr spinlock_entered_token(private_tag) noexcept {}
@@ -95,7 +96,7 @@ private:
  * @tparam Traits Kernel policy providing `spinlock_enter()` and
  * `spinlock_exit()`; see this file's top-level docs.
  */
-template <typename Traits> class [[nodiscard]] spinlock_entry_guard {
+template <typename Traits> class [[nodiscard]] RELOCO_ATOMIC_SCOPE spinlock_entry_guard {
 public:
   using traits_type = Traits;
 
@@ -169,7 +170,7 @@ private:
  * @param f Callable to invoke with the section entered.
  * @return Whatever `f` returns, forwarded unchanged.
  */
-template <typename Traits, typename F> decltype(auto) with_spinlock_entered(F &&f) noexcept {
+template <typename Traits, typename F> decltype(auto) with_spinlock_entered(F &&f RELOCO_ATOMIC_CALLBACK) noexcept {
   spinlock_entry_guard<Traits> guard;
 
   if constexpr (std::is_invocable_v<F, spinlock_entered_token>) {
@@ -215,7 +216,7 @@ public:
    * enters the section for its lifetime and grants pointer/reference
    * access to the protected `T`.
    */
-  class [[nodiscard]] RELOCO_POINTER guard {
+  class [[nodiscard]] RELOCO_POINTER RELOCO_ATOMIC_SCOPE guard {
   public:
     /** @brief Enters the section and binds to `owner`'s protected value. */
     explicit guard(spinlock_entered_locked &owner) noexcept : m_entry_guard(), m_value(owner.m_value) {}
@@ -281,7 +282,7 @@ public:
    * @param f Callable to invoke with the section entered and access to the protected value.
    * @return Whatever `f` returns, forwarded unchanged.
    */
-  template <typename F> decltype(auto) with_lock(F &&f) noexcept {
+  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) noexcept {
     auto g = lock();
     if constexpr (std::is_invocable_v<F, T &, spinlock_entered_token>) {
       return f(*g, g.token());

@@ -412,6 +412,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_rw_spin_lock.cpp
         tests/test_queue_rw_spin_lock.cpp
         tests/test_irq_spin_lock.cpp
+        tests/test_lock_guards.cpp
         tests/test_irq_rw_spin_lock.cpp
         tests/test_guarded_spin_mutex.cpp
         tests/test_guarded_rw_spin_mutex.cpp

@@ -58,8 +58,10 @@
  * @endcode
  */
 
+#include <structo/sync/lock_guards.hpp>
 #include <structo/sync/spin_lock_traits.hpp>
 
+#include <reloco/atomic_context.hpp>
 #include <reloco/detail/compat.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
@@ -97,7 +99,7 @@ public:
    * its lifetime, releasing the reader slot first and the `IrqLocker`
    * second on destruction (or early `unlock()`).
    */
-  class [[nodiscard]] RELOCO_POINTER read_guard {
+  class [[nodiscard]] RELOCO_POINTER RELOCO_ATOMIC_SCOPE read_guard {
   public:
     ~read_guard() noexcept { unlock(); }
 
@@ -131,6 +133,13 @@ public:
     /** @brief The underlying `IrqLocker`, e.g. to mint its `critical_section_token`/`spinlock_entered_token`. */
     [[nodiscard]] const IrqLocker &irq_locker() const noexcept RELOCO_LIFETIMEBOUND { return m_irq; }
 
+    /**
+     * @brief Mint the zero-sized proof token of the engaged `IrqLocker` (`critical_section_token`,
+     * `preemption_disabled_token` or `spinlock_entered_token`), attesting atomic context while this guard is live.
+     * Do not use after `unlock()`.
+     */
+    [[nodiscard]] auto token() const noexcept { return m_irq.token(); }
+
     /** @brief Tag selecting the "already acquired" constructor used by `try_read_lock()`. */
     struct adopt_t {};
 
@@ -155,7 +164,7 @@ public:
    * its lifetime, releasing the writer side first and the `IrqLocker`
    * second on destruction (or early `unlock()`).
    */
-  class [[nodiscard]] RELOCO_POINTER write_guard {
+  class [[nodiscard]] RELOCO_POINTER RELOCO_ATOMIC_SCOPE write_guard {
   public:
     ~write_guard() noexcept { unlock(); }
 
@@ -195,6 +204,13 @@ public:
     /** @brief The underlying `IrqLocker`, e.g. to mint its `critical_section_token`/`spinlock_entered_token`. */
     [[nodiscard]] const IrqLocker &irq_locker() const noexcept RELOCO_LIFETIMEBOUND { return m_irq; }
 
+    /**
+     * @brief Mint the zero-sized proof token of the engaged `IrqLocker` (`critical_section_token`,
+     * `preemption_disabled_token` or `spinlock_entered_token`), attesting atomic context while this guard is live.
+     * Do not use after `unlock()`.
+     */
+    [[nodiscard]] auto token() const noexcept { return m_irq.token(); }
+
     /** @brief Tag selecting the "already acquired" constructors used by `try_write_lock()`. */
     struct adopt_t {};
 
@@ -225,7 +241,7 @@ public:
    * (read) slot without spinning; see `RwLock::try_read_lock()`. If
    * that fails, `IrqLocker` is released immediately before returning.
    */
-  [[nodiscard]] reloco::optional<read_guard> try_read_lock() & noexcept {
+  RELOCO_LOCK_IMPL [[nodiscard]] reloco::optional<read_guard> try_read_lock() & noexcept {
     IrqLocker irq;
     if (!m_lock.try_read_lock()) {
       return reloco::nullopt;
@@ -252,7 +268,7 @@ public:
    * that fails, `IrqLocker` is released immediately before returning.
    */
   template <bool B = write_uses_node, std::enable_if_t<!B, int> = 0>
-  [[nodiscard]] reloco::optional<write_guard> try_write_lock() & noexcept {
+  RELOCO_LOCK_IMPL [[nodiscard]] reloco::optional<write_guard> try_write_lock() & noexcept {
     IrqLocker irq;
     if (!m_lock.try_write_lock()) {
       return reloco::nullopt;
@@ -262,7 +278,7 @@ public:
 
   /** @brief `queue_rw_spin_lock`-shaped overload of `try_write_lock()`; see `RwLock::try_write_lock(node&)`. */
   template <bool B = write_uses_node, std::enable_if_t<B, int> = 0>
-  [[nodiscard]] reloco::optional<write_guard> try_write_lock(node &n) & noexcept {
+  RELOCO_LOCK_IMPL [[nodiscard]] reloco::optional<write_guard> try_write_lock(node &n) & noexcept {
     IrqLocker irq;
     if (!m_lock.try_write_lock(n)) {
       return reloco::nullopt;
@@ -291,6 +307,25 @@ public:
   [[nodiscard]] const RwLock &underlying() const & noexcept RELOCO_LIFETIMEBOUND { return m_lock; }
 
   [[nodiscard]] const RwLock &underlying() const && = delete;
+
+  /** @brief Runs `f()` or `f(token)` with the `IrqLocker` engaged and a shared slot held. */
+  template <typename F> decltype(auto) with_read_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+    auto g = read_lock();
+    return detail::invoke_with_token(f, g.token());
+  }
+
+  /** @brief Runs `f()` or `f(token)` with the `IrqLocker` engaged and the writer side held; queue-based locks use an
+   * internal node. */
+  template <typename F> decltype(auto) with_write_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+    if constexpr (write_uses_node) {
+      node n;
+      auto g = write_lock(n);
+      return detail::invoke_with_token(f, g.token());
+    } else {
+      auto g = write_lock();
+      return detail::invoke_with_token(f, g.token());
+    }
+  }
 
 private:
   RwLock m_lock;

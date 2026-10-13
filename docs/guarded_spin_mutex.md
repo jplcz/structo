@@ -115,6 +115,7 @@ decltype(queued_counter)::node n;
 - `guard::is_locked()` -- whether the guard still holds the lock (false
   after `unlock()` or being moved from).
 - `guard::irq_locker()` -- direct access to the underlying `IrqLocker`.
+- `guard::token()` -- zero-sized proof token of the engaged `IrqLocker` (`critical_section_token` / `preemption_disabled_token` / `spinlock_entered_token`); pass it to callees that demand proof of atomic context, e.g. `void touch(critical_section_token);`. Valid only while the guard is held.
 - `unsafe_get_mut()` -- direct, unguarded mutable access, sound exactly
   when the caller already holds an exclusive `guarded_spin_mutex&`
   (mirroring `reloco::guarded_mutex::unsafe_get_mut()`, which borrows
@@ -129,3 +130,8 @@ See also: [`guarded_rw_spin_mutex.md`](guarded_rw_spin_mutex.md), [`irq_spin_loc
 [`irq_guard.md`](irq_guard.md), [`spinlock_entry_guard.md`](spinlock_entry_guard.md),
 [`kernel_spin_lock.md`](kernel_spin_lock.md), [`ticket_spin_lock.md`](ticket_spin_lock.md),
 [`queue_spin_lock.md`](queue_spin_lock.md).
+
+## Call wrappers
+
+`with_lock(f)` (`with_read_lock(f)` / `with_write_lock(f)`) runs `f(value, token)`, `f(value)` or `f()` with the
+lock held; see [lock_guards.md](lock_guards.md).

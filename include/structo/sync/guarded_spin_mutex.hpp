@@ -95,8 +95,10 @@
  * @endcode
  */
 
+#include <structo/sync/lock_guards.hpp>
 #include <structo/sync/spin_lock_traits.hpp>
 
+#include <reloco/atomic_context.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 
@@ -123,6 +125,9 @@ struct no_irq_locker {
 
   /** @brief No-op, matching `irq_guard::unlock()`/`spinlock_entry_guard::unlock()`'s idempotent early-release shape. */
   void unlock() noexcept {}
+
+  /** @brief Proof that the (spin) lock this locker accompanies is held; see `lock_held_token`. */
+  [[nodiscard]] lock_held_token token() const noexcept { return lock_held_token{lock_held_token::private_tag{}}; }
 };
 
 } // namespace structo::sync::detail
@@ -165,7 +170,7 @@ public:
    * Releases the `Lock` first and the `IrqLocker` second on destruction
    * (or early `unlock()`).
    */
-  class [[nodiscard]] RELOCO_POINTER guard {
+  class [[nodiscard]] RELOCO_POINTER RELOCO_ATOMIC_SCOPE guard {
   public:
     ~guard() noexcept { unlock(); }
 
@@ -222,6 +227,13 @@ public:
     /** @brief The underlying `IrqLocker`, e.g. to mint its `critical_section_token`/`spinlock_entered_token`. */
     [[nodiscard]] const IrqLocker &irq_locker() const noexcept RELOCO_LIFETIMEBOUND { return m_irq; }
 
+    /**
+     * @brief Mint the zero-sized proof token of the engaged `IrqLocker` (`critical_section_token`,
+     * `preemption_disabled_token` or `spinlock_entered_token`), attesting atomic context while this guard is live.
+     * Do not use after `unlock()`.
+     */
+    [[nodiscard]] auto token() const noexcept { return m_irq.token(); }
+
     /** @brief Tag selecting the "already acquired" constructors used by `try_lock()`. */
     struct adopt_t {};
 
@@ -269,7 +281,7 @@ public:
    * @return A `guard` if acquired, else `reloco::nullopt`.
    */
   template <bool B = uses_node, std::enable_if_t<!B, int> = 0>
-  [[nodiscard]] reloco::optional<guard> try_lock() & noexcept {
+  RELOCO_LOCK_IMPL [[nodiscard]] reloco::optional<guard> try_lock() & noexcept {
     IrqLocker irq;
     if (!m_lock.try_lock()) {
       return reloco::nullopt;
@@ -279,7 +291,7 @@ public:
 
   /** @brief `queue_spin_lock`-shaped overload of `try_lock()`, matching `Lock::try_lock(node&)`'s own semantics. */
   template <bool B = uses_node, std::enable_if_t<B, int> = 0>
-  [[nodiscard]] reloco::optional<guard> try_lock(node &n) & noexcept {
+  RELOCO_LOCK_IMPL [[nodiscard]] reloco::optional<guard> try_lock(node &n) & noexcept {
     IrqLocker irq;
     if (!m_lock.try_lock(n)) {
       return reloco::nullopt;
@@ -298,6 +310,19 @@ public:
    * it.
    */
   [[nodiscard]] RELOCO_UNSAFE_BUFFER_USAGE T &unsafe_get_mut() & noexcept RELOCO_LIFETIMEBOUND { return m_value; }
+
+  /** @brief Runs `f(T&, token)`, `f(T&)` or `f()` with the lock held (token: the `IrqLocker`'s proof token);
+   * queue-based locks use an internal node. */
+  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+    if constexpr (uses_node) {
+      node n;
+      auto g = lock(n);
+      return detail::invoke_with_value(f, *g, g.token());
+    } else {
+      auto g = lock();
+      return detail::invoke_with_value(f, *g, g.token());
+    }
+  }
 
 private:
   T m_value;

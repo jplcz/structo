@@ -74,8 +74,10 @@
 
 #include <structo/sync/backoff.hpp>
 #include <structo/sync/lock_diagnostics.hpp>
+#include <structo/sync/lock_guards.hpp>
 #include <structo/sync/softlock_detector.hpp>
 
+#include <reloco/atomic_context.hpp>
 #include <reloco/detail/assert.hpp>
 
 #include <atomic>
@@ -89,7 +91,7 @@ namespace structo::sync {
  * @tparam Traits Kernel policy providing `owner_type` and
  * `current_owner()`; see this file's top-level docs.
  */
-template <typename Traits> class kernel_spin_lock {
+template <typename Traits> class RELOCO_ATOMIC_LOCK kernel_spin_lock {
 public:
   using traits_type = Traits;
   using owner_type = typename Traits::owner_type;
@@ -122,7 +124,7 @@ public:
    * self-deadlock (spin forever against an owner slot only the caller
    * itself can clear).
    */
-  void lock() & noexcept {
+  RELOCO_ENTER_ATOMIC void lock() & noexcept {
     const std::uintptr_t self = owner_value();
     STRUCTO_SYNC_LOCK_ASSERT(
         Traits, *this, owner_.load(std::memory_order_relaxed) != self,
@@ -159,10 +161,21 @@ public:
    * Traps (via `RELOCO_ASSERT`) if the calling context is not the
    * current owner (double-unlock, or unlock from the wrong context).
    */
-  void unlock() & noexcept {
+  RELOCO_LEAVE_ATOMIC void unlock() & noexcept {
     STRUCTO_SYNC_LOCK_ASSERT(Traits, *this, owner_.load(std::memory_order_relaxed) == owner_value(),
                              "kernel_spin_lock: unlock() by non-owner (or already unlocked)");
     owner_.store(0, std::memory_order_release);
+  }
+
+  /** @brief RAII guard of the exclusive lock. */
+  [[nodiscard]] spin_guard<kernel_spin_lock> scoped_lock() & noexcept RELOCO_LIFETIMEBOUND {
+    return spin_guard<kernel_spin_lock>(*this);
+  }
+
+  /** @brief Runs `f()` or `f(lock_held_token)` while the lock is held. */
+  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+    auto g = scoped_lock();
+    return detail::invoke_with_token(f, g.token());
   }
 
   /**

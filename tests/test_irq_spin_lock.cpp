@@ -195,3 +195,19 @@ TEST_F(IrqSpinLockTest, SpinlockEntryGuardFlavorEntersAndExitsTheSection) {
   EXPECT_FALSE(lock.is_locked());
   EXPECT_EQ(fake_spinlock_entry_traits::depth, 0);
 }
+
+namespace {
+// Callee that demands proof of atomic context.
+void needs_critical_section(structo::sync::critical_section_token) noexcept {}
+void needs_spinlock_entered(structo::sync::spinlock_entered_token) noexcept {}
+} // namespace
+
+TEST_F(IrqSpinLockTest, GuardMintsProofTokenOfItsIrqLocker) {
+  irq_guard_lock lock;
+  auto g = lock.lock();
+  needs_critical_section(g.token());
+
+  entry_guard_lock entry_lock;
+  auto e = entry_lock.lock();
+  needs_spinlock_entered(e.token());
+}

@@ -430,12 +430,13 @@ private:
 
     const span<const std::uint8_t> payload(data.data(), size);
     pkt_len_ = 3 + size;
+    // The check value is computed while `payload` (a view of pkt_) is alive; pkt_ is only written afterwards.
+    const std::uint16_t check = crc_ ? xmodem_crc16(payload) : static_cast<std::uint16_t>(xmodem_checksum(payload));
     if (crc_) {
-      const std::uint16_t crc = xmodem_crc16(payload);
-      pkt_[pkt_len_++] = static_cast<std::uint8_t>(crc >> 8);
-      pkt_[pkt_len_++] = static_cast<std::uint8_t>(crc);
+      pkt_[pkt_len_++] = static_cast<std::uint8_t>(check >> 8);
+      pkt_[pkt_len_++] = static_cast<std::uint8_t>(check & 0xFFu);
     } else {
-      pkt_[pkt_len_++] = xmodem_checksum(payload);
+      pkt_[pkt_len_++] = static_cast<std::uint8_t>(check & 0xFFu);
     }
     stage_ = stage::wait_ack;
     return xmodem_event::transmit;

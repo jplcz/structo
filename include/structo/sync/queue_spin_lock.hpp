@@ -67,8 +67,10 @@
 
 #include <structo/sync/backoff.hpp>
 #include <structo/sync/lock_diagnostics.hpp>
+#include <structo/sync/lock_guards.hpp>
 #include <structo/sync/softlock_detector.hpp>
 
+#include <reloco/atomic_context.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/hint.hpp>
 
@@ -82,7 +84,7 @@ namespace structo::sync {
  * @tparam Traits Kernel policy providing `owner_type` and
  * `current_owner()`, matching `kernel_spin_lock::Traits`.
  */
-template <typename Traits> class queue_spin_lock {
+template <typename Traits> class RELOCO_ATOMIC_LOCK queue_spin_lock {
 public:
   using traits_type = Traits;
   using owner_type = typename Traits::owner_type;
@@ -139,7 +141,7 @@ public:
    * this lock: this is a non-recursive lock, so queueing behind one's
    * own already-held lock would otherwise self-deadlock forever.
    */
-  void lock(node &n) & noexcept {
+  RELOCO_ENTER_ATOMIC void lock(node &n) & noexcept {
     STRUCTO_SYNC_LOCK_ASSERT(
         Traits, *this, !is_locked_by_current(),
         "queue_spin_lock: lock() called while already held by the calling context (self-deadlock)");
@@ -190,7 +192,7 @@ public:
    * Traps (via `RELOCO_ASSERT`) if the calling context is not the
    * current owner (double-unlock, or unlock from the wrong context).
    */
-  void unlock(node &n) & noexcept {
+  RELOCO_LEAVE_ATOMIC void unlock(node &n) & noexcept {
     STRUCTO_SYNC_LOCK_ASSERT(Traits, *this, owner_.load(std::memory_order_relaxed) == owner_value(),
                              "queue_spin_lock: unlock() by non-owner (or already unlocked)");
     owner_.store(0, std::memory_order_relaxed);
@@ -216,6 +218,18 @@ public:
 
     n.next_.store(nullptr, std::memory_order_relaxed);
     successor->waiting_.store(false, std::memory_order_release);
+  }
+
+  /** @brief RAII guard of the exclusive lock; `n` must outlive the returned guard. */
+  [[nodiscard]] spin_guard<queue_spin_lock> scoped_lock(node &n) & noexcept RELOCO_LIFETIMEBOUND {
+    return spin_guard<queue_spin_lock>(*this, n);
+  }
+
+  /** @brief Runs `f()` or `f(lock_held_token)` while guardd, using an internal queue node. */
+  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+    node n;
+    auto g = scoped_lock(n);
+    return detail::invoke_with_token(f, g.token());
   }
 
   /**

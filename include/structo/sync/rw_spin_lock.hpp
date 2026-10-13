@@ -77,8 +77,10 @@
 
 #include <structo/sync/backoff.hpp>
 #include <structo/sync/lock_diagnostics.hpp>
+#include <structo/sync/lock_guards.hpp>
 #include <structo/sync/softlock_detector.hpp>
 
+#include <reloco/atomic_context.hpp>
 #include <reloco/detail/assert.hpp>
 
 #include <atomic>
@@ -91,7 +93,7 @@ namespace structo::sync {
  * @tparam Traits Kernel policy providing `owner_type` and
  * `current_owner()`, matching `kernel_spin_lock::Traits`.
  */
-template <typename Traits> class rw_spin_lock {
+template <typename Traits> class RELOCO_ATOMIC_LOCK rw_spin_lock {
 public:
   using traits_type = Traits;
   using owner_type = typename Traits::owner_type;
@@ -122,7 +124,7 @@ public:
    * waiting for it (see this file's top-level docs on writer
    * starvation).
    */
-  void read_lock() & noexcept {
+  RELOCO_ENTER_ATOMIC void read_lock() & noexcept {
     backoff bo;
     softlock_detector lockup(detail::softlock_limit_for<Traits>::value());
     for (;;) {
@@ -159,7 +161,7 @@ public:
    * Traps (via `RELOCO_ASSERT`) if no reader currently holds the lock,
    * or the writer bit is somehow set (corrupted state/misuse).
    */
-  void read_unlock() & noexcept {
+  RELOCO_LEAVE_ATOMIC void read_unlock() & noexcept {
     state_type expected = state_.load(std::memory_order_relaxed);
     for (;;) {
       STRUCTO_SYNC_LOCK_ASSERT(
@@ -183,7 +185,7 @@ public:
    * otherwise self-deadlock (spin forever waiting on a reader/writer
    * state only the caller itself can clear).
    */
-  void write_lock() & noexcept {
+  RELOCO_ENTER_ATOMIC void write_lock() & noexcept {
     const std::uintptr_t self = owner_value();
     STRUCTO_SYNC_LOCK_ASSERT(
         Traits, *this, owner_.load(std::memory_order_relaxed) != self,
@@ -233,11 +235,33 @@ public:
    * Traps (via `RELOCO_ASSERT`) if the calling context is not the
    * current writer (double-unlock, or unlock from the wrong context).
    */
-  void write_unlock() & noexcept {
+  RELOCO_LEAVE_ATOMIC void write_unlock() & noexcept {
     STRUCTO_SYNC_LOCK_ASSERT(Traits, *this, owner_.load(std::memory_order_relaxed) == owner_value(),
                              "rw_spin_lock: write_unlock() by non-owner (or already unlocked)");
     owner_.store(0, std::memory_order_relaxed);
     state_.store(0, std::memory_order_release);
+  }
+
+  /** @brief RAII guard of the shared (read) lock. */
+  [[nodiscard]] spin_read_guard<rw_spin_lock> scoped_read_lock() & noexcept RELOCO_LIFETIMEBOUND {
+    return spin_read_guard<rw_spin_lock>(*this);
+  }
+
+  /** @brief Runs `f()` or `f(lock_held_token)` while the lock is held. */
+  template <typename F> decltype(auto) with_read_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+    auto g = scoped_read_lock();
+    return detail::invoke_with_token(f, g.token());
+  }
+
+  /** @brief RAII guard of the exclusive (write) lock. */
+  [[nodiscard]] spin_write_guard<rw_spin_lock> scoped_write_lock() & noexcept RELOCO_LIFETIMEBOUND {
+    return spin_write_guard<rw_spin_lock>(*this);
+  }
+
+  /** @brief Runs `f()` or `f(lock_held_token)` while the lock is held. */
+  template <typename F> decltype(auto) with_write_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+    auto g = scoped_write_lock();
+    return detail::invoke_with_token(f, g.token());
   }
 
   /** @brief Best-effort snapshot of the number of readers currently holding the lock. */

@@ -90,3 +90,8 @@ pre-scheduler-init code, data shared with an interrupt handler on
 another core).
 
 See also: [`kernel_spin_lock.md`](kernel_spin_lock.md), [`ticket_spin_lock.md`](ticket_spin_lock.md), [`rw_spin_lock.md`](rw_spin_lock.md), [`queue_rw_spin_lock.md`](queue_rw_spin_lock.md), [`backoff.md`](backoff.md), [`softlock_detector.md`](softlock_detector.md).
+
+## Scoped guards and call wrappers
+
+`scoped_lock()` returns a RAII guard whose `token()` is a `lock_held_token`; `with_lock(f)` runs `f()` or
+`f(lock_held_token)` with the lock held. See [lock_guards.md](lock_guards.md).

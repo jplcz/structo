@@ -76,3 +76,8 @@ queue lock that additionally avoids every waiter polling one shared
 cache line.
 
 See also: [`backoff.md`](backoff.md), [`softlock_detector.md`](softlock_detector.md), [`ticket_spin_lock.md`](ticket_spin_lock.md), [`queue_spin_lock.md`](queue_spin_lock.md), [`rw_spin_lock.md`](rw_spin_lock.md), [`irq_guard.md`](irq_guard.md), [`spinlock_entry_guard.md`](spinlock_entry_guard.md).
+
+## Scoped guards and call wrappers
+
+`scoped_lock()` returns a RAII guard whose `token()` is a `lock_held_token`; `with_lock(f)` runs `f()` or
+`f(lock_held_token)` with the lock held. See [lock_guards.md](lock_guards.md).

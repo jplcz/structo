@@ -57,9 +57,11 @@
 
 #include <structo/sync/backoff.hpp>
 #include <structo/sync/lock_diagnostics.hpp>
+#include <structo/sync/lock_guards.hpp>
 #include <structo/sync/queue_spin_lock.hpp>
 #include <structo/sync/softlock_detector.hpp>
 
+#include <reloco/atomic_context.hpp>
 #include <reloco/detail/assert.hpp>
 
 #include <atomic>
@@ -73,7 +75,7 @@ namespace structo::sync {
  * @tparam Traits Kernel policy providing `owner_type` and
  * `current_owner()`, matching `kernel_spin_lock::Traits`.
  */
-template <typename Traits> class queue_rw_spin_lock {
+template <typename Traits> class RELOCO_ATOMIC_LOCK queue_rw_spin_lock {
 public:
   using traits_type = Traits;
   using owner_type = typename Traits::owner_type;
@@ -108,7 +110,7 @@ public:
    * is acquired. Refused so long as a writer holds the lock, or one has
    * already won admission and is waiting for readers to drain.
    */
-  void read_lock() & noexcept {
+  RELOCO_ENTER_ATOMIC void read_lock() & noexcept {
     backoff bo;
     softlock_detector lockup(detail::softlock_limit_for<Traits>::value());
     for (;;) {
@@ -145,7 +147,7 @@ public:
    * Traps (via `RELOCO_ASSERT`) if no reader currently holds the lock,
    * or the writer bit is somehow set (corrupted state/misuse).
    */
-  void read_unlock() & noexcept {
+  RELOCO_LEAVE_ATOMIC void read_unlock() & noexcept {
     state_type expected = state_.load(std::memory_order_relaxed);
     for (;;) {
       STRUCTO_SYNC_LOCK_ASSERT(
@@ -170,7 +172,7 @@ public:
    * if the calling context already holds this as a writer: this is a
    * non-recursive lock, so that would otherwise self-deadlock.
    */
-  void write_lock(node &n) & noexcept {
+  RELOCO_ENTER_ATOMIC void write_lock(node &n) & noexcept {
     // Writer-vs-writer admission is fully delegated to writer_queue_:
     // its own self-deadlock assert (keyed to the same Traits::current_owner())
     // covers a recursive write_lock() by the current writer for free.
@@ -223,12 +225,35 @@ public:
    * Traps (via `RELOCO_ASSERT`) if the calling context is not the
    * current writer (double-unlock, or unlock from the wrong context).
    */
-  void write_unlock(node &n) & noexcept {
+  RELOCO_LEAVE_ATOMIC void write_unlock(node &n) & noexcept {
     STRUCTO_SYNC_LOCK_ASSERT(Traits, *this, owner_.load(std::memory_order_relaxed) == owner_value(),
                              "queue_rw_spin_lock: write_unlock() by non-owner (or already unlocked)");
     owner_.store(0, std::memory_order_relaxed);
     state_.store(0, std::memory_order_release);
     writer_queue_.unlock(n);
+  }
+
+  /** @brief RAII guard of the shared (read) lock. */
+  [[nodiscard]] spin_read_guard<queue_rw_spin_lock> scoped_read_lock() & noexcept RELOCO_LIFETIMEBOUND {
+    return spin_read_guard<queue_rw_spin_lock>(*this);
+  }
+
+  /** @brief Runs `f()` or `f(lock_held_token)` while the lock is held. */
+  template <typename F> decltype(auto) with_read_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+    auto g = scoped_read_lock();
+    return detail::invoke_with_token(f, g.token());
+  }
+
+  /** @brief RAII guard of the exclusive (write) lock; `n` must outlive the returned guard. */
+  [[nodiscard]] spin_write_guard<queue_rw_spin_lock> scoped_write_lock(node &n) & noexcept RELOCO_LIFETIMEBOUND {
+    return spin_write_guard<queue_rw_spin_lock>(*this, n);
+  }
+
+  /** @brief Runs `f()` or `f(lock_held_token)` while guardd, using an internal queue node. */
+  template <typename F> decltype(auto) with_write_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+    node n;
+    auto g = scoped_write_lock(n);
+    return detail::invoke_with_token(f, g.token());
   }
 
   /** @brief Best-effort snapshot of the number of readers currently holding the lock. */

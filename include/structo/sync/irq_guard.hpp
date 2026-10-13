@@ -35,6 +35,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <reloco/atomic_context.hpp>
 #include <reloco/error.hpp>
 #include <reloco/lifetime.hpp>
 #include <type_traits>
@@ -57,7 +58,7 @@ template <typename Traits> class irq_guard;
  *
  *   void modify_scheduler_queue(critical_section_token cs);
  */
-class critical_section_token {
+class RELOCO_ATOMIC_TOKEN critical_section_token {
 private:
   struct private_tag {};
   explicit constexpr critical_section_token(private_tag) noexcept {}
@@ -75,7 +76,7 @@ private:
  * @tparam Traits Architecture policy providing `flags_type`, `hw_save_irqs()`,
  * and `hw_restore_irqs(flags_type)`.
  */
-template <typename Traits> class [[nodiscard]] irq_guard {
+template <typename Traits> class [[nodiscard]] RELOCO_ATOMIC_SCOPE irq_guard {
 public:
   using traits_type = Traits;
   using flags_type = typename Traits::flags_type;
@@ -154,7 +155,7 @@ private:
  * @param f Callable to invoke with interrupts disabled.
  * @return Whatever `f` returns, forwarded unchanged.
  */
-template <typename Traits, typename F> decltype(auto) with_irq_disabled(F &&f) noexcept {
+template <typename Traits, typename F> decltype(auto) with_irq_disabled(F &&f RELOCO_ATOMIC_CALLBACK) noexcept {
   irq_guard<Traits> guard;
 
   if constexpr (std::is_invocable_v<F, critical_section_token>) {
@@ -195,7 +196,7 @@ public:
    * @brief RAII handle returned by `irq_locked::lock()`: disables interrupts
    * for its lifetime and grants pointer/reference access to the protected `T`.
    */
-  class [[nodiscard]] RELOCO_POINTER guard {
+  class [[nodiscard]] RELOCO_POINTER RELOCO_ATOMIC_SCOPE guard {
   public:
     /** @brief Disables interrupts and binds to `owner`'s protected value. */
     explicit guard(irq_locked &owner) noexcept : m_irq_guard(), m_value(owner.m_value) {}
@@ -261,7 +262,7 @@ public:
    * @param f Callable to invoke with interrupts disabled and access to the protected value.
    * @return Whatever `f` returns, forwarded unchanged.
    */
-  template <typename F> decltype(auto) with_lock(F &&f) noexcept {
+  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) noexcept {
     auto g = lock();
     if constexpr (std::is_invocable_v<F, T &, critical_section_token>) {
       return f(*g, g.token());

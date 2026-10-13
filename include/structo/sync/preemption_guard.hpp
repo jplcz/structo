@@ -37,6 +37,7 @@
  * @endcode
  */
 
+#include <reloco/atomic_context.hpp>
 #include <reloco/lifetime.hpp>
 #include <type_traits>
 #include <utility>
@@ -59,7 +60,7 @@ template <typename Traits> class preemption_guard;
  *
  *   void touch_run_queue(preemption_disabled_token np);
  */
-class preemption_disabled_token {
+class RELOCO_ATOMIC_TOKEN preemption_disabled_token {
 private:
   struct private_tag {};
   explicit constexpr preemption_disabled_token(private_tag) noexcept {}
@@ -77,7 +78,7 @@ private:
  * @tparam Traits Scheduler policy providing `disable_preemption()` and
  * `enable_preemption()`.
  */
-template <typename Traits> class [[nodiscard]] preemption_guard {
+template <typename Traits> class [[nodiscard]] RELOCO_ATOMIC_SCOPE preemption_guard {
 public:
   using traits_type = Traits;
 
@@ -151,7 +152,7 @@ private:
  * @param f Callable to invoke with preemption disabled.
  * @return Whatever `f` returns, forwarded unchanged.
  */
-template <typename Traits, typename F> decltype(auto) with_preemption_disabled(F &&f) noexcept {
+template <typename Traits, typename F> decltype(auto) with_preemption_disabled(F &&f RELOCO_ATOMIC_CALLBACK) noexcept {
   preemption_guard<Traits> guard;
 
   if constexpr (std::is_invocable_v<F, preemption_disabled_token>) {
@@ -196,7 +197,7 @@ public:
    * preemption for its lifetime and grants pointer/reference access to
    * the protected `T`.
    */
-  class [[nodiscard]] RELOCO_POINTER guard {
+  class [[nodiscard]] RELOCO_POINTER RELOCO_ATOMIC_SCOPE guard {
   public:
     /** @brief Disables preemption and binds to `owner`'s protected value. */
     explicit guard(preempt_locked &owner) noexcept : m_preempt_guard(), m_value(owner.m_value) {}
@@ -262,7 +263,7 @@ public:
    * @param f Callable to invoke with preemption disabled and access to the protected value.
    * @return Whatever `f` returns, forwarded unchanged.
    */
-  template <typename F> decltype(auto) with_lock(F &&f) noexcept {
+  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) noexcept {
     auto g = lock();
     if constexpr (std::is_invocable_v<F, T &, preemption_disabled_token>) {
       return f(*g, g.token());
