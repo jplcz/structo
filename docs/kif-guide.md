@@ -247,28 +247,9 @@ These exist only in `cxx_only` interfaces. The generated header includes `<reloc
 | Lifetime | The handle borrows the object. The object must outlive every use of the handle, and a callee that stores it must document that. A temporary cannot be bound |
 | C | There is no C spelling. In C, pass the object as the interface's `self` type (for example `device_t`) |
 
-### 4.2a Status codes, `str`, `enum`, `struct`, `version`
+### 4.2a Newer types at a glance
 
-```
-# errno picks the C encoding of cresult<> returns. positive = FreeBSD: +errno is failure, 0 and negative
-# values are results (DEVICE_PROBE returns a negative priority). negative = -errno is failure,
-# 0 and positive values are results (a byte count). Default: positive.
-interface probe_dev errno positive version 2 {   # version 2 -> probe_dev_if::version, PROBE_DEV_VERSION
-  method probe() -> cresult<int>;                # C: int; C++: reloco::result<int>
-  method attach(m: mode, l: cptr<limits>) -> cresult<void>;
-}
-enum mode : u8 { off, idle = 5, run }            # C++ enum class; C typedef + MODE_OFF ...
-struct limits { low: i32; high: i32; }           # fields are C types
-interface labelled cxx_only { method label() -> str; }   # str = reloco::string_view, C++ only
-```
-
-- **Why `cresult<>`:** C drivers return an `int`; C++ wants `reloco::result`. `cresult<>` is the one type that
-  means both; kif converts at the C boundary, per the interface's `errno` clause. Plain `result<T>` has no C form.
-- **errno numbers** differ per kernel and the mapping is lossy; the default uses reloco's `to_errno`/`from_errno`.
-  Define `STRUCTO_KOBJ_ERRNO_MAP` (a type with static `to_errno(error)` and `from_errno(int)`) to use your own.
-- **Rules** and diagnostics: [`kif-language.md`](kif-language.md) sections 4.1-4.2. Generated `sig`s and default
-  functions of C++ methods must be `noexcept`.
-- **`version`** is metadata only; it changes the signature hash when not 1.
+`cresult<>`, `str`, and `enum`/`struct` names are described in full (what, why, how, examples) in sections 5.8-5.11.
 
 ### 4.3 Mapping at a glance
 
@@ -432,6 +413,160 @@ A bare `default` is a generated no-op for methods returning `void` or an integer
 `span` or `ref` needs a named function (`default fn_name;`), else KIF022, because there is no sensible no-op
 value. Default functions must be `noexcept` in C++. Without any default a missing method fails with `ENXIO` (C) or
 a compile error when bound (C++).
+
+### 5.8 `cresult<void>` / `cresult<int>` and `errno positive|negative`
+
+**What:** `cresult<>` is a method **return type** meaning "success or an error, visible from both C and C++".
+In C++ it is `reloco::result<void>` / `reloco::result<int>`. In C it is a plain `int`. The interface clause
+`errno positive` or `errno negative` says how that `int` encodes an error. Plain `result<T>` has no C form.
+
+**Why:** C drivers return an `int`, and C++ code wants `reloco::result`. Without kif, each call site converts by hand
+and gets the sign wrong. Kernels disagree about the sign: FreeBSD returns `+EINVAL`, while some kernels return
+`-EINVAL` and use positive numbers as results (a byte count). The error sign is a property of the interface, so it is
+declared once there. Only the sign of an error is reserved. The other side, including 0, is always a value, so a
+FreeBSD `DEVICE_PROBE` can return a negative priority and `read` can return a positive count.
+
+| Style | Failure | Value / success |
+| --- | --- | --- |
+| `errno positive` (default) | `rc > 0` is `+errno` | `rc <= 0` (probe priorities are negative) |
+| `errno negative` | `rc < 0` is `-errno` | `rc >= 0` (counts) |
+
+**How:**
+
+```
+interface probe_dev errno positive version 2 {   # FreeBSD style; `errno positive` is also the default
+  method probe() -> cresult<int>;                # C: int (0 or negative = priority, positive = errno)
+  method attach() -> cresult<void>;              # C: int (<= 0 = success, positive = errno)
+}
+interface rx_dev errno negative {                # a kernel that returns -errno
+  method read(max: u32) -> cresult<int>;         # C: int (>= 0 = bytes read, negative = -errno)
+}
+```
+
+```cpp
+// C++ implementation: always reloco::result. kif converts at the C boundary, per interface.
+reloco::result<int> probe() noexcept { return -20; }          // valid value under `errno positive`
+reloco::result<void> attach() noexcept {
+  return reloco::unexpected(reloco::error::invalid_argument); // C sees +EINVAL (or -EINVAL under `errno negative`)
+}
+// A C++ caller through a handle gets reloco::result back, even if the implementation is a C driver:
+auto r = probe_handle.call<demo::probe_dev_if::probe>();      // decoded from the C int
+```
+
+```c
+/* C caller, FreeBSD style. The generated header adds helpers for the chosen style:
+   <IF>_FAILED(rc) is true when rc is an error, <IF>_ERRNO(rc) is the positive errno,
+   <IF>_ERROR(e) builds the return value for the errno e. */
+int rc = PROBE_DEV_PROBE(dev);
+if (PROBE_DEV_FAILED(rc)) return PROBE_DEV_ERRNO(rc);
+return PROBE_DEV_ERROR(EINVAL);   /* +EINVAL here, -EINVAL under errno negative */
+```
+
+Notes:
+- Errno numbers differ per kernel and the reloco-error <-> errno mapping is lossy (best approximation). The default
+  uses reloco's `to_errno`/`from_errno`. To use your kernel's numbers define `STRUCTO_KOBJ_ERRNO_MAP` before
+  including `structo/kobj/kobj.hpp`, as a type with static `to_errno(reloco::error)` and `from_errno(int)`, both
+  working on positive errno values.
+- A bare `default` on a `cresult<>` method returns success (0). With no default, a missing C method fails with
+  `+ENXIO` (`-ENXIO` under `errno negative`).
+- A `cresult<int>` value of the wrong sign (for example a negative count under `errno negative`) cannot be encoded and
+  becomes an `out_of_range` failure.
+- Errors: `cresult` outside a return type is KIF035, `cresult<u64>` is KIF033, an unknown style is KIF037, an `errno`
+  clause with no `cresult<>` method is warning KIFW003. Runnable: `cpp/status_if.kif` + `cpp/status.cpp`.
+
+### 5.9 `enum` and `struct`
+
+**What:** type declarations inside a `.kif` file. An `enum` is a set of named integer constants with an underlying
+integer type (default `i32`). A `struct` is a record of C-typed fields.
+
+**Why:** a method that takes a mode or a limits record needs the same type in C and C++. Without kif you write a C
+header, a C++ mirror and hope they agree. Declared once, the generator emits both and keeps the layout identical
+(C++ checks `std::is_standard_layout`). Use them for small plain data crossing the interface, not for rich types.
+
+**How:**
+
+```
+# Underlying type u8; `run` is 6 because an enumerator without `=` is the previous one + 1.
+enum mode : u8 { off, idle = 5, run }
+# Fields are C types, shared across the interface; no nested kif structs by value of itself (KIF063).
+struct limits { low: i32; high: i32; }
+
+interface probe_dev {
+  method attach(m: mode, l: cptr<limits>) -> cresult<void>;   # use them by name, also through import
+}
+```
+
+```cpp
+// C++: enum class mode : std::uint8_t { off = 0, idle = 5, run = 6 };  struct limits { std::int32_t low = {}; ... };
+demo::limits lim{0, 10};
+chip.attach(demo::mode::run, &lim);
+```
+
+```c
+/* C: typedef uint8_t mode; #define MODE_OFF ((mode)0) ... #define MODE_RUN ((mode)6); struct limits {...}; */
+struct limits lim = { 0, 10 };
+PROBE_DEV_ATTACH(dev, MODE_RUN, &lim);
+```
+
+Notes: the underlying type must be an integer (KIF060), values must fit it (KIF061), an empty enum or struct is
+KIF062. A bare `default` on a method returning an enum gives the zero value; a struct by value has none (KIF022).
+For existing C types keep using plain C type names in `header {}`; declare in kif only types you want generated.
+
+### 5.10 `str`
+
+**What:** a C++-only type, `reloco::string_view`: a borrowed pointer and a length, not NUL-terminated.
+
+**Why:** `cstr` (`const char *`) loses the length and forces `strlen`; `str` carries it and fits reloco's safe string
+API. It is C++-only because C has no such type, so a method using it needs a `cxx_only` interface (otherwise
+KIF030). Use `cstr` when C must see the method.
+
+**How:**
+
+```
+interface describe cxx_only {
+  method label() -> str;              # returns a view; the owner keeps the text alive
+  method set_label(s: str) -> void;   # the callee must copy if it keeps the text after returning
+}
+```
+
+```cpp
+reloco::string_view label() noexcept { return label_; }   // view of a member: valid while the object lives
+d.call<demo::describe_if::set_label>(reloco::string_view("chip0"));   // a literal outlives everything
+```
+
+A `str` result borrows from the object, so do not use it after the object is destroyed or changed.
+
+### 5.11 `version N`
+
+**What:** an interface clause giving a number, `N >= 1` (default 1). **Why:** to tell a changed interface apart from
+the old one in manifests and signature hashes when it is released to code you do not rebuild together. **How:**
+
+```
+interface probe_dev version 2 { ... }
+```
+
+C++ gets `probe_dev_if::version` (`static constexpr unsigned`), C gets `#define PROBE_DEV_VERSION 2`, and the
+manifest (`--manifest`) lists it. A version other than 1 is mixed into every method's signature hash, so a
+version bump makes old and new implementers mismatch at the signature check instead of at run time. kif does not
+negotiate versions: you compare `version` yourself where it matters. `version < 1` is KIF038.
+
+### 5.12 `foreign_class` in the C++ runtime
+
+**What:** `structo::kobj::foreign_class<&c_driver>` is a C++ constant for an existing C `kobj_class_t`; `driver()`
+returns a reference to it. kifc emits it for every `foreign class` block (section 5.5).
+
+**Why:** to call methods a C driver implements, without rewriting it. **How:**
+
+```cpp
+// sdhci_generic_driver is the C class symbol named in `driver ...;`. Look the method up as C would, then call it
+// through the tag so the arguments and the result type are checked (cresult<> is decoded for you).
+constexpr auto fc = foreign_class<&sdhci_generic_driver>{};
+kobjop_t m = kobj_lookup_method(&fc.driver(), nullptr, &mmcbr_get_ro_desc);   // descriptor from the generated C header
+auto r = c_invoke<demo::mmcbr_if::get_ro>(m, obj);
+```
+
+Limits: no `super<>` (calling the C method from a C++ override) and no automatic descriptor access yet; you pass
+the descriptor from the C header yourself.
 
 ## 6. Choosing a path
 
