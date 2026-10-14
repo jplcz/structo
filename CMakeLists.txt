@@ -324,6 +324,9 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         add_test(NAME Kif.python_tests
             COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s tests -v
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/kif")
+        # demo.sh compiles kobj_c.cpp and needs reloco's headers (fetched or local).
+        set_tests_properties(Kif.python_tests PROPERTIES
+            ENVIRONMENT "RELOCO_INCLUDE=$<TARGET_PROPERTY:jplcz_reloco::reloco,INTERFACE_INCLUDE_DIRECTORIES>")
     endif()
 
     add_executable(jplcz_structo_tests

@@ -7,7 +7,7 @@ import unittest
 EXAMPLES = os.path.join(os.path.dirname(__file__), "..", "examples")
 
 
-@unittest.skipUnless(shutil.which("cc"), "needs a C compiler")
+@unittest.skipUnless(shutil.which("cc") and shutil.which("c++"), "needs C and C++ compilers")
 class Examples(unittest.TestCase):
     def test_demo_script_runs_and_legacy_matches_ported(self):
         with tempfile.TemporaryDirectory() as out:

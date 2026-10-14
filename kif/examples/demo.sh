@@ -23,7 +23,8 @@ fi
 mkdir -p "$out"
 export PYTHONPATH="$(dirname "$here")${PYTHONPATH:+:$PYTHONPATH}"
 structo_inc=$(dirname "$(dirname "$here")")/include
-reloco_inc=$(dirname "$(dirname "$(dirname "$here")")")/reloco/include
+# RELOCO_INCLUDE overrides the default sibling checkout (CMake/CI pass the fetched reloco here).
+reloco_inc=${RELOCO_INCLUDE:-$(dirname "$(dirname "$(dirname "$here")")")/reloco/include}
 kobj_dir=$structo_inc/structo/kobj
 cxx=${CXX:-c++}
 # structo's <sys/kobj.h> replacement comes first; runtime/ only adds <sys/param.h> and <sys/bus.h>.
