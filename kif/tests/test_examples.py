@@ -7,8 +7,19 @@ import unittest
 EXAMPLES = os.path.join(os.path.dirname(__file__), "..", "examples")
 
 
+def _reloco_include():
+    # Same lookup as demo.sh: RELOCO_INCLUDE, else the sibling checkout.
+    default = os.path.join(EXAMPLES, "..", "..", "..", "reloco", "include")
+    return os.environ.get("RELOCO_INCLUDE") or default
+
+
+def _have_reloco():
+    return os.path.exists(os.path.join(_reloco_include(), "reloco", "allocator.hpp"))
+
+
 @unittest.skipUnless(shutil.which("cc") and shutil.which("c++"), "needs C and C++ compilers")
 class Examples(unittest.TestCase):
+    @unittest.skipUnless(_have_reloco(), "needs reloco headers (set RELOCO_INCLUDE or check out ../reloco)")
     def test_demo_script_runs_and_legacy_matches_ported(self):
         with tempfile.TemporaryDirectory() as out:
             r = subprocess.run(["sh", os.path.join(EXAMPLES, "demo.sh"), "-o", out], capture_output=True, text=True)
