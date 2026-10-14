@@ -324,6 +324,9 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_io_space_ref.cpp
         tests/test_mmio_space.cpp
         tests/test_sim.cpp
+        tests/test_sim_tz.cpp
+        tests/test_sim_pl011.cpp
+        tests/test_sim_gpio.cpp
         tests/test_multiboot2.cpp
         tests/test_boot_protocols.cpp
         tests/test_crypto.cpp
@@ -571,6 +574,7 @@ if(JPLCZ_STRUCTO_BUILD_HEADER_CHECKS)
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/hw/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/hypervisor/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/sim/*.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/sim/blocks/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/virtio/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/boot/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/crypto/*.hpp"

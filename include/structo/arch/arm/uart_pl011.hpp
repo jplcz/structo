@@ -66,6 +66,69 @@
 #include <cstddef>
 #include <cstdint>
 
+namespace structo::arch::arm::pl011_regs {
+
+// Register byte offsets (Arm DDI 0183, PL011 TRM), shared by the driver and any model of the same layout.
+inline constexpr std::uint32_t dr = 0x000;
+inline constexpr std::uint32_t rsr_ecr = 0x004;
+inline constexpr std::uint32_t fr = 0x018;
+inline constexpr std::uint32_t ilpr = 0x020;
+inline constexpr std::uint32_t ibrd = 0x024;
+inline constexpr std::uint32_t fbrd = 0x028;
+inline constexpr std::uint32_t lcr_h = 0x02C;
+inline constexpr std::uint32_t cr = 0x030;
+inline constexpr std::uint32_t ifls = 0x034;
+inline constexpr std::uint32_t imsc = 0x038;
+inline constexpr std::uint32_t ris = 0x03C;
+inline constexpr std::uint32_t mis = 0x040;
+inline constexpr std::uint32_t icr = 0x044;
+inline constexpr std::uint32_t dmacr = 0x048;
+inline constexpr std::uint32_t periph_id0 = 0xFE0; ///< PeriphID0..3 then PCellID0..3, 4 bytes apart.
+inline constexpr std::uint32_t cell_id0 = 0xFF0;
+
+// UARTDR read bits: data [7:0], error flags above.
+inline constexpr std::uint32_t dr_fe = 1U << 8;
+inline constexpr std::uint32_t dr_pe = 1U << 9;
+inline constexpr std::uint32_t dr_be = 1U << 10;
+inline constexpr std::uint32_t dr_oe = 1U << 11;
+
+// UARTFR bits.
+inline constexpr std::uint32_t fr_cts = 1U << 0;
+inline constexpr std::uint32_t fr_dsr = 1U << 1;
+inline constexpr std::uint32_t fr_dcd = 1U << 2;
+inline constexpr std::uint32_t fr_busy = 1U << 3;
+inline constexpr std::uint32_t fr_rxfe = 1U << 4;
+inline constexpr std::uint32_t fr_txff = 1U << 5;
+inline constexpr std::uint32_t fr_rxff = 1U << 6;
+inline constexpr std::uint32_t fr_txfe = 1U << 7;
+inline constexpr std::uint32_t fr_ri = 1U << 8;
+
+// UARTLCR_H bits.
+inline constexpr std::uint32_t lcr_h_brk = 1U << 0;
+inline constexpr std::uint32_t lcr_h_fen = 1U << 4;
+
+// UARTCR bits.
+inline constexpr std::uint32_t cr_uarten = 1U << 0;
+inline constexpr std::uint32_t cr_lbe = 1U << 7;
+inline constexpr std::uint32_t cr_txe = 1U << 8;
+inline constexpr std::uint32_t cr_rxe = 1U << 9;
+
+// Interrupt bits, shared by UARTIMSC / UARTRIS / UARTMIS / UARTICR.
+inline constexpr std::uint32_t int_ri = 1U << 0;
+inline constexpr std::uint32_t int_cts = 1U << 1;
+inline constexpr std::uint32_t int_dcd = 1U << 2;
+inline constexpr std::uint32_t int_dsr = 1U << 3;
+inline constexpr std::uint32_t int_rx = 1U << 4;
+inline constexpr std::uint32_t int_tx = 1U << 5;
+inline constexpr std::uint32_t int_rt = 1U << 6; ///< Receive timeout.
+inline constexpr std::uint32_t int_fe = 1U << 7;
+inline constexpr std::uint32_t int_pe = 1U << 8;
+inline constexpr std::uint32_t int_be = 1U << 9;
+inline constexpr std::uint32_t int_oe = 1U << 10;
+inline constexpr std::uint32_t int_all = 0x7FF;
+
+} // namespace structo::arch::arm::pl011_regs
+
 namespace structo::arch::arm {
 
 /**
@@ -129,7 +192,7 @@ public:
     // Disable before reconfiguring (TRM-recommended sequence).
     if (const auto r = write_reg(reg_cr, 0); !r)
       return r;
-    if (const auto r = write_reg(reg_ibrd, static_cast<std::uint32_t>(ibrd)); !r)
+    if (const auto r = write_reg(reg_ibrd, static_cast<std::uint32_t>(ibrd & 0xFFFFu)); !r)
       return r;
     if (const auto r = write_reg(reg_fbrd, fbrd); !r)
       return r;
@@ -201,26 +264,21 @@ public:
   }
 
 private:
-  // Register byte offsets (ARM DDI 0183, PL011 TRM).
-  static constexpr std::uint64_t reg_dr = 0x000;
-  static constexpr std::uint64_t reg_fr = 0x018;
-  static constexpr std::uint64_t reg_ibrd = 0x024;
-  static constexpr std::uint64_t reg_fbrd = 0x028;
-  static constexpr std::uint64_t reg_lcr_h = 0x02C;
-  static constexpr std::uint64_t reg_cr = 0x030;
-  static constexpr std::uint64_t reg_imsc = 0x038;
+  // Register offsets and bits come from the shared `pl011_regs` map.
+  static constexpr std::uint64_t reg_dr = pl011_regs::dr;
+  static constexpr std::uint64_t reg_fr = pl011_regs::fr;
+  static constexpr std::uint64_t reg_ibrd = pl011_regs::ibrd;
+  static constexpr std::uint64_t reg_fbrd = pl011_regs::fbrd;
+  static constexpr std::uint64_t reg_lcr_h = pl011_regs::lcr_h;
+  static constexpr std::uint64_t reg_cr = pl011_regs::cr;
+  static constexpr std::uint64_t reg_imsc = pl011_regs::imsc;
 
-  // UARTFR bits.
-  static constexpr std::uint32_t fr_txff = 1U << 5;
-  static constexpr std::uint32_t fr_rxfe = 1U << 4;
-
-  // UARTLCR_H bits.
-  static constexpr std::uint32_t lcr_h_fen = 1U << 4;
-
-  // UARTCR bits.
-  static constexpr std::uint32_t cr_uarten = 1U << 0;
-  static constexpr std::uint32_t cr_txe = 1U << 8;
-  static constexpr std::uint32_t cr_rxe = 1U << 9;
+  static constexpr std::uint32_t fr_txff = pl011_regs::fr_txff;
+  static constexpr std::uint32_t fr_rxfe = pl011_regs::fr_rxfe;
+  static constexpr std::uint32_t lcr_h_fen = pl011_regs::lcr_h_fen;
+  static constexpr std::uint32_t cr_uarten = pl011_regs::cr_uarten;
+  static constexpr std::uint32_t cr_txe = pl011_regs::cr_txe;
+  static constexpr std::uint32_t cr_rxe = pl011_regs::cr_rxe;
 
   /** @brief Packs @p cfg's word length/parity/stop-bit settings into a
    * `UARTLCR_H` value, with `FEN` (FIFO enable) always set. */

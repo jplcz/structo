@@ -306,6 +306,13 @@ have a linked, standalone page going into more depth.
 | [`sim/irq.hpp`](sim.md) | `irq_out` | Interrupt/event output line with a function-pointer sink |
 | [`sim/timer_queue.hpp`](sim.md) | `timer_queue<N>` | Deterministic simulated-time one-shot/periodic timers |
 | [`sim/lua/lua_block.hpp`](sim.md) | `lua::lua_block<MaxRegs, MaxTimers>` | **User space only:** register block defined by a Lua 5.4 script |
+| [`sim/blocks/tzasc400.hpp`](sim_tz.md) | `tzasc400`, `tzasc400_guard`, `tzasc400_config`, `tz_verdict` | Model of the Arm TZC-400 address space controller (regions, NSAID/secure permissions, gates, fail records, interrupt, error/silent reaction) |
+| [`sim/blocks/tzpc.hpp`](sim_tz.md) | `tzpc`, `tzpc_change_fn` | Model of a BP147-style TrustZone protection controller (DECPROT banks, secure RAM size, peripheral filter) |
+| [`sim/bus_io_space.hpp`](sim_tz.md) | `bus_io_space<Bus>` | `io_space_traits` backend running `io_space_ref` drivers against a simulated bus |
+| [`arch/arm/tzasc400.hpp`](sim_tz.md) | `tzc400::`, `tzasc400` | TZC-400 register map and driver |
+| [`arch/arm/tzpc.hpp`](sim_tz.md) | `tzpc_regs::`, `tzpc` | TZPC register map and driver |
+| [`sim/blocks/pl011.hpp`](sim_uart.md) | `pl011`, `pl011_config`, `uart_frame`, `uart_tx_fn` | Behavioural model of the Arm PL011 UART (FIFOs, error flags, level/timeout/modem interrupts, loopback) |
+| [`arch/arm/uart_pl011.hpp`](sim_uart.md) | `pl011_regs::`, `pl011_uart` | PL011 register map (shared with the model) and driver |
 
 ## VIRTIO virtqueues (`virtio/`)
 
