@@ -6,6 +6,7 @@
   "license": "BSD-2-Clause",
   "dependencies": [
     "jplcz-reloco",
+    "jplcz-kif",
     "jplcz-microfmt",
     {
       "name": "vcpkg-cmake",

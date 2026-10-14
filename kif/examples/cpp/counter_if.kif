@@ -1,8 +1,0 @@
-# An interface usable from both C and C++ (no C++-only types, no C++-only defaults).
-namespace demo;
-include <stdint.h>;
-
-interface counter self device_t {
-  # Reads the counter at `off`; returns 0 on success.
-  method read(off: u32, out: ptr<u32>) -> int;
-}

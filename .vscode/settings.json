@@ -4,12 +4,6 @@
     "${workspaceFolder}/tools/sim/lua"
   ],
   "files.associations": {
-    "*.cmds": "plaintext",
-    "*.kif": "kif"
-  },
-  "[kif]": {
-    "editor.tabSize": 2,
-    "editor.insertSpaces": true,
-    "editor.formatOnSave": true
+    "*.cmds": "plaintext"
   }
 }

@@ -52,21 +52,8 @@ jobs:
             git push origin "${{ steps.resolve.outputs.tag }}"
           fi
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Package the kif VS Code extension
-        working-directory: kif/kif-editor/vscode
-        run: |
-          npm ci --omit=dev --no-audit --no-fund
-          mkdir server
-          cp -r ../../kiflang ../../kiflsp server/
-          npx --yes @vscode/vsce package --out "${{ runner.temp }}/kif-language.vsix"
-
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.resolve.outputs.tag }}
           generate_release_notes: true
-          files: ${{ runner.temp }}/kif-language.vsix

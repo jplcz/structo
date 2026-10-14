@@ -42,16 +42,6 @@
       "args": [],
       "cwd": "${workspaceFolder}",
       "MIMode": "gdb"
-    },
-    {
-      "name": "kif: extension development host",
-      "type": "extensionHost",
-      "request": "launch",
-      "args": [
-        "--extensionDevelopmentPath=${workspaceFolder}/kif/kif-editor/vscode",
-        "${workspaceFolder}/kif/kif-editor/samples"
-      ],
-      "preLaunchTask": "kif: npm install (extension client)"
     }
   ]
 }

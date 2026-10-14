@@ -1,8 +1,0 @@
-# Stub imported by example.kif so the sample checks clean.
-interface device {
-  method probe() -> int;
-}
-
-interface mmcbr {
-  method request(req: ptr<void>) -> int;
-}
