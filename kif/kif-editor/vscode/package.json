@@ -3,8 +3,9 @@
   "displayName": "kif (kobj interface language)",
   "description": "Syntax highlighting, snippets and editing support for .kif files",
   "version": "0.1.0",
-  "publisher": "structo",
+  "publisher": "jpelczar",
   "license": "BSD-2-Clause",
+  "repository": { "type": "git", "url": "https://github.com/jplcz/structo.git", "directory": "kif/kif-editor/vscode" },
   "engines": { "vscode": "^1.80.0" },
   "categories": ["Programming Languages", "Snippets"],
   "contributes": {
