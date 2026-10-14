@@ -206,7 +206,9 @@ For file `mmio.kif` and `interface mmio { method read(...); static method match(
 
 Rules:
 
-1. All generated C symbols are `KIF_API` (default visibility; overridable macro).
+1. All generated link-visible symbols are `KIF_API` (default visibility; overridable macro): the C descriptors and
+   the C++ default proxies. Both backends define it with `#ifndef KIF_API` in the header; define it before the include to
+   override (e.g. `__declspec(dllexport)`). The C++ tag structs are header-only and need no export.
 2. **Collision check**: two different (interface, method) pairs producing the same C symbol (`a_b` + `c` vs `a` + `b_c`)
    or the same id are error KIF040/KIF041. Interfaces defined in different files obey the same rule across the
    build (`--check-with` takes the other generated manifests; `add_kif_library` wires this).

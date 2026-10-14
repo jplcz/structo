@@ -1,0 +1,29 @@
+# Two small interfaces for the C++ examples. No 'self' clause and no C types: these are used from C++ only.
+namespace demo;
+include <cstdint>;
+
+header {
+    // A function used as a 'default <symbol>'. It has the method's signature with the object first.
+    inline int rate_unsupported(::structo::kobj::kobj_ref, std::uint32_t)
+    {
+        return -1;
+    }
+}
+
+# A source of integer samples.
+interface sensor {
+  # Stores the current sample of `channel` into `out`; returns 0, or a negative value for a bad channel.
+  method read(channel: u32, out: ptr<i32>) -> int;
+
+  # Optional: classes that do not support a sample rate get rate_unsupported (-1).
+  method set_rate(hz: u32) -> int default rate_unsupported;
+
+  # Class-level: how many channels does this class provide? (callable without an object)
+  static method channels() -> u32;
+}
+
+# Anything that can return to its initial state.
+interface resettable {
+  # A bare 'default' is a no-op, so a class may skip it.
+  method reset() -> void default;
+}

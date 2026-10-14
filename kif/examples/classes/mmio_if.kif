@@ -1,0 +1,29 @@
+# A small, self-contained kif file: an MMIO-style interface for a simulated hardware block.
+namespace structo::sim;
+include <stdint.h>;
+
+header {
+	/* Visible to C and C++: the type and the default function named below. */
+	typedef struct device *device_t;
+	int mmio_write_unsupported(device_t dev, uint32_t off, uint8_t width, uint64_t value);
+}
+
+# Memory-mapped register access.
+interface mmio self device_t {
+  # Reads `width` bytes at register offset `off` into `out`.
+  method read(off: u32, width: u8, out: ptr<u64>) -> int;
+
+  # Writes are optional: classes that do not implement them get mmio_write_unsupported.
+  method write(off: u32, width: u8, value: u64) -> int default mmio_write_unsupported;
+
+  # A bare 'default' is a generated no-op.
+  method reset() -> void default;
+
+  # Class-level method (no object): does this class drive the block with id `id`?
+  static method match(id: u32) -> int;
+}
+
+# C++ only: uses result<T>, so the FreeBSD backend skips it.
+interface mmio_checked cxx_only {
+  method read(off: u32, width: u8) -> result<u64>;
+}

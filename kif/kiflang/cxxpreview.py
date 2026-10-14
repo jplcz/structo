@@ -119,7 +119,10 @@ def _method(i: Interface, m: Method, slot: int, src: List[str], visible: str) ->
     elif m.has_default:
         z = _zero(m.ret)
         body = f" return {z};" if z else ""
-        out.append(f"    static {ret} default_impl(::structo::kobj::kobj_ref) noexcept {{{body} }}   // bare 'default'")
+        # Same signature as a 'default <symbol>' function: the object (instance methods only), then the arguments.
+        dparams = ([] if m.static else ["::structo::kobj::kobj_ref"]) + [
+            "[[maybe_unused]] " + declare(p.type, p.name.text) for p in m.params]
+        out.append(f"    static {ret} default_impl({', '.join(dparams)}) noexcept {{{body} }}   // bare 'default'")
     out.append("  };")
     return out
 
@@ -135,6 +138,9 @@ def _interface(i: Interface, src: List[str], visible: str) -> List[str]:
         out.append(f"  using softc_type = {cxx_type(i.softc_type)};  // implementers must begin with this")
     for n, m in enumerate(i.methods):
         out += ["", *_method(i, m, n, src, visible)]
+    tags = ", ".join(m.name.text for m in i.methods)
+    out += ["", "  // Every method tag; bind_handle() uses it to check that a class implements them all.",
+            f"  using tags = ::structo::kobj::tag_list<{tags}>;"]
     out.append("};")
     return out
 
@@ -152,6 +158,11 @@ def render(mod: Module, name: str = "input.kif", preview: bool = True) -> str:
         "#include <structo/kobj/kobj.hpp>",
         "#include <cstddef>",
         "#include <cstdint>",
+        "",
+        "// Export macro for every link-visible symbol generated from .kif; define it before including to override.",
+        "#ifndef KIF_API",
+        '#define KIF_API __attribute__((visibility("default")))',
+        "#endif",
     ]
     for imp in f.imports:
         out.append(f'#include "{imp.path.removesuffix(".kif")}_if.hpp"')
@@ -164,7 +175,7 @@ def render(mod: Module, name: str = "input.kif", preview: bool = True) -> str:
     if proxies:
         out += ["", "// Proxies defined in the generated .cpp; they call the 'default' functions that live in code {}.", 'extern "C" {']
         for i, m in proxies:
-            out.append(f"{_sp(cxx_type(m.ret))}{proxy_name(i, m)}({', '.join(proxy_params(i, m))});")
+            out.append(f"KIF_API {_sp(cxx_type(m.ret))}{proxy_name(i, m)}({', '.join(proxy_params(i, m))});")
         out.append("}")
     out += ["", f"namespace {ns} {{"]
     for node in f.order:
@@ -204,7 +215,7 @@ def render_source(mod: Module, name: str = "input.kif", preview: bool = True) ->
             ret = cxx_type(m.ret)
             call = f"{m.default_symbol.text}({args})"
             body = f"  {call};" if ret == "void" else f"  return {call};"
-            out += [f"{_sp(ret)}{proxy_name(i, m)}({', '.join(proxy_params(i, m))})", "{", body, "}", ""]
+            out += [f"KIF_API {_sp(ret)}{proxy_name(i, m)}({', '.join(proxy_params(i, m))})", "{", body, "}", ""]
         out.append("}")
     out.append("")
     return "\n".join(out)

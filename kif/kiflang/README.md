@@ -57,7 +57,7 @@ Types map as in the spec's type table (`u32` -> `std::uint32_t`, `ptr<T>` -> `T 
 becomes a no-op `default_impl`; `default sym` becomes `default_impl = &::sym` when `sym` appears in a `header {}`
 block. A symbol defined only in `code {}` (the C++ backend ignores it; this is the usual case for imported `.m`
 files) is reached through a generated proxy `kif_default_<interface>_<method>`: the header declares it
-`extern "C"` and `default_impl` points to it. The proxy is defined in the C++ source (`--source`), which holds the
+`extern "C"` (marked `KIF_API`, which the header defines unless you did first) and `default_impl` points to it. The proxy is defined in the C++ source (`--source`), which holds the
 `code {}` bodies like makeobjops' `_if.c`, so that `.cpp` must be part of the build. `cxx_only` interfaces are marked.
 
 ## Importing FreeBSD `.m` files

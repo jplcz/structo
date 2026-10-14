@@ -67,13 +67,14 @@ class CxxPreview(unittest.TestCase):
                "interface a self device_t {\n  method m(x: i32) -> int default d;\n  method p() -> ptr<void> default d2;\n}\n")
         mod = analyze("a_if.kif", src)
         hpp, cpp = render(mod, "a_if.kif"), render_source(mod, "a_if.kif")
-        self.assertIn('extern "C" {\nint kif_default_a_m(device_t self, std::int32_t x);', hpp)
+        self.assertIn('extern "C" {\nKIF_API int kif_default_a_m(device_t self, std::int32_t x);', hpp)
         self.assertIn("default_impl = &::kif_default_a_m;", hpp)
-        self.assertIn("void *kif_default_a_p(device_t self);", hpp)
+        self.assertIn("KIF_API void *kif_default_a_p(device_t self);", hpp)
+        self.assertIn('#ifndef KIF_API\n#define KIF_API __attribute__((visibility("default")))\n#endif', hpp)
         self.assertTrue(cpp.startswith("// a_if.cpp"))
         self.assertIn('#include "a_if.hpp"', cpp)
         self.assertIn("static int d(device_t o, int x)", cpp)
-        self.assertIn("int kif_default_a_m(device_t self, std::int32_t x)\n{\n  return d(self, x);\n}", cpp)
+        self.assertIn("KIF_API int kif_default_a_m(device_t self, std::int32_t x)\n{\n  return d(self, x);\n}", cpp)
 
     def test_cxx_only_marked_and_deterministic(self):
         self.assertIn("// C++-only interface.\nstruct safe_if {", self.out)

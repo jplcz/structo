@@ -3,8 +3,8 @@
 `kifc` compiles `.kif` files into C++ (`<stem>_if.hpp`/`.cpp`) and FreeBSD C (`<stem>_if.h`/`.c`, makeobjops-style).
 `<stem>` is the file name without `.kif` and without a trailing `_if`.
 
-Note: the C++ output includes `<structo/kobj/kobj.hpp>`, the kobj runtime, which is not written yet. Until it
-exists, C++ output only compiles against a stand-in (see `kif/tests/stubs`). The FreeBSD output needs the
+Note: the C++ output includes `<structo/kobj/kobj.hpp>`, structo's kobj runtime (see `docs/kobj-runtime.md`; link
+against `jplcz_structo`, which also needs reloco's include path). The FreeBSD output needs the
 FreeBSD kobj headers (`sys/kobj.h`). `code {}` bodies are compiled as C++ in the `.cpp`, so they must be valid C++.
 
 ## kifc

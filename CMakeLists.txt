@@ -264,6 +264,13 @@ endif()
 
 target_link_libraries(jplcz_structo INTERFACE jplcz_reloco::reloco jplcz_microfmt::microfmt)
 
+# C-callable kobj (drop-in <sys/kobj.h>, see docs/kobj-runtime.md). Add include/structo/kobj/compat to the include path.
+add_library(jplcz_structo_kobj_c STATIC include/structo/kobj/kobj_c.cpp)
+target_link_libraries(jplcz_structo_kobj_c PUBLIC jplcz_structo)
+target_include_directories(jplcz_structo_kobj_c PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/structo/kobj/compat>
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include/structo/kobj)
+
 add_library(jplcz_structo::structo ALIAS jplcz_structo)
 
 add_library(jplcz_structo_warnings INTERFACE)
@@ -614,6 +621,7 @@ if(JPLCZ_STRUCTO_BUILD_HEADER_CHECKS)
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/bootldr/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/net/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/usb/*.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/kobj/*.hpp"
     )
     list(APPEND JPLCZ_STRUCTO_PUBLIC_HEADERS ${JPLCZ_STRUCTO_ARCH_HEADERS})
 
