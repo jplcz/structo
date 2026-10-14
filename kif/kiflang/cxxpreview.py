@@ -119,7 +119,7 @@ def _method(i: Interface, m: Method, slot: int, src: List[str], visible: str) ->
     elif m.has_default:
         z = _zero(m.ret)
         body = f" return {z};" if z else ""
-        out.append(f"    static {ret} default_impl(kobj_ref) noexcept {{{body} }}   // bare 'default'")
+        out.append(f"    static {ret} default_impl(::structo::kobj::kobj_ref) noexcept {{{body} }}   // bare 'default'")
     out.append("  };")
     return out
 
@@ -139,7 +139,7 @@ def _interface(i: Interface, src: List[str], visible: str) -> List[str]:
     return out
 
 
-def render(mod: Module, name: str = "input.kif") -> str:
+def render(mod: Module, name: str = "input.kif", preview: bool = True) -> str:
     f = mod.file
     visible = "\n".join(v.text for v in f.verbatims if v.kind == "header")
     src = mod.text.split("\n")
@@ -147,7 +147,7 @@ def render(mod: Module, name: str = "input.kif") -> str:
     ns = "::".join(p.text for p in f.namespaces[-1].parts) if f.namespaces else "structo::kobj"
     out = [
         f"// {stem}_if.hpp -- generated from {name} (hash {fnv1a64(mod.text):016x}). Do not edit.",
-        "// Preview rendering; the real generator output may differ in detail.",
+        *(["// Preview rendering; the real generator output may differ in detail."] if preview else []),
         "#pragma once",
         "#include <structo/kobj/kobj.hpp>",
         "#include <cstddef>",
@@ -183,14 +183,14 @@ def render(mod: Module, name: str = "input.kif") -> str:
     return "\n".join(out)
 
 
-def render_source(mod: Module, name: str = "input.kif") -> str:
+def render_source(mod: Module, name: str = "input.kif", preview: bool = True) -> str:
     """The `<name>_if.cpp` a FreeBSD kobj compiler would emit as `_if.c`: code {} plus proxies for its defaults."""
     f = mod.file
     visible = "\n".join(v.text for v in f.verbatims if v.kind == "header")
     stem = name.rsplit("/", 1)[-1].removesuffix(".kif").removesuffix("_if")
     out = [
         f"// {stem}_if.cpp -- generated from {name} (hash {fnv1a64(mod.text):016x}). Do not edit.",
-        "// Preview rendering; the real generator output may differ in detail.",
+        *(["// Preview rendering; the real generator output may differ in detail."] if preview else []),
         f'#include "{stem}_if.hpp"',
     ]
     for v in f.verbatims:

@@ -784,6 +784,15 @@ if(JPLCZ_STRUCTO_INSTALL)
             DESTINATION "${JPLCZ_STRUCTO_INSTALL_CMAKEDIR}"
             COMPONENT Development
         )
+
+        # kif compiler: the CMake module plus the kiflang Python package it runs (stdlib only).
+        install(FILES cmake/Kif.cmake
+            DESTINATION "${JPLCZ_STRUCTO_INSTALL_CMAKEDIR}"
+            COMPONENT Development)
+        install(DIRECTORY kif/kiflang
+            DESTINATION "${JPLCZ_STRUCTO_INSTALL_CMAKEDIR}/kif"
+            COMPONENT Development
+            FILES_MATCHING PATTERN "*.py")
     endif()
 endif()
 

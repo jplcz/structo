@@ -13,3 +13,7 @@ if(NOT TARGET jplcz_microfmt::microfmt)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/jplcz_structoTargets.cmake")
+
+# kif compiler: add_kif_library(), kif_target_sources(), kif_install_headers().
+set(KIF_ROOT "${CMAKE_CURRENT_LIST_DIR}/kif" CACHE PATH "Directory containing the kiflang package")
+include("${CMAKE_CURRENT_LIST_DIR}/Kif.cmake")

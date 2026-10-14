@@ -49,7 +49,7 @@ class CxxPreview(unittest.TestCase):
 
     def test_defaults_and_static(self):
         self.assertIn("default_impl = &::dev_write_default;", self.out)
-        self.assertIn("static bool default_impl(kobj_ref) noexcept { return false; }", self.out)
+        self.assertIn("static bool default_impl(::structo::kobj::kobj_ref) noexcept { return false; }", self.out)
         self.assertIn("static constexpr bool is_static = true;", self.out)
 
     def test_comments_spacing_dedent_and_file_name(self):

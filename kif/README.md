@@ -9,6 +9,6 @@ The `.kif` ("kobj interface") language and its tooling.
 | `kiflsp/` | Language server (LSP over stdio) built on `kiflang` |
 | `tests/` | Python unittests for both, registered with ctest as `Kif.python_tests` |
 
-Everything is standard-library Python 3; nothing here generates code yet (this phase is IDE tooling only).
+Everything is standard-library Python 3; `kifc` generates C++ and FreeBSD C (see [`docs/kif-cmake.md`](../docs/kif-cmake.md)); `examples/` has runnable samples.
 
 The language itself is specified in [`docs/kif-language.md`](../docs/kif-language.md).

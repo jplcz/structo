@@ -1,7 +1,8 @@
 # kiflang
 
 Front end for `.kif` files. The normative language definition is [`docs/kif-language.md`](../../docs/kif-language.md);
-this package implements it and nothing else (no code generation, no FreeBSD `.m` input).
+this package implements it, the `.m` importer, the C++ and FreeBSD C backends and the `kifc` compiler
+(see [`docs/kif-cmake.md`](../../docs/kif-cmake.md) for `kifc` and CMake).
 
 | Module | Contents |
 | --- | --- |
@@ -11,6 +12,10 @@ this package implements it and nothing else (no code generation, no FreeBSD `.m`
 | `parser.py` | `parse(text)`: recovering parser, `valid_name()` |
 | `checker.py` | `analyze(key, text, resolver)`: parse + semantic rules, imports through a resolver |
 | `ids.py` | `fnv1a64`, `method_id`, `signature_text`, `signature_hash` |
+| `kifc.py` | Command line compiler (`--cpp`, `--freebsd`, manifests, depfile) |
+| `freebsd.py` | FreeBSD C backend (`_if.h`/`_if.c`) |
+| `cxxpreview.py` | C++ backend (`_if.hpp`/`_if.cpp`), also the editor preview |
+| `mimport.py` | FreeBSD `.m` importer |
 | `diagnostics.py` | `Diagnostic` (range, severity, code, message) |
 
 ## Use
