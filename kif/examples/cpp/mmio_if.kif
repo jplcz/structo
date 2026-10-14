@@ -4,7 +4,7 @@ include <cstdint>;
 
 header {
     // Default for 'write': the register is read-only.
-    inline int write_ignored(::structo::kobj::kobj_ref, std::uint32_t, std::uint32_t)
+    inline int write_ignored(::structo::kobj::kobj_ref, std::uint32_t, std::uint32_t) noexcept
     {
         return -1;
     }

@@ -80,8 +80,8 @@ fi
 # C++ examples: kobj runtime from structo's include/ (plus reloco), interfaces generated with --cpp.
 cxxflags="-std=c++17 -Wall -Wextra -Werror -I$structo_inc -I$reloco_inc"
 mkdir -p "$out/cpp"
-"$python" -m kiflang.kifc --cpp "$out/cpp/gen" "$here/cpp/sensor_if.kif" "$here/cpp/mmio_if.kif"
-for prog in sensors bus; do
+"$python" -m kiflang.kifc --cpp "$out/cpp/gen" "$here/cpp/sensor_if.kif" "$here/cpp/mmio_if.kif" "$here/cpp/dma_if.kif"
+for prog in sensors bus dma; do
     echo "== cpp/$prog.cpp"
     $cxx $cxxflags -I"$out/cpp/gen" "$here/cpp/$prog.cpp" -o "$out/cpp/$prog"
     "$out/cpp/$prog"

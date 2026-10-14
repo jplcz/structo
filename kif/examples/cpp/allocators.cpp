@@ -18,7 +18,7 @@ int main()
 {
   // 1. reloco allocator_ref (any allocator; here the process default). The owner frees through it.
   {
-    auto o = structo::kobj::create_owned(&cls, reloco::default_allocator());
+    auto o = structo::kobj::create(cls, reloco::default_allocator());
     std::printf("reloco allocator: object %s\n", o ? "created" : "FAILED");
   }  // freed here
 

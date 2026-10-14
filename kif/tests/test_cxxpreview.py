@@ -42,10 +42,10 @@ class CxxPreview(unittest.TestCase):
 
     def test_signatures(self):
         self.assertIn(
-            "using sig = int (std::uint32_t off, std::uint64_t *out, const char *name, void (*cb)(std::uint8_t) noexcept);",
+            "using sig = int (std::uint32_t off, std::uint64_t *out, const char *name, void (*cb)(std::uint8_t) noexcept) noexcept;",
             self.out,
         )
-        self.assertIn("using sig = reloco::result<std::uint32_t> (std::size_t n);", self.out)
+        self.assertIn("using sig = reloco::result<std::uint32_t> (std::size_t n) noexcept;", self.out)
 
     def test_defaults_and_static(self):
         self.assertIn("default_impl = &::dev_write_default;", self.out)
@@ -60,7 +60,7 @@ class CxxPreview(unittest.TestCase):
         self.assertIn("// the interface\nstruct dev_if {", out)
         self.assertIn("\n\n  // reads\n  struct a {", out)
         self.assertIn("\n\n  struct b {", out)
-        self.assertIn("using sig = void *();", out)
+        self.assertIn("using sig = void *() noexcept;", out)
 
     def test_default_in_code_block_goes_through_proxy(self):
         src = ("code {\n\tstatic int d(device_t o, int x) { return 0; }\n}\n"
@@ -79,6 +79,15 @@ class CxxPreview(unittest.TestCase):
     def test_cxx_only_marked_and_deterministic(self):
         self.assertIn("// C++-only interface.\nstruct safe_if {", self.out)
         self.assertEqual(self.out, render(analyze("d.kif", SRC), "d.kif"))
+
+    def test_cxx_only_types_pull_in_their_headers_and_qualify_handle(self):
+        self.assertIn("#include <reloco/error.hpp>", self.out)  # result<T>
+        self.assertNotIn("#include <reloco/span.hpp>", self.out)  # no span<T> in SRC
+        src = "interface b { method size() -> usize; }\ninterface d cxx_only { method f(s: span<u8>, r: ref<b>) -> void; }\n"
+        out = render(analyze("d.kif", src), "d.kif")
+        self.assertIn("#include <reloco/span.hpp>", out)
+        self.assertNotIn("#include <reloco/error.hpp>", out)
+        self.assertIn("void (reloco::span<std::uint8_t> s, ::structo::kobj::handle<b_if> r) noexcept;", out)
 
 
 if __name__ == "__main__":

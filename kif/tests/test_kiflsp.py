@@ -131,7 +131,7 @@ class Features(unittest.TestCase):
         self.assertIn("struct", res["cpp"])
         self.assertIn("#pragma once", res["cpp"])
         res = call(Server(), "kif/cxxPreview", {"text": "interface a { method m(x: u8) -> bool; }\n", "name": "a.kif"})
-        self.assertIn("using sig = bool (std::uint8_t x);", res["cpp"])
+        self.assertIn("using sig = bool (std::uint8_t x) noexcept;", res["cpp"])
         self.assertEqual(res["errors"], 0)
 
     def test_exit_codes(self):

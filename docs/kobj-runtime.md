@@ -74,8 +74,8 @@ c_invoke<demo::counter_if::read>(m, obj, 5u, &out);
 ## Limits
 
 Method lookup scans the class table at run time (no constexpr itables yet). Default functions are chosen when the
-method is missing from the table. The runtime does not yet provide `ref<>` parameters, `foreign_class`, or newbus
-integration (the generated header refers to them only for such interfaces).
+method is missing from the table. `ref<I>` parameters are `handle<I_if>` (see `docs/kif-guide.md` section 4). The runtime does not yet provide
+`foreign_class` or newbus integration (the generated header refers to them only for such interfaces).
 
 ## Drop-in `<sys/kobj.h>` for C (`include/structo/kobj/compat/sys/kobj.h` + `kobj_c.cpp`)
 
@@ -89,7 +89,7 @@ once (CMake: link `jplcz_structo_kobj_c`; it needs only C++17 and reloco). All m
 | `kobj_create(cls, mtype, flags)` / `kobj_delete(obj, mtype)` | Heap object from `reloco::default_allocator()`; `mtype`/`flags` are ignored (`M_KOBJ`, `M_DEVBUF` are null pointers). `kobj_delete` unbinds and frees |
 | `kobj_init(obj, cls)` / `kobj_uninit(obj)` | Bind an embedded or static object (never freed) |
 | `structo_kobj_create(cls, &structo_allocator)` / `structo_kobj_destroy(obj)` | C callbacks `{alloc, free, ctx}`; the allocator is remembered in the block and used to free it |
-| `structo::kobj::create(cls, allocator_ref)` / `create_owned(...)` / `destroy(obj)` | C++: pass any `reloco::allocator_ref`; `object_ptr` frees on scope exit |
-| `kobj_class_compile` / `structo_kobj_class_compile` / `structo::kobj::class_compile` | Build a class' method cache with the matching allocator (done implicitly on first use) |
+| `structo::kobj::create(cls, allocator_ref)` | C++: pass any `reloco::allocator_ref`; returns an `object_ptr` (an owner that frees through that allocator on scope exit; empty on failure). The raw-pointer forms are `unsafe_create`, `unsafe_destroy`, `unsafe_class_compile` and `object_ptr::unsafe_release` |
+| `kobj_class_compile` / `structo_kobj_class_compile` / `structo::kobj::class_compile(cls, allocator_ref)` | Build a class' method cache with the matching allocator (done implicitly on first use) |
 
 The allocator (and its context) must outlive every object created with it. Example: `kif/examples/cpp/allocators.cpp`.

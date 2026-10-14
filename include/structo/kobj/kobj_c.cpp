@@ -17,6 +17,10 @@
 
 #include "compat/sys/kobj.h"
 
+// This file implements the C ABI of compat/sys/kobj.h (raw pointers, casts, blocks carved from raw memory), so
+// reloco-tidy's rules are off for all of it; the checked C++ API is in the header.
+RELOCO_BEGIN_UNSAFE_CODE
+
 namespace {
 
 constexpr std::size_t block_align = 16;
@@ -205,10 +209,16 @@ void structo_kobj_destroy(kobj_t obj) {
 
 namespace structo::kobj {
 
-::kobj_t create(::kobj_class_t cls, reloco::allocator_ref alloc) noexcept { return create_with(cls, from_ref(alloc)); }
+::kobj_t unsafe_create(::kobj_class_t cls, reloco::allocator_ref alloc) noexcept {
+    return create_with(cls, from_ref(alloc));
+}
 
-int class_compile(::kobj_class_t cls, reloco::allocator_ref alloc) noexcept { return compile(cls, from_ref(alloc)); }
+int unsafe_class_compile(::kobj_class_t cls, reloco::allocator_ref alloc) noexcept {
+    return compile(cls, from_ref(alloc));
+}
 
-void destroy(::kobj_t obj) noexcept { structo_kobj_destroy(obj); }
+void unsafe_destroy(::kobj_t obj) noexcept { structo_kobj_destroy(obj); }
 
 }  // namespace structo::kobj
+
+RELOCO_END_UNSAFE_CODE

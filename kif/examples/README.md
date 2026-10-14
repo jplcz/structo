@@ -1,5 +1,7 @@
 # kif examples
 
+The full guide with every use case is [`docs/kif-guide.md`](../../docs/kif-guide.md).
+
 | Path | Contents |
 | --- | --- |
 | `kif/mmio_if.kif` | A `.kif` file with a `header {}` default, a bare `default`, a static method and a `cxx_only` interface |
@@ -8,8 +10,8 @@
 | `classes/` | A plain C, FreeBSD-style driver implementing a kif interface (two classes, defaults, a static method) |
 | `porting/` | Porting legacy C (a hand-written ops table) to a kif interface: `legacy/` before, `ported/` after |
 | `cpp/` | Pure C++ examples on structo's `structo/kobj/kobj.hpp`: `sensors.cpp`, `bus.cpp` (handles, defaults, static methods) and `c_interop.cpp` (C++ <-> C) |
-| `runtime/` | A tiny stand-in for FreeBSD's kobj so the C examples run on Linux (not a real kobj) |
-| `demo.sh` | Builds and runs `classes/` and `porting/` |
+| `runtime/` | Stand-ins for FreeBSD's `sys/param.h` and `sys/bus.h` (`device_t`); `sys/kobj.h` is structo's drop-in in `include/structo/kobj/compat` |
+| `demo.sh` | Builds and runs every program (C drivers, porting, C++ examples, allocators) |
 
 ```sh
 ./run.sh                    # convert every example
@@ -17,7 +19,7 @@
 ./run.sh m/led_if.m         # .m -> out/led/led_if.kif -> out/led/{cpp,freebsd}
 ./run.sh -o /tmp/gen FILE   # choose the output root
 
-./demo.sh                   # build and run the C drivers (needs a C compiler; CC overrides cc)
+./demo.sh                   # build and run everything (needs cc and c++; CC/CXX override; RELOCO_INCLUDE sets reloco's include dir)
 ```
 
 `run.sh` needs only `python3` (override with `PYTHON=...`). To syntax-check the generated C++ put `../tests/stubs` on

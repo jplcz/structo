@@ -47,8 +47,29 @@ def cxx_type(t: Optional[Type]) -> str:
     if k == "result":
         return f"reloco::result<{cxx_type(t.args[0])}>"
     if k == "ref":
-        return f"handle<{t.ref_name.text}_if>"
+        return f"::structo::kobj::handle<{t.ref_name.text}_if>"
     return t.name
+
+
+def _kinds(t: Optional[Type], acc: set) -> None:
+    if t is None:
+        return
+    acc.add(t.kind)
+    for a in t.args or ():
+        _kinds(a, acc)
+    _kinds(getattr(t, "ret", None), acc)
+
+
+def runtime_includes(f) -> List[str]:
+    """reloco headers for the C++-only types the file uses (span<T>, result<T>)."""
+    kinds: set = set()
+    for i in f.interfaces:
+        for m in i.methods:
+            _kinds(getattr(m, "ret", None), kinds)
+            for p in m.params:
+                _kinds(p.type, kinds)
+    return (["#include <reloco/span.hpp>"] if "span" in kinds else []) + (
+        ["#include <reloco/error.hpp>"] if "result" in kinds else [])
 
 
 def declare(t: Type, name: str) -> str:
@@ -108,7 +129,7 @@ def _method(i: Interface, m: Method, slot: int, src: List[str], visible: str) ->
         f"  struct {m.name.text} {{",
         f"    static constexpr std::size_t slot = {slot};",
         f"    static constexpr bool is_static = {'true' if m.static else 'false'};",
-        f"    using sig = {ret}{'' if ret.endswith('*') else ' '}({params});",
+        f"    using sig = {ret}{'' if ret.endswith('*') else ' '}({params}) noexcept;",
     ]
     if m.default_symbol is not None:
         if needs_proxy(m, visible):
@@ -158,6 +179,7 @@ def render(mod: Module, name: str = "input.kif", preview: bool = True) -> str:
         "#include <structo/kobj/kobj.hpp>",
         "#include <cstddef>",
         "#include <cstdint>",
+        *runtime_includes(f),
         "",
         "// Export macro for every link-visible symbol generated from .kif; define it before including to override.",
         "#ifndef KIF_API",

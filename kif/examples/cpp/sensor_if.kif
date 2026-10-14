@@ -3,8 +3,8 @@ namespace demo;
 include <cstdint>;
 
 header {
-    // A function used as a 'default <symbol>'. It has the method's signature with the object first.
-    inline int rate_unsupported(::structo::kobj::kobj_ref, std::uint32_t)
+    // A function used as a 'default <symbol>'. It has the method's signature with the object first. It must be noexcept, like every method.
+    inline int rate_unsupported(::structo::kobj::kobj_ref, std::uint32_t) noexcept
     {
         return -1;
     }

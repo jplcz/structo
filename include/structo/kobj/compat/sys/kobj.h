@@ -37,7 +37,7 @@
  * ## Example (C++)
  * @code
  * reloco::allocator_ref arena = ...;                       // any reloco allocator; must outlive the object
- * structo::kobj::object_ptr o = structo::kobj::create_owned(&my_class, arena);
+ * structo::kobj::object_ptr o = structo::kobj::create(my_class, arena);
  * MY_READ(o.get(), 1);                                     // freed (through arena) when o goes out of scope
  * @endcode
  */
@@ -47,6 +47,19 @@
 
 #include <stddef.h>
 #include <stdint.h>
+
+/* The C declarations below are the C ABI: raw pointers and plain structs are required by FreeBSD's layout, so
+ * reloco-tidy's memory-safety rules are switched off for them (the C++ API at the end is checked). */
+#if defined(__cplusplus) && !defined(STRUCTO_KOBJ_NO_RELOCO)
+#include <reloco/lifetime.hpp>
+#define STRUCTO_KOBJ_ABI_BEGIN RELOCO_BEGIN_UNSAFE_CODE
+#define STRUCTO_KOBJ_ABI_END RELOCO_END_UNSAFE_CODE
+#else
+#define STRUCTO_KOBJ_ABI_BEGIN
+#define STRUCTO_KOBJ_ABI_END
+#endif
+
+STRUCTO_KOBJ_ABI_BEGIN
 
 #ifdef __cplusplus
 extern "C" {
@@ -179,32 +192,35 @@ STRUCTO_KOBJ_C_API void structo_kobj_destroy(kobj_t obj);
 
 #ifdef __cplusplus
 }  // extern "C"
+#endif
 
+STRUCTO_KOBJ_ABI_END
+
+#ifdef __cplusplus
 #ifndef STRUCTO_KOBJ_NO_RELOCO
 #include <reloco/allocator.hpp>
 #include <reloco/lifetime.hpp>
 
 namespace structo::kobj {
 
+// Raw-pointer forms of the allocator API (the C ABI); prefer `create()` and `object_ptr`.
 /// Like kobj_create() with a reloco allocator; `alloc` (and its context) must outlive the object.
-[[nodiscard]] STRUCTO_KOBJ_C_API ::kobj_t create(::kobj_class_t cls, reloco::allocator_ref alloc) noexcept;
+[[nodiscard]] STRUCTO_KOBJ_C_API ::kobj_t unsafe_create(::kobj_class_t cls, reloco::allocator_ref alloc) noexcept;
 /// Like kobj_class_compile() with a reloco allocator (used if the class is not compiled yet).
-STRUCTO_KOBJ_C_API int class_compile(::kobj_class_t cls, reloco::allocator_ref alloc) noexcept;
+STRUCTO_KOBJ_C_API int unsafe_class_compile(::kobj_class_t cls, reloco::allocator_ref alloc) noexcept;
 /// Same as structo_kobj_destroy().
-STRUCTO_KOBJ_C_API void destroy(::kobj_t obj) noexcept;
+STRUCTO_KOBJ_C_API void unsafe_destroy(::kobj_t obj) noexcept;
 
 /// Owns an object made by `create()`; frees it through the allocator it was made with.
 class RELOCO_OWNER object_ptr {
 public:
     object_ptr() noexcept = default;
     explicit object_ptr(::kobj_t obj) noexcept : obj_(obj) {}
-    object_ptr(object_ptr &&o) noexcept : obj_(o.obj_) { o.obj_ = nullptr; }
+    RELOCO_BEGIN_UNSAFE_CODE  // the owner is the one place that handles the raw handle
+    object_ptr(object_ptr &&o) noexcept : obj_(o.unsafe_release()) {}
     object_ptr &operator=(object_ptr &&o) noexcept {
-        if (this != &o) {
-            reset();
-            obj_ = o.obj_;
-            o.obj_ = nullptr;
-        }
+        if (this != &o)
+            reset(o.unsafe_release());
         return *this;
     }
     object_ptr(const object_ptr &) = delete;
@@ -214,25 +230,36 @@ public:
     /// The object, valid while this owner lives.
     [[nodiscard]] ::kobj_t get() const &noexcept RELOCO_LIFETIMEBOUND { return obj_; }
     ::kobj_t get() const && = delete;
-    [[nodiscard]] ::kobj_t release() noexcept {
+    /// Gives up ownership: the caller must free the object with `unsafe_destroy()` / `structo_kobj_destroy()`.
+    [[nodiscard]] ::kobj_t unsafe_release() & noexcept {
         ::kobj_t o = obj_;
         obj_ = nullptr;
         return o;
     }
-    void reset() noexcept {
-        if (obj_)
-            destroy(obj_);
-        obj_ = nullptr;
+    void reset(::kobj_t obj = nullptr) noexcept {
+        if (obj_ != nullptr)
+            unsafe_destroy(obj_);
+        obj_ = obj;
     }
+    RELOCO_END_UNSAFE_CODE
     [[nodiscard]] explicit operator bool() const noexcept { return obj_ != nullptr; }
 
 private:
     ::kobj_t obj_ = nullptr;
 };
 
-/// `create()` wrapped in an owner (empty on failure).
-[[nodiscard]] inline object_ptr create_owned(::kobj_class_t cls, reloco::allocator_ref alloc) noexcept {
-    return object_ptr(create(cls, alloc));
+/// Allocates an instance of `cls` with `alloc` (which must outlive it); empty on failure.
+[[nodiscard]] inline object_ptr create(::kobj_class &cls, reloco::allocator_ref alloc) noexcept {
+    RELOCO_BEGIN_UNSAFE_CODE
+    return object_ptr(unsafe_create(&cls, alloc));
+    RELOCO_END_UNSAFE_CODE
+}
+
+/// Compiles `cls` with `alloc` unless it is compiled already; returns 0 or an errno value.
+inline int class_compile(::kobj_class &cls, reloco::allocator_ref alloc) noexcept {
+    RELOCO_BEGIN_UNSAFE_CODE
+    return unsafe_class_compile(&cls, alloc);
+    RELOCO_END_UNSAFE_CODE
 }
 
 }  // namespace structo::kobj

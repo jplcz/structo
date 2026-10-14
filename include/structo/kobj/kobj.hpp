@@ -47,13 +47,15 @@
 #include <type_traits>
 #include <utility>
 
+#include <reloco/array.hpp>
 #include <reloco/lifetime.hpp>
 
 namespace structo::kobj {
 
 /// Passed to a `default` function as its first argument (instance methods only): the object the call was made on.
-struct kobj_ref {
-    void *obj;
+/// Borrows the object, like a handle.
+struct RELOCO_POINTER kobj_ref {
+    void *obj = nullptr;
 };
 
 /// The list of method tags of an interface; generated as `Iface::tags`.
@@ -65,10 +67,15 @@ namespace detail {
 template <class Tag>
 inline constexpr char tag_anchor = 0;
 
-/// Unique per tag: the address of its anchor variable.
+/// Identifies a tag: borrows the address of its anchor variable, which is unique per tag.
+struct RELOCO_POINTER tag_key {
+    const char *anchor = nullptr;
+    [[nodiscard]] constexpr bool operator==(const tag_key &o) const noexcept { return anchor == o.anchor; }
+};
+
 template <class Tag>
-constexpr const void *tag_id() noexcept {
-    return &tag_anchor<Tag>;
+constexpr tag_key tag_id() noexcept {
+    return tag_key{&tag_anchor<Tag>};
 }
 
 template <class T, class = void>
@@ -87,7 +94,7 @@ struct tags_of<Iface, std::void_t<typename Iface::tags>> {
 
 template <class... Tags>
 constexpr bool all_distinct() noexcept {
-    const void *ids[] = {tag_id<Tags>()..., nullptr};
+    const reloco::array<tag_key, sizeof...(Tags) + 1> ids{{tag_id<Tags>()..., tag_key{}}};
     for (std::size_t i = 0; i < sizeof...(Tags); ++i)
         for (std::size_t j = i + 1; j < sizeof...(Tags); ++j)
             if (ids[i] == ids[j])
@@ -95,21 +102,44 @@ constexpr bool all_distinct() noexcept {
     return true;
 }
 
-struct entry {
-    const void *tag;
-    void (*fn)();
+/// One row of a class table: the tag and its type-erased implementation.
+struct RELOCO_POINTER entry {
+    tag_key tag;
+    void (*fn)() noexcept = nullptr;
 };
+
+}  // namespace detail
+
+// Everything that erases or restores a function type, or takes the object as `void *`, is confined to this region.
+// It is the C ABI boundary: C classes hold `void (*)()` entries and pass objects as `void *` (see "C interop" below).
+RELOCO_BEGIN_UNSAFE_CODE
+
+namespace detail {
 
 template <class T, class Tag, auto Fn, class Sig>
 struct thunk;
 
 template <class T, class Tag, auto Fn, class R, class... P>
-struct thunk<T, Tag, Fn, R(P...)> {
-    static R run(void *obj, P... p) { return (static_cast<T *>(obj)->*Fn)(static_cast<P &&>(p)...); }
-    static R run_static(P... p) { return Fn(static_cast<P &&>(p)...); }
+struct thunk<T, Tag, Fn, R(P...) noexcept> {
+    static R run(void *obj, P... p) noexcept { return (static_cast<T *>(obj)->*Fn)(static_cast<P &&>(p)...); }
+    static R run_static(P... p) noexcept { return Fn(static_cast<P &&>(p)...); }
 };
 
+/// The erased form of a thunk (a function that takes the object as `void *` first, or no object for static methods).
+template <class Fn>
+[[nodiscard]] void (*erase(Fn *fn) noexcept)() noexcept {
+    return reinterpret_cast<void (*)() noexcept>(fn);
+}
+
+/// Restores the type erased by `erase`; `Fn` must be exactly the type that was erased.
+template <class Fn>
+[[nodiscard]] Fn *restore(void (*fn)() noexcept) noexcept {
+    return reinterpret_cast<Fn *>(fn);
+}
+
 }  // namespace detail
+
+RELOCO_END_UNSAFE_CODE
 
 /// A method implementation: `Fn` (a member function, or a plain function for a static method) implements `Tag`.
 template <class Tag, auto Fn>
@@ -128,7 +158,7 @@ public:
 
     /// The implementation of `Tag` or nullptr.
     template <class Tag>
-    [[nodiscard]] void (*find() const noexcept)() {
+    [[nodiscard]] void (*find() const noexcept)() noexcept {
         for (std::size_t i = 0; i < n_; ++i)
             if (e_[i].tag == detail::tag_id<Tag>())
                 return e_[i].fn;
@@ -145,27 +175,31 @@ template <class T, class... Tags>
 class kclass {
 public:
     template <class... E>
-    explicit kclass(E...) noexcept : table_{detail::entry{detail::tag_id<Tags>(), nullptr}...} {
+    explicit kclass(E...) noexcept : table_{{detail::entry{detail::tag_id<Tags>(), nullptr}...}} {
         std::size_t i = 0;
         ((table_[i++].fn = fn_of<E>()), ...);
     }
 
-    [[nodiscard]] class_ref ref() const noexcept RELOCO_LIFETIMEBOUND { return class_ref(table_, sizeof...(Tags)); }
+    /// The lookup view; it points into this table, so the class must outlive it (and a temporary class is rejected).
+    [[nodiscard]] class_ref ref() const & noexcept RELOCO_LIFETIMEBOUND {
+        return class_ref(table_.data_, sizeof...(Tags));
+    }
+    class_ref ref() const && = delete;
 
     template <class Tag>
     static constexpr bool implements = (std::is_same_v<Tag, Tags> || ...);
 
 private:
     template <class E>
-    static void (*fn_of() noexcept)() {
+    static void (*fn_of() noexcept)() noexcept {
         using th = detail::thunk<T, typename E::tag, E::fn, typename E::tag::sig>;
         if constexpr (E::tag::is_static)
-            return reinterpret_cast<void (*)()>(&th::run_static);
+            return detail::erase(&th::run_static);
         else
-            return reinterpret_cast<void (*)()>(&th::run);
+            return detail::erase(&th::run);
     }
 
-    detail::entry table_[sizeof...(Tags) ? sizeof...(Tags) : 1];
+    reloco::array<detail::entry, sizeof...(Tags) != 0 ? sizeof...(Tags) : 1> table_;
 };
 
 /// Builds the class table of `T`; each argument is a `method<Tag, Fn>`. Duplicate tags are rejected.
@@ -175,31 +209,39 @@ template <class T, class... Tag, auto... Fn>
     return kclass<T, Tag...>(method_entry<Tag, Fn>{}...);
 }
 
+RELOCO_BEGIN_UNSAFE_CODE  // type-erased dispatch: the object is a `void *` and the entry is restored to its real type
+
 namespace detail {
 
 template <class Tag, class Sig>
 struct caller;
 
 template <class Tag, class R, class... P>
-struct caller<Tag, R(P...)> {
-    static R call(class_ref c, void *obj, P... p) {
+struct caller<Tag, R(P...) noexcept> {
+    static R call(class_ref c, void *obj, P... p) noexcept {
         static_assert(!Tag::is_static, "static method: use call_static");
         if (auto f = c.template find<Tag>())
-            return reinterpret_cast<R (*)(void *, P...)>(f)(obj, static_cast<P &&>(p)...);
+            return restore<R(void *, P...) noexcept>(f)(obj, static_cast<P &&>(p)...);
         if constexpr (has_default<Tag>::value)
             return Tag::default_impl(kobj_ref{obj}, static_cast<P &&>(p)...);
         __builtin_trap();  // unreachable through bind_handle(): completeness is checked at compile time
     }
 
-    static R call_static(class_ref c, P... p) {
+    static R call_static(class_ref c, P... p) noexcept {
         static_assert(Tag::is_static, "instance method: use handle::call");
         if (auto f = c.template find<Tag>())
-            return reinterpret_cast<R (*)(P...)>(f)(static_cast<P &&>(p)...);
+            return restore<R(P...) noexcept>(f)(static_cast<P &&>(p)...);
         if constexpr (has_default<Tag>::value)
             return Tag::default_impl(static_cast<P &&>(p)...);
         __builtin_trap();
     }
 };
+
+}  // namespace detail
+
+RELOCO_END_UNSAFE_CODE
+
+namespace detail {
 
 template <class Iface, class Klass, class List = typename tags_of<Iface>::type>
 struct complete : std::true_type {};
@@ -217,7 +259,7 @@ public:
     explicit class_handle(class_ref c) noexcept : cls_(c) {}
 
     template <class Tag, class... A>
-    auto call_static(A &&...a) const {
+    auto call_static(A &&...a) const noexcept {
         return detail::caller<Tag, typename Tag::sig>::call_static(cls_, static_cast<A &&>(a)...);
     }
 
@@ -233,7 +275,7 @@ public:
     handle(void *obj, class_ref c) noexcept : class_handle<Iface>(c), obj_(obj) {}
 
     template <class Tag, class... A>
-    auto call(A &&...a) const {
+    auto call(A &&...a) const noexcept {
         return detail::caller<Tag, typename Tag::sig>::call(this->cls_, obj_, static_cast<A &&>(a)...);
     }
 
@@ -258,6 +300,8 @@ template <class Iface, class T>
                   "class does not implement every method of the interface (and the missing ones have no default)");
     return class_handle<Iface>(T::klass.ref());
 }
+
+RELOCO_BEGIN_UNSAFE_CODE  // C ABI boundary: objects and classes are `void *`, methods are `kobjop_t`
 
 // ---------------------------------------------------------------------------------------------------------------
 // C interop (FreeBSD-style kobj: `kobj_method_t { struct kobjop_desc *desc; kobjop_t func; }`).
@@ -286,11 +330,12 @@ namespace detail {
 template <class Sig>
 struct c_caller;
 template <class R, class... P>
-struct c_caller<R(P...)> {
+struct c_caller<R(P...) noexcept> {
     /// `first` is the object (instance methods) or the C class (static methods).
     template <class Op>
-    static R call(Op m, void *first, P... p) {
-        return reinterpret_cast<R (*)(void *, P...)>(reinterpret_cast<void (*)()>(m))(first, static_cast<P &&>(p)...);
+    static R call(Op m, void *first, P... p) noexcept {
+        return reinterpret_cast<R (*)(void *, P...) noexcept>(reinterpret_cast<void (*)()>(m))(
+            first, static_cast<P &&>(p)...);
     }
 };
 
@@ -299,16 +344,18 @@ struct c_caller<R(P...)> {
 /// Calls an instance method found in a C class: `m` comes from `kobj_lookup_method(cls, nullptr, &mmio_read_desc)`.
 /// The arguments are checked against `Tag::sig`.
 template <class Tag, class Op, class... A>
-auto c_invoke(Op m, void *obj, A &&...a) {
+auto c_invoke(Op m, void *obj, A &&...a) noexcept {
     static_assert(!Tag::is_static, "static method: use c_invoke_static");
     return detail::c_caller<typename Tag::sig>::call(m, obj, static_cast<A &&>(a)...);
 }
 
 /// Calls a static method found in a C class; `cls` is passed as the first C argument (`kobj_class_t`).
 template <class Tag, class Op, class... A>
-auto c_invoke_static(Op m, void *cls, A &&...a) {
+auto c_invoke_static(Op m, void *cls, A &&...a) noexcept {
     static_assert(Tag::is_static, "instance method: use c_invoke");
     return detail::c_caller<typename Tag::sig>::call(m, cls, static_cast<A &&>(a)...);
 }
+
+RELOCO_END_UNSAFE_CODE
 
 }  // namespace structo::kobj

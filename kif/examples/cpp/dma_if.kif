@@ -1,0 +1,25 @@
+# C++-only types in an interface: span<T>, result<T>, ref<I>, cstr and fn(...). Because of them the interface
+# is 'cxx_only' (the FreeBSD C backend skips it; see the type table in docs/kif-language.md).
+namespace demo;
+include <cstdint>;
+
+# What a DMA engine writes into: just a size.
+interface buffer {
+  method size() -> usize;
+}
+
+interface dma cxx_only {
+  # span<u8>: a borrowed view (pointer + length) of bytes the CALLER owns; reloco::span<std::uint8_t>.
+  # The callee may write through it but must not keep it after the call returns.
+  method fill(dst: span<u8>, value: u8) -> void;
+
+  # result<u64>: a value or a reloco::error. Nothing is thrown and no int-style error codes are invented.
+  method alloc(bytes: usize) -> result<u64>;
+
+  # ref<buffer>: a non-owning handle<buffer_if> to ANY object whose class implements `buffer`.
+  method attach(buf: ref<buffer>) -> int;
+
+  # cstr: const char *. fn(u32) -> void: a noexcept C-style callback.
+  method name() -> cstr;
+  method on_done(cb: fn(u32) -> void) -> int;
+}

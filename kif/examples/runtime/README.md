@@ -1,5 +1,5 @@
 # runtime
 
-A tiny C-only stand-in for FreeBSD's kobj (`sys/kobj.h`, `sys/param.h`, `sys/bus.h`, `kobj_mini.c`) so the C examples in
-`../classes` and `../porting` run on Linux. It keeps the names the generated code and drivers use but is not a
-real kobj: no method cache, no base classes, no class compilation. Do not use it outside the examples.
+C stand-ins for the FreeBSD headers `sys/param.h` and `sys/bus.h` (`device_t`, `struct device`) so the C examples in
+`../classes` and `../porting` build on Linux. `sys/kobj.h` is not here: it is structo's drop-in replacement in
+`include/structo/kobj/compat` (implemented by `include/structo/kobj/kobj_c.cpp`). Do not use these stand-ins outside the examples.
