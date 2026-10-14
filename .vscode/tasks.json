@@ -38,7 +38,7 @@
     {
       "label": "kif: install editor support into VS Code",
       "type": "shell",
-      "command": "npm install --omit=dev --no-audit --no-fund && ln -sfn \"${workspaceFolder}/kif/kif-editor/vscode\" \"$HOME/.vscode/extensions/jpelczar.kif-language-0.1.0\" && echo 'Installed: run \"Developer: Reload Window\"'",
+      "command": "npm ci --omit=dev --no-audit --no-fund && rm -rf server && mkdir server && cp -r ../../kiflang ../../kiflsp server/ && npx --yes @vscode/vsce package --out /tmp/kif-language.vsix && rm -rf server && code --install-extension /tmp/kif-language.vsix --force ${input:kifProfile}",
       "options": {
         "cwd": "${workspaceFolder}/kif/kif-editor/vscode"
       },
@@ -83,6 +83,14 @@
         "cwd": "${workspaceFolder}/kif/kif-editor/vscode"
       },
       "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "kifProfile",
+      "type": "promptString",
+      "description": "VS Code profile to install into, as '--profile <name>' (leave empty for the default profile)",
+      "default": ""
     }
   ]
 }
