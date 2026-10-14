@@ -122,7 +122,7 @@ struct kobj {
 #define KOBJOPLOOKUP(OPS, OP) do { \
 	kobjop_desc_t _desc = &OP##_desc; \
 	kobj_method_t **_cep = &(OPS)->cache[_desc->id & (KOBJ_CACHE_SIZE - 1)]; \
-	kobj_method_t *_ce = *_cep; \
+	kobj_method_t *_ce = __atomic_load_n(_cep, __ATOMIC_RELAXED); \
 	if (_ce->desc != _desc) \
 		_m = kobj_lookup_method((OPS)->cls, _cep, _desc); \
 	else \
