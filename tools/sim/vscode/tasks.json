@@ -1,0 +1,29 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "sim: build Lua runner",
+      "type": "shell",
+      "command": "cmake -S . -B build && ninja -C build -j$(nproc) jplcz_structo_sim_lua_run",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": ["$gcc"],
+      "group": "build"
+    },
+    {
+      "label": "sim: run Lua script with its .cmds file",
+      "type": "shell",
+      "command": "build/jplcz_structo_sim_lua_run ${file} < ${fileDirname}/${fileBasenameNoExtension}.cmds",
+      "options": { "cwd": "${workspaceFolder}" },
+      "dependsOn": "sim: build Lua runner",
+      "problemMatcher": []
+    },
+    {
+      "label": "sim: test (core + Lua)",
+      "type": "shell",
+      "command": "ninja -C build -j$(nproc) jplcz_structo_tests jplcz_structo_sim_lua_tests && build/jplcz_structo_sim_lua_tests && build/jplcz_structo_tests --gtest_filter='RegBank*:BusTest*:IrqOut*:Timer*'",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": ["$gcc"],
+      "group": "test"
+    }
+  ]
+}

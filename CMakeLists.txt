@@ -323,6 +323,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_io_address.cpp
         tests/test_io_space_ref.cpp
         tests/test_mmio_space.cpp
+        tests/test_sim.cpp
         tests/test_multiboot2.cpp
         tests/test_boot_protocols.cpp
         tests/test_crypto.cpp
@@ -473,6 +474,22 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
     target_include_directories(jplcz_structo_tests PRIVATE tests examples)
     gtest_discover_tests(jplcz_structo_tests)
 
+    # Scripted (Lua 5.4) hardware blocks: user-space only, built when liblua5.4-dev is available.
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(JPLCZ_STRUCTO_LUA54 QUIET IMPORTED_TARGET lua5.4)
+    endif()
+    if(TARGET PkgConfig::JPLCZ_STRUCTO_LUA54)
+        add_executable(jplcz_structo_sim_lua_tests tests/test_sim_lua.cpp)
+        target_link_libraries(jplcz_structo_sim_lua_tests PRIVATE
+            jplcz_structo jplcz_structo_warnings GTest::gtest_main PkgConfig::JPLCZ_STRUCTO_LUA54)
+        gtest_discover_tests(jplcz_structo_sim_lua_tests)
+
+        add_executable(jplcz_structo_sim_lua_run tools/sim_lua_run.cpp)
+        target_link_libraries(jplcz_structo_sim_lua_run PRIVATE
+            jplcz_structo PkgConfig::JPLCZ_STRUCTO_LUA54)
+    endif()
+
     # Coroutine-based devices need C++20; own target so the main suite stays C++17.
     add_executable(jplcz_structo_coroutine_tests
         tests/test_polled_net_device.cpp
@@ -553,6 +570,7 @@ if(JPLCZ_STRUCTO_BUILD_HEADER_CHECKS)
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/sync/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/hw/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/hypervisor/*.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/sim/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/virtio/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/boot/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/crypto/*.hpp"

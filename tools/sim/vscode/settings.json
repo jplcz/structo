@@ -1,0 +1,5 @@
+{
+  "Lua.runtime.version": "Lua 5.4",
+  "Lua.workspace.library": ["${workspaceFolder}/tools/sim/lua"],
+  "files.associations": { "*.cmds": "plaintext" }
+}

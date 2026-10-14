@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime.version": "Lua 5.4",
+  "workspace.library": ["tools/sim/lua"],
+  "workspace.checkThirdParty": false,
+  "runtime.builtin": {
+    "io": "disable",
+    "os": "disable",
+    "debug": "disable",
+    "package": "disable"
+  },
+  "diagnostics.globals": [],
+  "completion.callSnippet": "Replace"
+}

@@ -295,6 +295,18 @@ have a linked, standalone page going into more depth.
 | [`hypervisor/mmio_framebuffer_device.hpp`](mmio_framebuffer_device.md) | `mmio_framebuffer_device<PixelFormat>`, `pixel_format_id<PixelFormat>` (+ its `mmio_device_traits` specialization) | Emulated linear-framebuffer graphics device wrapping `hw::framebuffer<PixelFormat>`: either an allocator-owned, page-aligned pixel buffer a guest can write directly with no VM exit, or bound over caller-supplied external memory (e.g. an SDL texture's locked pixels); a small trapped "virtual GPU control" register window reports geometry/format and exposes a `present` doorbell |
 | [`hypervisor/mmio_gpu_command_buffer_device.hpp`](mmio_gpu_command_buffer_device.md) | `mmio_gpu_command_buffer_device`, `gpu_command`, `gpu_command_opcode` (+ its `mmio_device_traits` specialization) | Pseudo hardware-accelerated 2D drawing device: an allocator-owned, page-aligned command buffer the guest fills directly with no VM exit, executed synchronously against a bound `hw::gpu_accel_ref` target on a single trapped `execute` doorbell write -- `clear`/`fill_rect`/`draw_rect`/`draw_line`/`put_pixel` opcodes, negative/out-of-range operands silently no-op rather than wrapping |
 
+## Hardware block simulator (`sim/`)
+
+| Header | Key types | Purpose |
+|---|---|---|
+| [`sim/sim_types.hpp`](sim.md) | `security_state`, `bus_status`, `txn` | Transaction vocabulary of the simulator framework |
+| [`sim/device.hpp`](sim.md) | `device_ops`, `device` | Raw-function-pointer device table and non-owning handle |
+| [`sim/reg_bank.hpp`](sim.md) | `reg_def`, `reg_bank<N>` | Register file with RO/W1C/W1S/lock masks, sub-word lanes and read/write hooks |
+| [`sim/bus.hpp`](sim.md) | `bus<MaxMaps, MaxFilters>` | Address-decoding, security-aware fabric with access filters; nestable |
+| [`sim/irq.hpp`](sim.md) | `irq_out` | Interrupt/event output line with a function-pointer sink |
+| [`sim/timer_queue.hpp`](sim.md) | `timer_queue<N>` | Deterministic simulated-time one-shot/periodic timers |
+| [`sim/lua/lua_block.hpp`](sim.md) | `lua::lua_block<MaxRegs, MaxTimers>` | **User space only:** register block defined by a Lua 5.4 script |
+
 ## VIRTIO virtqueues (`virtio/`)
 
 Usage guide: [virtq.md](virtq.md). Split and packed rings are both supported by the virtio-mmio transport.
