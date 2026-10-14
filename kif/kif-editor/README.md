@@ -34,7 +34,11 @@ Then run *Developer: Reload Window* (restart VS Code if the extension is not lis
   later installs ("Please restart VS Code before reinstalling").
 - To develop the extension itself, run `code --extensionDevelopmentPath=<path to>/kif/kif-editor/vscode`
   (the extension then finds the server in the checkout).
-- Snippets: `interface`, `interfacecxx`, `interfaceself`, `method`, `methoddefault`, `staticmethod`, `foreign`,
+- Keyword lists in every highlighter come from `kiflang/ast.py` (`KEYWORD_GROUPS`). After changing them run
+  `python3 kif/kif-editor/gen_syntax.py` (rewrites the vim, emacs, vscode, sublime and tree-sitter lists);
+  `--check` fails if any is stale (a unit test runs it). `positive`/`negative` are contextual and only highlighted
+  by tree-sitter.
+- Snippets: `interface`, `interfacecxx`, `interfaceself`, `method`, `methoddefault`, `staticmethod`, `foreign`, `enum`, `struct`, `errno`,
   `header`, `code`, `import`, `include`, `namespace`.
 
 **JetBrains IDEs** (CLion, IntelliJ, ...): *Settings > Editor > TextMate Bundles > +* and choose the `vscode/`

@@ -1,0 +1,37 @@
+# cresult<> and the `errno` clause, plus enum, struct, str and `version`.
+# The interfaces are C-visible (no cxx_only): a C driver can implement or call them, and `errno` says how the
+# `int` it returns encodes success and failure. See docs/kif-guide.md ("Status codes").
+namespace demo;
+include <cstdint>;
+
+# A kif-declared enum: `enum class mode : std::uint8_t` in C++, `typedef uint8_t mode` plus MODE_* macros in C.
+# Without `= value` an enumerator is the previous one + 1.
+enum mode : u8 { off, idle = 5, run }
+
+# A kif-declared struct of C types: a plain standard-layout struct in both languages.
+struct limits {
+  low: i32;
+  high: i32;
+}
+
+# FreeBSD style (the default): a POSITIVE return is an errno, 0 and negative values are results. This is how
+# DEVICE_PROBE returns a priority (0 or negative) or an errno (positive).
+interface probe_dev errno positive version 2 {
+  # cresult<int>: reloco::result<int> in C++, the int above in C. A non-positive value is the probe priority.
+  method probe() -> cresult<int>;
+
+  # cresult<void>: reloco::result<void> in C++. In C: 0 (or negative) for success, a positive errno for failure.
+  method attach(m: mode, l: cptr<limits>) -> cresult<void>;
+}
+
+# Kernels that return -errno: a NEGATIVE return is -errno, 0 and positive values are results.
+interface rx_dev errno negative {
+  # A byte count, or a failure. The count travels as a non-negative int, so it must not be negative.
+  method read(max: u32) -> cresult<int>;
+}
+
+# str is C++-only (reloco::string_view), so this interface is cxx_only. It has no C form at all.
+interface describe cxx_only {
+  method label() -> str;
+  method set_label(s: str) -> void;
+}

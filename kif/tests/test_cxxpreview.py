@@ -48,7 +48,7 @@ class CxxPreview(unittest.TestCase):
         self.assertIn("using sig = reloco::result<std::uint32_t> (std::size_t n) noexcept;", self.out)
 
     def test_defaults_and_static(self):
-        self.assertIn("default_impl = &::dev_write_default;", self.out)
+        self.assertIn("default_impl = &kif_default_dev_write;  // proxy to 'dev_write_default'", self.out)
         self.assertIn("static bool default_impl(::structo::kobj::kobj_ref) noexcept { return false; }", self.out)
         self.assertIn("static constexpr bool is_static = true;", self.out)
 
@@ -67,14 +67,14 @@ class CxxPreview(unittest.TestCase):
                "interface a self device_t {\n  method m(x: i32) -> int default d;\n  method p() -> ptr<void> default d2;\n}\n")
         mod = analyze("a_if.kif", src)
         hpp, cpp = render(mod, "a_if.kif"), render_source(mod, "a_if.kif")
-        self.assertIn('extern "C" {\nKIF_API int kif_default_a_m(device_t self, std::int32_t x);', hpp)
-        self.assertIn("default_impl = &::kif_default_a_m;", hpp)
-        self.assertIn("KIF_API void *kif_default_a_p(device_t self);", hpp)
+        self.assertIn('extern "C" {\nKIF_API int kif_default_a_m(::structo::kobj::kobj_ref self, std::int32_t x);', hpp)
+        self.assertIn("default_impl = &kif_default_a_m;", hpp)
+        self.assertIn("KIF_API void *kif_default_a_p(::structo::kobj::kobj_ref self);", hpp)
         self.assertIn('#ifndef KIF_API\n#define KIF_API __attribute__((visibility("default")))\n#endif', hpp)
         self.assertTrue(cpp.startswith("// a_if.cpp"))
         self.assertIn('#include "a_if.hpp"', cpp)
         self.assertIn("static int d(device_t o, int x)", cpp)
-        self.assertIn("KIF_API int kif_default_a_m(device_t self, std::int32_t x)\n{\n  return d(self, x);\n}", cpp)
+        self.assertIn("KIF_API int kif_default_a_m(::structo::kobj::kobj_ref self, std::int32_t x)\n{\n  return d((device_t)self.obj, x);\n}", cpp)
 
     def test_cxx_only_marked_and_deterministic(self):
         self.assertIn("// C++-only interface.\nstruct safe_if {", self.out)
@@ -88,6 +88,37 @@ class CxxPreview(unittest.TestCase):
         self.assertIn("#include <reloco/span.hpp>", out)
         self.assertNotIn("#include <reloco/error.hpp>", out)
         self.assertIn("void (reloco::span<std::uint8_t> s, ::structo::kobj::handle<b_if> r) noexcept;", out)
+
+
+class NewFeatures(unittest.TestCase):
+    SRC = (
+        "enum color : u8 { red, green = 3, blue }\n"
+        "struct pt { x: int; y: int; }\n"
+        "interface a errno negative version 2 { method f(c: color, p: pt) -> cresult<i32> default; }\n"
+        "interface b cxx_only { method s(x: str) -> str; method v() -> cresult<void>; }\n"
+    )
+
+    def setUp(self):
+        self.mod = analyze("n_if.kif", self.SRC)
+        self.out = render(self.mod, "n_if.kif")
+
+    def test_clean(self):
+        self.assertEqual([d for d in self.mod.diagnostics if d.severity == 1], [])
+
+    def test_enum_and_struct(self):
+        self.assertIn("enum class color : std::uint8_t {\n  red = 0,\n  green = 3,\n  blue = 4,\n};", self.out)
+        self.assertIn("struct pt {\n  int x = {};\n  int y = {};\n};", self.out)
+
+    def test_cresult_tag(self):
+        self.assertIn("using sig = reloco::result<int> (color c, pt p) noexcept;", self.out)
+        self.assertIn("using c_sig = int(color c, pt p) noexcept;", self.out)
+        self.assertIn("using errno_style = ::structo::kobj::errno_negative;", self.out)
+        self.assertIn("using errno_style = ::structo::kobj::errno_positive;", self.out)
+
+    def test_str_version_includes(self):
+        self.assertIn("using sig = reloco::string_view (reloco::string_view x) noexcept;", self.out)
+        self.assertIn("static constexpr unsigned version = 2;", self.out)
+        self.assertIn("#include <reloco/string_view.hpp>", self.out)
 
 
 if __name__ == "__main__":

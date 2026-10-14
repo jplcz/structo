@@ -71,11 +71,23 @@ kobjop_t m = kobj_lookup_method(cls, nullptr, &counter_read_desc);
 c_invoke<demo::counter_if::read>(m, obj, 5u, &out);
 ```
 
+## Status codes (`status.hpp`) and `foreign_class`
+
+A method declared `cresult<void|int>` gets `c_sig` (`int(params) noexcept`), `errno_style`
+(`errno_positive`/`errno_negative`) and `c_value` in its tag. `c_thunk` then encodes the C++ `reloco::result` to the C
+`int`; `c_invoke` decodes it back (`encode<Style>` / `decode<Style, T>`). Positive style: `> 0` is `+errno`, `<= 0` is
+a value (FreeBSD probe priorities). Negative style: `< 0` is `-errno`, `>= 0` is a value. errno numbers come from
+`reloco_errno_map` (reloco's `to_errno`/`from_errno`); define `STRUCTO_KOBJ_ERRNO_MAP` to a type with static
+`to_errno(error)` and `from_errno(int)` to replace it.
+
+`foreign_class<&c_driver>` only names a C driver class: `driver()` returns a reference to it for use with
+`kobj_lookup_method` and `c_invoke<Tag>`. `compile()` allocates outside the global lock.
+
 ## Limits
 
 Method lookup scans the class table at run time (no constexpr itables yet). Default functions are chosen when the
-method is missing from the table. `ref<I>` parameters are `handle<I_if>` (see `docs/kif-guide.md` section 4). The runtime does not yet provide
-`foreign_class` or newbus integration (the generated header refers to them only for such interfaces).
+method is missing from the table. `ref<I>` parameters are `handle<I_if>` (see `docs/kif-guide.md` section 4). There is no `super<>` for
+`foreign_class` and no newbus integration.
 
 ## Drop-in `<sys/kobj.h>` for C (`include/structo/kobj/compat/sys/kobj.h` + `kobj_c.cpp`)
 

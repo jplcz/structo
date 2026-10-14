@@ -18,7 +18,7 @@ from kiflang.source import Pos, Range
 Occurrence = Tuple[str, tuple, Range, bool]
 
 # LSP SymbolKind values.
-SK_NAMESPACE, SK_CLASS, SK_METHOD, SK_INTERFACE, SK_FUNCTION = 3, 5, 6, 11, 12
+SK_NAMESPACE, SK_CLASS, SK_METHOD, SK_ENUM, SK_INTERFACE, SK_FUNCTION, SK_STRUCT = 3, 5, 6, 10, 11, 12, 23
 
 
 def _type_refs(t: Optional[Type]) -> Iterator[Type]:
@@ -147,6 +147,10 @@ def hover(mod: Module, pos: Pos) -> Optional[dict]:
             head += " self " + iface.self_type.name
         if iface.softc_type:
             head += " softc " + iface.softc_type.name
+        if iface.errno_style:
+            head += " errno " + iface.errno_style.text
+        if iface.version is not None:
+            head += f" version {iface.version}"
         body = head + " {\n" + "".join(f"  {method_text(m)};\n" for m in iface.methods) + "}"
         value = "```kif\n" + body + "\n```"
     else:
@@ -154,10 +158,12 @@ def hover(mod: Module, pos: Pos) -> Optional[dict]:
         if meth is None:
             return None
         n = iface.name.text
+        errno = iface.errno_style.text if iface.errno_style else "positive"
+        ver = iface.version if iface.version is not None else 1
         value = (
             f"```kif\n{method_text(meth)};\n```\n"
             f"id `0x{method_id(n, meth.name.text):016x}`  \n"
-            f"signature `0x{signature_hash(n, meth):016x}` (`{signature_text(n, meth)}`)"
+            f"signature `0x{signature_hash(n, meth, errno, ver):016x}` (`{signature_text(n, meth, errno, ver)}`)"
         )
     return {"contents": {"kind": "markdown", "value": value}, "range": lsp_range(rng)}
 
@@ -180,6 +186,14 @@ def document_symbols(mod: Module) -> List[dict]:
         out.append(s)
     for fc in f.foreign:
         out.append(_sym(fc.name.text, SK_CLASS, fc.range, fc.name.range, "foreign class"))
+    for e in f.enums:
+        node = _sym(e.name.text, SK_ENUM, e.range, e.name.range, "enum")
+        node["children"] = [_sym(m.name.text, 22, m.range, m.name.range, str(m.resolved)) for m in e.members]
+        out.append(node)
+    for st in f.structs:
+        node = _sym(st.name.text, SK_STRUCT, st.range, st.name.range, "struct")
+        node["children"] = [_sym(x.name.text, 8, x.name.range, x.name.range, x.type.text()) for x in st.fields]
+        out.append(node)
     return out
 
 
@@ -188,7 +202,7 @@ def _sym(name: str, kind: int, rng: Range, sel: Range, detail: str = "") -> dict
 
 
 def folding_ranges(mod: Module) -> List[dict]:
-    spans = [i.range for i in mod.file.interfaces] + [c.range for c in mod.file.foreign] + [v.range for v in mod.file.verbatims]
+    spans = [i.range for i in mod.file.interfaces] + [c.range for c in mod.file.foreign] + [e.range for e in mod.file.enums] + [st.range for st in mod.file.structs] + [v.range for v in mod.file.verbatims]
     return [
         {"startLine": r.start.line, "endLine": r.end.line - 1 if r.end.col == 1 else r.end.line}
         for r in spans
@@ -198,10 +212,10 @@ def folding_ranges(mod: Module) -> List[dict]:
 
 # ---- completion ------------------------------------------------------------------------------------------
 
-TOP_KEYWORDS = ["namespace", "import", "include", "header", "code", "interface", "foreign class"]
-INTERFACE_KEYWORDS = ["method", "static method", "cxx_only", "self", "softc", "default"]
+TOP_KEYWORDS = ["namespace", "import", "include", "header", "code", "interface", "foreign class", "enum", "struct"]
+INTERFACE_KEYWORDS = ["method", "static method", "cxx_only", "self", "softc", "errno", "version", "default"]
 FOREIGN_KEYWORDS = ["driver", "softc", "implements"]
-TYPE_KEYWORDS = sorted(BUILTINS) + ["ptr<>", "cptr<>", "fn()", "span<>", "result<>", "ref<>"]
+TYPE_KEYWORDS = sorted(BUILTINS) + ["ptr<>", "cptr<>", "fn()", "span<>", "result<>", "cresult<>", "ref<>", "str"]
 
 CK_KEYWORD, CK_CLASS, CK_TYPE = 14, 7, 25
 
@@ -215,8 +229,12 @@ def completions(mod: Module, line_prefix: str, inside: str) -> List[dict]:
     if wants_iface or line_prefix.rstrip().endswith(","):
         if wants_iface or "implements" in words:
             return ifaces
+    if last == "errno" or line_prefix.rstrip().endswith("errno"):
+        return [{"label": k, "kind": CK_KEYWORD} for k in ("positive", "negative")]
     if "->" in line_prefix or ":" in line_prefix.replace("::", ""):
-        return [{"label": k, "kind": CK_TYPE} for k in TYPE_KEYWORDS]
+        return [{"label": k, "kind": CK_TYPE} for k in TYPE_KEYWORDS] + [
+            {"label": n, "kind": CK_TYPE, "detail": "enum/struct"} for n in sorted(mod.types)
+        ]
     kws = {"top": TOP_KEYWORDS, "interface": INTERFACE_KEYWORDS, "foreign": FOREIGN_KEYWORDS}[inside]
     return [{"label": k, "kind": CK_KEYWORD} for k in kws]
 

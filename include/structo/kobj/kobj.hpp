@@ -50,12 +50,26 @@
 #include <reloco/array.hpp>
 #include <reloco/lifetime.hpp>
 
+#include "status.hpp"
+
 namespace structo::kobj {
 
 /// Passed to a `default` function as its first argument (instance methods only): the object the call was made on.
 /// Borrows the object, like a handle.
 struct RELOCO_POINTER kobj_ref {
     void *obj = nullptr;
+};
+
+/// A C driver (a `kobj_class` defined in C) that implements kif interfaces; generated from `foreign class` as
+/// `inline constexpr auto name = foreign_class<&::driver>{};`. It only names the driver: call its methods with
+/// `c_invoke<Tag>(kobj_lookup_method(&name.driver(), nullptr, &<iface>_<method>_desc), obj, args...)`, where the
+/// descriptor comes from the generated C header. `Driver` is the address of the driver's class object.
+template <auto *Driver>
+struct foreign_class {
+    using driver_type = std::remove_pointer_t<decltype(Driver)>;
+
+    /// The C class object the declaration names.
+    [[nodiscard]] static constexpr driver_type &driver() noexcept { return *Driver; }
 };
 
 /// The list of method tags of an interface; generated as `Iface::tags`.
@@ -123,6 +137,34 @@ template <class T, class Tag, auto Fn, class R, class... P>
 struct thunk<T, Tag, Fn, R(P...) noexcept> {
     static R run(void *obj, P... p) noexcept { return (static_cast<T *>(obj)->*Fn)(static_cast<P &&>(p)...); }
     static R run_static(P... p) noexcept { return Fn(static_cast<P &&>(p)...); }
+};
+
+/// A tag of a `cresult<>` method also declares `c_sig` (the C signature, returning `int`), `errno_style` and
+/// `c_value` (`void` or `int`).
+template <class Tag, class = void>
+struct has_c_sig : std::false_type {};
+template <class Tag>
+struct has_c_sig<Tag, std::void_t<typename Tag::c_sig>> : std::true_type {};
+
+template <class Tag, class = void>
+struct c_sig_of {
+    using type = typename Tag::sig;
+};
+template <class Tag>
+struct c_sig_of<Tag, std::void_t<typename Tag::c_sig>> {
+    using type = typename Tag::c_sig;
+};
+
+/// Like `thunk`, for a `cresult<>` method: the C++ function returns a `reloco::result`, the C entry an `int`.
+template <class T, class Tag, auto Fn, class CSig>
+struct status_thunk;
+
+template <class T, class Tag, auto Fn, class... P>
+struct status_thunk<T, Tag, Fn, int(P...) noexcept> {
+    static int run(void *obj, P... p) noexcept {
+        return encode<typename Tag::errno_style>((static_cast<T *>(obj)->*Fn)(static_cast<P &&>(p)...));
+    }
+    static int run_static(P... p) noexcept { return encode<typename Tag::errno_style>(Fn(static_cast<P &&>(p)...)); }
 };
 
 /// The erased form of a thunk (a function that takes the object as `void *` first, or no object for static methods).
@@ -318,7 +360,9 @@ RELOCO_BEGIN_UNSAFE_CODE  // C ABI boundary: objects and classes are `void *`, m
 /// @endcode
 template <class T, class Tag, auto Fn>
 [[nodiscard]] auto c_thunk() noexcept {
-    using th = detail::thunk<T, Tag, Fn, typename Tag::sig>;
+    using th = std::conditional_t<detail::has_c_sig<Tag>::value,
+                                  detail::status_thunk<T, Tag, Fn, typename detail::c_sig_of<Tag>::type>,
+                                  detail::thunk<T, Tag, Fn, typename Tag::sig>>;
     if constexpr (Tag::is_static)
         return &th::run_static;
     else
@@ -326,6 +370,21 @@ template <class T, class Tag, auto Fn>
 }
 
 namespace detail {
+
+/// Turns what a C call returned into what the C++ `sig` returns: a `cresult<>` status becomes a `reloco::result`.
+template <class Tag, bool = has_c_sig<Tag>::value>
+struct c_result {
+    template <class R>
+    static constexpr R wrap(R r) noexcept {
+        return r;
+    }
+};
+template <class Tag>
+struct c_result<Tag, true> {
+    static constexpr auto wrap(int rc) noexcept {
+        return decode<typename Tag::errno_style, typename Tag::c_value>(rc);
+    }
+};
 
 template <class Sig>
 struct c_caller;
@@ -346,14 +405,16 @@ struct c_caller<R(P...) noexcept> {
 template <class Tag, class Op, class... A>
 auto c_invoke(Op m, void *obj, A &&...a) noexcept {
     static_assert(!Tag::is_static, "static method: use c_invoke_static");
-    return detail::c_caller<typename Tag::sig>::call(m, obj, static_cast<A &&>(a)...);
+    return detail::c_result<Tag>::wrap(detail::c_caller<typename detail::c_sig_of<Tag>::type>::call(
+        m, obj, static_cast<A &&>(a)...));
 }
 
 /// Calls a static method found in a C class; `cls` is passed as the first C argument (`kobj_class_t`).
 template <class Tag, class Op, class... A>
 auto c_invoke_static(Op m, void *cls, A &&...a) noexcept {
     static_assert(Tag::is_static, "instance method: use c_invoke");
-    return detail::c_caller<typename Tag::sig>::call(m, cls, static_cast<A &&>(a)...);
+    return detail::c_result<Tag>::wrap(detail::c_caller<typename detail::c_sig_of<Tag>::type>::call(
+        m, cls, static_cast<A &&>(a)...));
 }
 
 RELOCO_END_UNSAFE_CODE

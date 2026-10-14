@@ -23,10 +23,11 @@
   "Face for the body of header/code verbatim blocks." :group 'kif)
 
 (defconst kif--keywords
-  '("interface" "method" "static" "default" "cxx_only" "self" "softc" "foreign" "class"
-    "driver" "implements" "import" "include" "namespace" "header" "code"))
+  '("interface" "method" "default" "foreign" "header" "code" "cxx_only" "self" "softc" "errno" "version"
+    "driver" "implements" "static" "class" "import" "include" "namespace" "register" "block" "generic"))
 
-(defconst kif--storage '("ptr" "cptr" "span" "result" "ref" "fn" "const" "struct" "union" "enum"))
+(defconst kif--storage
+  '("ptr" "cptr" "fn" "span" "result" "cresult" "ref" "str" "const" "struct" "union" "enum"))
 
 (defconst kif--types
   '("void" "bool" "int" "i8" "i16" "i32" "i64" "u8" "u16" "u32" "u64" "usize" "isize" "cstr"))

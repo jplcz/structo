@@ -37,10 +37,13 @@ Contents:
    case-preserving; they are only checked lexically (`[A-Za-z_][A-Za-z0-9_]*`).
 6. **Keywords** (reserved; cannot be used as names): `interface`, `method`, `static`, `default`, `cxx_only`, `self`,
    `softc`, `foreign`, `class`, `driver`, `implements`, `import`, `include`, `namespace`, `header`, `code`,
-   `register`, `block`, `generic`, `version` (reserved, section 10), `struct`, `union`, `enum`, `const`, `fn`, `ptr`, `cptr`, `span`, `result`, `ref`, and every built-in type name
+   `errno`, `version`, `register`, `block`, `generic` (reserved, section 10), `fn`, `ptr`, `cptr`, `span`, `result`, `cresult`, `ref`, `str`, and every built-in type name
    of section 4.
 7. **String literals** `"..."` (no escapes; used only by `import`/`include`); `<...>` is accepted by `include`.
-8. **Punctuation**: `{ } ( ) < > , : ; -> *`.
+   `struct`, `union`, `enum` and `const` start C types and cannot be names either. `positive` and `negative` are
+   special only after `errno`.
+8. **Punctuation**: `{ } ( ) < > , : ; = - -> ::  *`. Integers (`5`, `0x10`, `1_000`) are only valid as an
+   interface `version` and as enumerator values; an enumerator value may be preceded by `-`.
 9. **Verbatim blocks** (`header { ... }`, `code { ... }`): the text between the opening `{` (end of its line) and the
    first line consisting only of `}` in column 1 is copied unchanged. Rationale: C code contains braces, so
    brace-matching would need a C lexer; a column-1 terminator is trivial and easy to implement in any tool.
@@ -51,7 +54,8 @@ EBNF; `{x}` zero or more, `[x]` optional, `a | b` alternative, terminals in quot
 
 ```
 file          = { item } ;
-item          = namespace_decl | import_decl | include_decl | verbatim | interface | foreign_class ;
+item          = namespace_decl | import_decl | include_decl | verbatim | interface | foreign_class
+              | enum_decl | struct_decl ;
 
 namespace_decl= "namespace" ident { "::" ident } ";" ;           (* at most once, C++ output only *)
 import_decl   = "import" string ";" ;                             (* another .kif, resolved relative to this file *)
@@ -59,7 +63,13 @@ include_decl  = "include" ( string | "<" path ">" ) ";" ;         (* emitted as 
 verbatim      = ( "header" | "code" ) "{" VERBATIM_TEXT "}" ;
 
 interface     = "interface" ident { iface_clause } "{" { method } "}" ;
-iface_clause  = "cxx_only" | "self" ctype | "softc" ctype ;
+iface_clause  = "cxx_only" | "self" ctype | "softc" ctype
+              | "errno" ( "positive" | "negative" ) | "version" integer ;
+
+enum_decl     = "enum" ident [ ":" type ] "{" [ enumerator { "," enumerator } [ "," ] ] "}" ;
+enumerator    = ident [ "=" [ "-" ] integer ] ;
+struct_decl   = "struct" ident "{" field { field } "}" ;
+field         = ident ":" type ";" ;
 method        = [ "static" ] "method" ident "(" [ param { "," param } ] ")" "->" type [ default ] ";" ;
 param         = ident ":" type ;
 default       = "default" [ c_ident ] ;
@@ -70,8 +80,9 @@ foreign_member= "driver" c_ident ";" | "softc" ctype ";" | "implements" ident { 
 type          = builtin
               | "ptr" "<" type ">" | "cptr" "<" type ">"
               | "fn" "(" [ type { "," type } ] ")" "->" type
-              | "span" "<" type ">" | "result" "<" type ">" | "ref" "<" ident ">"
-              | ctype ;
+              | "span" "<" type ">" | "result" "<" type ">" | "ref" "<" ident ">" | "str"
+              | "cresult" "<" ( "void" | "int" | "i32" ) ">"        (* method return type only *)
+              | ctype ;                                           (* also a name of an enum or struct of the file *)
 ctype         = [ "const" ] [ "struct" | "union" | "enum" ] c_ident { "*" } ;
 builtin       = "void" | "bool" | "int" | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64"
               | "usize" | "isize" | "cstr" ;
@@ -104,6 +115,8 @@ An interface is a named set of methods. Clauses (all optional, each at most once
 | --- | --- |
 | `cxx_only` | The interface is C++-only: it may use `result<T>`, `span<T>`, `ref<X>`; the FreeBSD backend skips it (not an error). Without `cxx_only`, every method must be C-representable, else error KIF030. |
 | `self <ctype>` | Type of the object argument of instance methods in the C backend (default `kobj_t`). `device_t` makes the wrapper `MMIO_READ(device_t dev, ...)`, matching newbus. The wrapper casts to `kobj_t` internally. |
+| `errno positive\|negative` | How the `int` of every `cresult<>` method encodes errors in C (section 4.1). Default `positive` (FreeBSD). Without a `cresult<>` method the clause does nothing (warning KIFW003). |
+| `version <N>` | Interface version, `N >= 1` (default 1). C++: `static constexpr unsigned version`; C: `#define <IF>_VERSION N`; listed in the manifest. A version other than 1 is part of every method's signature hash, so a version bump changes the signatures. It is metadata: kif does not negotiate versions. |
 | `softc <ctype>` | Every implementer must begin with this type (C++: first base class; C: first member at offset 0). The generator emits `<IF>_SOFTC_CHECK(type, member)` (C) and a `static_assert` helper (C++). Methods may then take the typed head. Without it the interface says nothing about layout. |
 
 The interface body is a list of methods; an empty interface is legal (a pure marker).
@@ -174,13 +187,17 @@ the block is C++-only output (the FreeBSD backend ignores it).
 | `span<T>` | not available | `reloco::span<T>` | C++-only |
 | `result<T>` | not available | `reloco::result<T>` | C++-only |
 | `ref<Name>` | not available | `handle<Name_if>` | C++-only |
+| `str` | not available | `reloco::string_view` (borrowed pointer + length, not NUL-terminated) | C++-only |
+| `cresult<void>` / `cresult<int>` / `cresult<i32>` | `int`, encoded per the `errno` clause | `reloco::result<void>` / `reloco::result<int>` | C, return type only |
+| name of an `enum` or `struct` declared in a kif file | `typedef`ed integer / `struct` | `enum class` / `struct` | C |
 
 Rules:
 
 1. A method is **C-visible** iff all its types are of class C. A C-visible method inside a `cxx_only` interface is
    still emitted for C++ only.
 2. A C++-only type in a method of a non-`cxx_only` interface is error KIF030 (never silently dropped or lowered).
-3. `int`/`i32` have **no error semantics**; the generator never wraps them. Use `result<T>` explicitly.
+3. `int`/`i32` have **no error semantics**; the generator never wraps them. Use `cresult<>` (C-visible) or
+   `result<T>` (C++-only) when a method can fail.
 4. C types are passed through textually and **not validated**; a typo is reported by the C compiler on the generated
    file. The generator only checks lexical shape (`ctype` production). Pointers in `ctype` use `*`, but prefer
    `ptr<T>`/`cptr<T>` for kif-known `T`.
@@ -189,6 +206,40 @@ Rules:
    error KIF031. `fn` parameters/return must be class C.
 6. There are no arrays as types: use `ptr<T>` + `usize` (C) or `span<T>` (C++-only).
 7. A signature has at most 16 parameters (KIF021).
+
+### 4.1 `cresult<>` and the `errno` clause
+
+`cresult<void>` and `cresult<int>` (or `cresult<i32>`) are the C-visible way to return a status. Plain `result<T>`
+stays C++-only and has no C form. Only a method's return type can be a `cresult<>` (KIF035 elsewhere); `T` must be
+`void`, `int` or `i32` (KIF033).
+
+| | `errno positive` (default, FreeBSD) | `errno negative` (e.g. a kernel returning `-EINVAL`) |
+| --- | --- | --- |
+| failure | `+errno` | `-errno` |
+| success / value | `0` and negative values (`DEVICE_PROBE` returns a negative priority) | `0` and positive values (a byte count) |
+| `cresult<int>` value that does not fit | a positive value encodes as an `out_of_range` failure | a negative value encodes as an `out_of_range` failure |
+
+C++ code always sees `reloco::result`. The conversion happens at the C boundary: `c_thunk` encodes the result a C++
+method returned, `c_invoke` decodes the `int` a C method returned (docs/kobj-runtime.md). errno numbers are kernel
+specific and the mapping between `reloco::error` and errno is lossy: by default reloco's `to_errno`/`from_errno` are
+used; define `STRUCTO_KOBJ_ERRNO_MAP` to use your own (see `structo/kobj/status.hpp`). A bare `default` on a
+`cresult<>` method returns success/0. For methods without a default, the generated C descriptor falls back to
+`kobj_error_method` (`+ENXIO`), or under `errno negative` to a generated function returning `-ENXIO`. The C header
+gets `<IF>_ERROR(e)`, `<IF>_FAILED(rc)` and `<IF>_ERRNO(rc)` helpers for the chosen style.
+
+### 4.2 `enum` and `struct`
+
+```
+enum mode : u8 { off, idle = 5, run }    # run == 6; the underlying type defaults to i32
+struct limits { low: i32; high: i32; }   # fields are C types (class C)
+```
+
+Declared types are used by name in method signatures (`method set(m: mode, l: cptr<limits>) -> int;`) and are shared
+through `import`. An enum's underlying type must be an integer type (KIF060), every value must fit it (KIF061), and
+enums and structs need at least one member (KIF062). Struct fields must be class C and cannot contain the struct itself
+(KIF063). C++ gets `enum class mode : std::uint8_t` and a standard-layout `struct` whose fields are initialised to
+zero; C gets `typedef uint8_t mode;` with `MODE_OFF`, `MODE_IDLE`, ... macros and `struct limits` plus a typedef. An
+enum has a zero value for a bare `default`; a struct does not (KIF022).
 
 ## 5. Names and generated symbols
 
@@ -257,12 +308,21 @@ The generator prints `file:line:col: error KIFnnn: message` and exits non-zero; 
 | KIF030 | C++-only type in a method of a C-visible interface. |
 | KIF031 | C++-only type nested inside `ptr`/`cptr`/`fn`. |
 | KIF032 | Malformed C type. |
+| KIF033 | `cresult<T>` with `T` other than `void`, `int`, `i32`. |
+| KIF035 | `cresult<>` used anywhere but as a method return type. |
+| KIF037 | Unknown `errno` style (use `positive` or `negative`). |
+| KIF038 | Interface `version` below 1 (a non-integer is KIF001). |
+| KIF060 | Enum underlying type is not an integer type. |
+| KIF061 | Enumerator value does not fit the underlying type. |
+| KIF062 | Empty enum or struct. |
+| KIF063 | Struct field of a C++-only or `void` type, or a struct containing itself. |
 | KIF040 | Generated C symbol collision. |
 | KIF041 | Method id (fnv1a64) collision. |
 | KIF050 | `foreign class` missing `driver` or `softc`, or a member given twice. |
 | KIF051 | `foreign class` `implements` a `cxx_only` interface. |
 | KIFW001 | Interface with no methods and no `softc` clause (marker only; informational). |
 | KIFW002 | `code {}` block present but no C-visible interface (never emitted). |
+| KIFW003 | `errno` clause on an interface that has no `cresult<>` method. |
 
 ## 8. Mapping to the backends
 
@@ -276,7 +336,11 @@ The generator prints `file:line:col: error KIFnnn: message` and exits non-zero; 
 | `cxx_only` | emitted | skipped |
 | `self T` | ignored | wrapper argument type |
 | `softc T` | base-class concept + `static_assert` | `I_SOFTC_CHECK` macro |
-| `foreign class` | `foreign_class<...>` constant | nothing |
+| `foreign class` | `foreign_class<&driver>` constant naming the C driver class | nothing |
+| `enum` / `struct` | `enum class` / standard-layout `struct` | `typedef` + `NAME_ENUMERATOR` macros / `struct` + typedef |
+| `cresult<T>` | `reloco::result<T>` plus `c_sig`/`errno_style` on the tag | `int` |
+| `errno` | `errno_positive` / `errno_negative` in the tag | `<IF>_ERRNO_<STYLE>`, `<IF>_ERROR/FAILED/ERRNO` |
+| `version N` | `version` constant | `<IF>_VERSION` |
 | `header {}` / `include` | emitted in `_if.hpp` | emitted in `_if.h` |
 | `code {}` | ignored | emitted in `_if.c` |
 | `namespace` | wraps the output | ignored |
@@ -319,5 +383,6 @@ foreign class sdhci_c {                    # existing C driver a C++ class deriv
 
 ## 10. Reserved for later
 
-Register-block descriptions, generics/templates over interfaces, an explicit language version statement, and
-`enum`/`struct` definitions inside `.kif` are intentionally absent from version 1. The identifiers `register`, `block`, `generic` and `version` are reserved for those features (lexical rule 6).
+Register-block descriptions, generics/templates over interfaces and an explicit language version statement are
+intentionally absent from version 1. The identifiers `register`, `block` and `generic` are reserved for them (lexical
+rule 6). (`version` is now the interface clause of section 3.2, not a file-level statement.)

@@ -33,3 +33,20 @@ foreign class sdhci_c {
   softc struct sdhci_slot;
   implements device, mmcbr;
 }
+
+# Types declared in kif: an enum (default underlying type i32) and a struct of C types.
+enum mode : u8 { off, idle = 5, run }
+struct limits {
+  low: i32;
+  high: i32;
+}
+
+# `errno` picks how cresult<> returns encode errors in C; `version` is the interface version.
+interface probe_dev errno positive version 2 {
+  method probe() -> cresult<int>;
+  method attach(m: mode, l: cptr<limits>) -> cresult<void>;
+}
+
+interface labelled cxx_only {
+  method label() -> str;
+}

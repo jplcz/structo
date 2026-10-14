@@ -82,13 +82,13 @@
       }
     },
     "keyword": {
-      "match": "\\b(static|cxx_only|self|softc|class|driver|implements|import|include|namespace)\\b",
+      "match": "\\b(cxx_only|self|softc|errno|version|driver|implements|static|class|import|include|namespace|register|block|generic)\\b",
       "name": "keyword.other.kif"
     },
     "type": {
       "patterns": [
         {
-          "match": "\\b(ptr|cptr|span|result|ref|fn|const|struct|union|enum)\\b",
+          "match": "\\b(ptr|cptr|fn|span|result|cresult|ref|str|const|struct|union|enum)\\b",
           "name": "storage.type.kif"
         },
         {

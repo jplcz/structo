@@ -11,7 +11,7 @@ from __future__ import annotations
 import textwrap
 from typing import List, Optional
 
-from .ast import Interface, Method, Type
+from .ast import EnumDecl, Interface, Method, StructDecl, Type
 from .checker import Module
 from .ids import fnv1a64
 
@@ -32,6 +32,8 @@ def c_type(t: Optional[Type]) -> str:
         return _C_BUILTIN.get(t.name, t.name)
     if k == "c":
         return t.name
+    if k == "cresult":
+        return "int"  # the status, encoded per the interface's `errno` clause
     if k == "ptr":
         return f"{c_type(t.args[0])} *"
     if k == "cptr":
@@ -46,6 +48,40 @@ def c_declare(t: Type, name: str) -> str:
         return f"{c_type(t.ret)} (*{name})({', '.join(c_type(a) for a in t.args) or 'void'})"
     ty = c_type(t)
     return f"{ty}{name}" if ty.endswith("*") else f"{ty} {name}"
+
+
+def _enum_c(e: EnumDecl) -> List[str]:
+    under = c_type(e.underlying) if e.underlying is not None else "int32_t"
+    n = e.name.text
+    out = [f"/* enum {n} */", f"typedef {under} {n};"]
+    out += [f"#define {n.upper()}_{m.name.text.upper()} (({n}){m.resolved})" for m in e.members]
+    return out
+
+
+def _struct_c(st: StructDecl) -> List[str]:
+    n = st.name.text
+    out = [f"/* struct {n} */", f"struct {n} {{"]
+    out += [f"\t{c_declare(f.type, f.name.text)};" for f in st.fields]
+    out += ["};", f"typedef struct {n} {n};"]
+    return out
+
+
+def _errno_c(i: Interface) -> List[str]:
+    """Helpers for the status a `cresult<>` method returns; the style is the interface's `errno` clause."""
+    if i.errno_style is None and not any(m.ret is not None and m.ret.kind == "cresult" for m in i.methods):
+        return []
+    n = i.name.text.upper()
+    style = i.errno_style.text if i.errno_style is not None else "positive"
+    sign = "" if style == "positive" else "-"
+    fail = "((rc) > 0)" if style == "positive" else "((rc) < 0)"
+    return [
+        f"/* Status returned by cresult<> methods: errno {style}. */",
+        f"#define {n}_ERRNO_{style.upper()} 1",
+        f"#define {n}_ERROR(e) ({sign}(e))   /* failure status for a (positive) errno value */",
+        f"#define {n}_FAILED(rc) {fail}   /* does rc stand for a failure? */",
+        f"#define {n}_ERRNO(rc) ({sign}(rc))   /* the positive errno of a failed rc */",
+        "",
+    ]
 
 
 def _sp(ty: str) -> str:
@@ -142,8 +178,16 @@ def render_header(mod: Module, name: str) -> str:
     for v in f.verbatims:
         if v.kind == "header":
             out += ["", textwrap.dedent(v.text).strip("\n")]
+    for node in f.order:
+        if isinstance(node, EnumDecl):
+            out += ["", *_enum_c(node)]
+        elif isinstance(node, StructDecl):
+            out += ["", *_struct_c(node)]
     for i in c_interfaces(mod):
         out += ["", f"/* interface {i.name.text} */"]
+        if i.version is not None:
+            out.append(f"#define {i.name.text.upper()}_VERSION {i.version}")
+        out += _errno_c(i)
         if i.softc_type is not None:
             n = i.name.text.upper()
             out += [
@@ -172,6 +216,16 @@ def _zero(t: Optional[Type]) -> str:
     return "0"
 
 
+def _negative_error(i: Interface, m: Method) -> bool:
+    return (
+        not m.has_default
+        and i.errno_style is not None
+        and i.errno_style.text == "negative"
+        and m.ret is not None
+        and m.ret.kind == "cresult"
+    )
+
+
 def render_source(mod: Module, name: str) -> str:
     f = mod.file
     stem = stem_of(name)
@@ -194,6 +248,13 @@ def render_source(mod: Module, name: str) -> str:
             z = _zero(m.ret)
             body = f"return ({z});" if z else ""
             out.append(f"static {_sp(ret)}{n}({', '.join(_params(i, m))}) {{ {body} }}".replace("{  }", "{ }"))
+    # kobj_error_method returns +ENXIO; with 'errno negative' that would read as a value, so such methods get their own.
+    errs = [(i, m) for i in ifaces for m in i.methods if _negative_error(i, m)]
+    if errs:
+        out += ["", "#include <sys/errno.h>"]
+        for i, m in errs:
+            n = f"kobj_error_{i.name.text}_{m.name.text}"
+            out.append(f"static int {n}({', '.join(_params(i, m))}) {{ return (-ENXIO); }}")
     out.append("")
     for i in ifaces:
         for m in i.methods:
@@ -202,6 +263,8 @@ def render_source(mod: Module, name: str) -> str:
                 dflt = m.default_symbol.text
             elif m.has_default:
                 dflt = f"kobj_default_{i.name.text}_{m.name.text}"
+            elif _negative_error(i, m):
+                dflt = f"kobj_error_{i.name.text}_{m.name.text}"
             else:
                 dflt = "kobj_error_method"
             out.append(f"KIF_API struct kobjop_desc {n}_desc = {{ 0, {{ &{n}_desc, (kobjop_t){dflt} }} }};")

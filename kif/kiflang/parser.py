@@ -16,7 +16,10 @@ from . import diagnostics as dg
 from . import lexer as lx
 from .ast import (
     BUILTINS,
+    C_WORDS,
     KEYWORDS,
+    EnumDecl,
+    EnumMember,
     ForeignClass,
     Import,
     Include,
@@ -26,6 +29,7 @@ from .ast import (
     Name,
     Namespace,
     Param,
+    StructDecl,
     Type,
     Verbatim,
 )
@@ -33,7 +37,7 @@ from .source import Range, span
 
 _NAME_RE = re.compile(r"[a-z][a-z0-9_]*")
 _CIDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_ITEM_START = frozenset({"namespace", "import", "include", "header", "code", "interface", "foreign"})
+_ITEM_START = frozenset({"namespace", "import", "include", "header", "code", "interface", "foreign", "enum", "struct"})
 
 
 class _Stop(Exception):
@@ -41,7 +45,7 @@ class _Stop(Exception):
 
 
 def valid_name(text: str) -> bool:
-    return bool(_NAME_RE.fullmatch(text)) and "__" not in text and not text.endswith("_") and text not in KEYWORDS
+    return bool(_NAME_RE.fullmatch(text)) and "__" not in text and not text.endswith("_") and text not in KEYWORDS and text not in C_WORDS
 
 
 def parse(text: str) -> "tuple[KifFile, List[dg.Diagnostic]]":
@@ -178,6 +182,10 @@ class _Parser:
             self.interface(f)
         elif word == "foreign":
             self.foreign(f)
+        elif word == "enum":
+            self.enum(f)
+        elif word == "struct":
+            self.struct(f)
         else:
             self.fail(f"unexpected {tok.text!r}; expected a declaration (interface, foreign class, import, ...)")
 
@@ -213,8 +221,11 @@ class _Parser:
         cxx_only = False
         self_t: Optional[Type] = None
         softc_t: Optional[Type] = None
+        errno_t: Optional[Name] = None
+        version: Optional[int] = None
+        version_r: Optional[Range] = None
         seen = set()
-        while self.tok.kind == lx.IDENT and self.tok.text in ("cxx_only", "self", "softc"):
+        while self.tok.kind == lx.IDENT and self.tok.text in ("cxx_only", "self", "softc", "errno", "version"):
             clause = self.advance()
             if clause.text in seen:
                 self.d.append(dg.error(clause.range, "KIF001", f"duplicate clause {clause.text!r}"))
@@ -223,6 +234,11 @@ class _Parser:
                 cxx_only = True
             elif clause.text == "self":
                 self_t = self.ctype()
+            elif clause.text == "errno":
+                errno_t = self.c_ident("errno style (positive or negative)")
+            elif clause.text == "version":
+                version_r = self.tok.range
+                version = self.number("interface version")
             else:
                 softc_t = self.ctype()
         self.expect("{")
@@ -236,7 +252,7 @@ class _Parser:
                     self.advance()
                 self.sync(stop_at_brace=True)
         end = self.expect("}")
-        iface = Interface(name, cxx_only, self_t, softc_t, methods, span(kw.range, end.range))
+        iface = Interface(name, cxx_only, self_t, softc_t, methods, span(kw.range, end.range), errno_t, version, version_r)
         f.interfaces.append(iface)
         f.order.append(iface)
 
@@ -284,6 +300,79 @@ class _Parser:
                     return Method(name, static, params, ret, True, None, span(first.range, tok.range))
         end = self.expect(";")
         return Method(name, static, params, ret, has_default, sym, span(first.range, end.range))
+
+    # ---- enum / struct -----------------------------------------------------------------------------------
+
+    def number(self, what: str, signed: bool = False) -> int:
+        negative = False
+        if signed and self.at("-"):
+            self.advance()
+            negative = True
+        tok = self.tok
+        if tok.kind != lx.IDENT or not re.fullmatch(r"[0-9][0-9A-Za-z_]*", tok.text):
+            self.fail(f"expected {what} (an integer)")
+        self.advance()
+        try:
+            value = int(tok.text.replace("_", ""), 0)
+        except ValueError:
+            self.d.append(dg.error(tok.range, "KIF038", f"{tok.text!r} is not an integer"))
+            value = 0
+        return -value if negative else value
+
+    def enum(self, f: KifFile) -> None:
+        kw = self.advance()
+        name = self.name("enum")
+        underlying: Optional[Type] = None
+        if self.at(":"):
+            self.advance()
+            underlying = self.type()
+        self.expect("{")
+        members: List[EnumMember] = []
+        while not self.at("}") and self.tok.kind != lx.EOF:
+            start = self.i
+            try:
+                mname = self.name("enumerator")
+                value: Optional[int] = None
+                if self.at("="):
+                    self.advance()
+                    value = self.number("enumerator value", signed=True)
+                members.append(EnumMember(mname, value, span(mname.range, self.t[self.i - 1].range)))
+                if self.at(","):
+                    self.advance()
+                elif not self.at("}"):
+                    self.fail("expected ',' or '}'")
+            except _Stop:
+                if self.i == start:
+                    self.advance()
+                while self.tok.kind != lx.EOF and not self.at(",") and not self.at("}"):
+                    self.advance()
+                if self.at(","):
+                    self.advance()
+        end = self.expect("}")
+        decl = EnumDecl(name, underlying, members, span(kw.range, end.range))
+        f.enums.append(decl)
+        f.order.append(decl)
+
+    def struct(self, f: KifFile) -> None:
+        kw = self.advance()
+        name = self.name("struct")
+        self.expect("{")
+        fields: List[Param] = []
+        while not self.at("}") and self.tok.kind != lx.EOF:
+            start = self.i
+            try:
+                fname = self.name("field")
+                self.expect(":")
+                fields.append(Param(fname, self.type()))
+                self.expect(";")
+            except _Stop:
+                if self.i == start:
+                    self.advance()
+                self.sync(stop_at_brace=True)
+        end = self.expect("}")
+        decl = StructDecl(name, fields, span(kw.range, end.range))
+        f.structs.append(decl)
+        f.order.append(decl)
 
     # ---- foreign class -----------------------------------------------------------------------------------
 
@@ -351,7 +440,10 @@ class _Parser:
         if tok.kind == lx.IDENT and tok.text in BUILTINS:
             self.advance()
             return Type("builtin", tok.range, name=tok.text)
-        if tok.kind == lx.IDENT and tok.text in ("ptr", "cptr", "span", "result"):
+        if tok.kind == lx.IDENT and tok.text == "str":
+            self.advance()
+            return Type("str", tok.range)
+        if tok.kind == lx.IDENT and tok.text in ("ptr", "cptr", "span", "result", "cresult"):
             self.advance()
             self.expect("<")
             inner = self.type()

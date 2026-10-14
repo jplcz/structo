@@ -39,9 +39,9 @@ contexts:
       captures:
         1: variable.parameter.kif
         2: punctuation.separator.kif
-    - match: '\b(static|cxx_only|self|softc|class|driver|implements|import|include|namespace)\b'
+    - match: '\b(cxx_only|self|softc|errno|version|driver|implements|static|class|import|include|namespace|register|block|generic)\b'
       scope: keyword.other.kif
-    - match: '\b(ptr|cptr|span|result|ref|fn|const|struct|union|enum)\b'
+    - match: '\b(ptr|cptr|fn|span|result|cresult|ref|str|const|struct|union|enum)\b'
       scope: storage.type.kif
     - match: '\b(void|bool|int|i8|i16|i32|i64|u8|u16|u32|u64|usize|isize|cstr)\b'
       scope: support.type.builtin.kif

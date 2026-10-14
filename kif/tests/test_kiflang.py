@@ -4,6 +4,7 @@
 """Tests for the kif front end: one case per diagnostic code plus ids, recovery and imports."""
 
 import os
+import subprocess
 import sys
 import unittest
 
@@ -164,6 +165,70 @@ class Behaviour(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             mod = analyze(os.path.realpath(path), f.read(), make_resolver([]))
         self.assertEqual([d.format("x") for d in mod.diagnostics], [])
+
+
+class Highlighters(unittest.TestCase):
+    def test_generated_word_lists_are_current(self):
+        """The editor grammars' keyword lists come from kiflang/ast.py; run kif-editor/gen_syntax.py after changing them."""
+        gen = os.path.join(os.path.dirname(__file__), "..", "kif-editor", "gen_syntax.py")
+        r = subprocess.run([sys.executable, gen, "--check"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+
+class V1Features(unittest.TestCase):
+    def test_clean(self):
+        src = (
+            "enum mode : u8 { off, on = 5, run }\nstruct lim { lo: i32; hi: i32; }\n"
+            "interface a errno negative version 2 {\n  method m(x: mode, l: cptr<lim>) -> cresult<i32>;\n}\n"
+            "interface b errno positive {\n  method p() -> cresult<int>;\n}\n"
+        )
+        self.assertEqual(codes(src), [])
+
+    def test_enum_values_resolve(self):
+        mod = analyze("m.kif", "enum e : i8 { a = -2, b, c = 10, d }\n")
+        self.assertEqual([m.resolved for m in mod.file.enums[0].members], [-2, -1, 10, 11])
+
+    def test_enum_errors(self):
+        self.assertIn("KIF060", codes("enum e : ptr<u8> { a }\n"))
+        self.assertIn("KIF061", codes("enum e : u8 { a = 256 }\n"))
+        self.assertIn("KIF061", codes("enum e : u8 { a = -1 }\n"))
+        self.assertIn("KIF062", codes("enum e { }\n"))
+        self.assertIn("KIF010", codes("enum e { a, a }\n"))
+        self.assertIn("KIF010", codes("enum e { a }\nstruct e { x: int; }\n"))
+
+    def test_struct_errors(self):
+        self.assertIn("KIF062", codes("struct s { }\n"))
+        self.assertIn("KIF063", codes("struct s { x: str; }\n"))
+        self.assertIn("KIF063", codes("struct s { x: s; }\n"))
+
+    def test_cresult_errors(self):
+        self.assertIn("KIF033", codes(wrap("method m() -> cresult<u8>;")))
+        self.assertIn("KIF035", codes(wrap("method m(x: cresult<void>) -> void;")))
+        self.assertIn("KIF035", codes(wrap("method m(x: ptr<cresult<void>>) -> void;")))
+        self.assertEqual(codes(wrap("method m() -> cresult<i32>;")), [])  # a value is fine under either style
+
+    def test_errno_clause(self):
+        self.assertIn("KIF037", codes(wrap("method m() -> cresult<void>;", "interface a errno sideways")))
+        self.assertIn("KIFW003", codes(wrap("method m() -> int;", "interface a errno negative")))
+
+    def test_version(self):
+        self.assertIn("KIF038", codes(wrap("method m() -> void;", "interface a version 0")))
+        self.assertIn("KIF001", codes(wrap("method m() -> void;", "interface a version x")))
+
+    def test_str_is_cxx_only(self):
+        self.assertIn("KIF030", codes(wrap("method m(s: str) -> void;")))
+        self.assertEqual(codes(wrap("method m(s: str) -> void;", "interface a cxx_only")), [])
+        self.assertIn("KIF022", codes(wrap("method m() -> str default;", "interface a cxx_only")))
+
+    def test_bare_default_for_types(self):
+        self.assertEqual(codes("enum e { a }\ninterface i {\n  method m() -> e default;\n}\n"), [])
+        self.assertIn("KIF022", codes("struct s { x: int; }\ninterface i {\n  method m() -> s default;\n}\n"))
+
+    def test_signature_text_suffixes(self):
+        mod = analyze("m.kif", "interface a errno negative version 3 {\n  method m() -> cresult<void>;\n}\n")
+        m = mod.file.interfaces[0].methods[0]
+        self.assertEqual(signature_text("a", m), "a::m()->cresult<void>;instance;errno=positive")
+        self.assertEqual(signature_text("a", m, "negative", 3), "a::m()->cresult<void>;instance;errno=negative;v=3")
 
 
 if __name__ == "__main__":

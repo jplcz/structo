@@ -247,6 +247,29 @@ These exist only in `cxx_only` interfaces. The generated header includes `<reloc
 | Lifetime | The handle borrows the object. The object must outlive every use of the handle, and a callee that stores it must document that. A temporary cannot be bound |
 | C | There is no C spelling. In C, pass the object as the interface's `self` type (for example `device_t`) |
 
+### 4.2a Status codes, `str`, `enum`, `struct`, `version`
+
+```
+# errno picks the C encoding of cresult<> returns. positive = FreeBSD: +errno is failure, 0 and negative
+# values are results (DEVICE_PROBE returns a negative priority). negative = -errno is failure,
+# 0 and positive values are results (a byte count). Default: positive.
+interface probe_dev errno positive version 2 {   # version 2 -> probe_dev_if::version, PROBE_DEV_VERSION
+  method probe() -> cresult<int>;                # C: int; C++: reloco::result<int>
+  method attach(m: mode, l: cptr<limits>) -> cresult<void>;
+}
+enum mode : u8 { off, idle = 5, run }            # C++ enum class; C typedef + MODE_OFF ...
+struct limits { low: i32; high: i32; }           # fields are C types
+interface labelled cxx_only { method label() -> str; }   # str = reloco::string_view, C++ only
+```
+
+- **Why `cresult<>`:** C drivers return an `int`; C++ wants `reloco::result`. `cresult<>` is the one type that
+  means both; kif converts at the C boundary, per the interface's `errno` clause. Plain `result<T>` has no C form.
+- **errno numbers** differ per kernel and the mapping is lossy; the default uses reloco's `to_errno`/`from_errno`.
+  Define `STRUCTO_KOBJ_ERRNO_MAP` (a type with static `to_errno(error)` and `from_errno(int)`) to use your own.
+- **Rules** and diagnostics: [`kif-language.md`](kif-language.md) sections 4.1-4.2. Generated `sig`s and default
+  functions of C++ methods must be `noexcept`.
+- **`version`** is metadata only; it changes the signature hash when not 1.
+
 ### 4.3 Mapping at a glance
 
 | `.kif` | C (`--freebsd`) | C++ (`--cpp`) |
@@ -390,8 +413,8 @@ foreign class sdhci_c {
 How it works today: kifc emits a constant `sdhci_c` (`foreign_class<&::sdhci_generic_driver>{}`) and
 `static_assert(std::is_standard_layout_v<struct sdhci_slot>)`. The `implements` list is checked: every name must be
 declared, C-visible (not `cxx_only`). Use it when you extend a C driver from C++ and skip it for new classes.
-The C++ runtime does not yet provide `foreign_class<>` itself (section 8), so this block currently declares and
-checks the contract only.
+The C++ runtime's `foreign_class<&driver>` is minimal: `foreign_class<&d>{}.driver()` returns a reference to the C
+driver class, to be used with the generated C descriptors and `c_invoke<Tag>(...)`. There is no `super<>` yet.
 
 ### 5.6 `include`, `header { }`, `code { }`, `import`, `namespace`
 
@@ -425,12 +448,13 @@ a compile error when bound (C++).
 - Class compilation and descriptor-id assignment are serialised by one lock; method lookup is lock-free: the
   per-class cache slots are single pointers to immutable method entries, read and written with relaxed atomics.
 - The cache is the usual FreeBSD 256-entry direct-mapped table; a collision only costs a table scan.
+- `compile()` allocates the method table outside the lock (so an allocator that takes its own locks cannot deadlock
+  against it) and publishes it under the lock; a racing compiler frees its duplicate.
 - Do not free a class (`kobj_class_free`) while other threads create objects of it.
 - Handles (`handle<>`, `class_handle<>`) never own their object. A default-constructed handle traps on call.
 
 ## 8. Not in version 1
 
-Register-block descriptions, generics over interfaces, an explicit language version statement and
-`enum`/`struct` definitions inside `.kif` are intentionally absent; the identifiers `register`, `block`, `generic`
-and `version` are reserved for them ([`kif-language.md`](kif-language.md) section 10). The C++ runtime does not
-yet provide `foreign_class` or newbus integration.
+Register-block descriptions, generics over interfaces and a file-level language version statement are
+intentionally absent; the identifiers `register`, `block` and `generic` are reserved for them
+([`kif-language.md`](kif-language.md) section 10). There is no newbus integration or `super<>` for `foreign_class`.

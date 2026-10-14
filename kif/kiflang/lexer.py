@@ -86,7 +86,7 @@ def lex(text: str) -> Tuple[List[Token], List[dg.Diagnostic]]:
                 tokens.append(Token(PUNCT, line[col : col + 2], Range(start, Pos(line_no, col + 2))))
                 col += 2
                 continue
-            if ch in "{}()<>,:;*":
+            if ch in "{}()<>,:;*=-":
                 col += 1
                 tokens.append(Token(PUNCT, ch, Range(start, Pos(line_no, col))))
                 continue

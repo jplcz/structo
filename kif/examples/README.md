@@ -9,7 +9,7 @@ The full guide with every use case is [`docs/kif-guide.md`](../../docs/kif-guide
 | `run.sh` | Converts them to every output format; output goes to `out/` (git-ignored) |
 | `classes/` | A plain C, FreeBSD-style driver implementing a kif interface (two classes, defaults, a static method) |
 | `porting/` | Porting legacy C (a hand-written ops table) to a kif interface: `legacy/` before, `ported/` after |
-| `cpp/` | Pure C++ examples on structo's `structo/kobj/kobj.hpp`: `sensors.cpp`, `bus.cpp` (handles, defaults, static methods) and `c_interop.cpp` (C++ <-> C) |
+| `cpp/` | Pure C++ examples on structo's `structo/kobj/kobj.hpp`: `sensors.cpp`, `bus.cpp` (handles, defaults, static methods) `c_interop.cpp` (C++ <-> C) and `status.cpp` (`cresult<>` with both `errno` styles, `enum`, `struct`, `str`, `version`) |
 | `runtime/` | Stand-ins for FreeBSD's `sys/param.h` and `sys/bus.h` (`device_t`); `sys/kobj.h` is structo's drop-in in `include/structo/kobj/compat` |
 | `demo.sh` | Builds and runs every program (C drivers, porting, C++ examples, allocators) |
 

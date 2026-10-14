@@ -173,5 +173,30 @@ class Kifc(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
 
+    def test_status_types_in_c_output(self):
+        src = (
+            "include <stdint.h>;\nenum mode : u8 { off, run = 3 }\nstruct lim { lo: i32; hi: i32; }\n"
+            "interface dev errno negative version 4 {\n  method read(m: mode, l: cptr<lim>) -> cresult<i32>;\n}\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "dev_if.kif")
+            with open(path, "w") as fh:
+                fh.write(src)
+            out = os.path.join(d, "out")
+            self.assertEqual(kifc.main(["--freebsd", out, "--manifest", os.path.join(d, "m.json"), path]), 0)
+            h = open(os.path.join(out, "dev_if.h")).read()
+            c = open(os.path.join(out, "dev_if.c")).read()
+            man = open(os.path.join(d, "m.json")).read()
+        self.assertIn("typedef uint8_t mode;\n#define MODE_OFF ((mode)0)\n#define MODE_RUN ((mode)3)", h)
+        self.assertIn("struct lim {\n\tint32_t lo;\n\tint32_t hi;\n};\ntypedef struct lim lim;", h)
+        self.assertIn("#define DEV_VERSION 4", h)
+        self.assertIn("#define DEV_ERRNO_NEGATIVE 1", h)
+        self.assertIn("#define DEV_FAILED(rc) ((rc) < 0)", h)
+        self.assertIn("typedef int dev_read_t(kobj_t obj, mode m, const lim *l);", h)
+        self.assertIn("static int kobj_error_dev_read(", c)  # kobj_error_method would return +ENXIO, a "value"
+        self.assertIn('"errno": "negative"', man)
+        self.assertIn('"mode": "enum"', man)
+
+
 if __name__ == "__main__":
     unittest.main()

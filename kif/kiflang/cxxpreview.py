@@ -15,7 +15,7 @@ import sys
 import textwrap
 from typing import List, Optional
 
-from .ast import Interface, Method, Type
+from .ast import EnumDecl, Interface, Method, StructDecl, Type
 from .checker import Module, analyze
 from .ids import fnv1a64
 
@@ -48,7 +48,24 @@ def cxx_type(t: Optional[Type]) -> str:
         return f"reloco::result<{cxx_type(t.args[0])}>"
     if k == "ref":
         return f"::structo::kobj::handle<{t.ref_name.text}_if>"
+    if k == "str":
+        return "reloco::string_view"
+    if k == "cresult":
+        return f"reloco::result<{_cresult_value(t)}>"
     return t.name
+
+
+def _cresult_value(t: Type) -> str:
+    inner = t.args[0].name if t.args else "void"
+    return "void" if inner == "void" else "int"
+
+
+def is_cresult(t: Optional[Type]) -> bool:
+    return t is not None and t.kind == "cresult"
+
+
+def errno_style(i: Interface) -> str:
+    return i.errno_style.text if i.errno_style is not None else "positive"
 
 
 def _kinds(t: Optional[Type], acc: set) -> None:
@@ -68,8 +85,11 @@ def runtime_includes(f) -> List[str]:
             _kinds(getattr(m, "ret", None), kinds)
             for p in m.params:
                 _kinds(p.type, kinds)
-    return (["#include <reloco/span.hpp>"] if "span" in kinds else []) + (
-        ["#include <reloco/error.hpp>"] if "result" in kinds else [])
+    return (
+        (["#include <reloco/span.hpp>"] if "span" in kinds else [])
+        + (["#include <reloco/string_view.hpp>"] if "str" in kinds else [])
+        + (["#include <reloco/error.hpp>"] if kinds & {"result", "cresult"} else [])
+    )
 
 
 def declare(t: Type, name: str) -> str:
@@ -98,6 +118,8 @@ def _zero(t: Optional[Type]) -> str:
         return "false"
     if t.kind in ("ptr", "cptr") or (t.kind == "builtin" and t.name == "cstr"):
         return "nullptr"
+    if t.kind in ("c", "cresult"):
+        return "{}"  # value-initialised: an enum's zero, a typedef's zero
     return "0"
 
 
@@ -109,21 +131,33 @@ def proxy_name(i: Interface, m: Method) -> str:
     return f"kif_default_{i.name.text}_{m.name.text}"
 
 
-def needs_proxy(m: Method, visible: str) -> bool:
-    """A 'default <symbol>' that C++ cannot see (it lives in code {}) is reached through a generated proxy."""
-    return m.default_symbol is not None and not re.search(rf"\b{re.escape(m.default_symbol.text)}\b", visible)
+def needs_proxy(i: Interface, m: Method, visible: str) -> bool:
+    """A 'default <symbol>' is reached through a generated proxy when C++ cannot call it directly: it lives in
+    code {} (invisible), takes the interface's C self type while default_impl receives a kobj_ref, or returns a C
+    status. Without a 'self' clause the function takes the kobj_ref itself and is used directly."""
+    if m.default_symbol is None:
+        return False
+    if is_cresult(m.ret) or (not m.static and i.self_type is not None):
+        return True
+    return not re.search(rf"\b{re.escape(m.default_symbol.text)}\b", visible)
+
+
+def proxy_ret(m: Method) -> str:
+    """The proxy returns what the C default function returns: a cresult<> is a plain int."""
+    return "int" if is_cresult(m.ret) else cxx_type(m.ret)
 
 
 def proxy_params(i: Interface, m: Method) -> List[str]:
     params = [declare(p.type, p.name.text) for p in m.params]
     if not m.static:
-        params.insert(0, f"{cxx_type(i.self_type) if i.self_type else 'kobj_t'} self")
+        params.insert(0, "::structo::kobj::kobj_ref self")
     return params
 
 
 def _method(i: Interface, m: Method, slot: int, src: List[str], visible: str) -> List[str]:
     params = ", ".join(declare(p.type, p.name.text) for p in m.params)
     ret = cxx_type(m.ret)
+    cres = is_cresult(m.ret)
     out = comments_above(src, m.range.start.line, "  ")
     out += [
         f"  struct {m.name.text} {{",
@@ -131,10 +165,24 @@ def _method(i: Interface, m: Method, slot: int, src: List[str], visible: str) ->
         f"    static constexpr bool is_static = {'true' if m.static else 'false'};",
         f"    using sig = {ret}{'' if ret.endswith('*') else ' '}({params}) noexcept;",
     ]
+    if cres:
+        out += [
+            f"    using c_sig = int({params}) noexcept;  // what C sees: the status encoded per 'errno {errno_style(i)}'",
+            f"    using errno_style = ::structo::kobj::errno_{errno_style(i)};",
+            f"    using c_value = {_cresult_value(m.ret)};",
+        ]
     if m.default_symbol is not None:
-        if needs_proxy(m, visible):
-            # The symbol is in code {} (C-only); the generated .cpp defines a proxy that calls it.
-            out.append(f"    static constexpr auto default_impl = &::{proxy_name(i, m)};  // proxy to '{m.default_symbol.text}'")
+        if cres:
+            # The C default returns an int status; decode it into the result.
+            dparams = ([] if m.static else ["::structo::kobj::kobj_ref self"]) + [
+                declare(p.type, p.name.text) for p in m.params]
+            args = ", ".join(([] if m.static else ["self"]) + [p.name.text for p in m.params])
+            out.append(
+                f"    static {ret} default_impl({', '.join(dparams)}) noexcept {{ return ::structo::kobj::decode<"
+                f"errno_style, c_value>({proxy_name(i, m)}({args})); }}   // 'default {m.default_symbol.text}'")
+        elif needs_proxy(i, m, visible):
+            # The default takes the C self type and may live in code {} (C-only); the generated .cpp defines a proxy.
+            out.append(f"    static constexpr auto default_impl = &{proxy_name(i, m)};  // proxy to '{m.default_symbol.text}'")
         else:
             out.append(f"    static constexpr auto default_impl = &::{m.default_symbol.text};  // 'default <symbol>'")
     elif m.has_default:
@@ -155,6 +203,8 @@ def _interface(i: Interface, src: List[str], visible: str) -> List[str]:
         out.append("// C++-only interface.")
     out.append(f"struct {name} {{")
     out.append(f"  static constexpr std::size_t slots = {len(i.methods)};  // itable size")
+    if i.version is not None:
+        out.append(f"  static constexpr unsigned version = {i.version};  // interface version")
     if i.softc_type is not None:
         out.append(f"  using softc_type = {cxx_type(i.softc_type)};  // implementers must begin with this")
     for n, m in enumerate(i.methods):
@@ -163,6 +213,25 @@ def _interface(i: Interface, src: List[str], visible: str) -> List[str]:
     out += ["", "  // Every method tag; bind_handle() uses it to check that a class implements them all.",
             f"  using tags = ::structo::kobj::tag_list<{tags}>;"]
     out.append("};")
+    return out
+
+
+_UNDER = {"int": "std::int32_t"}
+
+
+def _enum(e) -> List[str]:
+    under = cxx_type(e.underlying) if e.underlying is not None else "std::int32_t"
+    under = _UNDER.get(under, under)
+    out = [f"enum class {e.name.text} : {under} {{"]
+    out += [f"  {m.name.text} = {m.resolved}," for m in e.members]
+    out.append("};")
+    return out
+
+
+def _struct(st) -> List[str]:
+    out = [f"struct {st.name.text} {{"]
+    out += [f"  {declare(f.type, f.name.text)} = {{}};" for f in st.fields]
+    out += ["};", f"static_assert(std::is_standard_layout_v<{st.name.text}>);"]
     return out
 
 
@@ -193,13 +262,18 @@ def render(mod: Module, name: str = "input.kif", preview: bool = True) -> str:
     for v in f.verbatims:
         if v.kind == "header":
             out += ["", textwrap.dedent(v.text).strip("\n")]
-    proxies = [(i, m) for i in f.interfaces for m in i.methods if needs_proxy(m, visible)]
-    if proxies:
-        out += ["", "// Proxies defined in the generated .cpp; they call the 'default' functions that live in code {}.", 'extern "C" {']
-        for i, m in proxies:
-            out.append(f"KIF_API {_sp(cxx_type(m.ret))}{proxy_name(i, m)}({', '.join(proxy_params(i, m))});")
-        out.append("}")
     out += ["", f"namespace {ns} {{"]
+    for node in f.order:
+        if isinstance(node, EnumDecl):
+            out += ["", *_enum(node)]
+        elif isinstance(node, StructDecl):
+            out += ["", *_struct(node)]
+    proxies = [(i, m) for i in f.interfaces for m in i.methods if needs_proxy(i, m, visible)]
+    if proxies:
+        out += ["", "// Proxies defined in the generated .cpp; they adapt the 'default' functions (C signature) to default_impl.", 'extern "C" {']
+        for i, m in proxies:
+            out.append(f"KIF_API {_sp(proxy_ret(m))}{proxy_name(i, m)}({', '.join(proxy_params(i, m))});")
+        out.append("}")
     for node in f.order:
         if isinstance(node, Interface):
             out += ["", *_interface(node, src, visible)]
@@ -229,16 +303,24 @@ def render_source(mod: Module, name: str = "input.kif", preview: bool = True) ->
     for v in f.verbatims:
         if v.kind == "code":
             out += ["", textwrap.dedent(v.text).strip("\n")]
-    proxies = [(i, m) for i in f.interfaces for m in i.methods if needs_proxy(m, visible)]
+    proxies = [(i, m) for i in f.interfaces for m in i.methods if needs_proxy(i, m, visible)]
     if proxies:
-        out += ["", "// Proxies: give the C++ header a visible symbol for each default defined in code {}.", 'extern "C" {']
+        ns = "::".join(p.text for p in f.namespaces[-1].parts) if f.namespaces else "structo::kobj"
+        out += [
+            "",
+            "// Proxies: give the C++ header a callable symbol for each default (C signature, C self type).",
+            f"namespace {ns} {{",
+            'extern "C" {',
+            "RELOCO_BEGIN_UNSAFE_CODE  // kobj_ref -> the C self type",
+        ]
         for i, m in proxies:
-            args = ", ".join(([] if m.static else ["self"]) + [p.name.text for p in m.params])
-            ret = cxx_type(m.ret)
+            self_t = cxx_type(i.self_type) if i.self_type else "void *"
+            args = ", ".join(([] if m.static else [f"({self_t})self.obj"]) + [p.name.text for p in m.params])
+            ret = proxy_ret(m)
             call = f"{m.default_symbol.text}({args})"
             body = f"  {call};" if ret == "void" else f"  return {call};"
             out += [f"KIF_API {_sp(ret)}{proxy_name(i, m)}({', '.join(proxy_params(i, m))})", "{", body, "}", ""]
-        out.append("}")
+        out += ["RELOCO_END_UNSAFE_CODE", "}", f"}} // namespace {ns}"]
     out.append("")
     return "\n".join(out)
 

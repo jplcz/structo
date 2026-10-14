@@ -35,6 +35,24 @@
     "body": "static method ${1:name}(${2:arg}: ${3:u32}) -> ${4:int};",
     "description": "Class-level method (FreeBSD STATICMETHOD)"
   },
+  "enum": {
+    "scope": "kif",
+    "prefix": "enum",
+    "body": ["enum ${1:name} : ${2:u8} { ${3:first}, ${4:second} }"],
+    "description": "An enum (integer-valued)"
+  },
+  "struct": {
+    "scope": "kif",
+    "prefix": "struct",
+    "body": ["struct ${1:name} {", "  ${2:field}: ${3:u32};", "}"],
+    "description": "A struct of C types"
+  },
+  "errno interface": {
+    "scope": "kif",
+    "prefix": "errno",
+    "body": ["interface ${1:name} errno ${2|positive,negative|} {", "  method ${3:op}() -> cresult<${4|void,int|}>;", "}"],
+    "description": "An interface whose cresult<> methods encode errors per the errno style"
+  },
   "foreign class": {
     "scope": "kif",
     "prefix": "foreign",

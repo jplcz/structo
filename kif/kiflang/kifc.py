@@ -42,8 +42,12 @@ def manifest_of(mod: Module, path: str) -> dict:
             "cxx_only": i.cxx_only,
             "c_symbols": [] if i.cxx_only else [f"{i.name.text}_{m.name.text}" for m in i.methods],
             "ids": {m.name.text: f"0x{method_id(i.name.text, m.name.text):016x}" for m in i.methods},
+            "version": i.version if i.version is not None else 1,
+            "errno": i.errno_style.text if i.errno_style is not None else "positive",
         }
-    return {"version": MANIFEST_VERSION, "file": os.path.basename(path), "interfaces": ifaces}
+    types = {e.name.text: "enum" for e in mod.file.enums}
+    types.update({st.name.text: "struct" for st in mod.file.structs})
+    return {"version": MANIFEST_VERSION, "file": os.path.basename(path), "interfaces": ifaces, "types": types}
 
 
 def check_against(mod: Module, path: str, others: List[dict]) -> List[str]:

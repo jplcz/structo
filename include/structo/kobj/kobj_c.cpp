@@ -37,7 +37,7 @@ constexpr std::size_t prefix = (sizeof(holder) + block_align - 1) / block_align 
 kobjop_desc null_desc;
 kobj_method_t null_method{&null_desc, nullptr};  // never equals a real descriptor, so a cache miss
 
-reloco::mutex g_lock;  // guards class compilation and descriptor id assignment
+reloco::mutex g_lock;  // guards class compilation and descriptor id assignment; never held across an allocator call
 unsigned g_next_id = 1;
 
 RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
@@ -108,21 +108,25 @@ void fill(kobj_class_t cls, kobj_ops_t ops) noexcept {
         e = &null_method;
     ops->cls = cls;
     register_ids(cls);
-    cls->ops = ops;
+    __atomic_store_n(&cls->ops, ops, __ATOMIC_RELEASE);  // pairs with the unlocked check in compile()
 }
 
+// The allocator is user code (it may take its own locks, or call back into kobj), so it never runs under g_lock:
+// allocate first, then publish under the lock; if another thread compiled the class meanwhile, free our block.
 int compile(kobj_class_t cls, const holder &a) noexcept {
+    if (__atomic_load_n(&cls->ops, __ATOMIC_ACQUIRE))
+        return 0;
+    void *p = alloc_with(a, sizeof(kobj_ops));
+    if (!p)
+        return ENOMEM;
     g_lock.lock();
-    int rc = 0;
-    if (!cls->ops) {
-        void *p = alloc_with(a, sizeof(kobj_ops));
-        if (p)
-            fill(cls, static_cast<kobj_ops_t>(p));
-        else
-            rc = ENOMEM;
-    }
+    const bool won = !cls->ops;
+    if (won)
+        fill(cls, static_cast<kobj_ops_t>(p));
     g_lock.unlock();
-    return rc;
+    if (!won)
+        free_block(p);
+    return 0;
 }
 
 kobj_t create_with(kobj_class_t cls, const holder &a) noexcept {
@@ -171,12 +175,15 @@ void kobj_class_compile_static(kobj_class_t cls, kobj_ops_t ops) {
 }
 
 void kobj_class_free(kobj_class_t cls) {
+    void *dead = nullptr;
     g_lock.lock();
     if (cls->ops && __atomic_load_n(&cls->refs, __ATOMIC_RELAXED) == 0) {
-        free_block(cls->ops);  // only valid for caches made by kobj_class_compile (static ones are never freed here)
+        dead = cls->ops;  // only valid for caches made by kobj_class_compile (static ones are never freed here)
         cls->ops = nullptr;
     }
     g_lock.unlock();
+    if (dead)
+        free_block(dead);  // outside the lock: the allocator is user code
 }
 
 void kobj_init(kobj_t obj, kobj_class_t cls) {

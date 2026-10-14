@@ -19,6 +19,8 @@ module.exports = grammar({
       $.verbatim_block,
       $.interface_declaration,
       $.foreign_class_declaration,
+      $.enum_declaration,
+      $.struct_declaration,
     ),
 
     comment: _ => token(seq('#', /[^\n]*/)),
@@ -47,7 +49,24 @@ module.exports = grammar({
       'cxx_only',
       seq('self', $.c_type),
       seq('softc', $.c_type),
+      seq('errno', choice('positive', 'negative')),
+      seq('version', $.number),
     ),
+
+    // enum mode : u8 { off, idle = 5, run }
+    enum_declaration: $ => seq(
+      'enum', field('name', $.identifier),
+      optional(seq(':', $._type)),
+      '{', optional(seq($.enumerator, repeat(seq(',', $.enumerator)), optional(','))), '}',
+    ),
+    enumerator: $ => seq(field('name', $.identifier), optional(seq('=', optional('-'), $.number))),
+
+    // struct limits { low: i32; high: i32; }
+    struct_declaration: $ => seq(
+      'struct', field('name', $.identifier),
+      '{', repeat1($.field_declaration), '}',
+    ),
+    field_declaration: $ => seq(field('name', $.identifier), ':', field('type', $._type), ';'),
 
     method_declaration: $ => seq(
       optional('static'),
@@ -76,7 +95,8 @@ module.exports = grammar({
 
     _type: $ => choice(
       $.builtin_type,
-      seq(choice('ptr', 'cptr', 'span', 'result'), '<', $._type, '>'),
+      seq(choice('ptr', 'cptr', 'span', 'result', 'cresult'), '<', $._type, '>'),
+      'str',
       seq('ref', '<', $.identifier, '>'),
       seq('fn', '(', optional(seq($._type, repeat(seq(',', $._type)))), ')', '->', $._type),
       $.c_type,
@@ -94,6 +114,7 @@ module.exports = grammar({
     // One token for kif names and C identifiers (a separate lowercase-only token would clash with the keyword word
     // token); the case rule for kif names is enforced by the generator, not by highlighting.
     identifier: _ => /[A-Za-z_][A-Za-z0-9_]*/,
+    number: _ => /[0-9][0-9A-Za-z_]*/,
     string: _ => /"[^"\n]*"/,
     system_path: _ => /<[^>\n]*>/,
   },

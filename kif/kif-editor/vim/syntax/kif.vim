@@ -25,9 +25,11 @@ syn match   kifMethodName   "\%(\<method\>\s\+\)\@<=[a-z][a-z0-9_]*"
 syn match   kifDefaultSym   "\%(\<default\>\s\+\)\@<=[A-Za-z_][A-Za-z0-9_]*"
 syn match   kifParam        "\<[a-z][a-z0-9_]*\ze\s*:\%(:\)\@!"
 
-syn keyword kifKeyword      interface method static default cxx_only self softc foreign class driver implements
+" Generated from kiflang/ast.py by kif-editor/gen_syntax.py; do not edit the next four statements.
+syn keyword kifKeyword      cxx_only self softc errno version driver implements static class register block
+syn keyword kifKeyword      generic interface method default foreign
 syn keyword kifKeyword      import include namespace
-syn keyword kifStorage      ptr cptr span result ref fn const struct union enum
+syn keyword kifStorage      ptr cptr fn span result cresult ref str const struct union enum
 syn keyword kifType         void bool int i8 i16 i32 i64 u8 u16 u32 u64 usize isize cstr
 syn match   kifOperator     "->\|::\|\*"
 
