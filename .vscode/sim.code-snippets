@@ -1,0 +1,51 @@
+{
+  "Sim block": {
+    "scope": "lua",
+    "prefix": "simblock",
+    "description": "Skeleton of a structo sim Lua block",
+    "body": [
+      "---@type sim.BlockDef",
+      "return {",
+      "  regs = {",
+      "    { name = \"${1:STATUS}\", offset = ${2:0x00}, reset = ${3:0} },",
+      "    $0",
+      "  },",
+      "}"
+    ]
+  },
+  "Sim register": {
+    "scope": "lua",
+    "prefix": "simreg",
+    "description": "Register entry",
+    "body": ["{ name = \"${1:NAME}\", offset = ${2:0x00}, reset = ${3:0}, ro = ${4:0}, w1c = ${5:0}, w1s = ${6:0}, lock = ${7:0} },"]
+  },
+  "Sim on_write": {
+    "scope": "lua",
+    "prefix": "simwrite",
+    "description": "on_write hook",
+    "body": [
+      "on_write = function(self, old, new, raw)",
+      "  $0",
+      "  return new",
+      "end,"
+    ]
+  },
+  "Sim on_read": {
+    "scope": "lua",
+    "prefix": "simread",
+    "description": "on_read hook",
+    "body": ["on_read = function(self, value)", "  $0", "  return value", "end,"]
+  },
+  "Sim timer": {
+    "scope": "lua",
+    "prefix": "simafter",
+    "description": "Schedule a timer",
+    "body": ["self:after(${1:100}, function(s, now)", "  $0", "end)"]
+  },
+  "Sim irq": {
+    "scope": "lua",
+    "prefix": "simirq",
+    "description": "Raise a status bit and the interrupt line",
+    "body": ["self:set_bits(\"${1:STATUS}\", ${2:1})", "self:irq(true)"]
+  }
+}

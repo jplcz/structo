@@ -1,0 +1,57 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "sim: debug Lua block (current file + .cmds)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/jplcz_structo_sim_lua_run",
+      "args": [
+        "${file}",
+        "<",
+        "${fileDirname}/${fileBasenameNoExtension}.cmds"
+      ],
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "preLaunchTask": "sim: build Lua runner",
+      "setupCommands": [
+        {
+          "text": "-enable-pretty-printing",
+          "ignoreFailures": true
+        }
+      ]
+    },
+    {
+      "name": "sim: debug Lua block interactively",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/jplcz_structo_sim_lua_run",
+      "args": [
+        "${file}"
+      ],
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "externalConsole": false,
+      "preLaunchTask": "sim: build Lua runner"
+    },
+    {
+      "name": "sim: debug Lua tests",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/jplcz_structo_sim_lua_tests",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb"
+    },
+    {
+      "name": "kif: extension development host",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/kif/kif-editor/vscode",
+        "${workspaceFolder}/kif/kif-editor/samples"
+      ],
+      "preLaunchTask": "kif: npm install (extension client)"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "Lua.runtime.version": "Lua 5.4",
+  "Lua.workspace.library": [
+    "${workspaceFolder}/tools/sim/lua"
+  ],
+  "files.associations": {
+    "*.cmds": "plaintext",
+    "*.kif": "kif"
+  },
+  "[kif]": {
+    "editor.tabSize": 2,
+    "editor.insertSpaces": true,
+    "editor.formatOnSave": true
+  }
+}

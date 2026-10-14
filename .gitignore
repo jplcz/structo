@@ -35,7 +35,12 @@ vcpkg_installed/
 vcpkg_packages/
 
 # Visual Studio Code
-.vscode/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+!.vscode/*.code-snippets
 
 # CLion
 #  JetBrains specific template is maintained in a separate JetBrains.gitignore that can

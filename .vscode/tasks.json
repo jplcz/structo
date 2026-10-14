@@ -1,0 +1,88 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "sim: build Lua runner",
+      "type": "shell",
+      "command": "cmake -S . -B build && ninja -C build -j$(nproc) jplcz_structo_sim_lua_run",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [
+        "$gcc"
+      ],
+      "group": "build"
+    },
+    {
+      "label": "sim: run Lua script with its .cmds file",
+      "type": "shell",
+      "command": "build/jplcz_structo_sim_lua_run ${file} < ${fileDirname}/${fileBasenameNoExtension}.cmds",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "dependsOn": "sim: build Lua runner",
+      "problemMatcher": []
+    },
+    {
+      "label": "sim: test (core + Lua)",
+      "type": "shell",
+      "command": "ninja -C build -j$(nproc) jplcz_structo_tests jplcz_structo_sim_lua_tests && build/jplcz_structo_sim_lua_tests && build/jplcz_structo_tests --gtest_filter='RegBank*:BusTest*:IrqOut*:Timer*'",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [
+        "$gcc"
+      ],
+      "group": "test"
+    },
+    {
+      "label": "kif: install editor support into VS Code",
+      "type": "shell",
+      "command": "npm install --omit=dev --no-audit --no-fund && ln -sfn \"${workspaceFolder}/kif/kif-editor/vscode\" \"$HOME/.vscode/extensions/jpelczar.kif-language-0.1.0\" && echo 'Installed: run \"Developer: Reload Window\"'",
+      "options": {
+        "cwd": "${workspaceFolder}/kif/kif-editor/vscode"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "kif: test (front end + LSP)",
+      "type": "shell",
+      "command": "python3 -m unittest discover -s tests",
+      "options": {
+        "cwd": "${workspaceFolder}/kif"
+      },
+      "problemMatcher": [],
+      "group": "test"
+    },
+    {
+      "label": "kif: check current file",
+      "type": "shell",
+      "command": "python3 -m kiflang ${file}",
+      "options": {
+        "cwd": "${workspaceFolder}/kif"
+      },
+      "problemMatcher": {
+        "owner": "kif",
+        "fileLocation": "absolute",
+        "pattern": {
+          "regexp": "^(.*):(\\d+):(\\d+): (error|warning) (KIFW?\\d+): (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "code": 5,
+          "message": 6
+        }
+      }
+    },
+    {
+      "label": "kif: npm install (extension client)",
+      "type": "shell",
+      "command": "npm install --omit=dev --no-audit --no-fund",
+      "options": {
+        "cwd": "${workspaceFolder}/kif/kif-editor/vscode"
+      },
+      "problemMatcher": []
+    }
+  ]
+}

@@ -59,7 +59,7 @@ jobs:
       - name: Package the kif VS Code extension
         working-directory: kif/kif-editor/vscode
         run: |
-          npm install --omit=dev --no-audit --no-fund
+          npm ci --omit=dev --no-audit --no-fund
           mkdir server
           cp -r ../../kiflang ../../kiflsp server/
           npx --yes @vscode/vsce package --out "${{ runner.temp }}/kif-language.vsix"
