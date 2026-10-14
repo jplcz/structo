@@ -313,6 +313,11 @@ have a linked, standalone page going into more depth.
 | [`arch/arm/tzpc.hpp`](sim_tz.md) | `tzpc_regs::`, `tzpc` | TZPC register map and driver |
 | [`sim/blocks/pl011.hpp`](sim_uart.md) | `pl011`, `pl011_config`, `uart_frame`, `uart_tx_fn` | Behavioural model of the Arm PL011 UART (FIFOs, error flags, level/timeout/modem interrupts, loopback) |
 | [`arch/arm/uart_pl011.hpp`](sim_uart.md) | `pl011_regs::`, `pl011_uart` | PL011 register map (shared with the model) and driver |
+| [`sim/blocks/gpio_pl061.hpp`](sim_gpio.md) | `gpio_pl061`, `gpio_out_fn` | Model of the Arm PL061 8-pin GPIO (masked data, edge/level interrupts, output sink) |
+| [`arch/arm/gpio_pl061.hpp`](sim_gpio.md) | `pl061_regs::` | PL061 register map |
+| [`sim/rpmb/rpmb.hpp`](sim_rpmb.md) | `rpmb`, `rpmb_frame`, `rpmb_config`, `rpmb_req`, `rpmb_result` | Packet-level eMMC/UFS RPMB controller model (HMAC-SHA-256 via mbedTLS, caller-provided storage span, key get/set; needs mbedTLS) |
+| [`sim/rpmb/mmc_rpmb.hpp`](sim_rpmb.md) | `mmc_rpmb`, `mmc_cmd`, `mmc_command`, `mmc_reply` | eMMC command/response layer over the RPMB model (CMD6/8/12/13/18/23/25, R1 status) |
+| [`sim/rpmb/emmc_chip.hpp`](sim_rpmb.md#emmc-chip-simulator) | `emmc_chip`, `emmc_chip_config`, `emmc_state` | Whole eMMC device: enumeration state machine, CID/CSD/EXT_CSD, user/boot partitions, erase, RPMB partition |
 
 ## VIRTIO virtqueues (`virtio/`)
 

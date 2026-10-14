@@ -547,6 +547,29 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         target_include_directories(jplcz_structo_mbedtls_tests SYSTEM PRIVATE "${JPLCZ_STRUCTO_MBEDTLS_INCLUDE_DIR}")
         gtest_discover_tests(jplcz_structo_mbedtls_tests TEST_PREFIX "Mbedtls.")
     endif()
+
+    # RPMB simulator (sim/rpmb/rpmb.hpp) needs mbedTLS' HMAC. Unless JPLCZ_STRUCTO_FETCH_MBEDTLS is OFF it is
+    # fetched from GitHub and built as a static library (crypto only, no programs/tests).
+    option(JPLCZ_STRUCTO_FETCH_MBEDTLS "Fetch mbedTLS from GitHub for the RPMB simulator tests" ON)
+    if(JPLCZ_STRUCTO_FETCH_MBEDTLS)
+        set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+        set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+        set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+        set(USE_SHARED_MBEDTLS_LIBRARY OFF CACHE BOOL "" FORCE)
+        set(USE_STATIC_MBEDTLS_LIBRARY ON CACHE BOOL "" FORCE)
+        FetchContent_Declare(
+            jplcz_mbedtls
+            GIT_REPOSITORY https://github.com/Mbed-TLS/mbedtls.git
+            GIT_TAG v3.6.7
+            GIT_SHALLOW TRUE
+            GIT_SUBMODULES "framework"
+        )
+        FetchContent_MakeAvailable(jplcz_mbedtls)
+        add_executable(jplcz_structo_sim_rpmb_tests tests/test_sim_rpmb.cpp tests/test_sim_mmc_rpmb.cpp tests/test_sim_emmc_chip.cpp)
+        target_link_libraries(jplcz_structo_sim_rpmb_tests PRIVATE
+            jplcz_structo jplcz_structo_warnings GTest::gtest_main mbedcrypto)
+        gtest_discover_tests(jplcz_structo_sim_rpmb_tests)
+    endif()
 endif()
 
 if(JPLCZ_STRUCTO_BUILD_EXAMPLES)
