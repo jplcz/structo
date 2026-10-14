@@ -15,10 +15,27 @@ whatever the editor's stock C mode gives (crude is fine).
 
 ## Install
 
-**VS Code**: copy or symlink `vscode/` to `~/.vscode/extensions/jpelczar.kif-language-0.1.0` and reload, or run
-`code --extensionDevelopmentPath=<path to>/kif/kif-editor/vscode`. Snippets: `interface`, `interfacecxx`,
-`interfaceself`, `method`, `methoddefault`, `staticmethod`, `foreign`, `header`, `code`, `import`, `include`,
-`namespace`.
+**VS Code**: build and install the packaged extension (it bundles the language server):
+
+```
+cd kif/kif-editor/vscode
+npm ci --omit=dev
+mkdir -p server && cp -r ../../kiflang ../../kiflsp server/
+npx @vscode/vsce package --out /tmp/kif-language.vsix
+code --install-extension /tmp/kif-language.vsix --force      # add --profile <name> for a non-default profile
+```
+
+Then run *Developer: Reload Window* (restart VS Code if the extension is not listed). Or install a released
+`.vsix` via *Extensions > ... > Install from VSIX*. Notes:
+
+- Extensions are installed per profile. If the workspace uses a non-default profile, install with
+  `--profile <name>` (check *Settings Profile* in the gear menu), otherwise the extension is not visible there.
+- Do not symlink the folder into `~/.vscode/extensions`: VS Code did not pick it up, and its stale entry blocked
+  later installs ("Please restart VS Code before reinstalling").
+- To develop the extension itself, run `code --extensionDevelopmentPath=<path to>/kif/kif-editor/vscode`
+  (the extension then finds the server in the checkout).
+- Snippets: `interface`, `interfacecxx`, `interfaceself`, `method`, `methoddefault`, `staticmethod`, `foreign`,
+  `header`, `code`, `import`, `include`, `namespace`.
 
 **JetBrains IDEs** (CLion, IntelliJ, ...): *Settings > Editor > TextMate Bundles > +* and choose the `vscode/`
 directory (a VS Code extension folder is a valid TextMate bundle).
@@ -40,8 +57,8 @@ language grammar). Check with `npx tree-sitter parse ../samples/example.kif`.
 
 The server is [`../kiflsp`](../kiflsp/README.md) (Python 3, standard library only, no install step). The VS Code
 extension starts it itself (setting `kif.server.python`, default `python3`; `kif.server.includeDirs` adds import
-search directories; `kif.server.enabled` turns it off). When running from a checkout, the extension finds the
-server in `kif/`; the released `.vsix` carries a copy in `server/`.
+search directories; `kif.server.enabled` turns it off). The packaged `.vsix` carries a copy of the server in
+`server/`; with `--extensionDevelopmentPath` it uses the one in the checkout.
 
 Other LSP clients: run `python3 /path/to/kif/kiflsp` over stdio, file type `kif`, and pass
 `initializationOptions = { includeDirs = {...} }` if you need import directories.
