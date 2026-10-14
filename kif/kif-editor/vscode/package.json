@@ -1,0 +1,29 @@
+{
+  "name": "kif-language",
+  "displayName": "kif (kobj interface language)",
+  "description": "Syntax highlighting, snippets and editing support for .kif files",
+  "version": "0.1.0",
+  "publisher": "structo",
+  "license": "BSD-2-Clause",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Programming Languages", "Snippets"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "kif",
+        "aliases": ["kif", "KIF"],
+        "extensions": [".kif"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "kif",
+        "scopeName": "source.kif",
+        "path": "./syntaxes/kif.tmLanguage.json",
+        "embeddedLanguages": { "meta.embedded.block.c": "c" }
+      }
+    ],
+    "snippets": [{ "language": "kif", "path": "./snippets/kif.code-snippets" }]
+  }
+}
