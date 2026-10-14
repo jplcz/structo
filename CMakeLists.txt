@@ -311,6 +311,14 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
     enable_testing()
     include(GoogleTest)
 
+    # kif language front end and LSP server tests (standard-library Python, no dependencies).
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_FOUND)
+        add_test(NAME Kif.python_tests
+            COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s tests -v
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/kif")
+    endif()
+
     add_executable(jplcz_structo_tests
         tests/test_boot_memory_map.cpp
         tests/test_device_tree.cpp

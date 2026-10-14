@@ -1,19 +1,33 @@
 {
   "name": "kif-language",
   "displayName": "kif (kobj interface language)",
-  "description": "Syntax highlighting, snippets and editing support for .kif files",
+  "description": "Syntax highlighting, snippets, diagnostics, navigation and formatting for .kif files",
   "version": "0.1.0",
   "publisher": "jpelczar",
   "license": "BSD-2-Clause",
-  "repository": { "type": "git", "url": "https://github.com/jplcz/structo.git", "directory": "kif/kif-editor/vscode" },
-  "engines": { "vscode": "^1.80.0" },
-  "categories": ["Programming Languages", "Snippets"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jplcz/structo.git",
+    "directory": "kif/kif-editor/vscode"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
   "contributes": {
     "languages": [
       {
         "id": "kif",
-        "aliases": ["kif", "KIF"],
-        "extensions": [".kif"],
+        "aliases": [
+          "kif",
+          "KIF"
+        ],
+        "extensions": [
+          ".kif"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],
@@ -22,9 +36,52 @@
         "language": "kif",
         "scopeName": "source.kif",
         "path": "./syntaxes/kif.tmLanguage.json",
-        "embeddedLanguages": { "meta.embedded.block.c": "c" }
+        "embeddedLanguages": {
+          "meta.embedded.block.c": "c"
+        }
       }
     ],
-    "snippets": [{ "language": "kif", "path": "./snippets/kif.code-snippets" }]
+    "snippets": [
+      {
+        "language": "kif",
+        "path": "./snippets/kif.code-snippets"
+      }
+    ],
+    "configuration": {
+      "title": "kif",
+      "properties": {
+        "kif.server.python": {
+          "type": "string",
+          "default": "python3",
+          "description": "Python 3 interpreter used to run the kif language server."
+        },
+        "kif.server.includeDirs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra directories searched for import \"x.kif\" statements (after the importing file's directory)."
+        },
+        "kif.server.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run the language server (diagnostics, hover, navigation, rename, formatting). Syntax highlighting works without it."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[kif]": {
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true
+      }
+    }
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:kif"
+  ],
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
   }
 }

@@ -58,7 +58,11 @@ jobs:
 
       - name: Package the kif VS Code extension
         working-directory: kif/kif-editor/vscode
-        run: npx --yes @vscode/vsce package --out "${{ runner.temp }}/kif-language.vsix"
+        run: |
+          npm install --omit=dev --no-audit --no-fund
+          mkdir server
+          cp -r ../../kiflang ../../kiflsp server/
+          npx --yes @vscode/vsce package --out "${{ runner.temp }}/kif-language.vsix"
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
