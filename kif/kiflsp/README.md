@@ -28,6 +28,9 @@ then `initializationOptions.includeDirs`.
 Not provided: semantic tokens, code actions, incremental sync, workspace-wide indexing of unopened files
 (references and rename see open documents only).
 
+Custom request `kif/importM` (`{text, name}` -> `{kif, warnings:[{line,message}]}`) converts FreeBSD `.m` text; used by the editor preview.
+Custom request `kif/cxxPreview` (`{uri}` for an open file or `{text, name}`) -> `{cpp, source, errors}` renders the C++ header and source previews.
+
 ## Layout
 
 | File | Contents |

@@ -15,6 +15,8 @@ from urllib.request import url2pathname
 from kiflang import ERROR, analyze
 from kiflang.checker import Module
 
+from kiflang import cxxpreview, mimport
+
 from . import features as ft
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -65,7 +67,7 @@ class Server:
         if method is None:
             return []
         if "id" in msg:
-            fn = getattr(self, "req_" + method.replace("/", "_").replace("$", "_"), None)
+            fn = getattr(self, "req_" + method.replace("/", "_").replace("$", "_").replace(".", "_"), None)
             if fn is None:
                 return [self.error(msg["id"], -32601, f"method not found: {method}")]
             if self.shutdown and method != "shutdown":
@@ -76,7 +78,7 @@ class Server:
                 return [self.error(msg["id"], -32602, str(e))]
             except KeyError as e:
                 return [self.error(msg["id"], -32602, f"unknown document or missing parameter: {e}")]
-        fn = getattr(self, "note_" + method.replace("/", "_").replace("$", "_"), None)
+        fn = getattr(self, "note_" + method.replace("/", "_").replace("$", "_").replace(".", "_"), None)
         return fn(params) if fn else []
 
     @staticmethod
@@ -156,6 +158,21 @@ class Server:
     def notification(method: str, params: dict) -> dict:
         return {"jsonrpc": "2.0", "method": method, "params": params}
 
+    def req_kif_importM(self, p: dict) -> dict:
+        """Custom request: convert the text of a FreeBSD .m file to .kif (used by the editor preview)."""
+        res = mimport.convert(p["text"], p.get("name", "input.m"))
+        return {"kif": res.kif, "warnings": [{"line": ln, "message": m} for ln, m in res.warnings]}
+
+    def req_kif_cxxPreview(self, p: dict) -> dict:
+        """Custom request: the C++ header preview of an open .kif ({uri}) or of loose text ({text, name})."""
+        if p.get("uri") in self.docs:
+            mod, name = self.module(p["uri"]), uri_to_path(p["uri"])
+        else:
+            name = p.get("name", "input.kif")
+            mod = analyze(name, p["text"])
+        errors = sum(1 for d in mod.diagnostics if d.severity == ERROR)
+        return {"cpp": cxxpreview.render(mod, name), "source": cxxpreview.render_source(mod, name), "errors": errors}
+
     # ---- requests ----------------------------------------------------------------------------------------
 
     def req_textDocument_documentSymbol(self, p: dict) -> list:
@@ -210,6 +227,8 @@ class Server:
         pos = ft.lsp_pos(p["position"])
         lines = self.docs[uri].split("\n")
         prefix = lines[pos.line][: pos.col] if pos.line < len(lines) else ""
+        if ft.in_comment_or_verbatim(mod, prefix, pos):
+            return []
         return ft.completions(mod, prefix, ft.block_at(mod, pos))
 
     def req_textDocument_formatting(self, p: dict) -> list:

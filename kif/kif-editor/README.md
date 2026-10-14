@@ -79,6 +79,25 @@ Helix (`languages.toml`): `[language-server.kif]` with `command = "python3"`, `a
 JetBrains: install the LSP4IJ plugin and add a user-defined server with the same command and the `*.kif` pattern.
 Sublime Text: the LSP package with a client entry using the same command and selector `source.kif`.
 
+## FreeBSD `.m` preview and conversion
+
+With the extension installed, open a FreeBSD `*_if.m` file:
+
+- Editor title button / context menu **kif: Preview as .kif (from FreeBSD .m)** opens a read-only, live-updating
+  `.kif` view beside the `.m` file.
+- Context menu / explorer **kif: Convert FreeBSD .m to .kif file** writes `<name>.kif` and `<name>_if.cpp` (the `code {}` bodies and default proxies) next to the `.m` file.
+
+Both use the language server request `kif/importM`; rules are in `../kiflang/README.md`.
+
+## C++ preview
+
+**kif: Preview generated C++ (header and source)** (editor title button, context menu) works on `.kif` and on `.m` files (the
+`.m` is converted first). It opens one live, read-only window beside the source holding `<name>_if.hpp` followed by `<name>_if.cpp` (separated by a rule), rendered by
+`kiflang.cxxpreview` through the request `kif/cxxPreview`. It is a preview of the layout in
+`docs/kif-language.md` section 5 (method tags, slots, signatures, defaults, foreign classes), not the code
+generator; the generator's final output may differ in detail. Source errors are flagged in the first line.
+The `.cpp` part is described in `../kiflang/README.md`.
+
 ## Verification status
 
 Tested: the TextMate grammar (tokenised the sample with `vscode-textmate`), the Vim syntax (headless, per-character

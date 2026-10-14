@@ -103,6 +103,15 @@ class Features(unittest.TestCase):
         self.assertIn("method", labels(call(s, "textDocument/completion", at(1, 2))))
         self.assertIn("driver", labels(call(s, "textDocument/completion", at(5, 2))))
 
+    def test_no_completion_in_comments_strings_or_verbatim(self):
+        text = "# note \n" + TEXT + 'import "x\n' + "header {\nint \n}\n"
+        s = opened(text)
+        self.assertEqual(call(s, "textDocument/completion", at(0, 7)), [])
+        self.assertEqual(call(s, "textDocument/completion", at(len(TEXT.split("\n")) + 0, 8)), [])
+        self.assertEqual(call(s, "textDocument/completion", at(len(TEXT.split("\n")) + 2, 4)), [])
+        s = opened("interface a {\n  method m() -> void; # trailing \n}\n")
+        self.assertEqual(call(s, "textDocument/completion", at(1, 30)), [])
+
     def test_folding(self):
         r = call(opened(), "textDocument/foldingRange", {"textDocument": {"uri": URI}})
         self.assertEqual([x["startLine"] for x in r], [0, 4])
@@ -110,6 +119,20 @@ class Features(unittest.TestCase):
     def test_unknown_method_is_error(self):
         out = Server().handle({"id": 5, "method": "nope", "params": {}})
         self.assertEqual(out[0]["error"]["code"], -32601)
+
+    def test_import_m_request(self):
+        res = call(Server(), "kif/importM", {"text": "INTERFACE a;\nMETHOD int m {\n\tdevice_t d;\n};\n", "name": "a_if.m"})
+        self.assertIn("interface a self device_t {", res["kif"])
+        self.assertEqual(res["warnings"], [])
+
+    def test_cxx_preview_request(self):
+        s = opened()
+        res = call(s, "kif/cxxPreview", {"uri": URI})
+        self.assertIn("struct", res["cpp"])
+        self.assertIn("#pragma once", res["cpp"])
+        res = call(Server(), "kif/cxxPreview", {"text": "interface a { method m(x: u8) -> bool; }\n", "name": "a.kif"})
+        self.assertIn("using sig = bool (std::uint8_t x);", res["cpp"])
+        self.assertEqual(res["errors"], 0)
 
     def test_exit_codes(self):
         s = Server()

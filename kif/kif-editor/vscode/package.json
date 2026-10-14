@@ -75,11 +75,69 @@
         "editor.tabSize": 2,
         "editor.insertSpaces": true
       }
+    },
+    "commands": [
+      {
+        "command": "kif.previewFromM",
+        "title": "kif: Preview as .kif (from FreeBSD .m)",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "kif.convertMToKif",
+        "title": "kif: Convert FreeBSD .m to .kif file"
+      },
+      {
+        "command": "kif.previewCpp",
+        "title": "kif: Preview generated C++ (header and source)",
+        "icon": "$(symbol-class)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "kif.previewFromM",
+          "when": "resourceExtname == .m",
+          "group": "navigation"
+        },
+        {
+          "command": "kif.previewCpp",
+          "when": "resourceExtname == .m || resourceExtname == .kif",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "kif.convertMToKif",
+          "when": "resourceExtname == .m",
+          "group": "navigation"
+        },
+        {
+          "command": "kif.previewCpp",
+          "when": "resourceExtname == .m || resourceExtname == .kif"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "kif.previewFromM",
+          "when": "resourceExtname == .m"
+        },
+        {
+          "command": "kif.convertMToKif",
+          "when": "resourceExtname == .m"
+        },
+        {
+          "command": "kif.previewCpp",
+          "when": "resourceExtname == .m || resourceExtname == .kif"
+        }
+      ]
     }
   },
   "main": "./extension.js",
   "activationEvents": [
-    "onLanguage:kif"
+    "onLanguage:kif",
+    "onCommand:kif.previewFromM",
+    "onCommand:kif.convertMToKif",
+    "onCommand:kif.previewCpp"
   ],
   "dependencies": {
     "vscode-languageclient": "^9.0.1"

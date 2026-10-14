@@ -36,6 +36,69 @@ The parser recovers at the next `;` / `}` / item keyword, so a half-typed file s
 and navigation. Imports are resolved relative to the importing file, then the `-I` directories; the names of
 transitively imported files are visible.
 
+## C++ header preview
+
+```sh
+# Prints the <name>_if.hpp layout described in docs/kif-language.md section 5 (tags, slots, signatures, defaults).
+# Exit status is non-zero when the file has errors. This is a preview renderer, not the code generator.
+python3 -m kiflang.cxxpreview widget_if.kif
+
+# Prints the matching <name>_if.cpp: code {} blocks plus the proxies for defaults defined there.
+python3 -m kiflang.cxxpreview --source widget_if.kif
+```
+
+Types map as in the spec's type table (`u32` -> `std::uint32_t`, `ptr<T>` -> `T *`, `fn(A) -> R` -> `R (*)(A) noexcept`,
+`result<T>` -> `reloco::result<T>`, `span<T>` -> `reloco::span<T>`, `ref<X>` -> `handle<X_if>`). A bare `default`
+becomes a no-op `default_impl`; `default sym` becomes `default_impl = &::sym` when `sym` appears in a `header {}`
+block. A symbol defined only in `code {}` (the C++ backend ignores it; this is the usual case for imported `.m`
+files) is reached through a generated proxy `kif_default_<interface>_<method>`: the header declares it
+`extern "C"` and `default_impl` points to it. The proxy is defined in the C++ source (`--source`), which holds the
+`code {}` bodies like makeobjops' `_if.c`, so that `.cpp` must be part of the build. `cxx_only` interfaces are marked.
+
+## Importing FreeBSD `.m` files
+
+`mimport` converts a FreeBSD kobj interface description (`*_if.m`) into `.kif`. It is a one-way, best-effort
+migration aid; always review the output.
+
+```sh
+# Writes widget_if.kif; notes about lossy conversions are emitted as "# NOTE (line N)" comments at the top.
+python3 -m kiflang.mimport -o widget_if.kif widget_if.m
+
+# Also writes widget_if.cpp (code {} bodies and default proxies), as makeobjops does with _if.c.
+python3 -m kiflang.mimport -o widget_if.kif --cpp widget_if.cpp widget_if.m
+```
+
+```python
+from kiflang.mimport import convert
+res = convert(text, "widget_if.m")   # res.kif: str, res.warnings: [(line, message)]
+```
+
+### Mapping rules
+
+| `.m`                                   | `.kif`                                                              |
+|----------------------------------------|---------------------------------------------------------------------|
+| `INTERFACE x;`                         | `interface x self <T> { ... }`; several interfaces per file are allowed |
+| first parameter of `METHOD`            | implicit object; its type becomes the `self` clause (omitted for `kobj_t` and for `void`-based types, with a note) |
+| `STATICMETHOD`                         | `static method` (all parameters kept)                               |
+| `DEFAULT fn`                           | `default fn`                                                        |
+| `CODE {}` / `HEADER {}`                | `code {}` / `header {}`; indentation is kept so no body line starts with `}` in column 1 |
+| `PROLOG {}` / `EPILOG {}`              | dropped, with a note (kif has no equivalent)                        |
+| `/** doc */`                           | `#` comments                                                        |
+| `int8_t`..`uint64_t`, `size_t`, `ssize_t` | `i8`..`u64`, `usize`, `isize`                                    |
+| `const char *`                         | `cstr`                                                              |
+| `T *`, `const T *`                     | `ptr<T>`, `cptr<T>` (`T * const` is not a pointer to const)         |
+| `struct x`                             | kept as a C type                                                    |
+| multi-word types (`unsigned long`)     | synthesised `typedef kif_unsigned_long` in a `header {}` block, with a note |
+| leading `_` in names                   | stripped silently                                                   |
+| names that are kif keywords            | parameters get `_arg`, methods get `_m`, with a note                |
+| function-pointer / array parameters    | whole method emitted as `# TODO unconverted:` comment               |
+
+### Semantic differences
+
+- In FreeBSD a method without `DEFAULT` falls back to `kobj_error_method`; in kif an omitted method without a
+  default is a compile error. Add `default` clauses where that fallback mattered.
+- `PROLOG`/`EPILOG` text is not carried over.
+
 ## Diagnostics
 
 There is no way to switch a check off (spec section 6); the "Fix" column is how to get rid of it.

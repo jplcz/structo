@@ -221,6 +221,19 @@ def completions(mod: Module, line_prefix: str, inside: str) -> List[dict]:
     return [{"label": k, "kind": CK_KEYWORD} for k in kws]
 
 
+def in_comment_or_verbatim(mod: Module, line_prefix: str, pos: Pos) -> bool:
+    """True where completion is noise: after a '#' comment start, inside a string, or in a header/code body."""
+    quotes = 0
+    for ch in line_prefix:
+        if ch == "#" and quotes % 2 == 0:
+            return True
+        if ch == '"':
+            quotes += 1
+    if quotes % 2 == 1:
+        return True
+    return any(v.range.start < pos < v.range.end for v in mod.file.verbatims)
+
+
 def block_at(mod: Module, pos: Pos) -> str:
     for i in mod.file.interfaces:
         if i.range.start < pos < i.range.end:

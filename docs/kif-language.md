@@ -1,8 +1,8 @@
 # The `.kif` language specification (version 1)
 
 `.kif` ("kobj interface") is the declaration language of structo's kobj system.
-A `.kif` file declares **interfaces** (sets of methods), **foreign classes** (existing C drivers a C++ class derives from) and carries verbatim C code. The generator
-`scripts/kobjgen.py` turns it into a C++20 header (`--cpp`) and/or FreeBSD-compatible `_if.h`/`_if.c` (`--freebsd`).
+A `.kif` file declares **interfaces** (sets of methods), **foreign classes** (existing C drivers a C++ class derives from) and carries verbatim C code. A later generator will turn it into a C++20 header and/or FreeBSD-compatible `_if.h`/`_if.c`; until then the
+language is implemented by the front end in `kif/kiflang` (parser and checker) and the `kif-lsp` language server.
 This document is the normative definition of the language.
 
 Contents:
@@ -19,9 +19,8 @@ Contents:
 6. [Semantic rules (summary)](#6-semantic-rules-summary)
 7. [Diagnostics](#7-diagnostics)
 8. [Mapping to the backends](#8-mapping-to-the-backends)
-9. [Conversion from FreeBSD `.m` files](#9-conversion-from-freebsd-m-files)
-10. [Complete example](#10-complete-example)
-11. [Reserved for later](#11-reserved-for-later)
+9. [Complete example](#9-complete-example)
+10. [Reserved for later](#10-reserved-for-later)
 
 ---
 
@@ -38,13 +37,13 @@ Contents:
    case-preserving; they are only checked lexically (`[A-Za-z_][A-Za-z0-9_]*`).
 6. **Keywords** (reserved; cannot be used as names): `interface`, `method`, `static`, `default`, `cxx_only`, `self`,
    `softc`, `foreign`, `class`, `driver`, `implements`, `import`, `include`, `namespace`, `header`, `code`,
-   `register`, `block`, `generic`, `version` (reserved, section 11), `struct`, `union`, `enum`, `const`, `fn`, `ptr`, `cptr`, `span`, `result`, `ref`, and every built-in type name
+   `register`, `block`, `generic`, `version` (reserved, section 10), `struct`, `union`, `enum`, `const`, `fn`, `ptr`, `cptr`, `span`, `result`, `ref`, and every built-in type name
    of section 4.
 7. **String literals** `"..."` (no escapes; used only by `import`/`include`); `<...>` is accepted by `include`.
 8. **Punctuation**: `{ } ( ) < > , : ; -> *`.
 9. **Verbatim blocks** (`header { ... }`, `code { ... }`): the text between the opening `{` (end of its line) and the
    first line consisting only of `}` in column 1 is copied unchanged. Rationale: C code contains braces, so
-   brace-matching would need a C lexer; a column-1 terminator is trivial and matches how FreeBSD `.m` files are written.
+   brace-matching would need a C lexer; a column-1 terminator is trivial and easy to implement in any tool.
 
 ## 2. Grammar
 
@@ -99,7 +98,7 @@ item kind except `namespace`.
 interface mmio cxx_only self device_t softc struct device_softc { ... }
 ```
 
-An interface is a named set of methods. Clauses (all optional, each at most once, in this order):
+An interface is a named set of methods. Clauses (all optional, each at most once, in any order):
 
 | Clause | Meaning |
 | --- | --- |
@@ -185,7 +184,8 @@ Rules:
 4. C types are passed through textually and **not validated**; a typo is reported by the C compiler on the generated
    file. The generator only checks lexical shape (`ctype` production). Pointers in `ctype` use `*`, but prefer
    `ptr<T>`/`cptr<T>` for kif-known `T`.
-5. `ptr<void>`/`cptr<void>` are allowed. `ptr<span<..>>` and similar nesting of C++-only types inside `ptr` are
+5. `void` is valid only as a return type or inside `ptr<>`/`cptr<>` (a `void` parameter is KIF032).
+   `ptr<void>`/`cptr<void>` are allowed. `ptr<span<..>>` and similar nesting of C++-only types inside `ptr` are
    error KIF031. `fn` parameters/return must be class C.
 6. There are no arrays as types: use `ptr<T>` + `usize` (C) or `span<T>` (C++-only).
 7. A signature has at most 16 parameters (KIF021).
@@ -250,7 +250,7 @@ The generator prints `file:line:col: error KIFnnn: message` and exits non-zero; 
 | KIF013 | Second `namespace` declaration. |
 | KIF020 | Missing return type. |
 | KIF021 | More than 16 parameters. |
-| KIF022 | Bare `default` on a method whose return type has no zero value (struct, `fn` returning C++-only type...). |
+| KIF022 | Bare `default` on a method whose return type has no zero value: a C++-only type, or a `struct`/`union` by value. |
 | KIF023 | `default <symbol>` on an interface method with an invalid C identifier. |
 | KIF030 | C++-only type in a method of a C-visible interface. |
 | KIF031 | C++-only type nested inside `ptr`/`cptr`/`fn`. |
@@ -279,15 +279,7 @@ The generator prints `file:line:col: error KIFnnn: message` and exits non-zero; 
 | `code {}` | ignored | emitted in `_if.c` |
 | `namespace` | wraps the output | ignored |
 
-## 9. Conversion from FreeBSD `.m` files
-
-`kobjgen.py --from-m file.m` rewrites a `.m` file as `.kif` (syntactic only): `INTERFACE x;` becomes `interface x
-self <first-arg type>`; `METHOD ret name { args };` becomes `method name(args) -> ret`; the first argument is removed
-(it is the object) and its type becomes the `self` clause; `STATICMETHOD` becomes `static method`; `DEFAULT sym`
-stays; `CODE { }`/`HEADER { }` become `code {}`/`header {}`; `#include` lines become `include`. Argument types
-remain C types. Comments become `#` comments.
-
-## 10. Complete example
+## 9. Complete example
 
 ```
 # --- mmio.kif ---------------------------------------------------------------------------------
@@ -323,15 +315,7 @@ foreign class sdhci_c {                    # existing C driver a C++ class deriv
 }
 ```
 
-Invocations:
-
-```
-python3 scripts/kobjgen.py --cpp mmio.kif -o build/gen          # mmio_if.hpp
-python3 scripts/kobjgen.py --freebsd mmio.kif -o build/gen      # mmio_if.h, mmio_if.c
-python3 scripts/kobjgen.py --from-m mmcbr_if.m -o mmcbr.kif     # migrate a FreeBSD interface
-```
-
-## 11. Reserved for later
+## 10. Reserved for later
 
 Register-block descriptions, generics/templates over interfaces, an explicit language version statement, and
 `enum`/`struct` definitions inside `.kif` are intentionally absent from version 1. The identifiers `register`, `block`, `generic` and `version` are reserved for those features (lexical rule 6).
