@@ -12,7 +12,9 @@ let client;
 
 // The packaged extension carries the server in ./server; a checkout of the repository uses kif/ two levels up.
 function findServerRoot(extensionPath) {
-  const candidates = [path.join(extensionPath, "server"), path.resolve(extensionPath, "..", "..")];
+  // A development install is a symlink into ~/.vscode/extensions, so resolve it before walking up to kif/.
+  const real = fs.realpathSync(extensionPath);
+  const candidates = [path.join(real, "server"), path.resolve(real, "..", "..")];
   return candidates.find((dir) => fs.existsSync(path.join(dir, "kiflsp", "__main__.py")));
 }
 
@@ -23,7 +25,9 @@ function activate(context) {
   }
   const root = findServerRoot(context.extensionPath);
   if (!root) {
-    vscode.window.showWarningMessage("kif: language server files not found; only syntax highlighting is active.");
+    vscode.window.showWarningMessage(
+      `kif: language server files not found (looked from ${context.extensionPath}); only syntax highlighting is active.`
+    );
     return;
   }
   const run = {
