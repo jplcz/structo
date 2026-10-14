@@ -391,6 +391,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_fdt_memory.cpp
         tests/test_fdt_real_world.cpp
         tests/test_buddy_allocator.cpp
+        tests/test_softc_allocator.cpp
         tests/test_ipc_buffer.cpp
         tests/test_lazy_context.cpp
         tests/test_cpu_index.cpp

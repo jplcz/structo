@@ -83,6 +83,7 @@ have a linked, standalone page going into more depth.
 | [`sg_translator.hpp`](sg_translator.md) | `sg_translator` | Policy-based scatter-gather translator |
 | [`compat_sg.hpp`](compat_sg.md) | `sg_descriptor_layout<StorageType, PfnField, OffsetField, LengthField, LastFlagField, HeaderSize, LengthUnit>`, `chained_sg_layout<StorageType, PfnField, OffsetField, LengthField, LastFlagField, ChainFlagField, HeaderSize>`, `length_unit_bytes`, `length_unit_pages`, `compact_sg_codec<Layout, PageTraits, SpaceTag>`, `chained_sg_codec<Layout, PageTraits, SpaceTag>`, `two_level_sg_codec<L1Layout, L2Layout, PageTraits, SpaceTag>` | Compile-time scatter-gather descriptor layouts and codecs for compact, chained, and two-level representations; `LengthUnit` selects whether `LengthField` is a literal byte count or a whole-page count |
 | [`buddy_allocator.hpp`](buddy_allocator.md) | `buddy_allocator<FreeList, OsPage, MaxOrder>` | Power-of-two buddy page allocator over a caller-supplied intrusive free list and `OsPage` type, with DMA/hardware-constrained and greedy allocation variants, plus `reserve(page)` to retroactively "un-free" one specific already-free page |
+| [`softc_allocator.hpp`](softc_allocator.md) | `softc_allocator<Lock, BlockSizes...>` | Caching size-class `allocator_ref` backend: compile-time classes, per-class intrusive free lists with a small per-block header (over-alignment supported), `trim()`, optional cache cap, optional zeroing; larger requests defer to upstream |
 
 ## Device & hardware abstraction (`hw/`)
 
