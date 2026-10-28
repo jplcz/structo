@@ -27,7 +27,6 @@ class JplczStructoConan(ConanFile):
 
     def requirements(self):
         self.requires("jplcz_reloco/0.1.0")
-        self.requires("jplcz_kif/0.1.0")
         self.requires("jplcz_microfmt/0.1.0")
 
     def package(self):

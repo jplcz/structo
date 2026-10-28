@@ -222,45 +222,6 @@ if(NOT TARGET jplcz_microfmt::microfmt)
     FetchContent_MakeAvailable(jplcz_microfmt)
 endif()
 
-# jplcz_kif dependency
-#
-# jplcz_kif provides the .kif interface language, its kifc compiler (add_kif_library() and friends) and the kobj
-# runtimes (kif/kobj/kobj.hpp for C++, the drop-in C <sys/kobj.h>). Callers that already vendor or pin a kif checkout
-# can point JPLCZ_STRUCTO_KIF_SOURCE_DIR at it; otherwise it is fetched from its GitHub repository. Mirrors the
-# jplcz_reloco block above; kif reuses the jplcz_reloco::reloco target brought in there.
-if(NOT TARGET jplcz_kif::kif)
-    set(JPLCZ_STRUCTO_KIF_SOURCE_DIR "" CACHE PATH
-        "Path to a local jplcz_kif checkout to use instead of fetching it")
-    if(NOT JPLCZ_STRUCTO_KIF_SOURCE_DIR AND DEFINED ENV{JPLCZ_STRUCTO_KIF_SOURCE_DIR})
-        set(JPLCZ_STRUCTO_KIF_SOURCE_DIR "$ENV{JPLCZ_STRUCTO_KIF_SOURCE_DIR}" CACHE PATH
-            "Path to a local jplcz_kif checkout to use instead of fetching it" FORCE)
-    endif()
-    set(JPLCZ_STRUCTO_KIF_GIT_REPOSITORY "https://github.com/jplcz/kif.git" CACHE STRING
-        "Git repository to fetch jplcz_kif from when JPLCZ_STRUCTO_KIF_SOURCE_DIR is unset")
-    set(JPLCZ_STRUCTO_KIF_GIT_TAG "master" CACHE STRING
-        "Git tag or commit to fetch jplcz_kif from when JPLCZ_STRUCTO_KIF_SOURCE_DIR is unset")
-
-    include(FetchContent)
-    if(JPLCZ_STRUCTO_KIF_SOURCE_DIR)
-        FetchContent_Declare(jplcz_kif SOURCE_DIR "${JPLCZ_STRUCTO_KIF_SOURCE_DIR}")
-    else()
-        FetchContent_Declare(jplcz_kif
-            GIT_REPOSITORY "${JPLCZ_STRUCTO_KIF_GIT_REPOSITORY}"
-            GIT_TAG "${JPLCZ_STRUCTO_KIF_GIT_TAG}")
-    endif()
-
-    # Consumed as a build dependency: keep kif's own tests, header checks and warning gates out of this build, and
-    # mirror JPLCZ_STRUCTO_INSTALL so an installed jplcz_structo package also installs the jplcz_kif package.
-    set(JPLCZ_KIF_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-    set(JPLCZ_KIF_BUILD_HEADER_CHECKS OFF CACHE BOOL "" FORCE)
-    set(JPLCZ_KIF_CHECK_NO_STD_TYPES OFF CACHE BOOL "" FORCE)
-    set(JPLCZ_KIF_ENABLE_STRICT_WARNINGS OFF CACHE BOOL "" FORCE)
-    set(JPLCZ_KIF_ENABLE_WERROR OFF CACHE BOOL "" FORCE)
-    set(JPLCZ_KIF_INSTALL ${JPLCZ_STRUCTO_INSTALL} CACHE BOOL "" FORCE)
-    set(JPLCZ_KIF_INSTALL_HEADERS_ONLY ${JPLCZ_STRUCTO_INSTALL_HEADERS_ONLY} CACHE BOOL "" FORCE)
-    FetchContent_MakeAvailable(jplcz_kif)
-endif()
-
 set(JPLCZ_STRUCTO_PORTING_HEADERS "" CACHE PATH
     "Directory containing structo_user_config.hpp, copied into \
 include/structo/detail/porting/ (build-tree staging, and installed alongside \
@@ -301,7 +262,14 @@ if(JPLCZ_STRUCTO_PORTING_HEADERS)
     endif()
 endif()
 
-target_link_libraries(jplcz_structo INTERFACE jplcz_reloco::reloco jplcz_microfmt::microfmt jplcz_kif::kif)
+target_link_libraries(jplcz_structo INTERFACE jplcz_reloco::reloco jplcz_microfmt::microfmt)
+
+# C-callable kobj (drop-in <sys/kobj.h>, see docs/kobj-runtime.md). Add include/structo/kobj/compat to the include path.
+add_library(jplcz_structo_kobj_c STATIC include/structo/kobj/kobj_c.cpp)
+target_link_libraries(jplcz_structo_kobj_c PUBLIC jplcz_structo)
+target_include_directories(jplcz_structo_kobj_c PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/structo/kobj/compat>
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include/structo/kobj)
 
 add_library(jplcz_structo::structo ALIAS jplcz_structo)
 
@@ -349,6 +317,17 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
 
     enable_testing()
     include(GoogleTest)
+
+    # kif language front end and LSP server tests (standard-library Python, no dependencies).
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_FOUND)
+        add_test(NAME Kif.python_tests
+            COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s tests -v
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/kif")
+        # demo.sh compiles kobj_c.cpp and needs reloco's headers (fetched or local).
+        set_tests_properties(Kif.python_tests PROPERTIES
+            ENVIRONMENT "RELOCO_INCLUDE=$<TARGET_PROPERTY:jplcz_reloco::reloco,INTERFACE_INCLUDE_DIRECTORIES>")
+    endif()
 
     add_executable(jplcz_structo_tests
         tests/test_boot_memory_map.cpp
@@ -645,6 +624,7 @@ if(JPLCZ_STRUCTO_BUILD_HEADER_CHECKS)
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/bootldr/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/net/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/usb/*.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/kobj/*.hpp"
     )
     list(APPEND JPLCZ_STRUCTO_PUBLIC_HEADERS ${JPLCZ_STRUCTO_ARCH_HEADERS})
 
@@ -816,6 +796,14 @@ if(JPLCZ_STRUCTO_INSTALL)
             COMPONENT Development
         )
 
+        # kif compiler: the CMake module plus the kiflang Python package it runs (stdlib only).
+        install(FILES cmake/Kif.cmake
+            DESTINATION "${JPLCZ_STRUCTO_INSTALL_CMAKEDIR}"
+            COMPONENT Development)
+        install(DIRECTORY kif/kiflang
+            DESTINATION "${JPLCZ_STRUCTO_INSTALL_CMAKEDIR}/kif"
+            COMPONENT Development
+            FILES_MATCHING PATTERN "*.py")
     endif()
 endif()
 

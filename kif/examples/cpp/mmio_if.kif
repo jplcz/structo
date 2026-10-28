@@ -1,0 +1,22 @@
+# A memory-mapped register interface for the C++ bus example.
+namespace demo;
+include <cstdint>;
+
+header {
+    // Default for 'write': the register is read-only.
+    inline int write_ignored(::structo::kobj::kobj_ref, std::uint32_t, std::uint32_t) noexcept
+    {
+        return -1;
+    }
+}
+
+interface mmio {
+  # Reads the 32-bit register at `off` (relative to the start of the device) into `out`.
+  method read(off: u32, out: ptr<u32>) -> int;
+
+  # Writes the register at `off`; devices without writable registers keep the default.
+  method write(off: u32, value: u32) -> int default write_ignored;
+
+  # Size of the register window of this class in bytes.
+  static method window() -> u32;
+}

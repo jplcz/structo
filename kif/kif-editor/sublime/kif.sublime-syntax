@@ -1,0 +1,73 @@
+%YAML 1.2
+---
+# Sublime Text syntax for kif (kobj interface language), see docs/kif-language.md
+name: kif
+file_extensions: [kif]
+scope: source.kif
+
+variables:
+  ident: '[a-z][a-z0-9_]*'
+
+contexts:
+  main:
+    - include: comments
+    - include: verbatim
+    - match: '\b(include)\b\s*(<[^>\n]*>)'
+      captures:
+        1: keyword.control.import.kif
+        2: string.quoted.other.lt-gt.include.kif
+    - match: '"[^"\n]*"'
+      scope: string.quoted.double.kif
+    - match: '\b(interface)\b\s+({{ident}})'
+      captures:
+        1: keyword.declaration.interface.kif
+        2: entity.name.type.interface.kif
+    - match: '\b(foreign)\s+(class)\b\s+({{ident}})'
+      captures:
+        1: keyword.declaration.foreign.kif
+        2: keyword.declaration.class.kif
+        3: entity.name.type.class.kif
+    - match: '\b(method)\b\s+({{ident}})'
+      captures:
+        1: keyword.declaration.method.kif
+        2: entity.name.function.method.kif
+    - match: '\b(default)\b(?:\s+([A-Za-z_][A-Za-z0-9_]*))?'
+      captures:
+        1: keyword.other.default.kif
+        2: entity.name.function.default.kif
+    - match: '\b({{ident}})\s*(:)(?!:)'
+      captures:
+        1: variable.parameter.kif
+        2: punctuation.separator.kif
+    - match: '\b(cxx_only|self|softc|errno|version|driver|implements|static|class|import|include|namespace|register|block|generic)\b'
+      scope: keyword.other.kif
+    - match: '\b(ptr|cptr|fn|span|result|cresult|ref|str|const|struct|union|enum)\b'
+      scope: storage.type.kif
+    - match: '\b(void|bool|int|i8|i16|i32|i64|u8|u16|u32|u64|usize|isize|cstr)\b'
+      scope: support.type.builtin.kif
+    - match: '->'
+      scope: keyword.operator.arrow.kif
+    - match: '::'
+      scope: punctuation.separator.namespace.kif
+    - match: '\*'
+      scope: keyword.operator.pointer.kif
+
+  comments:
+    - match: '#'
+      scope: punctuation.definition.comment.kif
+      push:
+        - meta_scope: comment.line.number-sign.kif
+        - match: '$\n?'
+          pop: true
+
+  # header { ... } / code { ... }: embedded C until a line that is only '}'.
+  verbatim:
+    - match: '^\s*(header|code)\s*(\{)\s*$'
+      captures:
+        1: keyword.control.verbatim.kif
+        2: punctuation.section.block.begin.kif
+      embed: scope:source.c
+      embed_scope: meta.embedded.block.c source.c.embedded.kif
+      escape: '^(\})\s*$'
+      escape_captures:
+        1: punctuation.section.block.end.kif

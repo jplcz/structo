@@ -1,0 +1,52 @@
+# Sample .kif file exercising every construct of the language; used to eyeball and to test highlighting.
+namespace structo::sim;
+import "device.kif";
+include <stdint.h>;
+include "dev.h";
+
+header {
+#include <stddef.h>
+typedef struct foo { int x; } foo_t;
+}
+
+code {
+/* 'obj' is the implicit self argument. */
+static int mmio_write_unsupported(kobj_t obj, uint32_t off, uint8_t width, uint64_t value) { return -1; }
+}
+
+interface mmio self device_t softc struct device_softc {
+  method read(off: u32, width: u8, out: ptr<u64>) -> int;
+  method write(off: u32, width: u8, value: u64) -> int default mmio_write_unsupported;
+  method reset() -> void default;
+  method name() -> cstr;
+  method cb(f: fn(u32, cptr<u8>) -> void, p: const struct foo *) -> bool;
+  static method match(id: u32) -> int;
+}
+
+interface mmio_checked cxx_only {
+  method read(off: u32, width: u8) -> result<u64>;
+  method view(buf: span<u8>, other: ref<mmio>) -> usize;
+}
+
+foreign class sdhci_c {
+  driver sdhci_generic_driver;
+  softc struct sdhci_slot;
+  implements device, mmcbr;
+}
+
+# Types declared in kif: an enum (default underlying type i32) and a struct of C types.
+enum mode : u8 { off, idle = 5, run }
+struct limits {
+  low: i32;
+  high: i32;
+}
+
+# `errno` picks how cresult<> returns encode errors in C; `version` is the interface version.
+interface probe_dev errno positive version 2 {
+  method probe() -> cresult<int>;
+  method attach(m: mode, l: cptr<limits>) -> cresult<void>;
+}
+
+interface labelled cxx_only {
+  method label() -> str;
+}

@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: 2026 Jarosław Pelczar <jarek@jpelczar.com>
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+name: kif VS Code extension
+
+# Runs only when the kif tooling (or its spec) changes. The packaging steps mirror the ones in release.yml.
+on:
+  push:
+    paths:
+      - "kif/**"
+      - "docs/kif-language.md"
+      - ".github/workflows/kif-extension.yml"
+  pull_request:
+    paths:
+      - "kif/**"
+      - "docs/kif-language.md"
+      - ".github/workflows/kif-extension.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kif-extension-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Test the kif front end and language server
+        working-directory: kif
+        run: python3 -m unittest discover -s tests -v
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Package the kif VS Code extension
+        working-directory: kif/kif-editor/vscode
+        run: |
+          npm ci --omit=dev --no-audit --no-fund
+          node --check extension.js
+          mkdir server
+          cp -r ../../kiflang ../../kiflsp server/
+          npx --yes @vscode/vsce package --out "${{ runner.temp }}/kif-language.vsix"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kif-language-vsix
+          path: ${{ runner.temp }}/kif-language.vsix
+          if-no-files-found: error
