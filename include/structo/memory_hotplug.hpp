@@ -93,7 +93,9 @@ public:
       if (!c) {
         return reloco::unexpected(c.error());
       }
-      for (const segment &s : cur.view().segments()) {
+      // The view only borrows cur's storage; naming it keeps GCC's -Wdangling-reference from flagging the loop.
+      const auto view = cur.view();
+      for (const segment &s : view.segments()) {
         if (s.first == first) {
           removed = s;
         }
