@@ -201,6 +201,11 @@ public:
   /** VA at which the table itself is visible. */
   [[nodiscard]] constexpr std::uint64_t window_va() const noexcept { return base_ + self_ * page_size; }
 
+  /** True for the page that maps the table itself; it must never be handed out or mapped over. */
+  [[nodiscard]] constexpr bool is_reserved(std::uint64_t va) const noexcept {
+    return (va & ~(page_size - 1)) == window_va();
+  }
+
   /** Maps `[va, va+size)` to `[pa, pa+size)` with `prot`. Validates everything first, then writes. */
   [[nodiscard]] reloco::result<void> try_map(std::uint64_t va, phys_type pa, std::uint64_t size, protection prot,
                                              map_flags flags = map_flags::none) noexcept {
