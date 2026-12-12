@@ -428,6 +428,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_cpu_online_dispatcher.cpp
         tests/test_ipi_dispatcher.cpp
         tests/test_backoff.cpp
+        tests/test_ubsan_runtime.cpp
         tests/test_softlock_detector.cpp
         tests/test_kernel_spin_lock.cpp
         tests/test_ticket_spin_lock.cpp
@@ -555,6 +556,32 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         jplcz_structo jplcz_structo_warnings GTest::gtest_main)
     gtest_discover_tests(jplcz_structo_ipc_ring_fault_injection_tests)
 
+    # runtime/ubsan.hpp and runtime/stack_protector.hpp define compiler ABI symbols (__ubsan_handle_*,
+    # __stack_chk_fail, __stack_chk_guard), so each gets its own binary built with the matching instrumentation.
+    # Skipped when the build already uses a sanitizer runtime, whose definitions would clash.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" AND NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize"
+       AND NOT CMAKE_CROSSCOMPILING)
+        add_executable(jplcz_structo_ubsan_runtime_tests
+            tests/test_ubsan_runtime_integration.cpp tests/runtime/ubsan_handlers.cpp)
+        target_link_libraries(jplcz_structo_ubsan_runtime_tests PRIVATE
+            jplcz_structo jplcz_structo_warnings GTest::gtest_main)
+        # Only this source is instrumented; the link line has no -fsanitize, so no sanitizer runtime is pulled in.
+        set_source_files_properties(tests/test_ubsan_runtime_integration.cpp PROPERTIES
+            COMPILE_OPTIONS "-fsanitize=undefined,vptr;-fno-sanitize-recover=unreachable")
+        gtest_discover_tests(jplcz_structo_ubsan_runtime_tests TEST_PREFIX "UbsanRuntime.")
+
+        include(CheckCXXCompilerFlag)
+        check_cxx_compiler_flag("-mstack-protector-guard=global" JPLCZ_STRUCTO_HAS_GLOBAL_STACK_GUARD)
+        add_executable(jplcz_structo_stack_protector_tests tests/test_stack_protector_integration.cpp)
+        target_link_libraries(jplcz_structo_stack_protector_tests PRIVATE
+            jplcz_structo jplcz_structo_warnings GTest::gtest_main)
+        target_compile_options(jplcz_structo_stack_protector_tests PRIVATE -fstack-protector-all)
+        if(JPLCZ_STRUCTO_HAS_GLOBAL_STACK_GUARD)
+            target_compile_options(jplcz_structo_stack_protector_tests PRIVATE -mstack-protector-guard=global)
+        endif()
+        gtest_discover_tests(jplcz_structo_stack_protector_tests TEST_PREFIX "StackProtector.")
+    endif()
+
     # Optional: exercises crypto/backends/mbedtls.hpp against a real mbedTLS 3.x. Point the two cache
     # variables at its include directory and a library containing mbedcrypto (e.g. libmbedcrypto.a).
     set(JPLCZ_STRUCTO_MBEDTLS_INCLUDE_DIR "" CACHE PATH "mbedTLS include directory (enables crypto backend test)")
@@ -625,6 +652,7 @@ if(JPLCZ_STRUCTO_BUILD_HEADER_CHECKS)
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/net/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/usb/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/kobj/*.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/runtime/*.hpp"
     )
     list(APPEND JPLCZ_STRUCTO_PUBLIC_HEADERS ${JPLCZ_STRUCTO_ARCH_HEADERS})
 
