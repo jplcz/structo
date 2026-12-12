@@ -13,6 +13,12 @@ Small, fast, fully deterministic pseudo-random generators --
 seedable and each with a `from_hw_rng` factory that draws its initial
 state from a [`structo::hw::hw_rng_ref`](hw_rng.md).
 
+The generators are reloco's (`reloco/random.hpp`): each structo class
+derives from its reloco counterpart and adds only `from_hw_rng`. reloco
+also provides the unbiased range helpers that take them (`uniform_below`,
+`uniform_in`, `uniform_unit`, `bernoulli`, `shuffle`) and
+`xoshiro256ss::jump()` for non-overlapping parallel streams.
+
 None of these are cryptographically secure -- do not use them to
 generate keys, nonces, or anything else a security boundary depends on.
 They are meant for everything else a kernel/hypervisor needs randomness

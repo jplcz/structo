@@ -23,6 +23,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <reloco/crc.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/lifetime.hpp>
@@ -224,20 +225,11 @@ struct RELOCO_POINTER bit_reader {
   return reloco::unexpected(reloco::error::invalid_argument);
 }
 
-/** @brief CRC-32 (IEEE 802.3 polynomial, same as `zlib`/`gzip`/Ethernet),
- * computed bit-by-bit rather than through a precomputed 256-entry table
- * -- this format is already optimizing for binary footprint, and
- * integrity-checking a blob is not a hot-path operation. */
+/** @brief CRC-32 (IEEE 802.3 polynomial, same as `zlib`/`gzip`/Ethernet), computed bit-by-bit with no table
+ * (`reloco::crc32`): this format already optimizes for binary footprint, and integrity-checking a blob is not a
+ * hot path. */
 [[nodiscard]] inline std::uint32_t crc32_ieee(reloco::span<const std::byte> data) noexcept {
-  std::uint32_t crc = 0xFFFFFFFFu;
-  for (std::size_t i = 0; i < data.size(); ++i) {
-    crc ^= static_cast<std::uint32_t>(static_cast<std::uint8_t>(data[i]));
-    for (int bit = 0; bit < 8; ++bit) {
-      const std::uint32_t mask = static_cast<std::uint32_t>(-static_cast<std::int32_t>(crc & 1u));
-      crc = (crc >> 1) ^ (0xEDB88320u & mask);
-    }
-  }
-  return ~crc;
+  return reloco::crc32::compute(data);
 }
 
 } // namespace structo::debug_symtab::detail

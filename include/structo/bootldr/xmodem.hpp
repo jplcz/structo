@@ -45,6 +45,7 @@
  */
 
 #include <reloco/array.hpp>
+#include <reloco/crc.hpp>
 #include <reloco/error.hpp>
 #include <reloco/function_ref.hpp>
 #include <reloco/lifetime.hpp>
@@ -82,13 +83,7 @@ inline constexpr std::size_t xmodem_max_packet = 3 + xmodem_max_block + 2;
 
 /** @brief CRC-16/XMODEM (poly 0x1021, init 0, no reflection), bitwise. */
 [[nodiscard]] constexpr std::uint16_t xmodem_crc16(span<const std::uint8_t> data, std::uint16_t crc = 0) noexcept {
-  for (std::uint8_t b : data) {
-    crc = static_cast<std::uint16_t>(crc ^ (static_cast<std::uint16_t>(b) << 8));
-    for (int i = 0; i < 8; ++i)
-      crc = static_cast<std::uint16_t>((crc & 0x8000u) != 0 ? (static_cast<unsigned>(crc << 1) ^ 0x1021u)
-                                                            : static_cast<unsigned>(crc << 1));
-  }
-  return crc;
+  return reloco::crc16_xmodem::resume(crc).update(data).value();
 }
 
 /** @brief Legacy XMODEM checksum: sum of the payload bytes modulo 256. */

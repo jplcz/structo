@@ -476,7 +476,7 @@ private:
     if (cap < max_frame_overhead) {
       return p;
     }
-    p.file = msg.loc.file_name() != nullptr ? microfmt::string_view(msg.loc.file_name()) : microfmt::string_view{};
+    p.file = msg.loc.has_value() ? microfmt::string_view(msg.loc.value().file) : microfmt::string_view{};
     std::size_t budget = cap - max_frame_overhead;
     const std::size_t want_name = msg.logger_name.size();
     const std::size_t want_file = p.file.size();
@@ -489,8 +489,9 @@ private:
     budget -= h.file_len;
     h.message_len = static_cast<std::uint32_t>(std::min<std::size_t>({want_msg, budget, 0xFFFFFFFFU}));
     h.seq = seq;
-    h.line = msg.loc.line();
-    h.column = msg.loc.column();
+    // The wire format keeps a column field; microfmt no longer records columns, so it is 0.
+    h.line = msg.loc.has_value() ? static_cast<std::uint32_t>(msg.loc.value().line) : 0U;
+    h.column = 0;
     h.time = msg.time;
     h.meta = msg.meta;
     h.lvl = static_cast<std::uint8_t>(msg.lvl);

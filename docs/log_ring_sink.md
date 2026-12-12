@@ -15,7 +15,7 @@ Everything is encoded directly into the `char` ring; there are no pointers to wr
 ```
 
 - Packed header: `log_ring_header_codec` encodes sequence number, level, `time`, `log_meta`
-  (pid/tid/cpu/flags), source line/column and the three text lengths as LEB128 varints (about 20
+  (pid/tid/cpu/flags), source line (the column field is kept in the format but is always 0, since microfmt no longer records columns) and the three text lengths as LEB128 varints (about 20
   bytes for a typical record, versus ~80 for a fixed struct). The frame size is *not* stored: it is
   derived from the lengths. The codec plugs into reloco's packed-frame ring API
   (`try_write_packed_frame_evicting`, `try_consume_packed_frame`, see `reloco/docs/ring-buffer.md`).

@@ -13,6 +13,10 @@ namespace {
 using namespace structo;
 using namespace structo::hw;
 using namespace structo::prng;
+// structo::hw re-exports reloco, which has generators of the same names: these declarations pick structo's.
+using structo::prng::pcg32;
+using structo::prng::splitmix64;
+using structo::prng::xoshiro256ss;
 
 // --------------------------------------------------------------------
 // A fake hardware RNG backend driven by a scripted queue of draws, for

@@ -51,10 +51,10 @@
 #include <microfmt/log/extended_sink.hpp>
 #include <microfmt/microfmt.hpp>
 #include <reloco/array.hpp>
+#include <reloco/call_location.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/span.hpp>
 #include <reloco/value_ptr.hpp>
-#include <source_location>
 
 #if __cplusplus < 202002L && !defined(_MSVC_LANG)
 #error "structo/log_line_buffer.hpp needs C++20 (microfmt's extended log sinks use concepts)"
@@ -107,9 +107,7 @@ public:
   }
 
   /** @brief Source location stamped on records emitted from now on (a partial line gets the latest one). */
-  // NOLINTBEGIN(reloco-banned-std-type): microfmt::log::log_msg::loc is a std::source_location
-  void set_location(const std::source_location &loc) & noexcept { loc_ = loc; }
-  // NOLINTEND(reloco-banned-std-type)
+  void set_location(reloco::call_location_ref loc) & noexcept { loc_ = loc; }
 
   /** @brief Bytes of the line currently buffered. */
   [[nodiscard]] std::size_t pending() const noexcept { return len_; }
@@ -206,7 +204,7 @@ private:
   microfmt::string_view name_{};
   microfmt::log::level lvl_{microfmt::log::level::info};
   microfmt::log::log_meta meta_{};
-  std::source_location loc_{std::source_location::current()}; // NOLINT(reloco-banned-std-type): see set_location
+  reloco::call_location_ref loc_{};
 };
 
 /**
@@ -287,13 +285,11 @@ public:
       buf_->set_meta(m);
     }
   }
-  // NOLINTBEGIN(reloco-banned-std-type): microfmt::log::log_msg::loc is a std::source_location
-  void set_location(const std::source_location &l) const noexcept {
+  void set_location(reloco::call_location_ref l) const noexcept {
     if (buf_) {
       buf_->set_location(l);
     }
   }
-  // NOLINTEND(reloco-banned-std-type)
   [[nodiscard]] std::size_t pending() const noexcept { return buf_ ? buf_->pending() : 0; }
   [[nodiscard]] std::size_t capacity() const noexcept { return buf_ ? buf_->capacity() : 0; }
   void write(microfmt::string_view t) const noexcept {

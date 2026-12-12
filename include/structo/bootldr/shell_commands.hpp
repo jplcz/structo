@@ -67,6 +67,7 @@
 #include <microfmt/microfmt.hpp>
 
 #include <reloco/array.hpp>
+#include <reloco/crc.hpp>
 #include <reloco/error.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/sso_string.hpp>
@@ -451,18 +452,6 @@ private:
     co_await co_await call.sh().run_script(text.view());
   }
 
-  // CRC-32 (reflected, polynomial 0xEDB88320, init/xorout 0xFFFFFFFF), bitwise: no table, so no flash/RAM cost.
-  static std::uint32_t crc32_update(std::uint32_t crc, const std::uint8_t *data, std::size_t n) noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-    for (std::size_t i = 0; i < n; ++i) {
-      crc ^= data[i];
-      for (int b = 0; b < 8; ++b)
-        crc = (crc >> 1) ^ (0xEDB88320u & (~(crc & 1u) + 1u));
-    }
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
-    return crc;
-  }
-
   // crc32 <addr> <len> [var]
   static reloco::task<void> crc32_cmd(command_call &call) noexcept {
     auto &self = *static_cast<generic_commands *>(call.ctx());
@@ -472,18 +461,18 @@ private:
     auto len = parse_number(call.arg(2));
     if (!addr || !len)
       co_await reloco::unexpected(usage(call));
-    std::uint32_t crc = 0xFFFFFFFFu;
+    reloco::crc32 running; // bitwise: no table, so no flash/RAM cost
     reloco::array<std::uint8_t, 64> part{};
     for (std::uint64_t off = 0; off < *len;) {
       const std::size_t want = *len - off < part.size() ? static_cast<std::size_t>(*len - off) : part.size();
       if (self.reader()(self.hooks_.ctx, static_cast<std::uintptr_t>(*addr + off), part.data(), want) != want)
         co_await reloco::unexpected(reloco::error::out_of_bounds);
-      crc = crc32_update(crc, part.data(), want);
+      running.update(part.as_span().first(want));
       off += want;
       if (off % chunk == 0)
         co_await call.sh().sched().yield();
     }
-    crc = ~crc;
+    const std::uint32_t crc = running.value();
     (void)call.print("{:#010x}\n", crc);
     if (call.argc() == 4) {
       const auto text = microfmt::format<24>("{:#x}", crc);

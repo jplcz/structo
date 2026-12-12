@@ -17,6 +17,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <reloco/crc.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/span.hpp>
@@ -74,13 +75,7 @@ template <typename T>
  * Init/final-xor are handled internally, matching zlib's `crc32()` and
  * U-Boot's `crc32()`. */
 [[nodiscard]] constexpr uint32_t crc32_update(uint32_t crc, reloco::span<const std::byte> data) noexcept {
-  uint32_t c = ~crc;
-  for (const std::byte b : data) {
-    c ^= static_cast<uint32_t>(static_cast<unsigned char>(b));
-    for (int bit = 0; bit < 8; ++bit)
-      c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
-  }
-  return ~c;
+  return reloco::crc32::resume(crc).update(data).value();
 }
 
 /** @brief CRC-32 of @p data in one call. */

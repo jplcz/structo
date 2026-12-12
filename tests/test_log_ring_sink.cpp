@@ -11,7 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <source_location>
+#include <reloco/call_location.hpp>
 
 namespace {
 
@@ -23,7 +23,7 @@ using sink_t = log_ring_sink<reloco::spin_lock>;
 extended_log_msg make_msg(const char *text, bool can_wait, level lvl = level::info) {
   extended_log_msg m;
   m.logger_name = "kern";
-  m.loc = std::source_location::current();
+  m.loc = reloco::call_location_ref::current();
   m.lvl = lvl;
   m.payload = text;
   m.meta.pid = 7;
@@ -90,8 +90,9 @@ TEST_F(LogRingSink, HeaderIsPackedAndRoundTripsMetadata) {
   ASSERT_TRUE(pop(sink, d));
   EXPECT_EQ(d.hdr.meta.cpu, microfmt::log::no_cpu);
   EXPECT_EQ(d.hdr.meta.user_flags(), 0x1234u);
-  EXPECT_EQ(d.hdr.line, m.loc.line());
-  EXPECT_EQ(d.hdr.column, m.loc.column());
+  ASSERT_TRUE(m.loc.has_value());
+  EXPECT_EQ(d.hdr.line, static_cast<std::uint32_t>(m.loc.value().line));
+  EXPECT_EQ(d.hdr.column, 0u);
   EXPECT_EQ(d.hdr.time.duration_since(m.time).as_nanos(), 0u);
   EXPECT_EQ(m.time.duration_since(d.hdr.time).as_nanos(), 0u);
 }

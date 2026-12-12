@@ -26,7 +26,7 @@ The buffer has no lock and does no allocation. Give every execution context its 
 | `set_level(level)` | Severity of following records. |
 | `set_logger_name(string_view)` | Logger name of following records; the text must outlive the buffer. |
 | `set_meta(log_meta)` | pid/tid/cpu/flags (`can_wait`!) of following records. |
-| `set_location(source_location)` | Source location stamped on following records. |
+| `set_location(reloco::call_location_ref)` | Source location (file and line) stamped on following records. |
 | `write(string_view)` / `put(char)` | Append text; every completed line is emitted. |
 | `print(fmt, args...)` | microfmt formatting directly into the buffer. |
 | `as_sink()` | `microfmt::sink` adapter (must not outlive the buffer). |
