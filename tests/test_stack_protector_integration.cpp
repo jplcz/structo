@@ -31,8 +31,12 @@ volatile std::size_t overflow_by = 64;
 RELOCO_BEGIN_UNSAFE_CODE
 __attribute__((noinline)) void smash() {
   char buffer[16];
+  // A plain store loop, not memset: a fortified memset (_FORTIFY_SOURCE) would catch the overflow itself.
+  char *volatile out = buffer;
   RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
-  std::memset(buffer, 'A', sizeof(buffer) + overflow_by);
+  for (std::size_t i = 0; i < sizeof(buffer) + overflow_by; ++i) {
+    out[i] = 'A';
+  }
   RELOCO_END_UNSAFE_BUFFER_USAGE;
   asm volatile("" : : "r"(buffer) : "memory");
 }

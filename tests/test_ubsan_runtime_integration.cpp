@@ -57,6 +57,16 @@ TEST_F(UbsanIntegrationTest, ShiftAndBoundsChecks) {
   EXPECT_NE(log().find("index 5 out of bounds for type 'int"), std::string::npos) << log();
 }
 
+// One call site for the repeated overflow: a loop body could be unrolled into several sites, each reported once.
+#if defined(__clang__)
+__attribute__((noinline))
+#else
+__attribute__((noipa))
+#endif
+int times_three(volatile int &x) {
+  return x * 3;
+}
+
 TEST_F(UbsanIntegrationTest, DisabledReportsAreDeferredNotLost) {
   ubsan_test::reports.disable();
   volatile int x = int_max;
@@ -64,7 +74,7 @@ TEST_F(UbsanIntegrationTest, DisabledReportsAreDeferredNotLost) {
   EXPECT_TRUE(log().empty()) << log();
   ubsan_test::reports.enable();
   for (int i = 0; i < 3; ++i) {
-    r = x * 3; // reported once
+    r = times_three(x); // reported once
   }
   static_cast<void>(r);
   EXPECT_NE(log().find("2147483647 * 3"), std::string::npos) << log();
