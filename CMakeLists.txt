@@ -429,6 +429,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_ipi_dispatcher.cpp
         tests/test_backoff.cpp
         tests/test_ubsan_runtime.cpp
+        tests/test_kasan_runtime.cpp
         tests/test_trace_buffer.cpp
         tests/test_elf_loader.cpp
         tests/test_softlock_detector.cpp
@@ -582,6 +583,50 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
             target_compile_options(jplcz_structo_stack_protector_tests PRIVATE -mstack-protector-guard=global)
         endif()
         gtest_discover_tests(jplcz_structo_stack_protector_tests TEST_PREFIX "StackProtector.")
+
+        # runtime/kasan.hpp: the instrumented sources use a fixed x86-64 user-space shadow (see
+        # tests/runtime/kasan_test_hooks.hpp), so this binary is x86-64 Linux only.
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+            if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+                set(_kasan "-fsanitize=kernel-address;-mllvm;-asan-mapping-offset=0x7fff8000;-mllvm;-asan-stack=1;-mllvm;-asan-globals=1")
+                set(_kasan_outline "-mllvm;-asan-instrumentation-with-call-threshold=0")
+                set(_kasan_inline "-mllvm;-asan-instrumentation-with-call-threshold=100000")
+            else()
+                set(_kasan "-fsanitize=kernel-address;-fasan-shadow-offset=0x7fff8000;--param=asan-stack=1;--param=asan-globals=1;-fsanitize-address-use-after-scope")
+                set(_kasan_outline "--param=asan-instrumentation-with-call-threshold=0")
+                set(_kasan_inline "--param=asan-instrumentation-with-call-threshold=100000")
+            endif()
+            add_executable(jplcz_structo_kasan_runtime_tests
+                tests/test_kasan_runtime_integration.cpp tests/runtime/kasan_handlers.cpp
+                tests/runtime/kasan_targets_outline.cpp tests/runtime/kasan_targets_inline.cpp
+                tests/runtime/kasan_targets_fatal.cpp)
+            target_include_directories(jplcz_structo_kasan_runtime_tests PRIVATE tests)
+            target_link_libraries(jplcz_structo_kasan_runtime_tests PRIVATE
+                jplcz_structo jplcz_structo_warnings GTest::gtest_main)
+            set_source_files_properties(tests/runtime/kasan_targets_outline.cpp PROPERTIES
+                COMPILE_OPTIONS "${_kasan};${_kasan_outline}")
+            set_source_files_properties(tests/runtime/kasan_targets_inline.cpp PROPERTIES
+                COMPILE_OPTIONS "${_kasan};${_kasan_inline}")
+            # Clang rejects -fno-sanitize-recover=kernel-address; its backend option gives the same abort ABI.
+            if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+                set(_kasan_fatal "-mllvm;-asan-recover=0")
+            else()
+                set(_kasan_fatal "-fno-sanitize-recover=kernel-address")
+            endif()
+            set_source_files_properties(tests/runtime/kasan_targets_fatal.cpp PROPERTIES
+                COMPILE_OPTIONS "${_kasan};${_kasan_outline};${_kasan_fatal}")
+            # libstdc++ annotates std::vector capacity only when asked to.
+            set_property(SOURCE tests/runtime/kasan_targets_outline.cpp tests/runtime/kasan_targets_inline.cpp
+                tests/runtime/kasan_targets_fatal.cpp APPEND PROPERTY COMPILE_DEFINITIONS _GLIBCXX_SANITIZE_VECTOR=1)
+            if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+                target_sources(jplcz_structo_kasan_runtime_tests PRIVATE tests/runtime/kasan_targets_gcc.cpp)
+                set_source_files_properties(tests/runtime/kasan_targets_gcc.cpp PROPERTIES COMPILE_OPTIONS
+                    "${_kasan};${_kasan_outline};-fsanitize=pointer-compare,pointer-subtract;--param=asan-use-after-return=1")
+                set_property(SOURCE tests/test_kasan_runtime_integration.cpp APPEND PROPERTY
+                    COMPILE_DEFINITIONS KASAN_TEST_GCC_TARGETS=1)
+            endif()
+            gtest_discover_tests(jplcz_structo_kasan_runtime_tests TEST_PREFIX "KasanRuntime.")
+        endif()
     endif()
 
     # Optional: exercises crypto/backends/mbedtls.hpp against a real mbedTLS 3.x. Point the two cache
