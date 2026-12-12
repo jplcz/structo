@@ -430,6 +430,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_backoff.cpp
         tests/test_ubsan_runtime.cpp
         tests/test_trace_buffer.cpp
+        tests/test_elf_loader.cpp
         tests/test_softlock_detector.cpp
         tests/test_kernel_spin_lock.cpp
         tests/test_ticket_spin_lock.cpp
