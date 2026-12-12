@@ -230,7 +230,7 @@ public:
   /** @brief Fallible variant of `single()`. */
   [[nodiscard]] static RELOCO_CONSTEXPR20 result<cpu_mask> try_single(std::size_t cpu) noexcept {
     if (cpu >= MaxCpus) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     cpu_mask m;
     m.unsafe_set(cpu);
@@ -250,7 +250,7 @@ public:
   /** @brief Fallible variant of `set()`. */
   RELOCO_CONSTEXPR20 result<void> try_set(std::size_t cpu) noexcept {
     if (cpu >= MaxCpus) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     unsafe_set(cpu);
     return {};
@@ -270,7 +270,7 @@ public:
   /** @brief Fallible variant of `clear()`. */
   RELOCO_CONSTEXPR20 result<void> try_clear(std::size_t cpu) noexcept {
     if (cpu >= MaxCpus) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     unsafe_clear(cpu);
     return {};
@@ -290,7 +290,7 @@ public:
   /** @brief Fallible variant of `test()`. */
   [[nodiscard]] RELOCO_CONSTEXPR20 result<bool> try_test(std::size_t cpu) const noexcept {
     if (cpu >= MaxCpus) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     return unsafe_test(cpu);
   }
@@ -309,7 +309,7 @@ public:
   /** @brief Fallible variant of `toggle()`. */
   RELOCO_CONSTEXPR20 result<void> try_toggle(std::size_t cpu) noexcept {
     if (cpu >= MaxCpus) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     unsafe_toggle(cpu);
     return {};
@@ -329,7 +329,7 @@ public:
   /** @brief Fallible variant of `word()`. */
   [[nodiscard]] RELOCO_CONSTEXPR20 result<std::uint64_t> try_word(std::size_t index) const noexcept {
     if (index >= word_count) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     return words_[index];
   }
@@ -393,7 +393,7 @@ public:
   [[nodiscard]] result<bool> atomic_try_test(std::size_t cpu,
                                              std::memory_order order = std::memory_order_seq_cst) const noexcept {
     if (cpu >= MaxCpus) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     return unsafe_atomic_test(cpu, order);
   }
@@ -414,7 +414,7 @@ public:
   /** @brief Fallible variant of `atomic_set()`. */
   result<void> atomic_try_set(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     if (cpu >= MaxCpus) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     unsafe_atomic_set(cpu, order);
     return {};
@@ -435,7 +435,7 @@ public:
   /** @brief Fallible variant of `atomic_clear()`. */
   result<void> atomic_try_clear(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     if (cpu >= MaxCpus) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     unsafe_atomic_clear(cpu, order);
     return {};
@@ -457,7 +457,7 @@ public:
   /** @brief Fallible variant of `atomic_toggle()`. */
   result<void> atomic_try_toggle(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     if (cpu >= MaxCpus) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     unsafe_atomic_toggle(cpu, order);
     return {};
@@ -483,7 +483,7 @@ public:
   /** @brief Fallible variant of `atomic_test_and_set()`. */
   result<bool> atomic_try_test_and_set(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     if (cpu >= MaxCpus) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     return unsafe_atomic_test_and_set(cpu, order);
   }
@@ -510,7 +510,7 @@ public:
   result<bool> atomic_try_test_and_clear(std::size_t cpu,
                                          std::memory_order order = std::memory_order_seq_cst) noexcept {
     if (cpu >= MaxCpus) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     return unsafe_atomic_test_and_clear(cpu, order);
   }
@@ -537,7 +537,7 @@ public:
   result<bool> atomic_try_test_and_toggle(std::size_t cpu,
                                           std::memory_order order = std::memory_order_seq_cst) noexcept {
     if (cpu >= MaxCpus) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     return unsafe_atomic_test_and_toggle(cpu, order);
   }
@@ -561,7 +561,7 @@ public:
   [[nodiscard]] result<std::uint64_t>
   atomic_try_word(std::size_t index, std::memory_order order = std::memory_order_seq_cst) const noexcept {
     if (index >= word_count) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     return __atomic_load_n(&words_[index], to_atomic_order(order));
   }

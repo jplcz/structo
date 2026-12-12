@@ -390,7 +390,7 @@ struct memmap_decoder {
     auto length = boot_bytes::read_le_at<uint64_t>(r, 8);
     auto type = boot_bytes::read_le_at<uint64_t>(r, 16);
     if (!base || !length || !type)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     return memmap_entry{*base, *length, *type};
   }
 };
@@ -410,7 +410,7 @@ struct framebuffer_decoder {
     auto edid_size = d::read_le_at<uint64_t>(r, 48);
     auto edid = d::read_le_at<uint64_t>(r, 56);
     if (!address || !width || !height || !pitch || !bpp || !edid_size || !edid)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     f.address = *address;
     f.width = *width;
     f.height = *height;
@@ -445,7 +445,7 @@ struct file_decoder {
     auto part_index = d::read_le_at<uint32_t>(r, 56);
     auto mbr = d::read_le_at<uint32_t>(r, 60);
     if (!revision || !address || !size || !path || !string || !media_type || !part_index || !mbr)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     f.revision = *revision;
     f.address = *address;
     f.size = *size;
@@ -472,7 +472,7 @@ template <mp_arch Arch> struct mp_decoder {
       auto id = d::read_le_at<uint32_t>(r, 0);
       auto lapic = d::read_le_at<uint32_t>(r, 4);
       if (!id || !lapic)
-        return unexpected(error::out_of_bounds);
+        return reloco::unexpected(error::out_of_bounds);
       c.processor_id = *id;
       c.hw_id = *lapic;
       c.goto_address_field = address + 16;
@@ -481,7 +481,7 @@ template <mp_arch Arch> struct mp_decoder {
       auto id = d::read_le_at<uint32_t>(r, 0);
       auto mpidr = d::read_le_at<uint64_t>(r, 8);
       if (!id || !mpidr)
-        return unexpected(error::out_of_bounds);
+        return reloco::unexpected(error::out_of_bounds);
       c.processor_id = *id;
       c.hw_id = *mpidr;
       c.goto_address_field = address + 24;
@@ -490,7 +490,7 @@ template <mp_arch Arch> struct mp_decoder {
       auto id = d::read_le_at<uint64_t>(r, 0);
       auto hart = d::read_le_at<uint64_t>(r, 8);
       if (!id || !hart)
-        return unexpected(error::out_of_bounds);
+        return reloco::unexpected(error::out_of_bounds);
       c.processor_id = *id;
       c.hw_id = *hart;
       c.goto_address_field = address + 24;
@@ -527,20 +527,20 @@ public:
    * The returned view borrows from whatever the resolver mapped. */
   [[nodiscard]] result<string_view> try_cstring(uint64_t address, std::size_t max_length = 4096) const noexcept {
     if (address == 0)
-      return unexpected(error::not_found);
+      return reloco::unexpected(error::not_found);
     std::size_t length = 0;
     for (;; ++length) {
       if (length >= max_length)
-        return unexpected(error::out_of_range);
+        return reloco::unexpected(error::out_of_range);
       auto byte = resolve_(address + length, 1);
       if (!byte)
-        return unexpected(byte.error());
+        return reloco::unexpected(byte.error());
       if ((*byte)[0] == std::byte{0})
         break;
     }
     auto whole = resolve_(address, length);
     if (!whole)
-      return unexpected(whole.error());
+      return reloco::unexpected(whole.error());
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
     RELOCO_BEGIN_UNSAFE_CODE
@@ -557,17 +557,17 @@ public:
   try_bootloader_info(const volatile bootloader_info_request &req) const noexcept {
     auto r = response(req, 24);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     auto name = word(*r, 8);
     auto version = word(*r, 16);
     if (!name || !version)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     auto n = try_cstring(*name);
     if (!n)
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     auto v = try_cstring(*version);
     if (!v)
-      return unexpected(v.error());
+      return reloco::unexpected(v.error());
     return bootloader_info{*n, *v};
   }
 
@@ -575,30 +575,30 @@ public:
   [[nodiscard]] result<string_view> try_cmdline(const volatile executable_cmdline_request &req) const noexcept {
     auto r = response(req, 16);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     auto p = word(*r, 8);
     if (!p)
-      return unexpected(p.error());
+      return reloco::unexpected(p.error());
     return try_cstring(*p);
   }
 
   [[nodiscard]] result<firmware_type> try_firmware_type(const volatile firmware_type_request &req) const noexcept {
     auto r = response(req, 16);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     auto t = word(*r, 8);
     if (!t)
-      return unexpected(t.error());
+      return reloco::unexpected(t.error());
     return static_cast<firmware_type>(*t);
   }
 
   [[nodiscard]] result<hhdm_info> try_hhdm(const volatile hhdm_request &req) const noexcept {
     auto r = response(req, 16);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     auto offset = word(*r, 8);
     if (!offset)
-      return unexpected(offset.error());
+      return reloco::unexpected(offset.error());
     return hhdm_info{*offset};
   }
 
@@ -606,11 +606,11 @@ public:
   try_executable_address(const volatile executable_address_request &req) const noexcept {
     auto r = response(req, 24);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     auto p = word(*r, 8);
     auto v = word(*r, 16);
     if (!p || !v)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     return executable_address_info{*p, *v};
   }
 
@@ -626,25 +626,25 @@ public:
   [[nodiscard]] result<smbios_info> try_smbios(const volatile smbios_request &req) const noexcept {
     auto r = response(req, 24);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     auto e32 = word(*r, 8);
     auto e64 = word(*r, 16);
     if (!e32 || !e64)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     return smbios_info{*e32, *e64};
   }
 
   [[nodiscard]] result<efi_memmap_info> try_efi_memmap(const volatile efi_memmap_request &req) const noexcept {
     auto r = response(req, 40);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     efi_memmap_info out;
     auto a = word(*r, 8);
     auto b = word(*r, 16);
     auto c = word(*r, 24);
     auto d = word(*r, 32);
     if (!a || !b || !c || !d)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     out.memmap = *a;
     out.memmap_size = *b;
     out.desc_size = *c;
@@ -656,36 +656,36 @@ public:
   [[nodiscard]] result<int64_t> try_date_at_boot(const volatile date_at_boot_request &req) const noexcept {
     auto r = response(req, 16);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     auto t = word(*r, 8);
     if (!t)
-      return unexpected(t.error());
+      return reloco::unexpected(t.error());
     return static_cast<int64_t>(*t);
   }
 
   [[nodiscard]] result<uint64_t> try_riscv_bsp_hartid(const volatile riscv_bsp_hartid_request &req) const noexcept {
     auto r = response(req, 16);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     return word(*r, 8);
   }
 
   [[nodiscard]] result<uint64_t> try_tsc_frequency(const volatile tsc_frequency_request &req) const noexcept {
     auto r = response(req, 16);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     return word(*r, 8);
   }
 
   [[nodiscard]] result<tpm_event_log_info> try_tpm_event_log(const volatile tpm_event_log_request &req) const noexcept {
     auto r = response(req, 32);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     auto f = word(*r, 8);
     auto s = word(*r, 16);
     auto a = word(*r, 24);
     if (!f || !s || !a)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     return tpm_event_log_info{*f, *s, *a};
   }
 
@@ -705,13 +705,13 @@ public:
       ++index_;
       auto slot = resolve_(slot_address, 8);
       if (!slot)
-        return optional<item_type>(item_type(unexpected(slot.error())));
+        return optional<item_type>(item_type(reloco::unexpected(slot.error())));
       auto record_address = boot_bytes::read_le_at<uint64_t>(*slot, 0);
       if (!record_address)
-        return optional<item_type>(item_type(unexpected(record_address.error())));
+        return optional<item_type>(item_type(reloco::unexpected(record_address.error())));
       auto record = resolve_(*record_address, Decoder::record_size);
       if (!record)
-        return optional<item_type>(item_type(unexpected(record.error())));
+        return optional<item_type>(item_type(reloco::unexpected(record.error())));
       return optional<item_type>(Decoder::decode(*record_address, *record));
     }
 
@@ -751,13 +751,13 @@ public:
   [[nodiscard]] result<file_info> try_executable_file(const volatile executable_file_request &req) const noexcept {
     auto r = response(req, 16);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     auto addr = word(*r, 8);
     if (!addr)
-      return unexpected(addr.error());
+      return reloco::unexpected(addr.error());
     auto record = resolve_(*addr, detail::file_decoder::record_size);
     if (!record)
-      return unexpected(record.error());
+      return reloco::unexpected(record.error());
     return detail::file_decoder::decode(*addr, *record);
   }
 
@@ -775,28 +775,28 @@ public:
     constexpr std::size_t header_size = x86 ? 32 : 40;
     auto r = response(req, header_size);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     uint64_t flags = 0;
     uint64_t bsp = 0;
     if constexpr (x86) {
       auto f = boot_bytes::read_le_at<uint32_t>(*r, 8);
       auto b = boot_bytes::read_le_at<uint32_t>(*r, 12);
       if (!f || !b)
-        return unexpected(error::out_of_bounds);
+        return reloco::unexpected(error::out_of_bounds);
       flags = *f;
       bsp = *b;
     } else {
       auto f = word(*r, 8);
       auto b = word(*r, 16);
       if (!f || !b)
-        return unexpected(error::out_of_bounds);
+        return reloco::unexpected(error::out_of_bounds);
       flags = *f;
       bsp = *b;
     }
     auto count = word(*r, x86 ? 16 : 24);
     auto cpus = word(*r, x86 ? 24 : 32);
     if (!count || !cpus)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     return mp_info<Arch>{flags, bsp, record_iterator<detail::mp_decoder<Arch>>(resolve_, *cpus, *count)};
   }
 
@@ -805,10 +805,10 @@ public:
   [[nodiscard]] result<void> try_fill_memory_map(const volatile memmap_request &req, Map &map) const noexcept {
     auto it = try_memmap(req);
     if (!it)
-      return unexpected(it.error());
+      return reloco::unexpected(it.error());
     for (auto entry : *it) {
       if (!entry)
-        return unexpected(entry.error());
+        return reloco::unexpected(entry.error());
       if (auto added = map.try_add(entry->kind(), entry->base, entry->length); !added)
         return added;
     }
@@ -821,7 +821,7 @@ private:
   [[nodiscard]] result<span<const std::byte>> response(const volatile Request &req, std::size_t size) const noexcept {
     const uint64_t address = response_address(req);
     if (address == 0)
-      return unexpected(error::not_found);
+      return reloco::unexpected(error::not_found);
     return resolve_(address, size);
   }
 
@@ -833,7 +833,7 @@ private:
   [[nodiscard]] result<uint64_t> single_address(const volatile Request &req) const noexcept {
     auto r = response(req, 16);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     return word(*r, 8);
   }
 
@@ -841,11 +841,11 @@ private:
   [[nodiscard]] result<record_iterator<Decoder>> array_response(const volatile Request &req) const noexcept {
     auto r = response(req, 24);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     auto count = word(*r, 8);
     auto array = word(*r, 16);
     if (!count || !array)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     return record_iterator<Decoder>(resolve_, *array, *count);
   }
 

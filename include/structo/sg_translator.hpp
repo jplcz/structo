@@ -32,7 +32,7 @@ public:
 
     // Power-of-two check for fast bitwise masking
     if (page_size == 0 || (page_size & (page_size - 1)) != 0) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
 
     phys_translator<Policy> translator{policy};
@@ -59,14 +59,14 @@ public:
         // phys_translator automatically propagates the 'to_space' tag[cite: 6].
         auto translated_res = translator(curr_paddr, chunk_size);
         if (!translated_res.has_value()) {
-          return unexpected(translated_res.error());
+          return reloco::unexpected(translated_res.error());
         }
 
         // Append and auto-coalesce contiguous physical segments.
         // sg_list prevents length overflow and merges adjacent blocks.
         auto push_res = output.try_push_back(translated_res.value(), chunk_size);
         if (!push_res.has_value()) {
-          return unexpected(push_res.error());
+          return reloco::unexpected(push_res.error());
         }
 
         curr_paddr.value += chunk_size;

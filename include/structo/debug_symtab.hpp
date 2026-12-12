@@ -402,7 +402,7 @@ private:
     } else {
       // Huffman-coded: bit-unpack `length` symbols starting at `pos`,
       // into the scan's own buffer, then byte-align `pos` past them.
-      debug_symtab::detail::bit_reader reader{stream, pos, 0};
+      debug_symtab::detail::bit_reader reader(stream, pos);
       for (std::uint8_t i = 0; i < length; ++i) {
         auto symbol = debug_symtab::detail::decode_huffman_symbol(reader, huffman_length_counts_,
                                                                   huffman_sorted_symbols_, huffman_max_code_len_);
@@ -411,7 +411,7 @@ private:
         name_buffer[i] = static_cast<std::byte>(symbol.value());
       }
       reader.align();
-      pos = reader.byte_pos;
+      pos = reader.byte_position();
       decoded = reloco::span<const std::byte>(name_buffer.data(), length);
     }
 

@@ -313,7 +313,7 @@ public:
    */
   [[nodiscard]] static result<fixed_asid_allocator> try_create(std::size_t asid_bits) noexcept {
     if (asid_bits < min_asid_bits || asid_bits > max_asid_bits || asid_bits < slot_bits) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     return fixed_asid_allocator(asid_bits);
   }
@@ -328,7 +328,7 @@ public:
    */
   [[nodiscard]] result<context_id> reserve(raw_type slot) noexcept {
     if (slot >= Capacity || test_bit(slot)) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     mark_used(slot);
     const raw_type seq = bump_seq(slot);
@@ -352,7 +352,7 @@ public:
   [[nodiscard]] result<context_id> allocate() noexcept {
     auto found = try_alloc_bit();
     if (!found) {
-      return unexpected(error::allocation_failed);
+      return reloco::unexpected(error::allocation_failed);
     }
     const raw_type slot = *found;
     const raw_type seq = bump_seq(slot);

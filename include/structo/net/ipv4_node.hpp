@@ -84,7 +84,7 @@ public:
   /** @brief Awaits the next valid datagram for this node (see file docs for what is consumed). */
   [[nodiscard]] reloco::task<ipv4_packet> receive() noexcept {
     if (rx_busy_)
-      co_await unexpected(error::busy);
+      co_await reloco::unexpected(error::busy);
     flag_guard guard{rx_busy_};
     for (;;) {
       auto frame = co_await dev_.receive(span<std::uint8_t>(rx_));
@@ -111,7 +111,7 @@ public:
   [[nodiscard]] reloco::task<void> send(std::uint8_t protocol, ipv4_address dst,
                                         span<const std::uint8_t> payload) noexcept {
     if (tx_busy_)
-      co_await unexpected(error::busy);
+      co_await reloco::unexpected(error::busy);
     flag_guard guard{tx_busy_};
     ipv4_header h;
     h.protocol = protocol;
@@ -140,7 +140,7 @@ private:
   // The echo data views rx_ while the reply is built into tx_, so they never overlap.
   reloco::task<void> reply_echo(ipv4_address to, icmp_echo req) noexcept {
     if (tx_busy_)
-      co_await unexpected(error::busy);
+      co_await reloco::unexpected(error::busy);
     flag_guard guard{tx_busy_};
     reloco::array<std::uint8_t, Mtu> icmp{};
     std::size_t m = co_await build_icmp_echo(icmp_echo_reply, req.id, req.seq, req.data, span<std::uint8_t>(icmp));

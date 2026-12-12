@@ -215,13 +215,13 @@ public:
    */
   [[nodiscard]] result<std::uint64_t> try_generate64(std::uint32_t max_retries = default_max_retries) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     for (std::uint32_t i = 0; i < max_retries; ++i) {
       auto word = vtbl_->generate64(ctx_);
       if (word || word.error() != error::try_again)
         return word;
     }
-    return unexpected(error::try_again);
+    return reloco::unexpected(error::try_again);
   }
 
   // --------------------------------------------------------------------
@@ -237,7 +237,7 @@ public:
   [[nodiscard]] result<std::uint32_t> try_generate32(std::uint32_t max_retries = default_max_retries) const noexcept {
     auto word = try_generate64(max_retries);
     if (!word)
-      return unexpected(word.error());
+      return reloco::unexpected(word.error());
     return static_cast<std::uint32_t>(word.value());
   }
 
@@ -255,7 +255,7 @@ public:
     while (filled < dst.size()) {
       auto word = try_generate64(max_retries_per_word);
       if (!word)
-        return unexpected(word.error());
+        return reloco::unexpected(word.error());
       std::uint64_t raw = word.value();
       const std::size_t chunk = dst.size() - filled < sizeof(raw) ? dst.size() - filled : sizeof(raw);
       // chunk <= dst.size() - filled, and sizeof(raw) bounds the source.

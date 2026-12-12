@@ -93,7 +93,7 @@ TEST_F(TimeSourceRefTest, TryNowForwardsBackendValue) {
 }
 
 TEST_F(TimeSourceRefTest, TryNowForwardsBackendError) {
-  dev_.next_value = unexpected(error::unsupported_operation);
+  dev_.next_value = reloco::unexpected(error::unsupported_operation);
   time_source_ref ref(dev_);
 
   auto now = ref.try_now();

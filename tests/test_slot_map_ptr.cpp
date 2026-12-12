@@ -42,7 +42,7 @@ template <std::size_t NumSlots> struct fake_hooks {
 
   static result<void> program(std::size_t slot, std::uint64_t phys_aligned) noexcept {
     if (phys_aligned >= sizeof(fake_ram))
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     phys_offset[slot] = static_cast<std::size_t>(phys_aligned);
     mapped[slot] = true;
     ++program_calls;

@@ -214,7 +214,7 @@ public:
                                       std::memory_order mask_order = std::memory_order_release) noexcept {
     auto alloc_res = allocator.allocate(cpu, asid_);
     if (!alloc_res) {
-      return unexpected(alloc_res.error());
+      return reloco::unexpected(alloc_res.error());
     }
     asid_ = alloc_res.value().id;
     active_cpus_.atomic_set(cpu, mask_order);

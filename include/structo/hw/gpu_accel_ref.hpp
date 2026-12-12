@@ -229,7 +229,7 @@ public:
    * `error::unsupported_operation` if unbound. */
   result<void> put_pixel(std::size_t x, std::size_t y, rgb_color color) noexcept {
     if (vtbl_ == nullptr) {
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
     return vtbl_->put_pixel(ctx_, x, y, color);
   }
@@ -295,7 +295,7 @@ private:
       // Synthesized from a 1 x 1 fill_rect: bounds-check against width()/height() ourselves first, since
       // fill_rect itself silently clips rather than failing.
       if (x >= traits::width(backend) || y >= traits::height(backend)) {
-        return unexpected(error::out_of_bounds);
+        return reloco::unexpected(error::out_of_bounds);
       }
       traits::fill_rect(backend, x, y, 1, 1, c);
       return {};

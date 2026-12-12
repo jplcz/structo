@@ -120,7 +120,7 @@ public:
     }
 
     if (!any_ok)
-      return unexpected(last_error);
+      return reloco::unexpected(last_error);
     return detail::avalanche_mix64(acc);
   }
 

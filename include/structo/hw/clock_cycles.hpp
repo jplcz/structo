@@ -124,7 +124,7 @@ public:
   [[nodiscard]] result<cycles> checked_add(cycles rhs) const noexcept {
     auto sum = reloco::checked_add<value_type>(raw_, rhs.raw_);
     if (!sum)
-      return unexpected(sum.error());
+      return reloco::unexpected(sum.error());
     return cycles{sum.value()};
   }
 
@@ -136,7 +136,7 @@ public:
   [[nodiscard]] result<cycles> checked_sub(cycles rhs) const noexcept {
     auto diff = reloco::checked_sub<value_type>(raw_, rhs.raw_);
     if (!diff)
-      return unexpected(diff.error());
+      return reloco::unexpected(diff.error());
     return cycles{diff.value()};
   }
 
@@ -145,7 +145,7 @@ public:
   [[nodiscard]] result<cycles> checked_mul(value_type factor) const noexcept {
     auto prod = reloco::checked_mul<value_type>(raw_, factor);
     if (!prod)
-      return unexpected(prod.error());
+      return reloco::unexpected(prod.error());
     return cycles{prod.value()};
   }
 
@@ -211,20 +211,20 @@ private:
 [[nodiscard]] inline RELOCO_CONSTEXPR20 result<cycles> checked_duration_to_cycles(duration d,
                                                                                   std::uint64_t clock_hz) noexcept {
   if (clock_hz == 0)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
 
   auto whole_secs_cycles = checked_mul<std::uint64_t>(d.as_secs(), clock_hz);
   if (!whole_secs_cycles)
-    return unexpected(whole_secs_cycles.error());
+    return reloco::unexpected(whole_secs_cycles.error());
 
   auto subsec_scaled = checked_mul<std::uint64_t>(static_cast<std::uint64_t>(d.subsec_nanos()), clock_hz);
   if (!subsec_scaled)
-    return unexpected(subsec_scaled.error());
+    return reloco::unexpected(subsec_scaled.error());
   const std::uint64_t subsec_cycles = subsec_scaled.value() / duration::nanos_per_sec;
 
   auto total = checked_add<std::uint64_t>(whole_secs_cycles.value(), subsec_cycles);
   if (!total)
-    return unexpected(total.error());
+    return reloco::unexpected(total.error());
   return cycles{total.value()};
 }
 
@@ -249,14 +249,14 @@ private:
 [[nodiscard]] inline RELOCO_CONSTEXPR20 result<duration> checked_cycles_to_duration(cycles c,
                                                                                     std::uint64_t clock_hz) noexcept {
   if (clock_hz == 0)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
 
   const std::uint64_t whole_secs = c.raw() / clock_hz;
   const std::uint64_t remainder_cycles = c.raw() % clock_hz;
 
   auto scaled_remainder = checked_mul<std::uint64_t>(remainder_cycles, duration::nanos_per_sec);
   if (!scaled_remainder)
-    return unexpected(scaled_remainder.error());
+    return reloco::unexpected(scaled_remainder.error());
   const std::uint64_t subsec_nanos = scaled_remainder.value() / clock_hz;
 
   return duration::from_secs(whole_secs) + duration::from_nanos(subsec_nanos);

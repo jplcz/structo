@@ -245,10 +245,10 @@ public:
   [[nodiscard]] static result<framebuffer> try_create(span<std::byte> buffer, std::size_t width, std::size_t height,
                                                       std::size_t stride_bytes) noexcept {
     if (width == 0 || height == 0 || stride_bytes < width * bytes_per_pixel) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     if (buffer.size() < stride_bytes * height) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     return framebuffer(buffer, width, height, stride_bytes);
   }
@@ -269,7 +269,7 @@ public:
    */
   result<void> put_pixel(std::size_t x, std::size_t y, rgb_color color) noexcept {
     if (x >= width_ || y >= height_) {
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     }
     PixelFormat::encode(pixel_ptr(x, y), color);
     return {};
@@ -282,7 +282,7 @@ public:
    */
   [[nodiscard]] result<rgb_color> get_pixel(std::size_t x, std::size_t y) const noexcept {
     if (x >= width_ || y >= height_) {
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     }
     return PixelFormat::decode(pixel_ptr(x, y));
   }

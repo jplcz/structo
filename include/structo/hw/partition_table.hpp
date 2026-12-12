@@ -207,10 +207,10 @@ public:
   [[nodiscard]] static result<partition_device> try_create(block_device_ref parent, std::uint64_t first_lba,
                                                            std::uint64_t block_count, bool read_only = false) noexcept {
     if (!parent)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     const std::uint64_t total = parent.block_count();
     if (first_lba > total || block_count > total - first_lba)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     partition_device d;
     d.parent_ = parent;
     d.first_lba_ = first_lba;
@@ -284,9 +284,9 @@ struct mbr_entry {
   auto start = boot_bytes::read_le_at<std::uint32_t>(sector, off + 8);
   auto count = boot_bytes::read_le_at<std::uint32_t>(sector, off + 12);
   if (!flag || !type || !start || !count)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   if (*flag != 0x00 && *flag != 0x80)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   return mbr_entry{*flag == 0x80, *type, *start, *count};
 }
 
@@ -321,19 +321,19 @@ public:
     auto gpt = try_open_gpt(dev);
     if (gpt)
       return gpt;
-    return unexpected(gpt.error() == error::invalid_argument ? error::not_found : gpt.error());
+    return reloco::unexpected(gpt.error() == error::invalid_argument ? error::not_found : gpt.error());
   }
 
   /** @brief Opens an MBR (a protective-MBR disk opens as MBR, with its single 0xEE slot). */
   [[nodiscard]] static result<partition_table> try_open_mbr(block_device_ref dev) noexcept {
     if (auto r = check_device(dev); !r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     array<std::byte, 512> sector = {};
     if (auto r = detail::read_bytes(dev, 0, span<std::byte>(sector)); !r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     auto sig = boot_bytes::read_le_at<std::uint16_t>(span<const std::byte>(sector), detail::mbr_signature_offset);
     if (!sig || *sig != 0xAA55)
-      return unexpected(error::not_found);
+      return reloco::unexpected(error::not_found);
     partition_table t;
     t.dev_ = dev;
     t.scheme_ = partition_scheme::mbr;
@@ -341,7 +341,7 @@ public:
       const auto e = detail::decode_mbr_entry(span<const std::byte>(sector),
                                               detail::mbr_entries_offset + i * detail::mbr_entry_size);
       if (!e)
-        return unexpected(error::not_found);
+        return reloco::unexpected(error::not_found);
     }
     for (std::size_t i = 0; i < 64; ++i)
       t.mbr_entries_[i] = sector[detail::mbr_entries_offset + i];
@@ -352,10 +352,10 @@ public:
    * entry array are CRC-checked. */
   [[nodiscard]] static result<partition_table> try_open_gpt(block_device_ref dev) noexcept {
     if (auto r = check_device(dev); !r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     const std::uint64_t total = dev.block_count();
     if (total < 3)
-      return unexpected(error::not_found);
+      return reloco::unexpected(error::not_found);
     partition_table t;
     t.dev_ = dev;
     t.scheme_ = partition_scheme::gpt;
@@ -367,7 +367,7 @@ public:
       t.used_backup_header_ = true;
       return t;
     }
-    return unexpected(primary.error());
+    return reloco::unexpected(primary.error());
   }
 
   [[nodiscard]] partition_scheme scheme() const noexcept { return scheme_; }
@@ -433,7 +433,7 @@ public:
   [[nodiscard]] result<partition_device> try_open_partition(std::uint32_t number) const noexcept {
     auto info = try_get(number);
     if (!info)
-      return unexpected(info.error());
+      return reloco::unexpected(info.error());
     return try_open_partition(*info);
   }
 
@@ -443,7 +443,7 @@ private:
   [[nodiscard]] static result<void> check_device(const block_device_ref &dev) noexcept {
     const std::size_t bs = dev.block_size();
     if (!dev || bs < 512 || bs > partition_max_block_size)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return {};
   }
 
@@ -461,7 +461,7 @@ private:
                                                       std::byte{'P'}, std::byte{'A'}, std::byte{'R'}, std::byte{'T'}};
     for (std::size_t i = 0; i < 8; ++i)
       if (h[i] != signature[i])
-        return unexpected(error::invalid_argument);
+        return reloco::unexpected(error::invalid_argument);
 
     auto header_size = boot_bytes::read_le_at<std::uint32_t>(h, 12);
     auto header_crc = boot_bytes::read_le_at<std::uint32_t>(h, 16);
@@ -475,26 +475,26 @@ private:
     auto entries_crc = boot_bytes::read_le_at<std::uint32_t>(h, 88);
     if (!header_size || !header_crc || !my_lba || !first_usable || !last_usable || !disk || !entries_lba || !num ||
         !esize || !entries_crc)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     if (*header_size < 92 || *header_size > bs)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     static constexpr array<std::byte, 4> zero_crc = {};
     std::uint32_t crc = boot_bytes::crc32_update(0, h.first(16));
     crc = boot_bytes::crc32_update(crc, span<const std::byte>(zero_crc));
     crc = boot_bytes::crc32_update(crc, h.subspan(20, *header_size - 20));
     if (crc != *header_crc || *my_lba != lba)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     if (*esize < detail::gpt_min_entry_size || *esize % 8 != 0 || *esize > partition_max_block_size ||
         *num > detail::gpt_max_entries || *first_usable > *last_usable || *last_usable >= dev_.block_count())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     // Validate the entry array in whole blocks (the array starts block-aligned).
     const std::uint64_t total_bytes = static_cast<std::uint64_t>(*num) * *esize;
     const std::uint64_t array_blocks = (total_bytes + bs - 1) / bs;
     if (!detail::fits(dev_, *entries_lba, array_blocks))
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     std::uint32_t acrc = 0;
     std::uint64_t remaining = total_bytes;
     for (std::uint64_t b = 0; b < array_blocks; ++b) {
@@ -506,7 +506,7 @@ private:
       remaining -= take;
     }
     if (acrc != *entries_crc)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     disk_guid_ = *disk;
     gpt_entries_lba_ = *entries_lba;
@@ -549,7 +549,7 @@ public:
 private:
   [[nodiscard]] optional<item_type> fail(error e) noexcept {
     done_ = true;
-    return optional<item_type>(item_type(unexpected(e)));
+    return optional<item_type>(item_type(reloco::unexpected(e)));
   }
 
   [[nodiscard]] optional<item_type> next_gpt() noexcept {
@@ -704,7 +704,7 @@ template <typename Pred> inline result<partition_info> partition_table::find_if(
     if (pred(*p))
       return p;
   }
-  return unexpected(error::not_found);
+  return reloco::unexpected(error::not_found);
 }
 
 inline result<partition_info> partition_table::try_get(std::uint32_t number) const noexcept {

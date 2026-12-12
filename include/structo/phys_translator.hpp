@@ -80,7 +80,7 @@ public:
 
     auto res = policy_.translate(paddr.value, static_cast<PhysInt>(size));
     if (!res.has_value()) {
-      return unexpected(res.error());
+      return reloco::unexpected(res.error());
     }
 
     return phys_addr<T, to_space, PhysInt>{res.value()};

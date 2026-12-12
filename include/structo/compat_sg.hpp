@@ -167,7 +167,7 @@ public:
           auto res = output.try_push_back(packed_type{0});
           if (!res)
             RELOCO_UNLIKELY
-          return unexpected(res.error());
+          return reloco::unexpected(res.error());
         }
       }
     }
@@ -185,14 +185,14 @@ public:
         if constexpr (std::is_void_v<typename Layout::offset_field>) {
           if (offset != 0)
             RELOCO_UNLIKELY
-          return unexpected(error::invalid_argument);
+          return reloco::unexpected(error::invalid_argument);
         }
 
         // Enforce full-page chunking if Length is disabled
         if constexpr (std::is_void_v<typename Layout::length_field>) {
           if (remaining < PageTraits::page_size)
             RELOCO_UNLIKELY
-          return unexpected(error::invalid_argument);
+          return reloco::unexpected(error::invalid_argument);
           chunk = PageTraits::page_size;
         } else if constexpr (std::is_same_v<typename Layout::length_unit, length_unit_pages>) {
           // The length field counts whole pages, not bytes (e.g. a PFN +
@@ -200,7 +200,7 @@ public:
           // whole number of pages, same as the Length-disabled case above.
           if (remaining < PageTraits::page_size)
             RELOCO_UNLIKELY
-          return unexpected(error::invalid_argument);
+          return reloco::unexpected(error::invalid_argument);
           constexpr uint64_t max_hw_pages = reloco::detail::generate_mask<Layout::length_field::bits, uint64_t>();
           uint64_t pages_remaining = static_cast<uint64_t>(remaining) / PageTraits::page_size;
           uint64_t pages_chunk = std::min(pages_remaining, max_hw_pages);
@@ -232,7 +232,7 @@ public:
         auto res = output.try_push_back(desc);
         if (!res)
           RELOCO_UNLIKELY
-        return unexpected(res.error());
+        return reloco::unexpected(res.error());
 
         paddr.value += chunk;
         remaining -= chunk;
@@ -252,7 +252,7 @@ public:
                                                               sg_list<OutContainer> &output) noexcept {
     if (input.size() < header_elements)
       RELOCO_UNLIKELY
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
 
     // Skip the header portion of the layout before decoding.
     for (size_t i = header_elements; i < input.size(); ++i) {
@@ -262,7 +262,7 @@ public:
       auto stop_res = decode_descriptor(desc, output);
       if (!stop_res)
         RELOCO_UNLIKELY
-      return unexpected(stop_res.error());
+      return reloco::unexpected(stop_res.error());
       if (*stop_res)
         break;
     }
@@ -303,18 +303,18 @@ public:
 
     if (page_count == 0 || table_base.is_null())
       RELOCO_UNLIKELY
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
 
     // Overflow guard: `page_count` is caller/guest-controlled (e.g. a VM
     // reporting its own descriptor table size), so `page_count * entries_per_page`
     // must not be allowed to silently wrap before the header_elements check below.
     if (page_count > (std::numeric_limits<size_t>::max)() / entries_per_page)
       RELOCO_UNLIKELY
-    return unexpected(error::out_of_range);
+    return reloco::unexpected(error::out_of_range);
 
     if (page_count * entries_per_page < header_elements)
       RELOCO_UNLIKELY
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
 
     for (size_t page_idx = 0; page_idx < page_count; ++page_idx) {
       phys_addr<void, SpaceTag, uint64_t> page_paddr{table_base.value + page_idx * PageTraits::page_size};
@@ -322,7 +322,7 @@ public:
       auto map_res = mapper(page_paddr);
       if (!map_res)
         RELOCO_UNLIKELY
-      return unexpected(map_res.error());
+      return reloco::unexpected(map_res.error());
 
       // Scoped to this page's loop iteration: released (if owning) at the
       // closing brace below, before the next page is mapped -- so a
@@ -347,7 +347,7 @@ public:
         auto stop_res = decode_descriptor(desc, output);
         if (!stop_res)
           RELOCO_UNLIKELY
-        return unexpected(stop_res.error());
+        return reloco::unexpected(stop_res.error());
         if (*stop_res)
           return {};
       }
@@ -402,14 +402,14 @@ private:
     length = nospec::sanitize(length, is_safe, UINT64_C(0));
 
     if (!is_safe)
-      RELOCO_UNLIKELY { return unexpected(error::security_violation); }
+      RELOCO_UNLIKELY { return reloco::unexpected(error::security_violation); }
 
     phys_addr<void, SpaceTag, uint64_t> paddr{(pfn_val << PageTraits::page_shift) | offset};
 
     auto res = output.try_push_back(paddr, length);
     if (!res)
       RELOCO_UNLIKELY
-    return unexpected(res.error());
+    return reloco::unexpected(res.error());
 
     if constexpr (!std::is_void_v<typename Layout::last_flag>) {
       return desc.template get<typename Layout::last_flag>() != 0;
@@ -473,19 +473,19 @@ public:
     auto root_page_res = alloc();
     if (!root_page_res)
       RELOCO_UNLIKELY
-    return unexpected(root_page_res.error());
+    return reloco::unexpected(root_page_res.error());
 
     // Transfer ownership of the allocated page to the caller.
     auto push_res = allocated_pages.try_push_back(*root_page_res);
     if (!push_res)
       RELOCO_UNLIKELY
-    return unexpected(push_res.error());
+    return reloco::unexpected(push_res.error());
 
     paddr_type current_page_paddr = *root_page_res;
     auto map_res = mapper(current_page_paddr);
     if (!map_res)
       RELOCO_UNLIKELY
-    return unexpected(map_res.error());
+    return reloco::unexpected(map_res.error());
 
     // Named, function-scoped handle: kept alive for as long as the current
     // page is in use, reassigned (not redeclared) on every page transition
@@ -517,12 +517,12 @@ public:
           auto next_page_res = alloc();
           if (!next_page_res)
             RELOCO_UNLIKELY
-          return unexpected(next_page_res.error());
+          return reloco::unexpected(next_page_res.error());
 
           auto push_res_next = allocated_pages.try_push_back(*next_page_res);
           if (!push_res_next)
             RELOCO_UNLIKELY
-          return unexpected(push_res_next.error());
+          return reloco::unexpected(push_res_next.error());
 
           uint64_t next_pfn = next_page_res->value >> PageTraits::page_shift;
 
@@ -550,7 +550,7 @@ public:
           auto next_map_res = mapper(current_page_paddr);
           if (!next_map_res)
             RELOCO_UNLIKELY
-          return unexpected(next_map_res.error());
+          return reloco::unexpected(next_map_res.error());
           current_page_handle = std::move(*next_map_res);
           current_page_vaddr = sg_mapper_detail::mapped_ptr(current_page_handle) + header_elements;
           current_idx = 0;
@@ -564,13 +564,13 @@ public:
         if constexpr (std::is_void_v<typename Layout::offset_field>) {
           if (offset != 0)
             RELOCO_UNLIKELY
-          return unexpected(error::invalid_argument);
+          return reloco::unexpected(error::invalid_argument);
         }
 
         if constexpr (std::is_void_v<typename Layout::length_field>) {
           if (remaining < PageTraits::page_size)
             RELOCO_UNLIKELY
-          return unexpected(error::invalid_argument);
+          return reloco::unexpected(error::invalid_argument);
           chunk = PageTraits::page_size;
         } else {
           constexpr uint64_t max_hw_len = reloco::detail::generate_mask<Layout::length_field::bits, uint64_t>();
@@ -641,12 +641,12 @@ public:
     while (true) {
       // --- Cyclic Chain Defense ---
       if (++pages_processed > max_pages)
-        RELOCO_UNLIKELY { return unexpected(error::security_violation); }
+        RELOCO_UNLIKELY { return reloco::unexpected(error::security_violation); }
 
       auto map_res = mapper(current_page_paddr);
       if (!map_res)
         RELOCO_UNLIKELY
-      return unexpected(map_res.error());
+      return reloco::unexpected(map_res.error());
       // Named (not a bare temporary) so a move-only RAII handle stays
       // mapped for this iteration's full scope, released automatically at
       // the closing brace -- i.e. before the next iteration's `mapper()` call.
@@ -677,7 +677,7 @@ public:
           RELOCO_UNLIKELY {
             if (pfn_val == 0)
               RELOCO_UNLIKELY
-            return unexpected(error::security_violation);
+            return reloco::unexpected(error::security_violation);
 
             current_page_paddr = paddr_type{pfn_val << PageTraits::page_shift};
             break; // Map the next page in the outer loop
@@ -704,7 +704,7 @@ public:
         length = nospec::sanitize(length, is_safe, UINT64_C(0));
 
         if (!is_safe)
-          RELOCO_UNLIKELY { return unexpected(error::security_violation); }
+          RELOCO_UNLIKELY { return reloco::unexpected(error::security_violation); }
 
         paddr_type paddr{(pfn_val << PageTraits::page_shift) | offset};
 
@@ -714,7 +714,7 @@ public:
         auto push_res = output.try_push_back(paddr, length);
         if (!push_res)
           RELOCO_UNLIKELY
-        return unexpected(push_res.error());
+        return reloco::unexpected(push_res.error());
 
         if constexpr (!std::is_void_v<typename Layout::last_flag>) {
           if (desc.template get<typename Layout::last_flag>())
@@ -795,18 +795,18 @@ public:
     auto l1_page_res = alloc();
     if (!l1_page_res)
       RELOCO_UNLIKELY
-    return unexpected(l1_page_res.error());
+    return reloco::unexpected(l1_page_res.error());
 
     auto push_res1 = allocated_pages.try_push_back(*l1_page_res);
     if (!push_res1)
       RELOCO_UNLIKELY
-    return unexpected(push_res1.error());
+    return reloco::unexpected(push_res1.error());
 
     paddr_type l1_paddr = *l1_page_res;
     auto l1_map_res = mapper(l1_paddr);
     if (!l1_map_res)
       RELOCO_UNLIKELY
-    return unexpected(l1_map_res.error());
+    return reloco::unexpected(l1_map_res.error());
 
     // Held for the entire call: the L1 Root Table stays mapped concurrently
     // with whichever L2 Leaf page is currently being written.
@@ -833,17 +833,17 @@ public:
         // L2 Page Generation & L1 Linkage
         if (current_l2_vaddr == nullptr || l2_idx == l2_entries_per_page) {
           if (l1_idx == l1_entries_per_page)
-            RELOCO_UNLIKELY { return unexpected(error::out_of_range); }
+            RELOCO_UNLIKELY { return reloco::unexpected(error::out_of_range); }
 
           auto l2_page_res = alloc();
           if (!l2_page_res)
             RELOCO_UNLIKELY
-          return unexpected(l2_page_res.error());
+          return reloco::unexpected(l2_page_res.error());
 
           auto push_res2 = allocated_pages.try_push_back(*l2_page_res);
           if (!push_res2)
             RELOCO_UNLIKELY
-          return unexpected(push_res2.error());
+          return reloco::unexpected(push_res2.error());
 
           current_l2_paddr = *l2_page_res;
 
@@ -854,7 +854,7 @@ public:
           auto l2_map_res = mapper(current_l2_paddr);
           if (!l2_map_res)
             RELOCO_UNLIKELY
-          return unexpected(l2_map_res.error());
+          return reloco::unexpected(l2_map_res.error());
 
           current_l2_handle = std::move(*l2_map_res);
           current_l2_vaddr =
@@ -886,13 +886,13 @@ public:
         if constexpr (std::is_void_v<typename L2Layout::offset_field>) {
           if (offset != 0)
             RELOCO_UNLIKELY
-          return unexpected(error::invalid_argument);
+          return reloco::unexpected(error::invalid_argument);
         }
 
         if constexpr (std::is_void_v<typename L2Layout::length_field>) {
           if (remaining < PageTraits::page_size)
             RELOCO_UNLIKELY
-          return unexpected(error::invalid_argument);
+          return reloco::unexpected(error::invalid_argument);
           chunk = PageTraits::page_size;
         } else {
           constexpr uint64_t max_hw_len = reloco::detail::generate_mask<L2Layout::length_field::bits, uint64_t>();
@@ -958,7 +958,7 @@ public:
     auto l1_map_res = mapper(root_page);
     if (!l1_map_res)
       RELOCO_UNLIKELY
-    return unexpected(l1_map_res.error());
+    return reloco::unexpected(l1_map_res.error());
 
     // Held for the entire call, concurrently with each L2 handle below.
     auto l1_handle = std::move(*l1_map_res);
@@ -983,14 +983,14 @@ public:
       // Guest provided a null PFN in the Root Table
       if (l2_pfn == 0)
         RELOCO_UNLIKELY
-      return unexpected(error::security_violation);
+      return reloco::unexpected(error::security_violation);
 
       paddr_type l2_paddr{l2_pfn << PageTraits::page_shift};
 
       auto l2_map_res = mapper(l2_paddr);
       if (!l2_map_res)
         RELOCO_UNLIKELY
-      return unexpected(l2_map_res.error());
+      return reloco::unexpected(l2_map_res.error());
 
       // Scoped to this outer-loop iteration: released (if owning) at the
       // closing brace below, before the next iteration maps a new L2 page.
@@ -1032,14 +1032,14 @@ public:
         length = nospec::sanitize(length, is_safe, UINT64_C(0));
 
         if (!is_safe)
-          RELOCO_UNLIKELY { return unexpected(error::security_violation); }
+          RELOCO_UNLIKELY { return reloco::unexpected(error::security_violation); }
 
         paddr_type paddr{(pfn_val << PageTraits::page_shift) | offset};
 
         auto push_res = output.try_push_back(paddr, length);
         if (!push_res)
           RELOCO_UNLIKELY
-        return unexpected(push_res.error());
+        return reloco::unexpected(push_res.error());
 
         if constexpr (!std::is_void_v<typename L2Layout::last_flag>) {
           if (l2_desc.template get<typename L2Layout::last_flag>())

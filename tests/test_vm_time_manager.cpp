@@ -98,14 +98,14 @@ TEST_F(VmTimeManagerTest, TryGuestNowReflectsHostAdvancingAfterRebind) {
 }
 
 TEST_F(VmTimeManagerTest, RebindFailsWhenHostCounterReadFails) {
-  host_.next_value = unexpected(error::unsupported_operation);
+  host_.next_value = reloco::unexpected(error::unsupported_operation);
   auto rebound = mgr_.rebind(&vcpu_, cycles{0});
   ASSERT_FALSE(rebound.has_value());
   EXPECT_EQ(rebound.error(), error::unsupported_operation);
 }
 
 TEST_F(VmTimeManagerTest, TryGuestNowFailsWhenHostCounterReadFails) {
-  host_.next_value = unexpected(error::unsupported_operation);
+  host_.next_value = reloco::unexpected(error::unsupported_operation);
   auto guest_now = mgr_.try_guest_now(&vcpu_);
   ASSERT_FALSE(guest_now.has_value());
   EXPECT_EQ(guest_now.error(), error::unsupported_operation);
@@ -113,7 +113,7 @@ TEST_F(VmTimeManagerTest, TryGuestNowFailsWhenHostCounterReadFails) {
 
 TEST_F(VmTimeManagerTest, TryGuestNowFailsWhenOffsetReadBackFails) {
   host_.next_value = cycles{1'000};
-  vcpu_.next_read_offset = unexpected(error::io_error);
+  vcpu_.next_read_offset = reloco::unexpected(error::io_error);
   auto guest_now = mgr_.try_guest_now(&vcpu_);
   ASSERT_FALSE(guest_now.has_value());
   EXPECT_EQ(guest_now.error(), error::io_error);
@@ -271,7 +271,7 @@ TEST_F(VmTimeManagerTest, ResumeAllFailsOnLengthMismatch) {
 
 TEST_F(VmTimeManagerTest, PauseAllStopsAtFirstFailingVcpu) {
   fake_vcpu_register vcpu_b;
-  vcpu_b.next_read_offset = unexpected(error::io_error);
+  vcpu_b.next_read_offset = reloco::unexpected(error::io_error);
   intrusive_vcpu_list::node node_a{&vcpu_}, node_b{&vcpu_b};
   intrusive_vcpu_list vcpus;
   vcpus.push_front(node_b);

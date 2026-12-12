@@ -130,11 +130,11 @@ public:
    */
   [[nodiscard]] reloco::task<void> send(span<const std::uint8_t> datagram) noexcept {
     if (datagram.size() < 20 || (datagram[0] >> 4) != 4)
-      co_await unexpected(error::invalid_argument);
+      co_await reloco::unexpected(error::invalid_argument);
     if (datagram.size() > Mtu)
-      co_await unexpected(error::out_of_range);
+      co_await reloco::unexpected(error::out_of_range);
     if (tx_busy_)
-      co_await unexpected(error::busy);
+      co_await reloco::unexpected(error::busy);
     flag_guard guard{tx_busy_};
 
     const net::ipv4_address dst = ip_at(datagram, 16);
@@ -142,7 +142,7 @@ public:
     auto mac = next_hop_mac(dst, now);
     if (!mac) {
       if (mac.error() != error::try_again)
-        co_await unexpected(mac.error());
+        co_await reloco::unexpected(mac.error());
       park(datagram, now); // an ARP request is queued; flushed once the reply is learned
       (void)co_await service_arp(now);
       co_return;
@@ -239,7 +239,7 @@ private:
     if ((dst.octets[0] & 0xF0) == 0xE0)
       return net::ipv4_multicast_mac(dst);
     if (cfg_.address.is_unspecified())
-      return unexpected(error::invalid_state); // cannot ARP without a source address
+      return reloco::unexpected(error::invalid_state); // cannot ARP without a source address
     const bool direct = cfg_.netmask.is_unspecified() || on_link(dst);
     pending_hop_ = direct || cfg_.gateway.is_unspecified() ? dst : cfg_.gateway;
     return arp_.lookup(pending_hop_, now);

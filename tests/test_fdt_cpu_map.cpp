@@ -20,65 +20,65 @@ namespace {
 result<span<const std::byte>> build_cpus_tree(span<std::byte> storage, uint32_t address_cells = 1) {
   auto made = fdt_writer::try_create(storage);
   if (!made)
-    return unexpected(made.error());
+    return reloco::unexpected(made.error());
   fdt_writer w = std::move(made).value();
 
   if (auto r = w.begin_node(""); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   if (auto r = w.begin_node("cpus"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_u32("#address-cells", address_cells); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_u32("#size-cells", 0); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   if (auto r = w.begin_node("cpu@0"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_string("device_type", "cpu"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (address_cells == 1) {
     const uint32_t reg0 = 0x0;
     if (auto r = w.property_u32_array("reg", span<const uint32_t>(&reg0, 1)); !r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
   } else {
     const uint32_t reg0[2] = {0x0, 0x0};
     if (auto r = w.property_u32_array("reg", span<const uint32_t>(reg0, 2)); !r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
   }
   if (auto r = w.end_node(); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   if (auto r = w.begin_node("cpu@1"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (address_cells == 1) {
     const uint32_t reg1 = 0x1;
     if (auto r = w.property_u32_array("reg", span<const uint32_t>(&reg1, 1)); !r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
   } else {
     const uint32_t reg1[2] = {0x0, 0x1};
     if (auto r = w.property_u32_array("reg", span<const uint32_t>(reg1, 2)); !r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
   }
   if (auto r = w.end_node(); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   // A disabled CPU must be skipped entirely (not even counted).
   if (auto r = w.begin_node("cpu@2"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_string("status", "disabled"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   const uint32_t reg2 = 0x2;
   if (auto r = w.property_u32_array("reg", span<const uint32_t>(&reg2, 1)); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   if (auto r = w.end_node(); !r) // end /cpus
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   if (auto r = w.end_node(); !r) // end /
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   return w.finish();
 }
@@ -86,12 +86,12 @@ result<span<const std::byte>> build_cpus_tree(span<std::byte> storage, uint32_t 
 result<span<const std::byte>> build_tree_without_cpus(span<std::byte> storage) {
   auto made = fdt_writer::try_create(storage);
   if (!made)
-    return unexpected(made.error());
+    return reloco::unexpected(made.error());
   fdt_writer w = std::move(made).value();
   if (auto r = w.begin_node(""); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   return w.finish();
 }
 

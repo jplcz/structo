@@ -68,7 +68,7 @@ public:
   [[nodiscard]] static result<ext4_filesystem> try_mount(hw::block_device_ref dev, span<std::byte> scratch) noexcept {
     ext4_filesystem fs(dev, scratch);
     if (auto r = fs.parse_superblock(); !r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     return fs;
   }
 
@@ -152,7 +152,7 @@ private:
     array<std::byte, N> buf{};
     auto r = dev_.try_read_bytes(offset, span<std::byte>(buf), scratch_);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     return buf;
   }
 
@@ -164,22 +164,22 @@ private:
   result<void> parse_superblock() noexcept {
     auto raw = read_at<512>(1024);
     if (!raw)
-      return unexpected(raw.error());
+      return reloco::unexpected(raw.error());
     const span<const std::byte> b(*raw);
     if (le<std::uint16_t>(b, 56) != 0xEF53)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     const std::uint32_t log_bs = le<std::uint32_t>(b, 24);
     if (log_bs > 2)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     bs_ = 1024u << log_bs;
     const std::uint32_t rev = le<std::uint32_t>(b, 76);
     inode_size_ = rev == 0 ? 128u : le<std::uint16_t>(b, 88);
     incompat_ = le<std::uint32_t>(b, 96);
     if ((incompat_ & incompat_recover) != 0)
-      return unexpected(error::invalid_state);
+      return reloco::unexpected(error::invalid_state);
     if ((incompat_ & ~incompat_supported & ~incompat_recover) != 0)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
 
     inodes_count_ = le<std::uint32_t>(b, 0);
     blocks_count_ = le<std::uint32_t>(b, 4);
@@ -194,47 +194,47 @@ private:
     const bool desc_ok = desc_size_ >= 32 && desc_size_ <= bs_ && (desc_size_ & (desc_size_ - 1)) == 0;
     if (!inode_ok || !desc_ok || blocks_per_group_ == 0 || inodes_per_group_ == 0 || inodes_count_ == 0 ||
         blocks_count_ <= first_data_block_)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     if (blocks_count_ > dev_.size_bytes() / bs_)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     group_count_ =
         static_cast<std::uint32_t>((blocks_count_ - first_data_block_ + blocks_per_group_ - 1) / blocks_per_group_);
     if (static_cast<std::uint64_t>(group_count_) * inodes_per_group_ < inodes_count_)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     // The root inode must be a directory.
     auto root = load_inode(root_ino);
     if (!root)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     if (!root->is_dir())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return {};
   }
 
   [[nodiscard]] result<inode_info> load_inode(std::uint32_t ino) const noexcept {
     if (ino == 0 || ino > inodes_count_)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     const std::uint32_t group = (ino - 1) / inodes_per_group_;
     const std::uint32_t index = (ino - 1) % inodes_per_group_;
     if (group >= group_count_)
-      return unexpected(error::io_error);
+      return reloco::unexpected(error::io_error);
     // Group descriptors follow the superblock block (no meta_bg support).
     const std::uint64_t desc_off =
         static_cast<std::uint64_t>(first_data_block_ + 1) * bs_ + static_cast<std::uint64_t>(group) * desc_size_;
     auto gd = read_at<12>(desc_off);
     if (!gd)
-      return unexpected(gd.error());
+      return reloco::unexpected(gd.error());
     std::uint64_t table = le<std::uint32_t>(span<const std::byte>(*gd), 8);
     if (desc_size_ >= 64) {
       auto hi = read_at<4>(desc_off + 0x28);
       if (!hi)
-        return unexpected(hi.error());
+        return reloco::unexpected(hi.error());
       table |= static_cast<std::uint64_t>(le<std::uint32_t>(span<const std::byte>(*hi), 0)) << 32;
     }
     if (table == 0 || table >= blocks_count_)
-      return unexpected(error::io_error);
+      return reloco::unexpected(error::io_error);
     auto raw = read_at<128>(table * bs_ + static_cast<std::uint64_t>(index) * inode_size_);
     if (!raw)
-      return unexpected(raw.error());
+      return reloco::unexpected(raw.error());
     const span<const std::byte> b(*raw);
     inode_info in;
     in.mode = le<std::uint16_t>(b, 0);
@@ -245,7 +245,7 @@ private:
     if (in.is_reg() || (in.is_dir() && (incompat_ & incompat_largedir) != 0))
       in.size |= static_cast<std::uint64_t>(le<std::uint32_t>(b, 108)) << 32;
     if ((in.flags & inode_flag_inline) != 0)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     for (std::size_t i = 0; i < in.block.size(); ++i)
       in.block[i] = (*raw)[40 + i];
     return in;
@@ -256,7 +256,7 @@ private:
                                                       std::size_t off) const noexcept {
     if (root) {
       if (off + 12 > in.block.size())
-        return unexpected(error::io_error);
+        return reloco::unexpected(error::io_error);
       array<std::byte, 12> out{};
       for (std::size_t i = 0; i < 12; ++i)
         out[i] = in.block[off + i];
@@ -267,7 +267,7 @@ private:
 
   [[nodiscard]] result<mapping> checked(std::uint64_t phys, std::uint64_t run) const noexcept {
     if (phys >= blocks_count_ || run > blocks_count_ - phys)
-      return unexpected(error::io_error);
+      return reloco::unexpected(error::io_error);
     return mapping{phys, run};
   }
 
@@ -277,21 +277,21 @@ private:
     for (unsigned level = 0; level < 6; ++level) {
       auto hdr = node_get(in, root, node_off, 0);
       if (!hdr)
-        return unexpected(hdr.error());
+        return reloco::unexpected(hdr.error());
       const span<const std::byte> h(*hdr);
       if (le<std::uint16_t>(h, 0) != 0xF30A)
-        return unexpected(error::io_error);
+        return reloco::unexpected(error::io_error);
       const std::size_t entries = le<std::uint16_t>(h, 2);
       const std::size_t depth = le<std::uint16_t>(h, 6);
       const std::size_t capacity = root ? in.block.size() : bs_;
       if (depth > 5 || 12 + entries * 12 > capacity)
-        return unexpected(error::io_error);
+        return reloco::unexpected(error::io_error);
 
       if (depth == 0) {
         for (std::size_t i = 0; i < entries; ++i) {
           auto e = node_get(in, root, node_off, 12 + i * 12);
           if (!e)
-            return unexpected(e.error());
+            return reloco::unexpected(e.error());
           const span<const std::byte> x(*e);
           const std::uint64_t first = le<std::uint32_t>(x, 0);
           std::uint64_t len = le<std::uint16_t>(x, 4);
@@ -318,7 +318,7 @@ private:
       for (std::size_t i = 0; i < entries; ++i) {
         auto e = node_get(in, root, node_off, 12 + i * 12);
         if (!e)
-          return unexpected(e.error());
+          return reloco::unexpected(e.error());
         const span<const std::byte> x(*e);
         if (le<std::uint32_t>(x, 0) > lb) {
           if (i == 0)
@@ -329,21 +329,21 @@ private:
         found_child = true;
       }
       if (!found_child || child == 0 || child >= blocks_count_)
-        return unexpected(error::io_error);
+        return reloco::unexpected(error::io_error);
       root = false;
       node_off = child * bs_;
     }
-    return unexpected(error::io_error);
+    return reloco::unexpected(error::io_error);
   }
 
   [[nodiscard]] result<std::uint32_t> block_ptr(std::uint32_t table_block, std::uint64_t index) const noexcept {
     if (table_block == 0)
       return std::uint32_t{0};
     if (table_block >= blocks_count_)
-      return unexpected(error::io_error);
+      return reloco::unexpected(error::io_error);
     auto raw = read_at<4>(static_cast<std::uint64_t>(table_block) * bs_ + index * 4);
     if (!raw)
-      return unexpected(raw.error());
+      return reloco::unexpected(raw.error());
     return le<std::uint32_t>(span<const std::byte>(*raw), 0);
   }
 
@@ -356,31 +356,31 @@ private:
     } else if (lb - 12 < ppb) {
       auto r = block_ptr(le<std::uint32_t>(blk, 48), lb - 12);
       if (!r)
-        return unexpected(r.error());
+        return reloco::unexpected(r.error());
       p = *r;
     } else if (lb - 12 - ppb < ppb * ppb) {
       const std::uint64_t n = lb - 12 - ppb;
       auto l1 = block_ptr(le<std::uint32_t>(blk, 52), n / ppb);
       if (!l1)
-        return unexpected(l1.error());
+        return reloco::unexpected(l1.error());
       auto r = block_ptr(*l1, n % ppb);
       if (!r)
-        return unexpected(r.error());
+        return reloco::unexpected(r.error());
       p = *r;
     } else if (lb - 12 - ppb - ppb * ppb < ppb * ppb * ppb) {
       const std::uint64_t n = lb - 12 - ppb - ppb * ppb;
       auto l1 = block_ptr(le<std::uint32_t>(blk, 56), n / (ppb * ppb));
       if (!l1)
-        return unexpected(l1.error());
+        return reloco::unexpected(l1.error());
       auto l2 = block_ptr(*l1, (n / ppb) % ppb);
       if (!l2)
-        return unexpected(l2.error());
+        return reloco::unexpected(l2.error());
       auto r = block_ptr(*l2, n % ppb);
       if (!r)
-        return unexpected(r.error());
+        return reloco::unexpected(r.error());
       p = *r;
     } else {
-      return unexpected(error::io_error);
+      return reloco::unexpected(error::io_error);
     }
     if (p == 0)
       return mapping{0, 1};
@@ -404,7 +404,7 @@ private:
       const std::uint64_t in_block = pos % bs_;
       auto m = map_block(in, lb);
       if (!m)
-        return unexpected(m.error());
+        return reloco::unexpected(m.error());
       const auto avail = static_cast<std::size_t>(std::min<std::uint64_t>(m->run * bs_ - in_block, want - done));
       if (m->phys == 0) {
         for (std::size_t i = 0; i < avail; ++i)
@@ -412,7 +412,7 @@ private:
       } else {
         auto r = dev_.try_read_bytes(m->phys * bs_ + in_block, dst.subspan(done, avail), scratch_);
         if (!r)
-          return unexpected(r.error());
+          return reloco::unexpected(r.error());
       }
       done += avail;
     }
@@ -427,16 +427,16 @@ private:
       array<std::byte, 8> hdr{};
       auto n = inode_read(dir, pos, span<std::byte>(hdr));
       if (!n)
-        return unexpected(n.error());
+        return reloco::unexpected(n.error());
       if (*n != 8)
-        return unexpected(error::io_error);
+        return reloco::unexpected(error::io_error);
       const span<const std::byte> h(hdr);
       const std::uint32_t ino = le<std::uint32_t>(h, 0);
       const std::size_t rec_len = le<std::uint16_t>(h, 4);
       const std::size_t name_len = static_cast<std::uint8_t>(hdr[6]);
       const std::size_t in_block = static_cast<std::size_t>(pos % bs_);
       if (rec_len < 8 || rec_len % 4 != 0 || in_block + rec_len > bs_ || 8 + name_len > rec_len)
-        return unexpected(error::io_error);
+        return reloco::unexpected(error::io_error);
       const std::uint64_t entry_pos = pos;
       pos += rec_len;
       if (ino == 0)
@@ -448,9 +448,9 @@ private:
       const span<std::byte> raw_span(raw);
       auto nr = inode_read(dir, entry_pos + 8, raw_span.first(name_len));
       if (!nr)
-        return unexpected(nr.error());
+        return reloco::unexpected(nr.error());
       if (*nr != name_len)
-        return unexpected(error::io_error);
+        return reloco::unexpected(error::io_error);
       for (std::size_t i = 0; i < name_len; ++i)
         out.name[i] = static_cast<char>(raw[i]);
       return true;
@@ -463,9 +463,9 @@ private:
     for (;;) {
       auto more = next_dirent(dir, pos, f);
       if (!more)
-        return unexpected(more.error());
+        return reloco::unexpected(more.error());
       if (!*more)
-        return unexpected(error::not_found);
+        return reloco::unexpected(error::not_found);
       if (f.name_view() == name)
         return f.ino;
     }
@@ -474,7 +474,7 @@ private:
   [[nodiscard]] result<std::size_t> read_symlink(const inode_info &in,
                                                  array<char, symlink_buffer> &out) const noexcept {
     if (in.size == 0 || in.size >= symlink_buffer)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     const auto n = static_cast<std::size_t>(in.size);
     // Fast symlink: the target lives in i_block and no data blocks are allocated.
     const std::uint32_t ea_sectors = in.file_acl != 0 ? bs_ / 512 : 0;
@@ -487,9 +487,9 @@ private:
     const span<std::byte> raw_span(raw);
     auto r = inode_read(in, 0, raw_span.first(n));
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     if (*r != n)
-      return unexpected(error::io_error);
+      return reloco::unexpected(error::io_error);
     for (std::size_t i = 0; i < n; ++i)
       out[i] = static_cast<char>(raw[i]);
     return n;
@@ -515,25 +515,25 @@ private:
         continue;
       auto dir = load_inode(cur);
       if (!dir)
-        return unexpected(dir.error());
+        return reloco::unexpected(dir.error());
       if (!dir->is_dir())
-        return unexpected(error::invalid_argument);
+        return reloco::unexpected(error::invalid_argument);
       auto ino = lookup(*dir, comp);
       if (!ino)
-        return unexpected(ino.error());
+        return reloco::unexpected(ino.error());
       auto child = load_inode(*ino);
       if (!child)
-        return unexpected(child.error());
+        return reloco::unexpected(child.error());
       if (child->is_symlink()) {
         if (depth >= max_symlink_depth)
-          return unexpected(error::invalid_argument);
+          return reloco::unexpected(error::invalid_argument);
         array<char, symlink_buffer> target{};
         auto len = read_symlink(*child, target);
         if (!len)
-          return unexpected(len.error());
+          return reloco::unexpected(len.error());
         auto resolved = resolve(string_view(target.data(), *len), cur, depth + 1);
         if (!resolved)
-          return unexpected(resolved.error());
+          return reloco::unexpected(resolved.error());
         cur = *resolved;
       } else {
         cur = *ino;
@@ -552,22 +552,22 @@ private:
       slots_[i].dir_pos = 0;
       return static_cast<fs_handle>(i + 1);
     }
-    return unexpected(error::busy);
+    return reloco::unexpected(error::busy);
   }
 
   [[nodiscard]] result<std::size_t> index_of(fs_handle h, bool want_dir) const noexcept {
     if (h == 0 || h > slots_.size())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     const auto i = static_cast<std::size_t>(h - 1);
     if (!slots_[i].used || slots_[i].dir != want_dir)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return i;
   }
 
   [[nodiscard]] result<inode_info> resolve_inode(string_view path) const noexcept {
     auto ino = resolve(path, root_ino, 0);
     if (!ino)
-      return unexpected(ino.error());
+      return reloco::unexpected(ino.error());
     return load_inode(*ino);
   }
 
@@ -589,25 +589,25 @@ private:
 template <> struct filesystem_traits<ext4_filesystem> {
   static result<fs_handle> try_open(ext4_filesystem &f, string_view path, open_flags flags) noexcept {
     if (flags != open_flags::read)
-      return unexpected(error::permission_denied);
+      return reloco::unexpected(error::permission_denied);
     auto in = f.resolve_inode(path);
     if (!in)
-      return unexpected(in.error());
+      return reloco::unexpected(in.error());
     if (in->is_dir())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return f.alloc_slot(*in);
   }
   static result<fs_handle> try_open_dir(ext4_filesystem &f, string_view path) noexcept {
     auto in = f.resolve_inode(path);
     if (!in)
-      return unexpected(in.error());
+      return reloco::unexpected(in.error());
     if (!in->is_dir())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return f.alloc_slot(*in);
   }
   static result<void> try_close(ext4_filesystem &f, fs_handle h) noexcept {
     if (h == 0 || h > f.slots_.size() || !f.slots_[static_cast<std::size_t>(h - 1)].used)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     f.slots_[static_cast<std::size_t>(h - 1)].used = false;
     return {};
   }
@@ -615,23 +615,23 @@ template <> struct filesystem_traits<ext4_filesystem> {
                                       span<std::byte> dst) noexcept {
     auto si = f.index_of(h, false);
     if (!si)
-      return unexpected(si.error());
+      return reloco::unexpected(si.error());
     return f.inode_read(f.slots_[*si].inode, offset, dst);
   }
   static result<bool> try_read_dir(ext4_filesystem &f, fs_handle h, dir_entry &out) noexcept {
     auto si = f.index_of(h, true);
     if (!si)
-      return unexpected(si.error());
+      return reloco::unexpected(si.error());
     auto &s = f.slots_[*si];
     ext4_filesystem::found e;
     auto more = f.next_dirent(s.inode, s.dir_pos, e);
     if (!more)
-      return unexpected(more.error());
+      return reloco::unexpected(more.error());
     if (!*more)
       return false;
     auto child = f.load_inode(e.ino);
     if (!child)
-      return unexpected(child.error());
+      return reloco::unexpected(child.error());
     out = dir_entry{};
     out.set_name(e.name_view());
     out.type = child->type();
@@ -641,12 +641,12 @@ template <> struct filesystem_traits<ext4_filesystem> {
   static result<file_info> try_stat(ext4_filesystem &f, string_view path) noexcept {
     auto in = f.resolve_inode(path);
     if (!in)
-      return unexpected(in.error());
+      return reloco::unexpected(in.error());
     return file_info{in->type(), in->size};
   }
   static result<file_info> try_fstat(ext4_filesystem &f, fs_handle h) noexcept {
     if (h == 0 || h > f.slots_.size() || !f.slots_[static_cast<std::size_t>(h - 1)].used)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     const auto &in = f.slots_[static_cast<std::size_t>(h - 1)].inode;
     return file_info{in.type(), in.size};
   }

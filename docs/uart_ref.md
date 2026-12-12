@@ -114,7 +114,7 @@ Detected via SFINAE (the same optional-member idiom
 `target_ptr_space_traits::min_value`/`max_value` and
 `io_space_traits::read_repN`/`write_repN` use). If absent,
 `uart_ref::current_config()` returns
-`unexpected(error::unsupported_operation)` -- there is no sane generic
+`reloco::unexpected(error::unsupported_operation)` -- there is no sane generic
 way to synthesize a hardware-config readback from the other four
 mandatory operations, unlike `io_space_ref`'s rep-loop fallback.
 

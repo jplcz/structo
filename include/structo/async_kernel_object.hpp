@@ -242,14 +242,14 @@ public:
     if (is_pending()) {
       auto c = cancel();
       if (!c)
-        return unexpected(c.error());
+        return reloco::unexpected(c.error());
     }
     callback_ = std::forward<F>(callback);
     flags_.fetch_or(flag_active | flag_pending, std::memory_order_release);
     auto r = Traits::template submit<async_kernel_object>(*this, std::forward<Args>(args)...);
     if (!r) {
       flags_.fetch_and(static_cast<std::uint32_t>(~(flag_active | flag_pending)), std::memory_order_release);
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     }
     return {};
   }
@@ -274,7 +274,7 @@ public:
       return false;
     auto r = Traits::template cancel<async_kernel_object>(*this);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     return true;
   }
 
@@ -294,12 +294,12 @@ public:
   [[nodiscard]] result<void> drain(std::uint32_t max_spins = default_drain_max_spins) noexcept {
     auto c = cancel();
     if (!c)
-      return unexpected(c.error());
+      return reloco::unexpected(c.error());
     for (std::uint32_t i = 0; i < max_spins; ++i) {
       if ((flags_.load(std::memory_order_acquire) & flag_firing) == 0)
         return {};
     }
-    return unexpected(error::timed_out);
+    return reloco::unexpected(error::timed_out);
   }
 
   /**

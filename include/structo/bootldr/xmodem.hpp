@@ -491,7 +491,7 @@ private:
                                                    std::uint32_t spins = hw::uart_ref::default_max_spins) noexcept {
   xmodem_receiver rx(cfg);
   if (auto r = uart.write(rx.start()); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   for (;;) {
     xmodem_event ev = {};
     auto byte = uart.get_byte(spins);
@@ -500,20 +500,20 @@ private:
     else if (byte.error() == error::timed_out)
       ev = rx.on_timeout();
     else
-      return unexpected(byte.error());
+      return reloco::unexpected(byte.error());
 
     if (ev == xmodem_event::block && !sink(rx.block())) {
       (void)uart.put_byte(xmodem_ctl::can);
-      return unexpected(error::capacity_exceeded);
+      return reloco::unexpected(error::capacity_exceeded);
     }
     if (auto r = uart.write(rx.reply()); !r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     if (ev == xmodem_event::done)
       return rx.blocks_received();
     if (ev == xmodem_event::cancelled)
-      return unexpected(error::operation_canceled);
+      return reloco::unexpected(error::operation_canceled);
     if (ev == xmodem_event::failed)
-      return unexpected(error::io_error);
+      return reloco::unexpected(error::io_error);
   }
 }
 
@@ -534,7 +534,7 @@ private:
     else if (byte.error() == error::timed_out)
       ev = tx.on_timeout();
     else
-      return unexpected(byte.error());
+      return reloco::unexpected(byte.error());
 
     if (ev == xmodem_event::transmit || ev == xmodem_event::failed) {
       if (const auto r = uart.write(tx.packet()); !r)
@@ -543,9 +543,9 @@ private:
     if (ev == xmodem_event::done)
       return {};
     if (ev == xmodem_event::cancelled)
-      return unexpected(error::operation_canceled);
+      return reloco::unexpected(error::operation_canceled);
     if (ev == xmodem_event::failed)
-      return unexpected(error::io_error);
+      return reloco::unexpected(error::io_error);
   }
 }
 

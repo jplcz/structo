@@ -463,28 +463,28 @@ public:
   /** @brief Whether an event can be read without blocking. */
   [[nodiscard]] result<bool> event_ready() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->event_ready(ctx_);
   }
 
   /** @brief Removes and returns the oldest pending event; fails with `error::try_again` if there is none. */
   [[nodiscard]] result<input_event> try_read_event() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->try_read_event(ctx_);
   }
 
   /** @brief Sets the keyboard LEDs (`input_led` bits); `error::unsupported_operation` if the backend cannot. */
   [[nodiscard]] result<void> set_leds(std::uint8_t mask) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->set_leds(ctx_, mask);
   }
 
   /** @brief Range of an absolute axis; `error::unsupported_operation` if the backend does not report it. */
   [[nodiscard]] result<input_abs_info> abs_info(input_axis axis) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->abs_info(ctx_, axis);
   }
 
@@ -495,14 +495,14 @@ public:
    */
   [[nodiscard]] result<std::size_t> try_read_report(span<std::uint8_t> dst) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->try_read_report(ctx_, dst);
   }
 
   /** @brief Discards everything pending (e.g. before a "press any key" prompt). */
   [[nodiscard]] result<void> flush() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->flush(ctx_);
   }
 
@@ -514,14 +514,14 @@ public:
    */
   [[nodiscard]] result<void> set_callback(function_ref<void()> cb) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->set_callback(ctx_, cb);
   }
 
   /** @brief Unregisters the callback set by `set_callback()`; a no-op if none is set. */
   [[nodiscard]] result<void> clear_callback() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->clear_callback(ctx_);
   }
 
@@ -535,15 +535,15 @@ public:
    */
   [[nodiscard]] result<input_event> read_event(std::uint32_t max_spins = default_max_spins) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     for (std::uint32_t i = 0; i < max_spins; ++i) {
       auto ready = vtbl_->event_ready(ctx_);
       if (!ready)
-        return unexpected(ready.error());
+        return reloco::unexpected(ready.error());
       if (ready.value())
         return vtbl_->try_read_event(ctx_);
     }
-    return unexpected(error::timed_out);
+    return reloco::unexpected(error::timed_out);
   }
 
   /**
@@ -552,17 +552,17 @@ public:
    */
   [[nodiscard]] result<std::size_t> read_available(span<input_event> dst) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     std::size_t n = 0;
     while (n < dst.size()) {
       auto ready = vtbl_->event_ready(ctx_);
       if (!ready)
-        return unexpected(ready.error());
+        return reloco::unexpected(ready.error());
       if (!ready.value())
         break;
       auto ev = vtbl_->try_read_event(ctx_);
       if (!ev)
-        return unexpected(ev.error());
+        return reloco::unexpected(ev.error());
       dst[n++] = ev.value();
     }
     return n;
@@ -577,7 +577,7 @@ public:
     for (;;) {
       auto ev = read_event(max_spins);
       if (!ev)
-        return unexpected(ev.error());
+        return reloco::unexpected(ev.error());
       if (ev.value().type == input_event_type::key && ev.value().value != 0)
         return ev.value().code;
     }
@@ -602,7 +602,7 @@ private:
     } else {
       (void)ctx;
       (void)mask;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 
@@ -612,7 +612,7 @@ private:
     } else {
       (void)ctx;
       (void)axis;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 
@@ -623,7 +623,7 @@ private:
     } else {
       (void)ctx;
       (void)dst;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 
@@ -635,12 +635,12 @@ private:
       for (;;) {
         auto ready = input_traits<Backend>::event_ready(*static_cast<Backend *>(ctx));
         if (!ready)
-          return unexpected(ready.error());
+          return reloco::unexpected(ready.error());
         if (!ready.value())
           return {};
         auto ev = input_traits<Backend>::try_read_event(*static_cast<Backend *>(ctx));
         if (!ev)
-          return unexpected(ev.error());
+          return reloco::unexpected(ev.error());
       }
     }
   }
@@ -651,7 +651,7 @@ private:
     } else {
       (void)ctx;
       (void)cb;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 
@@ -660,7 +660,7 @@ private:
       return input_traits<Backend>::clear_callback(*static_cast<Backend *>(ctx));
     } else {
       (void)ctx;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 

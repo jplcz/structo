@@ -42,13 +42,13 @@ namespace structo::crypto {
 [[nodiscard]] inline result<void> try_check_digest(const hash_ref &hash, hash_algorithm alg, span<const std::byte> data,
                                                    span<const std::byte> expected) noexcept {
   if (expected.size() != digest_size(alg))
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   array<std::byte, max_digest_size> digest{};
   auto n = hash.try_hash(alg, data, span<std::byte>(digest));
   if (!n)
-    return unexpected(n.error());
+    return reloco::unexpected(n.error());
   if (!constant_time_equal(span<const std::byte>(digest).first(*n), expected))
-    return unexpected(error::security_violation);
+    return reloco::unexpected(error::security_violation);
   return {};
 }
 
@@ -60,7 +60,7 @@ namespace structo::crypto {
   array<std::byte, max_digest_size> digest{};
   auto n = hash.try_hash(alg, data, span<std::byte>(digest));
   if (!n)
-    return unexpected(n.error());
+    return reloco::unexpected(n.error());
   return verifier.try_verify(scheme, alg, public_key, span<const std::byte>(digest).first(*n), signature);
 }
 

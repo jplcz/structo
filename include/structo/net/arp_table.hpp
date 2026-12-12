@@ -73,7 +73,7 @@ public:
     if (!e)
       e = victim();
     if (!e)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     *e = entry{};
     e->state = slot::fixed;
     e->ip = ip;
@@ -85,18 +85,18 @@ public:
   [[nodiscard]] result<hw::net_mac_address> lookup(const ipv4_address &ip, std::uint64_t now_ms) noexcept {
     entry *e = find(ip);
     if (e && e->state == slot::pending)
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
     if (e && (e->state == slot::fixed || now_ms < e->expires_ms))
       return e->mac;
     if (!e)
       e = victim();
     if (!e)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     *e = entry{};
     e->state = slot::pending;
     e->ip = ip;
     e->next_tx_ms = now_ms; // poll() sends the first request immediately
-    return unexpected(error::try_again);
+    return reloco::unexpected(error::try_again);
   }
 
   /** @brief Processes a received ARP payload; false if it was malformed. */
@@ -149,7 +149,7 @@ public:
           break;
         }
       if (!due || local_.is_unspecified())
-        return unexpected(error::try_again);
+        return reloco::unexpected(error::try_again);
       ++due->requests;
       due->next_tx_ms = now_ms + retry_interval_ms;
       p = {arp_request, mac_, local_, {}, due->ip};
@@ -157,7 +157,7 @@ public:
     }
     auto n = build_arp(p, span<std::uint8_t>(out_));
     if (!n)
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     tx.payload = span<const std::uint8_t>(out_.data(), *n);
     return tx;
   }

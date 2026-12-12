@@ -200,7 +200,7 @@ public:
   try_allocate(allocator_ref alloc, std::size_t width, std::size_t height,
                std::size_t page_size = default_page_size) noexcept {
     if (width == 0 || height == 0 || page_size == 0 || (page_size & (page_size - 1)) != 0) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
 
     mmio_framebuffer_device dev(alloc);
@@ -213,7 +213,7 @@ public:
     auto res = alloc.allocate(aligned_bytes, page_size);
     RELOCO_END_UNSAFE_BUFFER_USAGE
     if (!res) {
-      return unexpected(res.error());
+      return reloco::unexpected(res.error());
     }
 
     // Sole owner of res->ptr/res->size, recorded directly here -- never recovered indirectly through fb_
@@ -260,11 +260,11 @@ public:
                                                                          std::size_t offset_bytes = 0) noexcept {
     auto region = external_memory.try_subspan(offset_bytes);
     if (!region) {
-      return unexpected(region.error());
+      return reloco::unexpected(region.error());
     }
     auto fb = hw::framebuffer<PixelFormat>::try_create(*region, width, height, stride_bytes);
     if (!fb) {
-      return unexpected(fb.error());
+      return reloco::unexpected(fb.error());
     }
 
     mmio_framebuffer_device dev;
@@ -357,10 +357,10 @@ template <typename PixelFormat> struct mmio_device_traits<mmio_framebuffer_devic
       value = d.take_dirty() ? 1U : 0U; // reading also acknowledges the present, like `take_dirty()` itself
       break;
     default:
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     if (dst.size() != sizeof(value)) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     // dst.size() was checked equal to sizeof(value) above.
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
@@ -371,10 +371,10 @@ template <typename PixelFormat> struct mmio_device_traits<mmio_framebuffer_devic
 
   static result<void> try_write(device &d, std::uint64_t offset, span<const std::byte> src) noexcept {
     if (offset != device::control_off_present) {
-      return unexpected(error::permission_denied); // every other register is read-only
+      return reloco::unexpected(error::permission_denied); // every other register is read-only
     }
     if (src.size() != sizeof(std::uint32_t)) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     d.mark_dirty(); // the written value itself carries no meaning -- this is a pure doorbell
     return {};

@@ -259,9 +259,9 @@ public:
    */
   [[nodiscard]] result<void> try_read(std::size_t offset, span<std::byte> dst) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     if (offset > size_bytes() || dst.size() > size_bytes() - offset)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     return vtbl_->read(ctx_, offset, dst);
   }
 
@@ -279,11 +279,11 @@ public:
    */
   [[nodiscard]] result<void> try_program(std::size_t offset, span<const std::byte> bits) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     if (offset > size_bytes() || bits.size() > size_bytes() - offset)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     if (is_locked(offset, bits.size()))
-      return unexpected(error::permission_denied);
+      return reloco::unexpected(error::permission_denied);
     return vtbl_->program(ctx_, offset, bits);
   }
 
@@ -301,9 +301,9 @@ public:
    */
   [[nodiscard]] result<void> try_lock(std::size_t offset, std::size_t len) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     if (offset > size_bytes() || len > size_bytes() - offset)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     return vtbl_->try_lock(ctx_, offset, len);
   }
 
@@ -334,7 +334,7 @@ public:
   [[nodiscard]] result<void> try_program_verify(std::size_t offset, span<const std::byte> bits,
                                                 span<std::byte> scratch) const noexcept {
     if (scratch.size() < bits.size())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     const auto programmed = try_program(offset, bits);
     if (!programmed)
       return programmed;
@@ -344,7 +344,7 @@ public:
       return read;
     for (std::size_t i = 0; i < bits.size(); ++i) {
       if ((readback[i] & bits[i]) != bits[i])
-        return unexpected(error::io_error);
+        return reloco::unexpected(error::io_error);
     }
     return {};
   }
@@ -385,7 +385,7 @@ private:
       (void)ctx;
       (void)offset;
       (void)len;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 

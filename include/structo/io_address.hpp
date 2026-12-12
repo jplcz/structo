@@ -214,19 +214,19 @@ template <typename T = void, typename SpaceTag = default_io_space, typename IoIn
   [[nodiscard]] constexpr result<io_address> checked_add(difference_type n) const noexcept {
     auto byte_offset = reloco::checked_mul<difference_type>(n, static_cast<difference_type>(element_size));
     if (!byte_offset)
-      return unexpected(byte_offset.error());
+      return reloco::unexpected(byte_offset.error());
     if (byte_offset.value() >= 0) {
       auto sum = reloco::checked_add<address_type>(value, static_cast<address_type>(byte_offset.value()));
       if (!sum)
-        return unexpected(sum.error());
+        return reloco::unexpected(sum.error());
       return io_address{sum.value()};
     }
     auto magnitude = reloco::checked_neg(byte_offset.value());
     if (!magnitude)
-      return unexpected(magnitude.error());
+      return reloco::unexpected(magnitude.error());
     auto diff = reloco::checked_sub<address_type>(value, static_cast<address_type>(magnitude.value()));
     if (!diff)
-      return unexpected(diff.error());
+      return reloco::unexpected(diff.error());
     return io_address{diff.value()};
   }
 
@@ -234,7 +234,7 @@ template <typename T = void, typename SpaceTag = default_io_space, typename IoIn
   [[nodiscard]] constexpr result<io_address> checked_sub(difference_type n) const noexcept {
     auto neg_n = reloco::checked_neg(n);
     if (!neg_n)
-      return unexpected(neg_n.error());
+      return reloco::unexpected(neg_n.error());
     return checked_add(neg_n.value());
   }
 
@@ -248,10 +248,10 @@ template <typename T = void, typename SpaceTag = default_io_space, typename IoIn
     const bool negative = value < origin.value;
     const address_type byte_diff = negative ? (origin.value - value) : (value - origin.value);
     if (byte_diff % element_size != 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     auto scaled = reloco::checked_cast<difference_type>(byte_diff / element_size);
     if (!scaled)
-      return unexpected(scaled.error());
+      return reloco::unexpected(scaled.error());
     if (!negative)
       return scaled.value();
     return reloco::checked_neg(scaled.value());
@@ -340,19 +340,19 @@ template <typename RegTraits, typename T, typename SpaceTag, typename IoInt>
   using signed_type = std::make_signed_t<IoInt>;
   auto byte_offset = reloco::checked_mul<signed_type>(index, static_cast<signed_type>(RegTraits::reg_size));
   if (!byte_offset)
-    return unexpected(byte_offset.error());
+    return reloco::unexpected(byte_offset.error());
   if (byte_offset.value() >= 0) {
     auto sum = reloco::checked_add<IoInt>(base.value, static_cast<IoInt>(byte_offset.value()));
     if (!sum)
-      return unexpected(sum.error());
+      return reloco::unexpected(sum.error());
     return io_address<T, SpaceTag, IoInt>{sum.value()};
   }
   auto magnitude = reloco::checked_neg(byte_offset.value());
   if (!magnitude)
-    return unexpected(magnitude.error());
+    return reloco::unexpected(magnitude.error());
   auto diff = reloco::checked_sub<IoInt>(base.value, static_cast<IoInt>(magnitude.value()));
   if (!diff)
-    return unexpected(diff.error());
+    return reloco::unexpected(diff.error());
   return io_address<T, SpaceTag, IoInt>{diff.value()};
 }
 
@@ -369,10 +369,10 @@ template <typename RegTraits, typename T, typename SpaceTag, typename IoInt>
   const bool negative = addr.value < base.value;
   const IoInt byte_diff = negative ? (base.value - addr.value) : (addr.value - base.value);
   if (byte_diff % RegTraits::reg_size != 0)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   auto scaled = reloco::checked_cast<signed_type>(byte_diff / RegTraits::reg_size);
   if (!scaled)
-    return unexpected(scaled.error());
+    return reloco::unexpected(scaled.error());
   if (!negative)
     return scaled.value();
   return reloco::checked_neg(scaled.value());

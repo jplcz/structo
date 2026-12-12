@@ -110,7 +110,7 @@ public:
   [[nodiscard]] result<bool> rx_ready() noexcept {
     auto r = fill();
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     return head_ != tail_;
   }
 
@@ -118,9 +118,9 @@ public:
   [[nodiscard]] result<std::uint8_t> try_get_byte() noexcept {
     auto r = fill();
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     if (head_ == tail_)
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
     return pending_[head_++];
   }
 
@@ -187,12 +187,12 @@ private:
     while (head_ == tail_) {
       auto ready = input_.event_ready();
       if (!ready)
-        return unexpected(ready.error());
+        return reloco::unexpected(ready.error());
       if (!ready.value())
         break;
       auto ev = input_.try_read_event();
       if (!ev)
-        return unexpected(ev.error());
+        return reloco::unexpected(ev.error());
       translate(ev.value());
     }
     return {};

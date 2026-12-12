@@ -29,12 +29,12 @@ struct linear_iommu_policy {
   result<uint64_t> translate(uint64_t addr, uint64_t size) const noexcept {
     // Prevent integer overflow during bounds check
     if (addr > ~uint64_t(0) - size) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
 
     // Check if the ENTIRE requested block fits within the IOMMU window
     if (addr + size > window_size) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
 
     return addr + bus_offset;
@@ -94,7 +94,7 @@ struct mock_ept_policy {
       return 0x8A000 + offset_in_page; // Mapped to HPA 0x8A000
     }
 
-    return unexpected(error::security_violation);
+    return reloco::unexpected(error::security_violation);
   }
 };
 

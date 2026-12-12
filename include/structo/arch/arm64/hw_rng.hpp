@@ -140,10 +140,10 @@ template <> struct hw_rng_traits<structo::arch::arm64::rndr_rng> {
                  "cset %w1, ne"
                  : "=r"(value), "=r"(ok)::"cc");
     if (!ok)
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
     return value;
 #else
-    return unexpected(error::unsupported_operation);
+    return reloco::unexpected(error::unsupported_operation);
 #endif
   }
 };
@@ -173,10 +173,10 @@ template <> struct hw_rng_traits<structo::arch::arm64::rndrrs_rng> {
                  "cset %w1, ne"
                  : "=r"(value), "=r"(ok)::"cc");
     if (!ok)
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
     return value;
 #else
-    return unexpected(error::unsupported_operation);
+    return reloco::unexpected(error::unsupported_operation);
 #endif
   }
 };
@@ -208,7 +208,7 @@ template <> struct hw_rng_traits<structo::arch::arm64::cntpct_rng> {
                  : "=r"(t1));
     return detail::avalanche_mix64(t0 ^ t1 ^ (t1 - t0));
 #else
-    return unexpected(error::unsupported_operation);
+    return reloco::unexpected(error::unsupported_operation);
 #endif
   }
 };
@@ -237,7 +237,7 @@ template <> struct hw_rng_traits<structo::arch::arm64::cntvct_rng> {
                  : "=r"(t1));
     return detail::avalanche_mix64(t0 ^ t1 ^ (t1 - t0));
 #else
-    return unexpected(error::unsupported_operation);
+    return reloco::unexpected(error::unsupported_operation);
 #endif
   }
 };

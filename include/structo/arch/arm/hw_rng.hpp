@@ -118,7 +118,7 @@ template <> struct hw_rng_traits<structo::arch::arm::cntpct_rng> {
     std::uint64_t const t1 = (static_cast<std::uint64_t>(hi1) << 32) | lo1;
     return detail::avalanche_mix64(t0 ^ t1 ^ (t1 - t0));
 #else
-    return unexpected(error::unsupported_operation);
+    return reloco::unexpected(error::unsupported_operation);
 #endif
   }
 };
@@ -151,7 +151,7 @@ template <> struct hw_rng_traits<structo::arch::arm::cntvct_rng> {
     std::uint64_t const t1 = (static_cast<std::uint64_t>(hi1) << 32) | lo1;
     return detail::avalanche_mix64(t0 ^ t1 ^ (t1 - t0));
 #else
-    return unexpected(error::unsupported_operation);
+    return reloco::unexpected(error::unsupported_operation);
 #endif
   }
 };

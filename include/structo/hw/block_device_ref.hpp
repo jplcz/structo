@@ -271,13 +271,13 @@ public:
    */
   [[nodiscard]] result<void> try_read_blocks(std::uint64_t lba, span<std::byte> dst) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     const std::size_t bs = block_size();
     if (bs == 0 || dst.size() % bs != 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     const std::uint64_t nblocks = dst.size() / bs;
     if (lba > block_count() || nblocks > block_count() - lba)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     return vtbl_->read_blocks(ctx_, lba, dst);
   }
 
@@ -294,13 +294,13 @@ public:
    */
   [[nodiscard]] result<void> try_write_blocks(std::uint64_t lba, span<const std::byte> src) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     const std::size_t bs = block_size();
     if (bs == 0 || src.size() % bs != 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     const std::uint64_t nblocks = src.size() / bs;
     if (lba > block_count() || nblocks > block_count() - lba)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     return vtbl_->write_blocks(ctx_, lba, src);
   }
 
@@ -313,7 +313,7 @@ public:
    */
   [[nodiscard]] result<void> try_flush() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->flush(ctx_);
   }
 
@@ -342,9 +342,9 @@ public:
                                             span<std::byte> scratch) const noexcept {
     const std::size_t bs = block_size();
     if (bs == 0)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     if (scratch.size() < bs)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     std::size_t done = 0;
     while (done < dst.size()) {
@@ -398,12 +398,12 @@ private:
       (void)ctx;
       (void)lba;
       (void)src;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     } else {
       auto &backend = *static_cast<Backend *>(ctx);
       if constexpr (detail::block_device_has_is_read_only<traits>::value) {
         if (traits::is_read_only(backend))
-          return unexpected(error::permission_denied);
+          return reloco::unexpected(error::permission_denied);
       }
       return traits::try_write_blocks(backend, lba, src);
     }

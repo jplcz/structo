@@ -122,13 +122,13 @@ public:
 
   [[nodiscard]] result<bool> link_up() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->link_up(ctx_);
   }
 
   [[nodiscard]] result<net_mac_address> mac_address() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->mac_address(ctx_);
   }
 
@@ -159,7 +159,7 @@ private:
       return traits::mac_address(*static_cast<Backend *>(ctx));
     } else {
       (void)ctx;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
   template <typename Backend> static task<void> send_entry(void *ctx, span<const std::uint8_t> frame) noexcept {
@@ -171,9 +171,9 @@ private:
 
   static task<void> fail_void() noexcept {
     // task<void> cannot `co_return` an error; awaiting an unexpected ends it with one.
-    co_await unexpected(error::unsupported_operation);
+    co_await reloco::unexpected(error::unsupported_operation);
   }
-  static task<std::size_t> fail_size() noexcept { co_return unexpected(error::unsupported_operation); }
+  static task<std::size_t> fail_size() noexcept { co_return reloco::unexpected(error::unsupported_operation); }
 
   template <typename Backend>
   static constexpr vtable s_vtbl{&mtu_entry<Backend>, &link_up_entry<Backend>, &mac_address_entry<Backend>,

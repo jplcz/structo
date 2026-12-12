@@ -84,7 +84,7 @@ public:
   class [[nodiscard]] RELOCO_POINTER receive_awaiter : op_base {
   public:
     receive_awaiter(polled_net_device &d, span<std::uint8_t> buf) noexcept
-        : buf_(buf), res_(unexpected(error::try_again)) {
+        : buf_(buf), res_(reloco::unexpected(error::try_again)) {
       this->dev = &d;
     }
     receive_awaiter(const receive_awaiter &) = delete;
@@ -104,7 +104,7 @@ public:
     }
     bool await_suspend(std::coroutine_handle<> h) noexcept {
       if (this->dev->rx_) {
-        res_ = unexpected(error::busy);
+        res_ = reloco::unexpected(error::busy);
         return false;
       }
       this->waiter = h;
@@ -124,7 +124,7 @@ public:
   class [[nodiscard]] RELOCO_POINTER send_awaiter : op_base {
   public:
     send_awaiter(polled_net_device &d, span<const std::uint8_t> frame) noexcept
-        : frame_(frame), res_(unexpected(error::try_again)) {
+        : frame_(frame), res_(reloco::unexpected(error::try_again)) {
       this->dev = &d;
     }
     send_awaiter(const send_awaiter &) = delete;
@@ -141,7 +141,7 @@ public:
     }
     bool await_suspend(std::coroutine_handle<> h) noexcept {
       if (this->dev->tx_) {
-        res_ = unexpected(error::busy);
+        res_ = reloco::unexpected(error::busy);
         return false;
       }
       this->waiter = h;

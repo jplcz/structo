@@ -156,34 +156,34 @@ public:
   /** @brief Reads the raw counter, masked to `counter_bits()` significant bits. */
   [[nodiscard]] result<cycles> read() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     auto raw = vtbl_->read_counter(ctx_);
     if (!raw)
-      return unexpected(raw.error());
+      return reloco::unexpected(raw.error());
     return cycles{raw.value() & mask_of(clamp_bits(vtbl_->counter_bits(ctx_)))};
   }
 
   /** @brief Counting frequency in Hz; `error::invalid_argument` if the backend reports 0. */
   [[nodiscard]] result<std::uint64_t> frequency_hz() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     std::uint64_t hz = vtbl_->frequency_hz(ctx_);
     if (hz == 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return hz;
   }
 
   /** @brief Counter width in bits, 1..64. */
   [[nodiscard]] result<unsigned> counter_bits() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return clamp_bits(vtbl_->counter_bits(ctx_));
   }
 
   /** @brief Largest raw value the counter reaches before wrapping to 0. */
   [[nodiscard]] result<cycles> max_value() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return cycles{mask_of(clamp_bits(vtbl_->counter_bits(ctx_)))};
   }
 
@@ -194,7 +194,7 @@ public:
   [[nodiscard]] result<cycles> delta(cycles prev, cycles now) const noexcept {
     auto max = max_value();
     if (!max)
-      return unexpected(max.error());
+      return reloco::unexpected(max.error());
     return cycles{(now.raw() - prev.raw()) & max.value().raw()};
   }
 
@@ -202,7 +202,7 @@ public:
   [[nodiscard]] result<duration> to_duration(cycles c) const noexcept {
     auto hz = frequency_hz();
     if (!hz)
-      return unexpected(hz.error());
+      return reloco::unexpected(hz.error());
     return checked_cycles_to_duration(c, hz.value());
   }
 
@@ -273,7 +273,7 @@ public:
   [[nodiscard]] result<void> reset() noexcept {
     auto now = clk_.read();
     if (!now)
-      return unexpected(now.error());
+      return reloco::unexpected(now.error());
     last_ = now.value();
     total_ = cycles{0};
     primed_ = true;
@@ -291,7 +291,7 @@ public:
   [[nodiscard]] result<clock_step> step() noexcept {
     auto now = clk_.read();
     if (!now)
-      return unexpected(now.error());
+      return reloco::unexpected(now.error());
     if (!primed_) {
       last_ = now.value();
       primed_ = true;
@@ -300,7 +300,7 @@ public:
     auto d = clk_.delta(last_, now.value());
     auto max = clk_.max_value();
     if (!d || !max)
-      return unexpected(!d ? d.error() : max.error());
+      return reloco::unexpected(!d ? d.error() : max.error());
 
     last_ = now.value();
 
@@ -317,7 +317,7 @@ public:
   [[nodiscard]] result<duration> step_duration(bool *glitch = nullptr) noexcept {
     auto s = step();
     if (!s)
-      return unexpected(s.error());
+      return reloco::unexpected(s.error());
     if (glitch != nullptr)
       *glitch = s.value().glitch;
     return clk_.to_duration(s.value().elapsed);
@@ -333,7 +333,7 @@ public:
   [[nodiscard]] result<instant> last_instant() const noexcept {
     auto d = since_reset();
     if (!d)
-      return unexpected(d.error());
+      return reloco::unexpected(d.error());
     return instant{} + d.value();
   }
 
@@ -341,7 +341,7 @@ public:
   [[nodiscard]] result<instant> now() noexcept {
     auto s = step();
     if (!s)
-      return unexpected(s.error());
+      return reloco::unexpected(s.error());
     return last_instant();
   }
 
@@ -391,7 +391,7 @@ public:
   [[nodiscard]] result<void> reset() noexcept {
     auto now = clk_.read();
     if (!now)
-      return unexpected(now.error());
+      return reloco::unexpected(now.error());
     total_.store(0, std::memory_order_relaxed);
     glitches_.store(0, std::memory_order_relaxed);
     last_.store(encode(now.value().raw()), std::memory_order_release);
@@ -416,11 +416,11 @@ public:
    */
   [[nodiscard]] result<clock_step> step() noexcept {
     if (!primed())
-      return unexpected(error::not_initialized);
+      return reloco::unexpected(error::not_initialized);
 
     auto max = clk_.max_value();
     if (!max)
-      return unexpected(max.error());
+      return reloco::unexpected(max.error());
     std::uint64_t limit = max.value().raw() / 2;
     if (max_step_ != 0 && max_step_ < limit)
       limit = max_step_;
@@ -453,7 +453,7 @@ public:
           return encode(now.value().raw());
         });
     if (failed)
-      return unexpected(err);
+      return reloco::unexpected(err);
 
     if (out.glitch)
       glitches_.fetch_add(1, std::memory_order_relaxed);
@@ -466,7 +466,7 @@ public:
   [[nodiscard]] result<instant> now() noexcept {
     auto s = step();
     if (!s)
-      return unexpected(s.error());
+      return reloco::unexpected(s.error());
     return last_instant();
   }
 
@@ -480,7 +480,7 @@ public:
   [[nodiscard]] result<instant> last_instant() const noexcept {
     auto d = since_reset();
     if (!d)
-      return unexpected(d.error());
+      return reloco::unexpected(d.error());
     return instant{} + d.value();
   }
 

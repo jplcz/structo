@@ -87,7 +87,7 @@ struct RELOCO_COPYABLE guid {
 [[nodiscard]] inline result<guid> read_guid(span<const std::byte> region, std::size_t offset) noexcept {
   auto slice = region.try_subspan(offset, 16);
   if (!slice)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   guid g;
   g.data1 = boot_bytes::read_le_at<uint32_t>(*slice, 0).value_or(0);
   g.data2 = boot_bytes::read_le_at<uint16_t>(*slice, 4).value_or(0);
@@ -304,9 +304,9 @@ public:
   [[nodiscard]] static result<memory_map_reader> try_create(span<const std::byte> map,
                                                             std::size_t descriptor_size) noexcept {
     if (descriptor_size < memory_descriptor_min_size || descriptor_size % 8 != 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     if (map.size() % descriptor_size != 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return memory_map_reader(map, descriptor_size);
   }
 
@@ -318,7 +318,7 @@ public:
     auto slice = map_.try_subspan(cursor_, stride_);
     cursor_ += stride_;
     if (!slice)
-      return optional<item_type>(item_type(unexpected(error::out_of_bounds)));
+      return optional<item_type>(item_type(reloco::unexpected(error::out_of_bounds)));
     memory_descriptor d;
     auto type = boot_bytes::read_le_at<uint32_t>(*slice, 0);
     auto phys = boot_bytes::read_le_at<uint64_t>(*slice, 8);
@@ -326,7 +326,7 @@ public:
     auto pages = boot_bytes::read_le_at<uint64_t>(*slice, 24);
     auto attr = boot_bytes::read_le_at<uint64_t>(*slice, 32);
     if (!type || !phys || !virt || !pages || !attr)
-      return optional<item_type>(item_type(unexpected(error::out_of_bounds)));
+      return optional<item_type>(item_type(reloco::unexpected(error::out_of_bounds)));
     d.type = *type;
     d.physical_start = *phys;
     d.virtual_start = *virt;
@@ -349,7 +349,7 @@ template <typename Map>
                                                bool boot_services_exited = true) noexcept {
   for (auto d : reader) {
     if (!d)
-      return unexpected(d.error());
+      return reloco::unexpected(d.error());
     if (auto r = map.try_add(d->kind(boot_services_exited), d->physical_start, d->size_bytes()); !r)
       return r;
   }
@@ -382,9 +382,9 @@ struct system_table_info {
 [[nodiscard]] inline result<system_table_info> try_decode_system_table64(span<const std::byte> table) noexcept {
   auto sig = boot_bytes::read_le_at<uint64_t>(table, 0);
   if (!sig)
-    return unexpected(sig.error());
+    return reloco::unexpected(sig.error());
   if (*sig != system_table_signature)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   auto revision = boot_bytes::read_le_at<uint32_t>(table, 8);
   auto header_size = boot_bytes::read_le_at<uint32_t>(table, 12);
   auto runtime = boot_bytes::read_le_at<uint64_t>(table, 88);
@@ -392,7 +392,7 @@ struct system_table_info {
   auto entries = boot_bytes::read_le_at<uint64_t>(table, 104);
   auto config = boot_bytes::read_le_at<uint64_t>(table, 112);
   if (!revision || !header_size || !runtime || !boot || !entries || !config)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   system_table_info info;
   info.revision = *revision;
   info.header_size = *header_size;
@@ -418,10 +418,10 @@ public:
   [[nodiscard]] static result<config_table_reader> try_create(span<const std::byte> table,
                                                               unsigned pointer_bits = 64) noexcept {
     if (pointer_bits != 32 && pointer_bits != 64)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     const std::size_t stride = static_cast<std::size_t>(pointer_bits == 64 ? 24 : 20);
     if (table.size() % stride != 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return config_table_reader(table, stride);
   }
 
@@ -431,21 +431,21 @@ public:
     auto slice = table_.try_subspan(cursor_, stride_);
     cursor_ += stride_;
     if (!slice)
-      return optional<item_type>(item_type(unexpected(error::out_of_bounds)));
+      return optional<item_type>(item_type(reloco::unexpected(error::out_of_bounds)));
     auto g = read_guid(*slice, 0);
     if (!g)
-      return optional<item_type>(item_type(unexpected(g.error())));
+      return optional<item_type>(item_type(reloco::unexpected(g.error())));
     config_table_entry e;
     e.vendor_guid = *g;
     if (stride_ == 24) {
       auto p = boot_bytes::read_le_at<uint64_t>(*slice, 16);
       if (!p)
-        return optional<item_type>(item_type(unexpected(p.error())));
+        return optional<item_type>(item_type(reloco::unexpected(p.error())));
       e.vendor_table = *p;
     } else {
       auto p = boot_bytes::read_le_at<uint32_t>(*slice, 16);
       if (!p)
-        return optional<item_type>(item_type(unexpected(p.error())));
+        return optional<item_type>(item_type(reloco::unexpected(p.error())));
       e.vendor_table = *p;
     }
     return optional<item_type>(item_type(e));
@@ -462,11 +462,11 @@ private:
 [[nodiscard]] inline result<uint64_t> try_find_config_table(config_table_reader reader, const guid &wanted) noexcept {
   for (auto e : reader) {
     if (!e)
-      return unexpected(e.error());
+      return reloco::unexpected(e.error());
     if (e->vendor_guid == wanted)
       return e->vendor_table;
   }
-  return unexpected(error::not_found);
+  return reloco::unexpected(error::not_found);
 }
 
 // ============================================================================
@@ -515,9 +515,9 @@ struct gop_mode_info {
   auto res = boot_bytes::read_le_at<uint32_t>(info, 28);
   auto ppsl = boot_bytes::read_le_at<uint32_t>(info, 32);
   if (!version || !h || !v || !fmt || !r || !gr || !b || !res || !ppsl)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   if (*fmt > static_cast<uint32_t>(gop_pixel_format::blt_only))
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   g.version = *version;
   g.horizontal_resolution = *h;
   g.vertical_resolution = *v;

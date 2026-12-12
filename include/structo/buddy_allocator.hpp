@@ -151,7 +151,7 @@ public:
    */
   [[nodiscard]] result<page_type> allocate(size_t order) noexcept {
     if (order > MaxOrder) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
 
     size_t current_order = order;
@@ -160,7 +160,7 @@ public:
     }
 
     if (current_order > MaxOrder) {
-      return unexpected(error::allocation_failed);
+      return reloco::unexpected(error::allocation_failed);
     }
 
     // Pop the block and mark it as allocated
@@ -173,7 +173,7 @@ public:
 
       auto buddy_res = block.try_add(size_t{1} << current_order);
       if (!buddy_res)
-        return unexpected(buddy_res.error()); // Unreachable if OS layout is sane
+        return reloco::unexpected(buddy_res.error()); // Unreachable if OS layout is sane
 
       page_type buddy = *buddy_res;
       buddy.set_buddy_order(static_cast<uint16_t>(current_order));
@@ -228,11 +228,11 @@ public:
    */
   [[nodiscard]] result<page_type> allocate_n(size_t num_pages) noexcept {
     if (num_pages == 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     auto order_res = pages_to_order(num_pages);
     if (!order_res)
-      return unexpected(order_res.error());
+      return reloco::unexpected(order_res.error());
     size_t order = *order_res;
 
     // Find the smallest available block >= requested size
@@ -241,7 +241,7 @@ public:
       current_order++;
     }
     if (current_order > MaxOrder)
-      return unexpected(error::allocation_failed);
+      return reloco::unexpected(error::allocation_failed);
 
     page_type block = page_type::from_os_page(list_pop(current_order));
     block.set_buddy_free(false);
@@ -251,7 +251,7 @@ public:
       current_order--;
       auto buddy_res = block.try_add(size_t{1} << current_order);
       if (!buddy_res)
-        return unexpected(buddy_res.error());
+        return reloco::unexpected(buddy_res.error());
 
       page_type buddy = *buddy_res;
       buddy.set_buddy_order(static_cast<uint16_t>(current_order));
@@ -270,7 +270,7 @@ public:
 
       auto buddy_res = current_chunk.try_add(half_size);
       if (!buddy_res)
-        return unexpected(buddy_res.error());
+        return reloco::unexpected(buddy_res.error());
 
       page_type buddy = *buddy_res;
 
@@ -420,7 +420,7 @@ public:
       order--;
     }
 
-    return unexpected(error::invalid_state);
+    return reloco::unexpected(error::invalid_state);
   }
 
   /** @brief Physical constraints applied when selecting a page range. */
@@ -440,12 +440,12 @@ public:
   RELOCO_BORROW_EXEMPT [[nodiscard]] result<page_type> allocate_constrained(size_t num_pages,
                                                                             const physical_constraint &c) noexcept {
     if (num_pages == 0 || c.alignment_pages == 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     // We only need to check blocks large enough to potentially hold our constraints
     auto min_order_res = pages_to_order(num_pages);
     if (!min_order_res)
-      return unexpected(min_order_res.error());
+      return reloco::unexpected(min_order_res.error());
 
     for (size_t order = *min_order_res; order <= MaxOrder; order++) {
       // Iterate through the free list at this order
@@ -512,7 +512,7 @@ public:
     }
 
     // No block in any order satisfies the hardware constraints
-    return unexpected(error::allocation_failed);
+    return reloco::unexpected(error::allocation_failed);
   }
 
   /**
@@ -602,7 +602,7 @@ public:
    */
   [[nodiscard]] result<range_allocation> allocate_up_to(size_t max_pages) noexcept {
     if (max_pages == 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     // Try the optimal path: exact allocation
     auto exact_res = allocate_n(max_pages);
@@ -612,7 +612,7 @@ public:
 
     // If it failed for a reason other than fragmentation (e.g., bounds violation)
     if (exact_res.error() != error::allocation_failed) {
-      return unexpected(exact_res.error());
+      return reloco::unexpected(exact_res.error());
     }
 
     // The Fallback Path: We are fragmented.
@@ -640,7 +640,7 @@ public:
     }
 
     // Truly out of memory
-    return unexpected(error::allocation_failed);
+    return reloco::unexpected(error::allocation_failed);
   }
 
   /** @brief Number of pages currently sitting in the free lists (O(1), maintained on every list edit). */
@@ -662,13 +662,13 @@ private:
 
   [[nodiscard]] static result<size_t> pages_to_order(size_t num_pages) noexcept {
     if (num_pages == 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     size_t order = 0;
     while ((1ULL << order) < num_pages) {
       order++;
       if (order > MaxOrder)
-        return unexpected(error::allocation_failed);
+        return reloco::unexpected(error::allocation_failed);
     }
     return order;
   }

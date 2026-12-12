@@ -179,10 +179,10 @@ public:
     std::size_t cols = fb.width() / Font::glyph_width;
     std::size_t r = fb.height() / Font::glyph_height;
     if (cols == 0 || r == 0) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     if (cell_storage.size() < cols * r) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     framebuffer_console console(fb, cols, r, cell_storage);
     console.clear();

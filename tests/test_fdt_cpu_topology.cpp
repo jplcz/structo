@@ -33,71 +33,71 @@ namespace {
 result<span<const std::byte>> build_smt_pair_tree(span<std::byte> storage) {
   auto made = fdt_writer::try_create(storage);
   if (!made)
-    return unexpected(made.error());
+    return reloco::unexpected(made.error());
   fdt_writer w = std::move(made).value();
 
   if (auto r = w.begin_node(""); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.begin_node("cpus"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_u32("#address-cells", 1); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_u32("#size-cells", 0); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   if (auto r = w.begin_node("cpu@0"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_u32("phandle", 1); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   const uint32_t reg0 = 0x0;
   if (auto r = w.property_u32_array("reg", span<const uint32_t>(&reg0, 1)); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   if (auto r = w.begin_node("cpu@1"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_u32("phandle", 2); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   const uint32_t reg1 = 0x1;
   if (auto r = w.property_u32_array("reg", span<const uint32_t>(&reg1, 1)); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   if (auto r = w.begin_node("cpu-map"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.begin_node("socket0"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.begin_node("cluster0"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.begin_node("core0"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.begin_node("thread0"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_u32("cpu", 1); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.begin_node("thread1"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_u32("cpu", 2); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r) // core0
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r) // cluster0
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r) // socket0
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r) // cpu-map
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   if (auto r = w.end_node(); !r) // cpus
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r) // root
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   return w.finish();
 }
@@ -106,16 +106,16 @@ result<span<const std::byte>> build_smt_pair_tree(span<std::byte> storage) {
 result<span<const std::byte>> build_cpus_without_cpu_map(span<std::byte> storage) {
   auto made = fdt_writer::try_create(storage);
   if (!made)
-    return unexpected(made.error());
+    return reloco::unexpected(made.error());
   fdt_writer w = std::move(made).value();
   if (auto r = w.begin_node(""); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.begin_node("cpus"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   return w.finish();
 }
 
@@ -123,12 +123,12 @@ result<span<const std::byte>> build_cpus_without_cpu_map(span<std::byte> storage
 result<span<const std::byte>> build_tree_without_cpus(span<std::byte> storage) {
   auto made = fdt_writer::try_create(storage);
   if (!made)
-    return unexpected(made.error());
+    return reloco::unexpected(made.error());
   fdt_writer w = std::move(made).value();
   if (auto r = w.begin_node(""); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   return w.finish();
 }
 

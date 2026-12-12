@@ -73,7 +73,7 @@ inline constexpr std::uint8_t slip_esc_esc = 0xDD;
  */
 [[nodiscard]] inline result<std::size_t> slip_encode(span<const std::uint8_t> data, span<std::uint8_t> out) noexcept {
   if (out.size() < slip_encoded_size(data))
-    return unexpected(error::out_of_range);
+    return reloco::unexpected(error::out_of_range);
   std::size_t n = 0;
   out[n++] = slip_end;
   for (std::uint8_t b : data) {
@@ -196,7 +196,7 @@ public:
     while (tx_pos_ < tx_len_) {
       auto ready = uart_.tx_ready();
       if (!ready)
-        return unexpected(ready.error());
+        return reloco::unexpected(ready.error());
       if (!ready.value())
         return {};
       auto r = uart_.try_put_byte(tx_[tx_pos_]);
@@ -210,14 +210,14 @@ public:
   /** @brief Queues one frame; `try_again` while the previous one is still draining. */
   [[nodiscard]] result<void> try_send(span<const std::uint8_t> frame) noexcept {
     if (frame.size() > Mtu)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     if (auto s = service(); !s)
       return s;
     if (tx_pos_ < tx_len_)
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
     auto n = slip_encode(frame, span<std::uint8_t>(tx_));
     if (!n)
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     tx_len_ = n.value();
     tx_pos_ = 0;
     return service();
@@ -230,21 +230,21 @@ public:
    */
   [[nodiscard]] result<std::size_t> try_receive(span<std::uint8_t> dst) noexcept {
     if (auto s = service(); !s)
-      return unexpected(s.error());
+      return reloco::unexpected(s.error());
     for (;;) {
       auto ready = uart_.rx_ready();
       if (!ready)
-        return unexpected(ready.error());
+        return reloco::unexpected(ready.error());
       if (!ready.value())
-        return unexpected(error::try_again);
+        return reloco::unexpected(error::try_again);
       auto b = uart_.try_get_byte();
       if (!b)
-        return unexpected(b.error());
+        return reloco::unexpected(b.error());
       if (!dec_.push(b.value()))
         continue;
       auto f = dec_.frame();
       if (f.size() > dst.size())
-        return unexpected(error::out_of_range);
+        return reloco::unexpected(error::out_of_range);
       for (std::size_t i = 0; i < f.size(); ++i)
         dst[i] = f[i];
       return f.size();

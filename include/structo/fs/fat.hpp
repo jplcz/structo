@@ -66,7 +66,7 @@ public:
   [[nodiscard]] static result<fat_filesystem> try_mount(hw::block_device_ref dev, span<std::byte> scratch) noexcept {
     fat_filesystem fs(dev, scratch);
     if (auto r = fs.parse_boot_sector(); !r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     return fs;
   }
 
@@ -129,7 +129,7 @@ private:
     array<std::byte, N> buf{};
     auto r = dev_.try_read_bytes(offset, span<std::byte>(buf), scratch_);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     return buf;
   }
 
@@ -141,10 +141,10 @@ private:
   result<void> parse_boot_sector() noexcept {
     auto sec = read_at<512>(0);
     if (!sec)
-      return unexpected(sec.error());
+      return reloco::unexpected(sec.error());
     const span<const std::byte> b(*sec);
     if (le<std::uint16_t>(b, 510) != 0xAA55)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     const std::uint32_t bps = le<std::uint16_t>(b, 11);
     const std::uint32_t spc = static_cast<std::uint8_t>(b[13]);
@@ -161,26 +161,26 @@ private:
     const bool bps_ok = bps >= 512 && bps <= 4096 && (bps & (bps - 1)) == 0;
     const bool spc_ok = spc >= 1 && spc <= 128 && (spc & (spc - 1)) == 0;
     if (!bps_ok || !spc_ok || reserved == 0 || nfats == 0 || nfats > 2 || fat_sectors == 0 || total == 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     const std::uint32_t root_sectors = (root_entries * dirent_size + bps - 1) / bps;
     const std::uint64_t meta =
         static_cast<std::uint64_t>(reserved) + static_cast<std::uint64_t>(nfats) * fat_sectors + root_sectors;
     if (meta >= total)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     const std::uint32_t data_sectors = total - static_cast<std::uint32_t>(meta);
     cluster_count_ = data_sectors / spc;
     if (cluster_count_ == 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     type_ = cluster_count_ < 4085 ? fat_type::fat12 : cluster_count_ < 65525 ? fat_type::fat16 : fat_type::fat32;
 
     if (type_ == fat_type::fat32) {
       root_cluster_ = le<std::uint32_t>(b, 44);
       if (root_entries != 0 || root_cluster_ < 2 || root_cluster_ >= cluster_count_ + 2)
-        return unexpected(error::invalid_argument);
+        return reloco::unexpected(error::invalid_argument);
     } else if (root_entries == 0) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
 
     cluster_bytes_ = bps * spc;
@@ -189,7 +189,7 @@ private:
     root_entry_count_ = root_entries;
     data_offset_ = root_offset_ + static_cast<std::uint64_t>(root_sectors) * bps;
     if (data_offset_ + static_cast<std::uint64_t>(cluster_count_) * cluster_bytes_ > dev_.size_bytes())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return {};
   }
 
@@ -201,33 +201,33 @@ private:
   // Returns the next cluster in the chain, 0 at the end of the chain. A free, bad or out-of-range link is `io_error`.
   [[nodiscard]] result<std::uint32_t> next_cluster(std::uint32_t c) const noexcept {
     if (!valid_cluster(c))
-      return unexpected(error::io_error);
+      return reloco::unexpected(error::io_error);
     std::uint32_t v = 0;
     std::uint32_t eoc = 0;
     if (type_ == fat_type::fat12) {
       auto raw = read_at<2>(fat_offset_ + c + c / 2);
       if (!raw)
-        return unexpected(raw.error());
+        return reloco::unexpected(raw.error());
       v = le<std::uint16_t>(span<const std::byte>(*raw), 0);
       v = (c & 1) != 0 ? (v >> 4) : (v & 0x0FFF);
       eoc = 0xFF8;
     } else if (type_ == fat_type::fat16) {
       auto raw = read_at<2>(fat_offset_ + static_cast<std::uint64_t>(c) * 2);
       if (!raw)
-        return unexpected(raw.error());
+        return reloco::unexpected(raw.error());
       v = le<std::uint16_t>(span<const std::byte>(*raw), 0);
       eoc = 0xFFF8;
     } else {
       auto raw = read_at<4>(fat_offset_ + static_cast<std::uint64_t>(c) * 4);
       if (!raw)
-        return unexpected(raw.error());
+        return reloco::unexpected(raw.error());
       v = le<std::uint32_t>(span<const std::byte>(*raw), 0) & 0x0FFFFFFF;
       eoc = 0x0FFFFFF8;
     }
     if (v >= eoc)
       return std::uint32_t{0};
     if (!valid_cluster(v))
-      return unexpected(error::io_error);
+      return reloco::unexpected(error::io_error);
     return v;
   }
 
@@ -257,13 +257,13 @@ private:
     }
     auto raw = read_at<dirent_size>(off);
     if (!raw)
-      return unexpected(raw.error());
+      return reloco::unexpected(raw.error());
     out = *raw;
     ++c.index;
     if (c.start != 0 && c.index % (cluster_bytes_ / dirent_size) == 0) {
       auto next = next_cluster(c.cluster);
       if (!next)
-        return unexpected(next.error());
+        return reloco::unexpected(next.error());
       if (*next == 0)
         c.end = true;
       else
@@ -320,7 +320,7 @@ private:
       array<std::byte, dirent_size> e{};
       auto more = read_raw(c, e);
       if (!more)
-        return unexpected(more.error());
+        return reloco::unexpected(more.error());
       if (!*more)
         return false;
       const span<const std::byte> b(e);
@@ -451,7 +451,7 @@ private:
       const string_view comp = path.substr(pos, end - pos);
       pos = end;
       if (!cur.is_dir)
-        return unexpected(error::invalid_argument);
+        return reloco::unexpected(error::invalid_argument);
       if (comp == "." || (comp == ".." && at_root))
         continue;
       auto c = begin_dir(cur.cluster);
@@ -460,7 +460,7 @@ private:
       for (;;) {
         auto more = next_entry(c, f);
         if (!more)
-          return unexpected(more.error());
+          return reloco::unexpected(more.error());
         if (!*more)
           break;
         if (names_equal(f.name_view(), comp)) {
@@ -469,7 +469,7 @@ private:
         }
       }
       if (!hit)
-        return unexpected(error::not_found);
+        return reloco::unexpected(error::not_found);
       cur = resolved{f.is_dir(), f.cluster, f.is_dir() ? 0u : f.size};
       at_root = f.is_dir() && f.cluster == 0;
     }
@@ -491,16 +491,16 @@ private:
       slots_[i] = s;
       return static_cast<fs_handle>(i + 1);
     }
-    return unexpected(error::busy);
+    return reloco::unexpected(error::busy);
   }
 
   // Validates a handle and returns its slot index.
   [[nodiscard]] result<std::size_t> index_of(fs_handle h, bool want_dir) const noexcept {
     if (h == 0 || h > slots_.size())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     const auto i = static_cast<std::size_t>(h - 1);
     if (!slots_[i].used || slots_[i].dir != want_dir)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return i;
   }
 
@@ -520,25 +520,25 @@ private:
 template <> struct filesystem_traits<fat_filesystem> {
   static result<fs_handle> try_open(fat_filesystem &f, string_view path, open_flags flags) noexcept {
     if (flags != open_flags::read)
-      return unexpected(error::permission_denied);
+      return reloco::unexpected(error::permission_denied);
     auto r = f.resolve(path);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     if (r->is_dir)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return f.alloc_slot(*r);
   }
   static result<fs_handle> try_open_dir(fat_filesystem &f, string_view path) noexcept {
     auto r = f.resolve(path);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     if (!r->is_dir)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return f.alloc_slot(*r);
   }
   static result<void> try_close(fat_filesystem &f, fs_handle h) noexcept {
     if (h == 0 || h > f.slots_.size() || !f.slots_[static_cast<std::size_t>(h - 1)].used)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     f.slots_[static_cast<std::size_t>(h - 1)].used = false;
     return {};
   }
@@ -546,7 +546,7 @@ template <> struct filesystem_traits<fat_filesystem> {
                                       span<std::byte> dst) noexcept {
     auto si = f.index_of(h, false);
     if (!si)
-      return unexpected(si.error());
+      return reloco::unexpected(si.error());
     auto &s = f.slots_[*si];
     if (offset >= s.size || dst.empty())
       return std::size_t{0};
@@ -563,9 +563,9 @@ template <> struct filesystem_traits<fat_filesystem> {
     while (idx < target) {
       auto next = f.next_cluster(cl);
       if (!next)
-        return unexpected(next.error());
+        return reloco::unexpected(next.error());
       if (*next == 0)
-        return unexpected(error::io_error); // chain shorter than the recorded size
+        return reloco::unexpected(error::io_error); // chain shorter than the recorded size
       cl = *next;
       ++idx;
     }
@@ -577,16 +577,16 @@ template <> struct filesystem_traits<fat_filesystem> {
       const std::size_t n = std::min<std::size_t>(want - done, f.cluster_bytes_ - in_cluster);
       auto r = f.dev_.try_read_bytes(f.cluster_offset(cl) + in_cluster, dst.subspan(done, n), f.scratch_);
       if (!r)
-        return unexpected(r.error());
+        return reloco::unexpected(r.error());
       done += n;
       s.hint_index = idx;
       s.hint_cluster = cl;
       if (done < want) {
         auto next = f.next_cluster(cl);
         if (!next)
-          return unexpected(next.error());
+          return reloco::unexpected(next.error());
         if (*next == 0)
-          return unexpected(error::io_error);
+          return reloco::unexpected(error::io_error);
         cl = *next;
         ++idx;
       }
@@ -596,14 +596,14 @@ template <> struct filesystem_traits<fat_filesystem> {
   static result<bool> try_read_dir(fat_filesystem &f, fs_handle h, dir_entry &out) noexcept {
     auto si = f.index_of(h, true);
     if (!si)
-      return unexpected(si.error());
+      return reloco::unexpected(si.error());
     fat_filesystem::found e;
     // Advance a copy of the cursor: next_entry() reads f while it updates the cursor.
     fat_filesystem::cursor cur = f.slots_[*si].cur;
     auto more = f.next_entry(cur, e);
     f.slots_[*si].cur = cur;
     if (!more)
-      return unexpected(more.error());
+      return reloco::unexpected(more.error());
     if (!*more)
       return false;
     out = dir_entry{};
@@ -615,12 +615,12 @@ template <> struct filesystem_traits<fat_filesystem> {
   static result<file_info> try_stat(fat_filesystem &f, string_view path) noexcept {
     auto r = f.resolve(path);
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     return file_info{r->is_dir ? file_type::directory : file_type::regular, r->size};
   }
   static result<file_info> try_fstat(fat_filesystem &f, fs_handle h) noexcept {
     if (h == 0 || h > f.slots_.size() || !f.slots_[static_cast<std::size_t>(h - 1)].used)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     const auto &s = f.slots_[static_cast<std::size_t>(h - 1)];
     return file_info{s.dir ? file_type::directory : file_type::regular, s.size};
   }

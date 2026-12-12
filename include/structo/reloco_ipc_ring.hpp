@@ -129,7 +129,7 @@ public:
     ipc_producer p;
     if (reloco_ipc_producer_init(&p.ctx_, static_cast<reloco_ipc_spsc_page *>(mapped_page), expected_capacity_bytes) !=
         0) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     return p;
   }
@@ -155,12 +155,12 @@ public:
   [[nodiscard]] result<size_type> try_write(span<const uint8_t> data) & noexcept {
     const auto len = checked_cast<uint32_t>(data.size());
     if (!len) {
-      return unexpected(error::invalid_argument); // larger than any ring can hold
+      return reloco::unexpected(error::invalid_argument); // larger than any ring can hold
     }
     const reloco_ipc_ssize_t rc = reloco_ipc_try_write(&ctx_, data.data(), *len);
     const auto written = checked_cast<size_type>(rc);
     if (rc < 0 || !written) {
-      return unexpected(error::security_violation);
+      return reloco::unexpected(error::security_violation);
     }
     return *written;
   }
@@ -206,7 +206,7 @@ public:
   [[nodiscard]] result<write_tx> begin_write(size_type min_bytes = 1) & noexcept RELOCO_LIFETIMEBOUND {
     auto slices = write_slices(min_bytes);
     if (!slices) {
-      return unexpected(slices.error());
+      return reloco::unexpected(slices.error());
     }
     return write_tx(this, *slices);
   }
@@ -234,7 +234,7 @@ private:
 
     // IPC SECURITY BOUNDARY: Detect malicious consumer index spoofing.
     if (in_use > cap) {
-      return unexpected(error::security_violation);
+      return reloco::unexpected(error::security_violation);
     }
 
     if (cap - in_use < min_bytes) {
@@ -282,7 +282,7 @@ public:
     ipc_consumer c;
     if (reloco_ipc_consumer_init(&c.ctx_, static_cast<reloco_ipc_spsc_page *>(mapped_page), expected_capacity_bytes) !=
         0) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     return c;
   }
@@ -308,12 +308,12 @@ public:
   [[nodiscard]] result<size_type> try_read(span<uint8_t> dest) & noexcept {
     const auto len = checked_cast<uint32_t>(dest.size());
     if (!len) {
-      return unexpected(error::invalid_argument); // larger than any ring can hold
+      return reloco::unexpected(error::invalid_argument); // larger than any ring can hold
     }
     const reloco_ipc_ssize_t rc = reloco_ipc_try_read(&ctx_, dest.data(), *len);
     const auto read = checked_cast<size_type>(rc);
     if (rc < 0 || !read) {
-      return unexpected(error::security_violation);
+      return reloco::unexpected(error::security_violation);
     }
     return *read;
   }
@@ -359,7 +359,7 @@ public:
   [[nodiscard]] result<read_tx> begin_read(size_type min_bytes = 1) & noexcept RELOCO_LIFETIMEBOUND {
     auto slices = read_slices(min_bytes);
     if (!slices) {
-      return unexpected(slices.error());
+      return reloco::unexpected(slices.error());
     }
     return read_tx(this, *slices);
   }
@@ -387,7 +387,7 @@ private:
 
     // IPC SECURITY BOUNDARY: Detect malicious producer index spoofing.
     if (available > cap) {
-      return unexpected(error::security_violation);
+      return reloco::unexpected(error::security_violation);
     }
 
     if (available < min_bytes) {
@@ -403,7 +403,7 @@ private:
     RELOCO_ASSERT(available <= cap, "reloco_ipc_ring: available must not exceed capacity");
     const auto available_checked = checked_cast<uint32_t>(available);
     if (!available_checked) {
-      return unexpected(error::security_violation);
+      return reloco::unexpected(error::security_violation);
     }
     const uint32_t available32 = *available_checked;
     const uint32_t physical_r = reloco_ipc_offset_in_page(r, cap);

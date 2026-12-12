@@ -113,7 +113,7 @@ public:
     auto res = alloc.allocate(wc * sizeof(unsigned long), alignof(unsigned long));
     RELOCO_END_UNSAFE_BUFFER_USAGE
     if (!res) {
-      return unexpected(res.error());
+      return reloco::unexpected(res.error());
     }
 
     bm.words_ = static_cast<unsigned long *>(res->ptr);

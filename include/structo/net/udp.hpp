@@ -41,13 +41,13 @@ struct RELOCO_POINTER udp_datagram {
 [[nodiscard]] inline result<udp_datagram> parse_udp(span<const std::uint8_t> d, const ipv4_address &src,
                                                     const ipv4_address &dst) noexcept {
   if (d.size() < udp_header_size)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   const std::size_t len = static_cast<std::size_t>((d[4] << 8) | d[5]);
   if (len < udp_header_size || len > d.size())
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   if ((d[6] | d[7]) != 0 && internet_checksum(span<const std::uint8_t>(d.data(), len),
                                               ipv4_pseudo_header_sum(src, dst, ip_proto_udp, len)) != 0)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   udp_datagram out;
   out.src_port = static_cast<std::uint16_t>((d[0] << 8) | d[1]);
   out.dst_port = static_cast<std::uint16_t>((d[2] << 8) | d[3]);
@@ -65,7 +65,7 @@ struct RELOCO_POINTER udp_datagram {
                                                    const ipv4_address &dst, span<std::uint8_t> out) noexcept {
   const std::size_t total = udp_header_size + payload.size();
   if (total > 0xFFFFu || out.size() < total)
-    return unexpected(error::out_of_range);
+    return reloco::unexpected(error::out_of_range);
   out[0] = static_cast<std::uint8_t>(src_port >> 8);
   out[1] = static_cast<std::uint8_t>(src_port);
   out[2] = static_cast<std::uint8_t>(dst_port >> 8);

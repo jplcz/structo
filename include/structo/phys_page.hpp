@@ -99,14 +99,14 @@ template <typename Derived, typename OsPage> struct os_traits_base {
     uint64_t pfn = Derived::to_pfn(p);
 
     if (~uint64_t(0) - count < pfn)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
 
     auto target_res = Derived::from_pfn(pfn + count);
     if (!target_res)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
 
     if (!Derived::is_same_zone(p, *target_res))
-      return unexpected(error::security_violation);
+      return reloco::unexpected(error::security_violation);
 
     return *target_res;
   }
@@ -115,14 +115,14 @@ template <typename Derived, typename OsPage> struct os_traits_base {
     RELOCO_ASSERT(!Derived::is_marker(p), "page math on a marker descriptor");
     uint64_t pfn = Derived::to_pfn(p);
     if (pfn < count)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
 
     auto target_res = Derived::from_pfn(pfn - count);
     if (!target_res)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
 
     if (!Derived::is_same_zone(p, *target_res))
-      return unexpected(error::security_violation);
+      return reloco::unexpected(error::security_violation);
 
     return *target_res;
   }
@@ -133,10 +133,10 @@ template <typename Derived, typename OsPage> struct os_traits_base {
 
     auto buddy_res = Derived::from_pfn(buddy_pfn);
     if (!buddy_res)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
 
     if (!Derived::is_same_zone(p, *buddy_res))
-      return unexpected(error::security_violation);
+      return reloco::unexpected(error::security_violation);
 
     return *buddy_res;
   }
@@ -176,19 +176,19 @@ public:
 
   [[nodiscard]] result<page_view> try_add(size_t count) const noexcept {
     if (is_null())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     auto res = OsTraits::try_advance(page_, count);
     if (!res)
-      return unexpected(res.error());
+      return reloco::unexpected(res.error());
     return page_view{*res};
   }
 
   [[nodiscard]] result<page_view> try_sub(size_t count) const noexcept {
     if (is_null())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     auto res = OsTraits::try_retreat(page_, count);
     if (!res)
-      return unexpected(res.error());
+      return reloco::unexpected(res.error());
     return page_view{*res};
   }
 
@@ -200,10 +200,10 @@ public:
 
   [[nodiscard]] result<page_view> try_get_buddy(uint16_t order) const noexcept {
     if (is_null())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     auto res = OsTraits::try_get_buddy(page_, order);
     if (!res)
-      return unexpected(res.error());
+      return reloco::unexpected(res.error());
     return page_view{*res};
   }
 

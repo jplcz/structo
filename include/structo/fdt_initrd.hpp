@@ -69,12 +69,12 @@ namespace detail {
   if (prop.value.size() == 4) {
     auto v = prop.try_as_u32();
     if (!v)
-      return unexpected(v.error());
+      return reloco::unexpected(v.error());
     return static_cast<uint64_t>(*v);
   }
   if (prop.value.size() == 8)
     return prop.try_as_u64();
-  return unexpected(error::invalid_argument);
+  return reloco::unexpected(error::invalid_argument);
 }
 
 } // namespace detail
@@ -99,29 +99,29 @@ template <template <typename T> class Container>
   if (!chosen) {
     if (chosen.error() == error::not_found)
       return optional<initrd_location>(nullopt);
-    return unexpected(chosen.error());
+    return reloco::unexpected(chosen.error());
   }
 
   auto start_prop = idx.find_property(*chosen, "linux,initrd-start");
   if (!start_prop)
-    return unexpected(start_prop.error());
+    return reloco::unexpected(start_prop.error());
   auto end_prop = idx.find_property(*chosen, "linux,initrd-end");
   if (!end_prop)
-    return unexpected(end_prop.error());
+    return reloco::unexpected(end_prop.error());
 
   if (!start_prop->has_value() && !end_prop->has_value())
     return optional<initrd_location>(nullopt);
   if (!start_prop->has_value() || !end_prop->has_value())
-    return unexpected(error::invalid_argument); // One without the other is malformed.
+    return reloco::unexpected(error::invalid_argument); // One without the other is malformed.
 
   auto start = detail::decode_initrd_cell(**start_prop);
   if (!start)
-    return unexpected(start.error());
+    return reloco::unexpected(start.error());
   auto end = detail::decode_initrd_cell(**end_prop);
   if (!end)
-    return unexpected(end.error());
+    return reloco::unexpected(end.error());
   if (*end < *start)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
 
   return optional<initrd_location>(initrd_location{*start, *end});
 }
@@ -145,7 +145,7 @@ template <template <typename T> class Container>
                                                            hw::read_only_ram_disk &disk,
                                                            hw::block_device_ref &ref) noexcept {
   if (mapped.size() < loc.size_bytes())
-    return unexpected(error::out_of_range);
+    return reloco::unexpected(error::out_of_range);
   disk = hw::read_only_ram_disk(mapped.first(static_cast<std::size_t>(loc.size_bytes())), 1);
   ref = hw::block_device_ref(disk);
   return {};

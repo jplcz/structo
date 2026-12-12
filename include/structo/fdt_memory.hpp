@@ -55,12 +55,12 @@ namespace detail {
 [[nodiscard]] inline result<uint64_t> read_be_cells(span<const std::byte> value, std::size_t offset,
                                                     uint32_t cells) noexcept {
   if (cells > 2)
-    return unexpected(error::unsupported_operation);
+    return reloco::unexpected(error::unsupported_operation);
   uint64_t out = 0;
   for (uint32_t i = 0; i < cells; ++i) {
     auto word = read_u32_at(value, offset + static_cast<std::size_t>(i) * 4);
     if (!word)
-      return unexpected(word.error());
+      return reloco::unexpected(word.error());
     out = (out << 32) | static_cast<uint64_t>(*word);
   }
   return out;
@@ -75,17 +75,17 @@ template <typename Fn>
                                               uint32_t size_cells, Fn &&fn) noexcept {
   const std::size_t entry_size = (static_cast<std::size_t>(address_cells) + size_cells) * 4;
   if (entry_size == 0 || reg_value.size() % entry_size != 0)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   for (std::size_t offset = 0; offset < reg_value.size(); offset += entry_size) {
     auto base = read_be_cells(reg_value, offset, address_cells);
     if (!base)
-      return unexpected(base.error());
+      return reloco::unexpected(base.error());
     auto size = read_be_cells(reg_value, offset + static_cast<std::size_t>(address_cells) * 4, size_cells);
     if (!size)
-      return unexpected(size.error());
+      return reloco::unexpected(size.error());
     auto fn_res = fn(*base, *size);
     if (!fn_res)
-      return unexpected(fn_res.error());
+      return reloco::unexpected(fn_res.error());
   }
   return {};
 }
@@ -174,7 +174,7 @@ result<void> scan_memory_nodes(fdt_reader reader, region_set<Capacity, PhysInt> 
 
   for (auto ev : reader) {
     if (!ev)
-      return unexpected(ev.error());
+      return reloco::unexpected(ev.error());
     switch (ev->kind) {
     case fdt_event_kind::begin_node: {
       const int own_depth = depth;
@@ -225,7 +225,7 @@ result<void> scan_memory_nodes(fdt_reader reader, region_set<Capacity, PhysInt> 
                                             return full.try_add(static_cast<PhysInt>(base), static_cast<PhysInt>(size));
                                           });
           if (!added)
-            return unexpected(added.error());
+            return reloco::unexpected(added.error());
         }
         tracking = false;
       }
@@ -257,7 +257,7 @@ result<void> scan_reserved_memory(fdt_reader reader, region_set<Capacity, PhysIn
 
   for (auto ev : reader) {
     if (!ev)
-      return unexpected(ev.error());
+      return reloco::unexpected(ev.error());
     switch (ev->kind) {
     case fdt_event_kind::begin_node: {
       const int own_depth = depth;
@@ -306,7 +306,7 @@ result<void> scan_reserved_memory(fdt_reader reader, region_set<Capacity, PhysIn
                 return free.try_subtract(static_cast<PhysInt>(base), static_cast<PhysInt>(size));
               });
           if (!subtracted)
-            return unexpected(subtracted.error());
+            return reloco::unexpected(subtracted.error());
         }
         tracking_child = false;
       } else if (depth == 1 && in_reserved_memory) {
@@ -343,27 +343,27 @@ result<void> try_extract_memory(const fdt_reader &reader, region_set<Capacity, P
                                 region_set<Capacity, PhysInt> &free) noexcept {
   auto pass1 = detail::scan_memory_nodes(reader, full);
   if (!pass1)
-    return unexpected(pass1.error());
+    return reloco::unexpected(pass1.error());
   if (full.empty())
-    return unexpected(error::not_found);
+    return reloco::unexpected(error::not_found);
 
   for (std::size_t i = 0; i < full.size(); ++i) {
     auto added = free.try_add(full[i].base, full[i].size);
     if (!added)
-      return unexpected(added.error());
+      return reloco::unexpected(added.error());
   }
 
   for (auto reserve : reader.mem_reserves()) {
     if (!reserve)
-      return unexpected(reserve.error());
+      return reloco::unexpected(reserve.error());
     auto subtracted = free.try_subtract(static_cast<PhysInt>(reserve->address), static_cast<PhysInt>(reserve->size));
     if (!subtracted)
-      return unexpected(subtracted.error());
+      return reloco::unexpected(subtracted.error());
   }
 
   auto pass2 = detail::scan_reserved_memory(reader, free);
   if (!pass2)
-    return unexpected(pass2.error());
+    return reloco::unexpected(pass2.error());
 
   return {};
 }

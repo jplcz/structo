@@ -24,7 +24,13 @@ Defaults: the burst starts at 1 and doubles up to 1024 spin hints per
 `spin()`. Change the bounds only when a call site has measured a reason.
 
 It is non-atomic and not shareable: one instance per spinning
-thread/core. Contrast with the lock-level spin waits in
+thread/core.
+
+The implementation lives in reloco as `reloco::backoff`
+(`reloco/backoff.hpp`, which also has `retry_backoff` for delays between
+retries); `structo::sync::backoff` derives from it unchanged so the name
+and its GDB pretty printer stay. It also inherits `is_saturated()`, which
+reports when the burst has reached its cap. Contrast with the lock-level spin waits in
 [`ticket_spin_lock`](ticket_spin_lock.md) and
 [`queue_spin_lock`](queue_spin_lock.md).
 

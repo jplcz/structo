@@ -74,7 +74,7 @@ struct RELOCO_COPYABLE dhcp_message {
  */
 [[nodiscard]] inline result<std::size_t> build_dhcp(const dhcp_request_fields &r, span<std::uint8_t> out) noexcept {
   if (out.size() < dhcp_max_request_size)
-    return unexpected(error::out_of_range);
+    return reloco::unexpected(error::out_of_range);
   for (std::size_t i = 0; i < dhcp_max_request_size; ++i)
     out[i] = 0;
   out[0] = 1; // BOOTREQUEST
@@ -129,7 +129,7 @@ struct RELOCO_COPYABLE dhcp_message {
 [[nodiscard]] inline result<dhcp_message> parse_dhcp(span<const std::uint8_t> p) noexcept {
   if (p.size() < dhcp_fixed_size + 4 || p[0] != 2 || p[1] != 1 || p[2] != 6 || p[dhcp_fixed_size] != 0x63 ||
       p[dhcp_fixed_size + 1] != 0x82 || p[dhcp_fixed_size + 2] != 0x53 || p[dhcp_fixed_size + 3] != 0x63)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   dhcp_message m;
   for (std::size_t i = 0; i < 4; ++i)
     m.xid = (m.xid << 8) | p[4 + i];
@@ -150,10 +150,10 @@ struct RELOCO_COPYABLE dhcp_message {
     if (code == 255)
       break;
     if (i >= p.size())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     const std::size_t len = p[i++];
     if (i + len > p.size())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     switch (code) {
     case 53:
       if (len == 1)
@@ -189,7 +189,7 @@ struct RELOCO_COPYABLE dhcp_message {
     i += len;
   }
   if (m.type == 0)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   return m;
 }
 

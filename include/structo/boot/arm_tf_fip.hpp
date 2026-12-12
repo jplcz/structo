@@ -151,7 +151,7 @@ struct RELOCO_POINTER fip_entry {
   auto hi = boot_bytes::read_be_at<uint64_t>(region, offset);
   auto lo = boot_bytes::read_be_at<uint64_t>(region, offset + 8);
   if (!hi || !lo)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   return uuid{*hi, *lo};
 }
 
@@ -189,7 +189,7 @@ public:
 private:
   [[nodiscard]] optional<item_type> fail(error e) noexcept {
     done_ = true;
-    return optional<item_type>(item_type(unexpected(e)));
+    return optional<item_type>(item_type(reloco::unexpected(e)));
   }
   span<const std::byte> fip_;
   std::size_t cursor_ = toc_header_size;
@@ -205,9 +205,9 @@ public:
     auto serial = boot_bytes::read_le_at<uint32_t>(fip, 4);
     auto flags = boot_bytes::read_le_at<uint64_t>(fip, 8);
     if (!name || !serial || !flags)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     if (*name != toc_header_name)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return fip_reader(fip, toc_header{*serial, *flags});
   }
 
@@ -225,7 +225,7 @@ public:
       if (e->id == id)
         return e;
     }
-    return unexpected(error::not_found);
+    return reloco::unexpected(error::not_found);
   }
 
 private:
@@ -248,15 +248,15 @@ public:
   /** @brief Appends an entry. The terminator slot is reserved, so one more entry than fits fails. */
   [[nodiscard]] result<void> add(const uuid &id, uint64_t offset, uint64_t size, uint64_t flags) noexcept {
     if (!ok_ || id.is_null())
-      return unexpected(ok_ ? error::invalid_argument : error::capacity_exceeded);
+      return reloco::unexpected(ok_ ? error::invalid_argument : error::capacity_exceeded);
     if (cursor_ + 2 * toc_entry_size > out_.size())
-      return unexpected(error::capacity_exceeded);
+      return reloco::unexpected(error::capacity_exceeded);
     if (!boot_bytes::write_be_at<uint64_t>(out_, cursor_, id.hi) ||
         !boot_bytes::write_be_at<uint64_t>(out_, cursor_ + 8, id.lo) ||
         !boot_bytes::write_le_at<uint64_t>(out_, cursor_ + 16, offset) ||
         !boot_bytes::write_le_at<uint64_t>(out_, cursor_ + 24, size) ||
         !boot_bytes::write_le_at<uint64_t>(out_, cursor_ + 32, flags))
-      return unexpected(error::capacity_exceeded);
+      return reloco::unexpected(error::capacity_exceeded);
     cursor_ += toc_entry_size;
     return {};
   }
@@ -264,7 +264,7 @@ public:
   /** @brief Writes the all-zero terminator entry. */
   [[nodiscard]] result<void> finish() noexcept {
     if (!ok_ || cursor_ + toc_entry_size > out_.size())
-      return unexpected(error::capacity_exceeded);
+      return reloco::unexpected(error::capacity_exceeded);
     for (std::size_t i = 0; i < toc_entry_size; ++i)
       out_[cursor_ + i] = std::byte{0};
     cursor_ += toc_entry_size;

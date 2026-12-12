@@ -54,7 +54,7 @@ struct RELOCO_POINTER ethernet_frame {
                                                         std::uint16_t ethertype, span<const std::uint8_t> payload,
                                                         span<std::uint8_t> out) noexcept {
   if (out.size() < ethernet_header_size || out.size() - ethernet_header_size < payload.size())
-    return unexpected(error::out_of_range);
+    return reloco::unexpected(error::out_of_range);
   for (std::size_t i = 0; i < 6; ++i) {
     out[i] = dst[i];
     out[6 + i] = src[i];
@@ -69,7 +69,7 @@ struct RELOCO_POINTER ethernet_frame {
 /** @brief Decodes a frame; `error::invalid_argument` if shorter than the header. */
 [[nodiscard]] inline result<ethernet_frame> parse_ethernet(span<const std::uint8_t> d) noexcept {
   if (d.size() < ethernet_header_size)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   ethernet_frame f;
   for (std::size_t i = 0; i < 6; ++i) {
     f.dst[i] = d[i];

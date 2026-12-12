@@ -74,9 +74,9 @@ public:
   [[nodiscard]] static result<block_cache_ref> try_create(block_device_ref dev, span<std::byte> storage) noexcept {
     const std::size_t bs = dev.block_size();
     if (!dev || bs == 0)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     if (storage.size() < header_size + slot_meta_size + bs)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     block_cache_ref c;
     c.dev_ = dev;
     c.storage_ = storage;
@@ -106,13 +106,13 @@ public:
   [[nodiscard]] result<void> try_read_blocks(std::uint64_t lba, span<std::byte> dst) const noexcept {
     auto n = check_range(lba, dst.size());
     if (!n)
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     if (*n > slots_)
       return read_bypass(lba, *n, dst);
     for (std::size_t i = 0; i < *n; ++i) {
       auto slot = acquire(lba + i, true);
       if (!slot)
-        return unexpected(slot.error());
+        return reloco::unexpected(slot.error());
       copy(dst.subspan(i * block_size_, block_size_), slot_data(*slot));
     }
     return {};
@@ -123,15 +123,15 @@ public:
   [[nodiscard]] result<void> try_write_blocks(std::uint64_t lba, span<const std::byte> src) const noexcept {
     auto n = check_range(lba, src.size());
     if (!n)
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     if (dev_.is_read_only())
-      return unexpected(error::permission_denied);
+      return reloco::unexpected(error::permission_denied);
     if (*n > slots_)
       return write_bypass(lba, *n, src);
     for (std::size_t i = 0; i < *n; ++i) {
       auto slot = acquire(lba + i, false);
       if (!slot)
-        return unexpected(slot.error());
+        return reloco::unexpected(slot.error());
       copy(slot_data(*slot), src.subspan(i * block_size_, block_size_));
       set_slot_flags(*slot, flag_valid | flag_dirty);
     }
@@ -141,17 +141,17 @@ public:
   /** @brief Reads an arbitrary byte range through the cache; no scratch buffer is needed. */
   [[nodiscard]] result<void> try_read_bytes(std::uint64_t byte_offset, span<std::byte> dst) const noexcept {
     if (slots_ == 0)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     std::size_t done = 0;
     while (done < dst.size()) {
       const std::uint64_t off = byte_offset + done;
       const std::size_t in_block = static_cast<std::size_t>(off % block_size_);
       const std::size_t take = std::min(block_size_ - in_block, dst.size() - done);
       if (off / block_size_ >= dev_.block_count())
-        return unexpected(error::out_of_range);
+        return reloco::unexpected(error::out_of_range);
       auto slot = acquire(off / block_size_, true);
       if (!slot)
-        return unexpected(slot.error());
+        return reloco::unexpected(slot.error());
       copy(dst.subspan(done, take), slot_data(*slot).subspan(in_block, take));
       done += take;
     }
@@ -162,7 +162,7 @@ public:
    * dirty. */
   [[nodiscard]] result<void> try_flush() const noexcept {
     if (slots_ == 0)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     for (std::size_t i = 0; i < slots_; ++i) {
       if (const auto r = write_back(i); !r)
         return r;
@@ -174,9 +174,9 @@ public:
    */
   [[nodiscard]] result<void> try_invalidate() const noexcept {
     if (slots_ == 0)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     if (dirty_count() != 0)
-      return unexpected(error::busy);
+      return reloco::unexpected(error::busy);
     reset_metadata();
     return {};
   }
@@ -239,13 +239,13 @@ private:
   // Validates the request and returns its length in blocks.
   [[nodiscard]] result<std::uint64_t> check_range(std::uint64_t lba, std::size_t bytes) const noexcept {
     if (slots_ == 0)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     if (bytes % block_size_ != 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     const std::uint64_t n = bytes / block_size_;
     const std::uint64_t total = dev_.block_count();
     if (lba > total || n > total - lba)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     return n;
   }
 
@@ -289,12 +289,12 @@ private:
     }
     if (!have_free) {
       if (auto r = write_back(s); !r)
-        return unexpected(r.error());
+        return reloco::unexpected(r.error());
     }
     set_slot_flags(s, 0);
     if (fill) {
       if (auto r = dev_.try_read_blocks(lba, slot_data(s)); !r)
-        return unexpected(r.error());
+        return reloco::unexpected(r.error());
     }
     set_slot_lba(s, lba);
     set_slot_flags(s, flag_valid);

@@ -70,10 +70,10 @@ public:
                                                            std::size_t rows,
                                                            reloco::optional<cursor_sink> on_move_cursor = {}) noexcept {
     if (columns == 0 || rows == 0) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     if (buffer.size() < columns * rows * 2) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     return vga_text_console(buffer, columns, rows, on_move_cursor);
   }

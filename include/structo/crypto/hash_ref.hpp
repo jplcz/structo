@@ -86,7 +86,7 @@ public:
   /** @brief Feeds @p data into the computation. */
   [[nodiscard]] result<void> try_update(span<const std::byte> data) noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::invalid_state);
+      return reloco::unexpected(error::invalid_state);
     return vtbl_->update(storage_, data);
   }
 
@@ -95,9 +95,9 @@ public:
    * it fails with `error::capacity_exceeded` and the operation stays usable. */
   [[nodiscard]] result<std::size_t> try_finish(span<std::byte> out) noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::invalid_state);
+      return reloco::unexpected(error::invalid_state);
     if (out.size() < digest_size())
-      return unexpected(error::capacity_exceeded);
+      return reloco::unexpected(error::capacity_exceeded);
     auto r = vtbl_->finish(storage_, out);
     reset();
     return r;
@@ -196,7 +196,7 @@ public:
   /** @brief Starts a computation; the returned operation owns the backend state. */
   [[nodiscard]] result<hash_operation> try_start(hash_algorithm alg) const noexcept {
     if (vtbl_ == nullptr || !vtbl_->is_supported(ctx_, alg))
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->start(ctx_, alg);
   }
 
@@ -205,9 +205,9 @@ public:
                                              span<std::byte> out) const noexcept {
     auto op = try_start(alg);
     if (!op)
-      return unexpected(op.error());
+      return reloco::unexpected(op.error());
     if (auto r = op->try_update(data); !r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     return op->try_finish(out);
   }
 
@@ -231,7 +231,7 @@ private:
       }
     }();
     if (!state)
-      return unexpected(state.error());
+      return reloco::unexpected(state.error());
     hash_operation op;
     entry::move_to(op.storage_, std::addressof(*state));
     op.vtbl_ = &entry::table;

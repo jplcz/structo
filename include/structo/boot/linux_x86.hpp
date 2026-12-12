@@ -171,11 +171,11 @@ struct setup_header {
   auto magic = boot_bytes::read_le_at<uint32_t>(image, 0x202);
   auto ver = boot_bytes::read_le_at<uint16_t>(image, 0x206);
   if (!boot_flag || !magic || !ver)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   if (*boot_flag != boot_flag_magic || *magic != header_magic)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   if (*ver < version(2, 2))
-    return unexpected(error::unsupported_operation);
+    return reloco::unexpected(error::unsupported_operation);
   h.boot_flag = *boot_flag;
   h.header = *magic;
   h.version = *ver;
@@ -341,7 +341,7 @@ public:
   /** @brief @p page must cover at least the zero page's 4096 bytes. */
   [[nodiscard]] static result<boot_params_reader> try_create(span<const std::byte> page) noexcept {
     if (page.size() < boot_params_size)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     return boot_params_reader(page.first(boot_params_size));
   }
 
@@ -354,13 +354,13 @@ public:
   /** @brief Entry @p index of the zero page's embedded e820 table. */
   [[nodiscard]] result<e820_entry> try_e820(std::size_t index) const noexcept {
     if (index >= e820_count() || index >= e820_max_entries)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     const std::size_t off = zp::e820_table + index * zp::e820_entry_size;
     auto addr = boot_bytes::read_le_at<uint64_t>(page_, off);
     auto size = boot_bytes::read_le_at<uint64_t>(page_, off + 8);
     auto type = boot_bytes::read_le_at<uint32_t>(page_, off + 16);
     if (!addr || !size || !type)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     return e820_entry{*addr, *size, *type};
   }
 
@@ -370,7 +370,7 @@ public:
     for (std::size_t i = 0; i < e820_count(); ++i) {
       auto e = try_e820(i);
       if (!e)
-        return unexpected(e.error());
+        return reloco::unexpected(e.error());
       if (auto r = map.try_add(e->kind(), e->addr, e->size); !r)
         return r;
     }
@@ -381,7 +381,7 @@ public:
   [[nodiscard]] result<uint64_t> try_cmdline_address() const noexcept {
     auto h = try_header();
     if (!h)
-      return unexpected(h.error());
+      return reloco::unexpected(h.error());
     const uint64_t high = boot_bytes::read_le_at<uint32_t>(page_, zp::ext_cmd_line_ptr).value_or(0);
     return (high << 32) | h->cmd_line_ptr;
   }
@@ -390,7 +390,7 @@ public:
   [[nodiscard]] result<memory_range> try_ramdisk() const noexcept {
     auto h = try_header();
     if (!h)
-      return unexpected(h.error());
+      return reloco::unexpected(h.error());
     const uint64_t image_hi = boot_bytes::read_le_at<uint32_t>(page_, zp::ext_ramdisk_image).value_or(0);
     const uint64_t size_hi = boot_bytes::read_le_at<uint32_t>(page_, zp::ext_ramdisk_size).value_or(0);
     return memory_range{(image_hi << 32) | h->ramdisk_image, (size_hi << 32) | h->ramdisk_size};
@@ -407,7 +407,7 @@ public:
     auto systab_hi = boot_bytes::read_le_at<uint32_t>(page_, zp::efi_info + 24);
     auto memmap_hi = boot_bytes::read_le_at<uint32_t>(page_, zp::efi_info + 28);
     if (!sig || !systab || !desc_size || !desc_ver || !memmap || !memmap_size || !systab_hi || !memmap_hi)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     e.loader_signature = *sig;
     e.systab = (static_cast<uint64_t>(*systab_hi) << 32) | *systab;
     e.memdesc_size = *desc_size;
@@ -447,7 +447,7 @@ public:
   [[nodiscard]] result<uint64_t> try_setup_data_address() const noexcept {
     auto h = try_header();
     if (!h)
-      return unexpected(h.error());
+      return reloco::unexpected(h.error());
     return h->setup_data;
   }
 
@@ -470,17 +470,17 @@ public:
    * protocol requires, after validating the image. */
   [[nodiscard]] result<void> init_from_setup_header(span<const std::byte> bzimage) noexcept {
     if (page_.size() < boot_params_size)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     auto hdr = try_parse_setup_header(bzimage);
     if (!hdr)
-      return unexpected(hdr.error());
+      return reloco::unexpected(hdr.error());
     for (std::size_t i = 0; i < boot_params_size; ++i)
       page_[i] = std::byte{0};
     // Copy through the last field this decoder knows (`kernel_info_offset`) so newer optional fields survive.
     constexpr std::size_t header_end = 0x26C;
     auto src = bzimage.try_subspan(setup_header_offset, header_end - setup_header_offset);
     if (!src)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     for (std::size_t i = 0; i < src->size(); ++i)
       page_[setup_header_offset + i] = (*src)[i];
     return {};
@@ -525,9 +525,9 @@ public:
   [[nodiscard]] result<void> add_e820(uint64_t addr, uint64_t size, e820_type type) noexcept {
     auto count = boot_bytes::read_le_at<uint8_t>(page_, zp::e820_entries);
     if (!count)
-      return unexpected(count.error());
+      return reloco::unexpected(count.error());
     if (*count >= e820_max_entries)
-      return unexpected(error::capacity_exceeded);
+      return reloco::unexpected(error::capacity_exceeded);
     const std::size_t off = zp::e820_table + static_cast<std::size_t>(*count) * zp::e820_entry_size;
     if (const auto r = boot_bytes::write_le_at<uint64_t>(page_, off, addr); !r)
       return r;

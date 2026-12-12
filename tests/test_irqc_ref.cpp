@@ -60,7 +60,7 @@ template <> struct structo::hw::irqc_traits<fake_pic> {
       return std::ref(b.line);
     if (data.kind == irq_map_kind::fdt && data.fdt_cell_count > 0 && data.fdt_cells[0] == b.line.irq())
       return std::ref(b.line);
-    return unexpected(error::not_found);
+    return reloco::unexpected(error::not_found);
   }
   static result<void> assign_cpu(fake_pic &, irq_source &src, std::size_t cpu) noexcept {
     src.set_target_cpu(cpu);
@@ -126,7 +126,7 @@ template <> struct structo::hw::irqc_traits<partial_pic> {
   static result<std::reference_wrapper<irq_source>> map_intr(partial_pic &b, const irq_map_data &data) noexcept {
     if (data.kind == irq_map_kind::gsi && data.gsi == b.line.irq())
       return std::ref(b.line);
-    return unexpected(error::not_found);
+    return reloco::unexpected(error::not_found);
   }
 };
 

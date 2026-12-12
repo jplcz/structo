@@ -62,7 +62,7 @@
  *
  * A backend that genuinely cannot do some width (e.g. a port space with
  * no 64-bit `IN`/`OUT`) must still provide that function, reporting its
- * own lack of support through `unexpected(error::unsupported_operation)`
+ * own lack of support through `reloco::unexpected(error::unsupported_operation)`
  * -- there is no separate optional-capability flag scheme here, exactly
  * like `container_ref_traits`.
  *
@@ -248,27 +248,27 @@ public:
     static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8,
                   "read<T>() only supports 1/2/4/8-byte register widths");
     if (!vtbl_)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     const auto raw_addr = static_cast<std::uint64_t>(addr.value);
     if constexpr (sizeof(T) == 1) {
       auto r = vtbl_->read8(ctx_, raw_addr);
       if (!r)
-        return unexpected(r.error());
+        return reloco::unexpected(r.error());
       return bit_copy<T>(r.value());
     } else if constexpr (sizeof(T) == 2) {
       auto r = vtbl_->read16(ctx_, raw_addr);
       if (!r)
-        return unexpected(r.error());
+        return reloco::unexpected(r.error());
       return bit_copy<T>(r.value());
     } else if constexpr (sizeof(T) == 4) {
       auto r = vtbl_->read32(ctx_, raw_addr);
       if (!r)
-        return unexpected(r.error());
+        return reloco::unexpected(r.error());
       return bit_copy<T>(r.value());
     } else {
       auto r = vtbl_->read64(ctx_, raw_addr);
       if (!r)
-        return unexpected(r.error());
+        return reloco::unexpected(r.error());
       return bit_copy<T>(r.value());
     }
   }
@@ -287,7 +287,7 @@ public:
     static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8,
                   "write<T>() only supports 1/2/4/8-byte register widths");
     if (!vtbl_)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     const auto raw_addr = static_cast<std::uint64_t>(addr.value);
     if constexpr (sizeof(T) == 1) {
       return vtbl_->write8(ctx_, raw_addr, bit_copy<std::uint8_t>(value));
@@ -320,7 +320,7 @@ public:
     static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8,
                   "read_rep<T>() only supports 1/2/4/8-byte register widths");
     if (!vtbl_)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     const auto raw_addr = static_cast<std::uint64_t>(addr.value);
     if constexpr (sizeof(T) == 1) {
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
@@ -359,7 +359,7 @@ public:
     static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8,
                   "write_rep<T>() only supports 1/2/4/8-byte register widths");
     if (!vtbl_)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     const auto raw_addr = static_cast<std::uint64_t>(addr.value);
     if constexpr (sizeof(T) == 1) {
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
@@ -445,7 +445,7 @@ private:
       for (std::size_t i = 0; i < count; ++i) {
         auto r = traits::read8(backend, addr);
         if (!r)
-          return unexpected(r.error());
+          return reloco::unexpected(r.error());
         dst[i] = r.value();
       }
       return {};
@@ -461,7 +461,7 @@ private:
       for (std::size_t i = 0; i < count; ++i) {
         auto r = traits::read16(backend, addr);
         if (!r)
-          return unexpected(r.error());
+          return reloco::unexpected(r.error());
         dst[i] = r.value();
       }
       return {};
@@ -477,7 +477,7 @@ private:
       for (std::size_t i = 0; i < count; ++i) {
         auto r = traits::read32(backend, addr);
         if (!r)
-          return unexpected(r.error());
+          return reloco::unexpected(r.error());
         dst[i] = r.value();
       }
       return {};
@@ -493,7 +493,7 @@ private:
       for (std::size_t i = 0; i < count; ++i) {
         auto r = traits::read64(backend, addr);
         if (!r)
-          return unexpected(r.error());
+          return reloco::unexpected(r.error());
         dst[i] = r.value();
       }
       return {};
@@ -511,7 +511,7 @@ private:
       for (std::size_t i = 0; i < count; ++i) {
         auto r = traits::write8(backend, addr, src[i]);
         if (!r)
-          return unexpected(r.error());
+          return reloco::unexpected(r.error());
       }
       return {};
     }
@@ -527,7 +527,7 @@ private:
       for (std::size_t i = 0; i < count; ++i) {
         auto r = traits::write16(backend, addr, src[i]);
         if (!r)
-          return unexpected(r.error());
+          return reloco::unexpected(r.error());
       }
       return {};
     }
@@ -543,7 +543,7 @@ private:
       for (std::size_t i = 0; i < count; ++i) {
         auto r = traits::write32(backend, addr, src[i]);
         if (!r)
-          return unexpected(r.error());
+          return reloco::unexpected(r.error());
       }
       return {};
     }
@@ -559,7 +559,7 @@ private:
       for (std::size_t i = 0; i < count; ++i) {
         auto r = traits::write64(backend, addr, src[i]);
         if (!r)
-          return unexpected(r.error());
+          return reloco::unexpected(r.error());
       }
       return {};
     }

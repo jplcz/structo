@@ -100,7 +100,7 @@ namespace detail {
 [[nodiscard]] inline result<uint32_t> read_u32_at(span<const std::byte> region, std::size_t offset) noexcept {
   auto slice = region.try_subspan(offset, 4);
   if (!slice)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   const std::byte *p = slice->data();
   return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) | (static_cast<uint32_t>(p[2]) << 16) |
          (static_cast<uint32_t>(p[3]) << 24);
@@ -111,10 +111,10 @@ namespace detail {
 [[nodiscard]] inline result<uint64_t> read_u64_at(span<const std::byte> region, std::size_t offset) noexcept {
   auto lo = read_u32_at(region, offset);
   if (!lo)
-    return unexpected(lo.error());
+    return reloco::unexpected(lo.error());
   auto hi = read_u32_at(region, offset + 4);
   if (!hi)
-    return unexpected(hi.error());
+    return reloco::unexpected(hi.error());
   return (static_cast<uint64_t>(*hi) << 32) | static_cast<uint64_t>(*lo);
 }
 
@@ -262,15 +262,15 @@ public:
    */
   [[nodiscard]] static result<multiboot2_boot_info_reader> try_create(span<const std::byte> info) noexcept {
     if (info.size() < 8) // Fixed `total_size`/`reserved` prefix, always present.
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     auto total_size_r = detail::read_u32_at(info, 0);
     if (!total_size_r)
-      return unexpected(total_size_r.error());
+      return reloco::unexpected(total_size_r.error());
     if (*total_size_r < 8)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     auto blob_r = info.try_subspan(0, static_cast<std::size_t>(*total_size_r));
     if (!blob_r)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     return multiboot2_boot_info_reader(*blob_r);
   }
 
@@ -323,7 +323,7 @@ private:
 
   [[nodiscard]] optional<item_type> fail(error e) noexcept {
     done_ = true;
-    return optional<item_type>(item_type(unexpected(e)));
+    return optional<item_type>(item_type(reloco::unexpected(e)));
   }
 
   span<const std::byte> blob_;
@@ -409,7 +409,7 @@ private:
 
   [[nodiscard]] optional<item_type> fail(error e) noexcept {
     done_ = true;
-    return optional<item_type>(item_type(unexpected(e)));
+    return optional<item_type>(item_type(reloco::unexpected(e)));
   }
 
   span<const std::byte> entries_;
@@ -428,15 +428,15 @@ private:
  */
 [[nodiscard]] inline result<multiboot2_mmap_iterator> multiboot2_mmap_entries(const multiboot2_tag &tag) noexcept {
   if (tag.type != multiboot2_tag_type::memory_map)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   auto entry_size_r = detail::read_u32_at(tag.payload, 0);
   if (!entry_size_r)
-    return unexpected(entry_size_r.error());
+    return reloco::unexpected(entry_size_r.error());
   if (*entry_size_r < 24)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   auto entries_r = tag.payload.try_subspan(8, tag.payload.size() - 8);
   if (!entries_r)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   return multiboot2_mmap_iterator(*entries_r, static_cast<std::size_t>(*entry_size_r));
 }
 

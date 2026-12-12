@@ -135,7 +135,7 @@ public:
       deadline_ms_ = now_ms + renew_retry_ms;
       return emit(dhcp_request, config_.address, {}, {});
     }
-    return unexpected(error::try_again);
+    return reloco::unexpected(error::try_again);
   }
 
   /**
@@ -213,7 +213,7 @@ private:
     f.server_id = server;
     auto n = build_dhcp(f, span<std::uint8_t>(buf_));
     if (!n)
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     return span<const std::uint8_t>(buf_.data(), n.value());
   }
 

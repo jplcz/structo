@@ -75,7 +75,7 @@ public:
       // Pure insertion: ensure capacity and shift right
       auto push_res = this->try_push_back({0, 0});
       if (!push_res)
-        return unexpected(push_res.error());
+        return reloco::unexpected(push_res.error());
 
       for (size_t i = this->size() - 1; i > insert_idx; --i) {
         (*this)[i] = (*this)[i - 1];
@@ -146,7 +146,7 @@ public:
       if (base > r_base && sub_end < r_end) {
         auto push_res = this->try_push_back({0, 0});
         if (!push_res)
-          return unexpected(push_res.error());
+          return reloco::unexpected(push_res.error());
 
         // Shift everything right to make room for the split piece
         for (size_t j = this->size() - 1; j > i + 1; --j) {

@@ -149,11 +149,11 @@ enum class image_format { legacy, fit, unknown };
 [[nodiscard]] inline result<image_header> try_parse_header(span<const std::byte> blob) noexcept {
   auto magic = boot_bytes::read_be_at<uint32_t>(blob, 0);
   if (!magic)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   if (*magic != image_magic)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   if (blob.size() < image_header_size)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   auto hcrc = boot_bytes::read_be_at<uint32_t>(blob, 4);
   auto time = boot_bytes::read_be_at<uint32_t>(blob, 8);
   auto size = boot_bytes::read_be_at<uint32_t>(blob, 12);
@@ -161,7 +161,7 @@ enum class image_format { legacy, fit, unknown };
   auto ep = boot_bytes::read_be_at<uint32_t>(blob, 20);
   auto dcrc = boot_bytes::read_be_at<uint32_t>(blob, 24);
   if (!hcrc || !time || !size || !load || !ep || !dcrc)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   image_header h;
   h.header_crc = *hcrc;
   h.timestamp = *time;
@@ -181,7 +181,7 @@ enum class image_format { legacy, fit, unknown };
 /** @brief CRC-32 of the 64-byte header with its `ih_hcrc` field treated as zero (as `mkimage` computes it). */
 [[nodiscard]] inline result<uint32_t> try_compute_header_crc(span<const std::byte> blob) noexcept {
   if (blob.size() < image_header_size)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   const reloco::array<std::byte, 4> zeros{};
   uint32_t crc = boot_bytes::crc32(blob.first(4));
   crc = boot_bytes::crc32_update(crc, span<const std::byte>(zeros));
@@ -192,17 +192,17 @@ enum class image_format { legacy, fit, unknown };
 [[nodiscard]] inline result<image_view> try_parse_image(span<const std::byte> blob) noexcept {
   auto h = try_parse_header(blob);
   if (!h)
-    return unexpected(h.error());
+    return reloco::unexpected(h.error());
   auto hcrc = try_compute_header_crc(blob);
   if (!hcrc)
-    return unexpected(hcrc.error());
+    return reloco::unexpected(hcrc.error());
   if (*hcrc != h->header_crc)
-    return unexpected(error::security_violation);
+    return reloco::unexpected(error::security_violation);
   auto payload = blob.try_subspan(image_header_size, h->data_size);
   if (!payload)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   if (boot_bytes::crc32(*payload) != h->data_crc)
-    return unexpected(error::security_violation);
+    return reloco::unexpected(error::security_violation);
   return image_view{*h, *payload};
 }
 
@@ -210,9 +210,9 @@ enum class image_format { legacy, fit, unknown };
 [[nodiscard]] inline result<void> try_write_header(span<std::byte> out, span<const std::byte> payload,
                                                    const image_header &fields) noexcept {
   if (out.size() < image_header_size)
-    return unexpected(error::capacity_exceeded);
+    return reloco::unexpected(error::capacity_exceeded);
   if (payload.size() > 0xFFFFFFFFu)
-    return unexpected(error::out_of_range);
+    return reloco::unexpected(error::out_of_range);
   for (std::size_t i = 0; i < image_header_size; ++i)
     out[i] = std::byte{0};
   const reloco::array<result<void>, 6> steps{{
@@ -225,7 +225,7 @@ enum class image_format { legacy, fit, unknown };
   }};
   for (const auto &s : steps)
     if (!s)
-      return unexpected(error::capacity_exceeded);
+      return reloco::unexpected(error::capacity_exceeded);
   out[28] = static_cast<std::byte>(fields.os_);
   out[29] = static_cast<std::byte>(fields.arch_);
   out[30] = static_cast<std::byte>(fields.type);
@@ -234,7 +234,7 @@ enum class image_format { legacy, fit, unknown };
     out[32 + i] = static_cast<std::byte>(fields.name[i]);
   auto hcrc = try_compute_header_crc(span<const std::byte>(out.data(), out.size()));
   if (!hcrc)
-    return unexpected(hcrc.error());
+    return reloco::unexpected(hcrc.error());
   return boot_bytes::write_be_at<uint32_t>(out, 4, *hcrc);
 }
 
@@ -247,9 +247,9 @@ public:
     const std::size_t head = static_cast<std::size_t>(redundant ? 5 : 4);
     auto crc = boot_bytes::read_le_at<uint32_t>(blob, 0);
     if (!crc || blob.size() < head)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     if (boot_bytes::crc32(blob.subspan(head)) != *crc)
-      return unexpected(error::security_violation);
+      return reloco::unexpected(error::security_violation);
     return env_reader(blob.subspan(head));
   }
 

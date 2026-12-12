@@ -171,7 +171,7 @@ public:
                                                               std::size_t rows,
                                                               std::size_t page_size = default_page_size) noexcept {
     if (columns == 0 || rows == 0 || page_size == 0 || (page_size & (page_size - 1)) != 0) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
 
     mmio_text_console console(alloc);
@@ -183,7 +183,7 @@ public:
     auto res = alloc.allocate(aligned_bytes, page_size);
     RELOCO_END_UNSAFE_BUFFER_USAGE
     if (!res) {
-      return unexpected(res.error());
+      return reloco::unexpected(res.error());
     }
 
     // This console is the sole owner of `res->ptr`/`res->size`: both are recorded directly as its own
@@ -321,10 +321,10 @@ template <> struct mmio_device_traits<mmio_text_console> {
       value = c.cursor_visible() ? 1U : 0U;
       break;
     default:
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     if (dst.size() != sizeof(value)) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     // dst.size() was checked equal to sizeof(value) above.
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
@@ -335,10 +335,10 @@ template <> struct mmio_device_traits<mmio_text_console> {
 
   static result<void> try_write(mmio_text_console &c, std::uint64_t offset, span<const std::byte> src) noexcept {
     if (offset == mmio_text_console::control_off_columns || offset == mmio_text_console::control_off_rows) {
-      return unexpected(error::permission_denied);
+      return reloco::unexpected(error::permission_denied);
     }
     if (src.size() != sizeof(std::uint32_t)) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     std::uint32_t value = {};
     // src.size() was checked equal to sizeof(value) above.
@@ -356,7 +356,7 @@ template <> struct mmio_device_traits<mmio_text_console> {
       c.set_cursor_visible(value != 0);
       return {};
     default:
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
   }
 };

@@ -128,16 +128,16 @@ struct RELOCO_POINTER ipv4_packet {
  */
 [[nodiscard]] inline result<ipv4_packet> parse_ipv4(span<const std::uint8_t> p) noexcept {
   if (p.size() < ipv4_header_size || (p[0] >> 4) != 4)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   const std::size_t hlen = static_cast<std::size_t>(p[0] & 0x0F) * 4;
   const std::size_t total = static_cast<std::size_t>((p[2] << 8) | p[3]);
   if (hlen < ipv4_header_size || total < hlen || total > p.size())
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   if (internet_checksum(span<const std::uint8_t>(p.data(), hlen)) != 0)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   const unsigned flags_frag = static_cast<unsigned>((p[6] << 8) | p[7]);
   if ((flags_frag & 0x2000u) != 0 || (flags_frag & 0x1FFFu) != 0) // MF set or non-zero offset
-    return unexpected(error::unsupported_operation);
+    return reloco::unexpected(error::unsupported_operation);
 
   ipv4_packet out;
   out.header.header_length = static_cast<std::uint8_t>(hlen);
@@ -160,7 +160,7 @@ struct RELOCO_POINTER ipv4_packet {
                                                     span<std::uint8_t> out) noexcept {
   const std::size_t total = ipv4_header_size + payload.size();
   if (total > 0xFFFFu || out.size() < total)
-    return unexpected(error::out_of_range);
+    return reloco::unexpected(error::out_of_range);
   out[0] = 0x45; // version 4, IHL 5
   out[1] = 0;
   out[2] = static_cast<std::uint8_t>(total >> 8);

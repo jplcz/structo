@@ -56,10 +56,10 @@ inline void tftp_put16(span<std::uint8_t> out, std::size_t at, std::uint16_t v) 
                                                             span<std::uint8_t> out) noexcept {
   constexpr reloco::string_view mode = "octet";
   if ((op != tftp_rrq && op != tftp_wrq) || filename.empty() || filename.find('\0') != reloco::string_view::npos)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   const std::size_t total = 2 + filename.size() + 1 + mode.size() + 1;
   if (out.size() < total)
-    return unexpected(error::out_of_range);
+    return reloco::unexpected(error::out_of_range);
   detail::tftp_put16(out, 0, op);
   std::size_t at = 2;
   for (char c : filename)
@@ -76,7 +76,7 @@ inline void tftp_put16(span<std::uint8_t> out, std::size_t at, std::uint16_t v) 
 [[nodiscard]] inline result<std::size_t> build_tftp_data(std::uint16_t block, span<const std::uint8_t> data,
                                                          span<std::uint8_t> out) noexcept {
   if (data.size() > tftp_block_size || out.size() < 4 + data.size())
-    return unexpected(error::out_of_range);
+    return reloco::unexpected(error::out_of_range);
   detail::tftp_put16(out, 0, tftp_data);
   detail::tftp_put16(out, 2, block);
   for (std::size_t i = 0; i < data.size(); ++i)
@@ -87,7 +87,7 @@ inline void tftp_put16(span<std::uint8_t> out, std::size_t at, std::uint16_t v) 
 /** @brief Builds ACK(`block`). */
 [[nodiscard]] inline result<std::size_t> build_tftp_ack(std::uint16_t block, span<std::uint8_t> out) noexcept {
   if (out.size() < 4)
-    return unexpected(error::out_of_range);
+    return reloco::unexpected(error::out_of_range);
   detail::tftp_put16(out, 0, tftp_ack);
   detail::tftp_put16(out, 2, block);
   return std::size_t{4};
@@ -97,7 +97,7 @@ inline void tftp_put16(span<std::uint8_t> out, std::size_t at, std::uint16_t v) 
 [[nodiscard]] inline result<std::size_t> build_tftp_error(std::uint16_t code, reloco::string_view message,
                                                           span<std::uint8_t> out) noexcept {
   if (out.size() < 5 + message.size())
-    return unexpected(error::out_of_range);
+    return reloco::unexpected(error::out_of_range);
   detail::tftp_put16(out, 0, tftp_error);
   detail::tftp_put16(out, 2, code);
   std::size_t at = 4;
@@ -111,20 +111,20 @@ inline void tftp_put16(span<std::uint8_t> out, std::size_t at, std::uint16_t v) 
  * for other opcodes (requests, OACK). */
 [[nodiscard]] inline result<tftp_packet> parse_tftp(span<const std::uint8_t> d) noexcept {
   if (d.size() < 4)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   tftp_packet p;
   p.opcode = static_cast<std::uint16_t>((d[0] << 8) | d[1]);
   const auto word = static_cast<std::uint16_t>((d[2] << 8) | d[3]);
   switch (p.opcode) {
   case tftp_data:
     if (d.size() > tftp_max_packet)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     p.block = word;
     p.data = d.subspan(4);
     return p;
   case tftp_ack:
     if (d.size() != 4)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     p.block = word;
     return p;
   case tftp_error: {
@@ -141,7 +141,7 @@ inline void tftp_put16(span<std::uint8_t> out, std::size_t at, std::uint16_t v) 
     return p;
   }
   default:
-    return unexpected(error::unsupported_operation);
+    return reloco::unexpected(error::unsupported_operation);
   }
 }
 

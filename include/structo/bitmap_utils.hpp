@@ -123,7 +123,7 @@ public:
   /** @brief Fallible variant of `set()`. */
   static result<void> try_set(span<unsigned long> words, std::size_t nbits, std::size_t index) noexcept {
     if (index >= nbits) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     unsafe_set(words, index);
     return {};
@@ -143,7 +143,7 @@ public:
   /** @brief Fallible variant of `clear()`. */
   static result<void> try_clear(span<unsigned long> words, std::size_t nbits, std::size_t index) noexcept {
     if (index >= nbits) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     unsafe_clear(words, index);
     return {};
@@ -164,7 +164,7 @@ public:
   [[nodiscard]] static result<bool> try_test(span<const unsigned long> words, std::size_t nbits,
                                              std::size_t index) noexcept {
     if (index >= nbits) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     return unsafe_test(words, index);
   }
@@ -184,7 +184,7 @@ public:
   /** @brief Fallible variant of `toggle()`. */
   static result<void> try_toggle(span<unsigned long> words, std::size_t nbits, std::size_t index) noexcept {
     if (index >= nbits) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     unsafe_toggle(words, index);
     return {};
@@ -379,7 +379,7 @@ public:
   static result<void> try_set_range(span<unsigned long> words, std::size_t nbits, std::size_t start,
                                     std::size_t stop) noexcept {
     if (start > stop || stop >= nbits) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     unsafe_set_range(words, start, stop);
     return {};
@@ -412,7 +412,7 @@ public:
   static result<void> try_clear_range(span<unsigned long> words, std::size_t nbits, std::size_t start,
                                       std::size_t stop) noexcept {
     if (start > stop || stop >= nbits) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     unsafe_clear_range(words, start, stop);
     return {};
@@ -446,7 +446,7 @@ public:
   [[nodiscard]] static result<std::size_t> try_count_range(span<const unsigned long> words, std::size_t nbits,
                                                            std::size_t start, std::size_t stop) noexcept {
     if (start > stop || stop >= nbits) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     return unsafe_count_range(words, start, stop);
   }
@@ -481,7 +481,7 @@ public:
                                                          std::size_t start, std::size_t stop) noexcept {
     auto n = try_count_range(words, nbits, start, stop);
     if (!n) {
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     }
     return *n == (stop - start + 1);
   }
@@ -503,7 +503,7 @@ public:
                                                            std::size_t start, std::size_t stop) noexcept {
     auto n = try_count_range(words, nbits, start, stop);
     if (!n) {
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     }
     return *n == 0;
   }
@@ -718,7 +718,7 @@ public:
                                                     std::size_t index,
                                                     std::memory_order order = std::memory_order_seq_cst) noexcept {
     if (index >= nbits) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     return unsafe_atomic_test(words, index, order);
   }
@@ -742,7 +742,7 @@ public:
   static result<void> atomic_try_set(span<unsigned long> words, std::size_t nbits, std::size_t index,
                                      std::memory_order order = std::memory_order_seq_cst) noexcept {
     if (index >= nbits) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     unsafe_atomic_set(words, index, order);
     return {};
@@ -766,7 +766,7 @@ public:
   static result<void> atomic_try_clear(span<unsigned long> words, std::size_t nbits, std::size_t index,
                                        std::memory_order order = std::memory_order_seq_cst) noexcept {
     if (index >= nbits) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     unsafe_atomic_clear(words, index, order);
     return {};
@@ -791,7 +791,7 @@ public:
   static result<void> atomic_try_toggle(span<unsigned long> words, std::size_t nbits, std::size_t index,
                                         std::memory_order order = std::memory_order_seq_cst) noexcept {
     if (index >= nbits) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     unsafe_atomic_toggle(words, index, order);
     return {};

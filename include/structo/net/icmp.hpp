@@ -44,9 +44,9 @@ struct RELOCO_POINTER icmp_echo {
  */
 [[nodiscard]] inline result<icmp_echo> parse_icmp_echo(span<const std::uint8_t> m) noexcept {
   if (m.size() < icmp_echo_header_size || internet_checksum(m) != 0)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   if ((m[0] != icmp_echo_request && m[0] != icmp_echo_reply) || m[1] != 0)
-    return unexpected(error::unsupported_operation);
+    return reloco::unexpected(error::unsupported_operation);
   icmp_echo e;
   e.type = m[0];
   e.id = static_cast<std::uint16_t>((m[4] << 8) | m[5]);
@@ -61,7 +61,7 @@ struct RELOCO_POINTER icmp_echo {
                                                          span<std::uint8_t> out) noexcept {
   const std::size_t total = icmp_echo_header_size + data.size();
   if (out.size() < total)
-    return unexpected(error::out_of_range);
+    return reloco::unexpected(error::out_of_range);
   out[0] = type;
   out[1] = 0;
   out[2] = out[3] = 0;

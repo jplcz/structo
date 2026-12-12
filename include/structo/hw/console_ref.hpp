@@ -263,10 +263,10 @@ public:
    * `[0, columns()) x [0, rows())`; `error::unsupported_operation` if unbound. */
   result<void> put_char(std::size_t x, std::size_t y, char ch, console_color fg, console_color bg) noexcept {
     if (vtbl_ == nullptr) {
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
     if (x >= columns() || y >= rows()) {
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     }
     vtbl_->put_cell(ctx_, x, y, ch, fg, bg);
     return {};
@@ -278,10 +278,10 @@ public:
    * not implement the optional `console_traits::get_cell`. */
   [[nodiscard]] result<console_cell> get_char(std::size_t x, std::size_t y) const noexcept {
     if (vtbl_ == nullptr) {
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
     if (x >= columns() || y >= rows()) {
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     }
     return vtbl_->get_cell(ctx_, x, y);
   }
@@ -482,7 +482,7 @@ private:
       (void)ctx;
       (void)x;
       (void)y;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 

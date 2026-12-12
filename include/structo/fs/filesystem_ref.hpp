@@ -261,7 +261,7 @@ public:
 
   [[nodiscard]] result<file_info> try_stat(string_view path) const noexcept {
     if (auto r = check_path(path); !r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     return vtbl_->stat(ctx_, path);
   }
 
@@ -292,13 +292,13 @@ public:
   /** @brief Flushes all pending writes of the whole filesystem. */
   [[nodiscard]] result<void> try_sync_all() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->sync_all(ctx_);
   }
 
   [[nodiscard]] result<filesystem_info> try_statfs() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->statfs(ctx_);
   }
 
@@ -316,16 +316,16 @@ private:
 
   [[nodiscard]] result<void> check_path(string_view path) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     if (path.empty() || path.size() > max_path_length)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return {};
   }
   [[nodiscard]] result<void> check_mutation(string_view path) const noexcept {
     if (const auto r = check_path(path); !r)
       return r;
     if (is_read_only())
-      return unexpected(error::permission_denied);
+      return reloco::unexpected(error::permission_denied);
     return {};
   }
 
@@ -360,7 +360,7 @@ private:
       return traits::try_write(*static_cast<Backend *>(c), h, off, src);
     } else {
       (void)c, (void)h, (void)off, (void)src;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
   template <typename Backend> static result<void> truncate_entry(void *c, fs_handle h, std::uint64_t size) noexcept {
@@ -369,7 +369,7 @@ private:
       return traits::try_truncate(*static_cast<Backend *>(c), h, size);
     } else {
       (void)c, (void)h, (void)size;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
   // sync/sync_all succeed trivially when the backend has no write-back state.
@@ -397,7 +397,7 @@ private:
       return traits::try_mkdir(*static_cast<Backend *>(c), p);
     } else {
       (void)c, (void)p;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
   template <typename Backend> static result<void> remove_entry(void *c, string_view p) noexcept {
@@ -406,7 +406,7 @@ private:
       return traits::try_remove(*static_cast<Backend *>(c), p);
     } else {
       (void)c, (void)p;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
   template <typename Backend> static result<void> rename_entry(void *c, string_view a, string_view b) noexcept {
@@ -415,7 +415,7 @@ private:
       return traits::try_rename(*static_cast<Backend *>(c), a, b);
     } else {
       (void)c, (void)a, (void)b;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
   template <typename Backend> static result<filesystem_info> statfs_entry(void *c) noexcept {
@@ -424,7 +424,7 @@ private:
       return traits::try_statfs(*static_cast<Backend *>(c));
     } else {
       (void)c;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
   template <typename Backend> static bool is_read_only_entry(void *c) noexcept {
@@ -473,9 +473,9 @@ public:
   /** @brief Reads up to `dst.size()` bytes at @p offset; 0 means end of file. Needs `open_flags::read`. */
   [[nodiscard]] result<std::size_t> try_read(std::uint64_t offset, span<std::byte> dst) const noexcept {
     if (!active_)
-      return unexpected(error::invalid_state);
+      return reloco::unexpected(error::invalid_state);
     if (!has_flag(flags_, open_flags::read))
-      return unexpected(error::permission_denied);
+      return reloco::unexpected(error::permission_denied);
     return fs_.vtbl_->read(fs_.ctx_, handle_, offset, dst);
   }
 
@@ -491,9 +491,9 @@ public:
    * which may be less than `src.size()`. Needs `open_flags::write`. */
   [[nodiscard]] result<std::size_t> try_write(std::uint64_t offset, span<const std::byte> src) const noexcept {
     if (!active_)
-      return unexpected(error::invalid_state);
+      return reloco::unexpected(error::invalid_state);
     if (!has_flag(flags_, open_flags::write))
-      return unexpected(error::permission_denied);
+      return reloco::unexpected(error::permission_denied);
     return fs_.vtbl_->write(fs_.ctx_, handle_, offset, src);
   }
 
@@ -507,22 +507,22 @@ public:
 
   [[nodiscard]] result<file_info> try_stat() const noexcept {
     if (!active_)
-      return unexpected(error::invalid_state);
+      return reloco::unexpected(error::invalid_state);
     return fs_.vtbl_->fstat(fs_.ctx_, handle_);
   }
 
   [[nodiscard]] result<void> try_truncate(std::uint64_t size) const noexcept {
     if (!active_)
-      return unexpected(error::invalid_state);
+      return reloco::unexpected(error::invalid_state);
     if (!has_flag(flags_, open_flags::write))
-      return unexpected(error::permission_denied);
+      return reloco::unexpected(error::permission_denied);
     return fs_.vtbl_->truncate(fs_.ctx_, handle_, size);
   }
 
   /** @brief Flushes this file's pending writes. */
   [[nodiscard]] result<void> try_sync() const noexcept {
     if (!active_)
-      return unexpected(error::invalid_state);
+      return reloco::unexpected(error::invalid_state);
     return fs_.vtbl_->sync(fs_.ctx_, handle_);
   }
 
@@ -533,7 +533,7 @@ public:
   /** @brief Closes the file now and reports the backend's result. Inactive afterwards either way. */
   [[nodiscard]] result<void> try_close() noexcept {
     if (!active_)
-      return unexpected(error::invalid_state);
+      return reloco::unexpected(error::invalid_state);
     active_ = false;
     return fs_.vtbl_->close(fs_.ctx_, handle_);
   }
@@ -578,7 +578,7 @@ public:
       auto more = fs_.vtbl_->read_dir(fs_.ctx_, handle_, e);
       if (!more) {
         done_ = true;
-        return optional<item_type>(item_type(unexpected(more.error())));
+        return optional<item_type>(item_type(reloco::unexpected(more.error())));
       }
       if (!*more) {
         done_ = true;
@@ -627,7 +627,7 @@ public:
   /** @brief Closes the directory now and reports the backend's result. */
   [[nodiscard]] result<void> try_close() noexcept {
     if (!active_)
-      return unexpected(error::invalid_state);
+      return reloco::unexpected(error::invalid_state);
     active_ = false;
     return fs_.vtbl_->close(fs_.ctx_, handle_);
   }
@@ -655,49 +655,49 @@ private:
 
 inline result<file> filesystem_ref::try_open(string_view path, open_flags flags) const noexcept {
   if (auto r = check_path(path); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   const bool wants_write = has_flag(flags, open_flags::write);
   const bool wants_read = has_flag(flags, open_flags::read);
   const open_flags write_only_bits =
       open_flags::create | open_flags::truncate | open_flags::append | open_flags::exclusive;
   if (!wants_read && !wants_write)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   if (!wants_write && (flags & write_only_bits) != open_flags::none)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   if (wants_write && is_read_only())
-    return unexpected(error::permission_denied);
+    return reloco::unexpected(error::permission_denied);
   auto h = vtbl_->open(ctx_, path, flags);
   if (!h)
-    return unexpected(h.error());
+    return reloco::unexpected(h.error());
   return file(*this, *h, flags);
 }
 
 inline result<directory> filesystem_ref::try_open_dir(string_view path) const noexcept {
   if (auto r = check_path(path); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   auto h = vtbl_->open_dir(ctx_, path);
   if (!h)
-    return unexpected(h.error());
+    return reloco::unexpected(h.error());
   return directory(*this, *h);
 }
 
 inline result<std::size_t> filesystem_ref::try_read_file(string_view path, span<std::byte> dst) const noexcept {
   auto f = try_open(path, open_flags::read);
   if (!f)
-    return unexpected(f.error());
+    return reloco::unexpected(f.error());
   auto st = f->try_stat();
   if (!st)
-    return unexpected(st.error());
+    return reloco::unexpected(st.error());
   if (!st->is_regular())
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   if (st->size > dst.size())
-    return unexpected(error::capacity_exceeded);
+    return reloco::unexpected(error::capacity_exceeded);
   const auto total = static_cast<std::size_t>(st->size);
   std::size_t done = 0;
   while (done < total) {
     auto n = f->try_read(done, dst.subspan(done, total - done));
     if (!n)
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     if (*n == 0)
       break; // The file shrank under us; report what was read.
     done += *n;
@@ -708,14 +708,14 @@ inline result<std::size_t> filesystem_ref::try_read_file(string_view path, span<
 inline result<void> filesystem_ref::try_write_file(string_view path, span<const std::byte> src) const noexcept {
   auto f = try_open(path, open_flags::write | open_flags::create | open_flags::truncate);
   if (!f)
-    return unexpected(f.error());
+    return reloco::unexpected(f.error());
   std::size_t done = 0;
   while (done < src.size()) {
     auto n = f->try_write(done, src.subspan(done));
     if (!n)
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     if (*n == 0)
-      return unexpected(error::io_error);
+      return reloco::unexpected(error::io_error);
     done += *n;
   }
   if (const auto r = f->try_sync(); !r)

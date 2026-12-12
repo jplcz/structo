@@ -101,7 +101,7 @@ public:
    */
   [[nodiscard]] static result<fdt_writer> try_create(span<std::byte> out) noexcept {
     if (out.size() < detail::header_size + 16 + 4)
-      return unexpected(error::allocation_failed);
+      return reloco::unexpected(error::allocation_failed);
     return fdt_writer(out);
   }
 
@@ -186,7 +186,7 @@ public:
       return r;
     auto nameoff = intern_string(name);
     if (!nameoff)
-      return unexpected(nameoff.error());
+      return reloco::unexpected(nameoff.error());
     const std::size_t padded = detail::align4(value.size());
     if (const auto r = reserve(12 + padded); !r)
       return r;
@@ -235,7 +235,7 @@ public:
       return r;
     auto nameoff = intern_string(name);
     if (!nameoff)
-      return unexpected(nameoff.error());
+      return reloco::unexpected(nameoff.error());
     const std::size_t value_size = cells.size() * 4;
     if (const auto r = reserve(12 + value_size); !r) // Already 4-byte aligned.
       return r;
@@ -258,7 +258,7 @@ public:
       return r;
     auto nameoff = intern_string(name);
     if (!nameoff)
-      return unexpected(nameoff.error());
+      return reloco::unexpected(nameoff.error());
     const std::size_t value_len = value.size() + 1;
     const std::size_t padded = detail::align4(value_len);
     if (const auto r = reserve(12 + padded); !r)
@@ -295,13 +295,13 @@ public:
     if (finished_)
       return out_.subspan(0, final_total_size_); // Idempotent: mirrors microfmt::cbor's writers' closed_ guard.
     if (auto r = check_ok(); !r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     if (auto r = ensure_struct_started(); !r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     if (depth_ != 0)
-      return unexpected(fail(error::invalid_argument).error()); // Unbalanced begin_node()/end_node().
+      return reloco::unexpected(fail(error::invalid_argument).error()); // Unbalanced begin_node()/end_node().
     if (auto r = reserve(4); !r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     detail::store_be32(out_.data() + struct_cursor_, detail::token_end);
     struct_cursor_ += 4;
 
@@ -355,12 +355,12 @@ private:
       failed_ = true;
       failed_error_ = e;
     }
-    return unexpected(e);
+    return reloco::unexpected(e);
   }
 
   [[nodiscard]] result<void> check_ok() & noexcept {
     if (failed_)
-      return unexpected(failed_error_);
+      return reloco::unexpected(failed_error_);
     return {};
   }
 
@@ -410,7 +410,7 @@ private:
     }
     const std::size_t needed = name.size() + 1;
     if (needed > strings_cursor_ || strings_cursor_ - needed < struct_cursor_)
-      return unexpected(fail(error::allocation_failed).error());
+      return reloco::unexpected(fail(error::allocation_failed).error());
     const std::size_t new_pos = strings_cursor_ - needed;
     if (!name.empty()) {
       // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.

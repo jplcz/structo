@@ -23,6 +23,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <reloco/bit_stream.hpp>
 #include <reloco/crc.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
@@ -147,41 +148,12 @@ inline constexpr std::uint8_t name_control_length_mask = 0x7Fu;
   }
 }
 
-/** @brief MSB-first bit cursor over a byte span, used to decode the
- * Huffman-packed symbols of one name record (see
- * `docs/debug_symtab_format.md`'s "Name records" section). A record's
- * packed bits always start and end byte-aligned, so a fresh
- * `bit_reader` is constructed per record rather than threading bit
- * position across records. */
-struct RELOCO_POINTER bit_reader {
-  reloco::span<const std::byte> stream;
-  std::size_t byte_pos{0};
-  unsigned bit_pos{0}; // 0..7; which bit of stream[byte_pos] is next (MSB = 0).
-
-  /** @brief Reads the next bit, or `error::out_of_bounds` once `stream`
-   * is exhausted. */
-  [[nodiscard]] reloco::result<unsigned> next_bit() noexcept {
-    if (byte_pos >= stream.size())
-      return reloco::unexpected(reloco::error::out_of_bounds);
-    const auto byte = static_cast<std::uint8_t>(stream[byte_pos]);
-    const unsigned bit = static_cast<unsigned int>((byte >> (7u - bit_pos))) & 1u;
-    ++bit_pos;
-    if (bit_pos == 8) {
-      bit_pos = 0;
-      ++byte_pos;
-    }
-    return bit;
-  }
-
-  /** @brief Advances past any partially-consumed byte, so the caller's
-   * own `pos` (tracking the record after this one) resumes byte-aligned. */
-  void align() noexcept {
-    if (bit_pos != 0) {
-      bit_pos = 0;
-      ++byte_pos;
-    }
-  }
-};
+/** @brief MSB-first bit cursor over a byte span (`reloco::bit_reader`), used to decode the
+ * Huffman-packed symbols of one name record (see `docs/debug_symtab_format.md`'s "Name records"
+ * section). A record's packed bits always start and end byte-aligned, so a fresh reader is
+ * constructed per record (at the record's byte offset) rather than threading bit position across
+ * records; `align()` then `byte_position()` gives the offset of the next record. */
+using bit_reader = reloco::bit_reader<reloco::bit_order::msb_first>;
 
 /** @brief Decodes one canonical-Huffman-coded symbol from `reader`,
  * given the blob's per-length symbol-count histogram (`length_counts`,
@@ -207,10 +179,10 @@ struct RELOCO_POINTER bit_reader {
   unsigned first = 0;
   std::size_t index = 0;
   for (std::uint8_t len = 1; len <= max_code_len; ++len) {
-    auto bit = reader.next_bit();
+    auto bit = reader.read_bit();
     if (!bit)
       return reloco::unexpected(bit.error());
-    code = (code << 1) | *bit;
+    code = (code << 1) | (*bit ? 1U : 0U);
     const auto count =
         static_cast<unsigned>(static_cast<std::uint8_t>(length_counts[static_cast<std::size_t>(len - 1)]));
     if (code - first < count) {

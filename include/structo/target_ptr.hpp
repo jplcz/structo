@@ -328,19 +328,19 @@ public:
   [[nodiscard]] result<target_ptr> checked_add(difference_type n) const noexcept {
     auto byte_offset = reloco::checked_mul<difference_type>(n, static_cast<difference_type>(element_size));
     if (!byte_offset)
-      return unexpected(byte_offset.error());
+      return reloco::unexpected(byte_offset.error());
     if (byte_offset.value() >= 0) {
       auto sum = reloco::checked_add<address_type>(value_, static_cast<address_type>(byte_offset.value()));
       if (!sum)
-        return unexpected(sum.error());
+        return reloco::unexpected(sum.error());
       return target_ptr{sum.value()};
     }
     auto magnitude = reloco::checked_neg(byte_offset.value());
     if (!magnitude)
-      return unexpected(magnitude.error());
+      return reloco::unexpected(magnitude.error());
     auto diff = reloco::checked_sub<address_type>(value_, static_cast<address_type>(magnitude.value()));
     if (!diff)
-      return unexpected(diff.error());
+      return reloco::unexpected(diff.error());
     return target_ptr{diff.value()};
   }
 
@@ -348,7 +348,7 @@ public:
   [[nodiscard]] result<target_ptr> checked_sub(difference_type n) const noexcept {
     auto neg_n = reloco::checked_neg(n);
     if (!neg_n)
-      return unexpected(neg_n.error());
+      return reloco::unexpected(neg_n.error());
     return checked_add(neg_n.value());
   }
 
@@ -400,10 +400,10 @@ public:
     const bool negative = value_ < origin.value_;
     const address_type byte_diff = negative ? (origin.value_ - value_) : (value_ - origin.value_);
     if (byte_diff % element_size != 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     auto scaled = reloco::checked_cast<difference_type>(byte_diff / element_size);
     if (!scaled)
-      return unexpected(scaled.error());
+      return reloco::unexpected(scaled.error());
     if (!negative)
       return scaled.value();
     return reloco::checked_neg(scaled.value());
@@ -456,7 +456,7 @@ public:
   result<U> try_materialize() const noexcept {
     return with_scratch_buffer(sizeof(U), [this](span<std::byte> storage) -> result<U> {
       if (auto res = materialize_bytes<false>(storage); !res)
-        return unexpected(res.error());
+        return reloco::unexpected(res.error());
       U out;
       // sizeof(U) bytes were just materialized into storage, which is exactly sizeof(U) long.
       RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
@@ -474,7 +474,7 @@ public:
   result<U> try_materialize_nofault() const noexcept {
     return with_scratch_buffer(sizeof(U), [this](span<std::byte> storage) -> result<U> {
       if (auto res = materialize_bytes<true>(storage); !res)
-        return unexpected(res.error());
+        return reloco::unexpected(res.error());
       U out;
       // sizeof(U) bytes were just materialized into storage, which is exactly sizeof(U) long.
       RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
@@ -493,7 +493,7 @@ public:
     static_assert(std::is_default_constructible_v<U>, "try_materialize_ptr requires a default-constructible T");
     auto box = unique_ptr<U>::try_allocate(alloc);
     if (!box)
-      return unexpected(box.error());
+      return reloco::unexpected(box.error());
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
@@ -502,7 +502,7 @@ public:
     RELOCO_END_UNSAFE_CODE
     RELOCO_END_UNSAFE_BUFFER_USAGE
     if (!res)
-      return unexpected(res.error());
+      return reloco::unexpected(res.error());
     return std::move(box.value());
   }
 
@@ -512,7 +512,7 @@ public:
     static_assert(std::is_default_constructible_v<U>, "try_materialize_ptr_nofault requires a default-constructible T");
     auto box = unique_ptr<U>::try_allocate(alloc);
     if (!box)
-      return unexpected(box.error());
+      return reloco::unexpected(box.error());
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
@@ -521,7 +521,7 @@ public:
     RELOCO_END_UNSAFE_CODE
     RELOCO_END_UNSAFE_BUFFER_USAGE
     if (!res)
-      return unexpected(res.error());
+      return reloco::unexpected(res.error());
     return std::move(box.value());
   }
 
@@ -530,7 +530,7 @@ public:
   result<bytes> try_as_bytes(allocator_ref alloc = default_allocator()) const noexcept {
     return with_scratch_buffer(sizeof(U), [this, alloc](span<std::byte> storage) -> result<bytes> {
       if (auto res = materialize_bytes<false>(storage); !res)
-        return unexpected(res.error());
+        return reloco::unexpected(res.error());
       return bytes::try_copy_from(span<const std::byte>(storage.data(), storage.size()), alloc);
     });
   }
@@ -540,7 +540,7 @@ public:
   result<bytes> try_as_bytes_nofault(allocator_ref alloc = default_allocator()) const noexcept {
     return with_scratch_buffer(sizeof(U), [this, alloc](span<std::byte> storage) -> result<bytes> {
       if (auto res = materialize_bytes<true>(storage); !res)
-        return unexpected(res.error());
+        return reloco::unexpected(res.error());
       return bytes::try_copy_from(span<const std::byte>(storage.data(), storage.size()), alloc);
     });
   }
@@ -560,9 +560,9 @@ public:
 private:
   template <bool NoFault> result<void> materialize_bytes(span<std::byte> dst) const noexcept {
     if (is_null())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     if (!is_in_range())
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     if constexpr (NoFault) {
       return space_traits::try_read_nofault(value_, dst);
     } else {
@@ -572,9 +572,9 @@ private:
 
   template <bool NoFault> result<void> store_bytes(span<const std::byte> src) const noexcept {
     if (is_null())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     if (!is_in_range())
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     if constexpr (NoFault) {
       return space_traits::try_write_nofault(value_, src);
     } else {
@@ -585,7 +585,7 @@ private:
   template <typename U, bool NoFault> result<bytes_mut> as_bytes_mut_impl(allocator_ref alloc) const noexcept {
     auto buf_res = bytes_mut::try_allocate(alloc, sizeof(U));
     if (!buf_res)
-      return unexpected(buf_res.error());
+      return reloco::unexpected(buf_res.error());
     bytes_mut buf = std::move(buf_res.value());
     // bytes_mut exposes no direct "resize"; extend to sizeof(U) with a
     // placeholder zero-filled span (capacity was already reserved above,
@@ -605,9 +605,9 @@ private:
       return buf.try_put_slice(span<const std::byte>(zero_storage.data(), zero_storage.size()));
     });
     if (!extend_res)
-      return unexpected(extend_res.error());
+      return reloco::unexpected(extend_res.error());
     if (auto res = materialize_bytes<NoFault>(buf.as_span()); !res)
-      return unexpected(res.error());
+      return reloco::unexpected(res.error());
     return buf;
   }
 
@@ -638,7 +638,7 @@ private:
       auto block = default_allocator().allocate(size, alignof(std::max_align_t));
       RELOCO_END_UNSAFE_BUFFER_USAGE
       if (!block)
-        return decltype(fill_and_consume(span<std::byte>{}))(unexpected(block.error()));
+        return decltype(fill_and_consume(span<std::byte>{}))(reloco::unexpected(block.error()));
       RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.

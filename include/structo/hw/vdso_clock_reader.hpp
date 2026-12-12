@@ -116,19 +116,19 @@ public:
       }
     }
     if (!consistent)
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
 
     if (source == vdso_clock_source::none)
-      return unexpected(error::not_initialized);
+      return reloco::unexpected(error::not_initialized);
 
     const std::uint64_t raw_now = Traits::read_counter(source);
     auto elapsed_cycles = cycles{raw_now}.checked_sub(cycles{reference_counter});
     if (!elapsed_cycles)
-      return unexpected(elapsed_cycles.error());
+      return reloco::unexpected(elapsed_cycles.error());
 
     auto elapsed = checked_cycles_to_duration(elapsed_cycles.value(), counter_hz);
     if (!elapsed)
-      return unexpected(elapsed.error());
+      return reloco::unexpected(elapsed.error());
 
     return duration::from_secs(reference_secs) + duration::from_nanos(reference_subsec_nanos) + elapsed.value();
   }

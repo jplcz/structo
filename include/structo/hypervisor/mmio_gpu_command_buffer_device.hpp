@@ -297,7 +297,7 @@ public:
   try_allocate(allocator_ref alloc, hw::gpu_accel_ref target, std::size_t capacity,
                std::size_t page_size = default_page_size) noexcept {
     if (capacity == 0 || page_size == 0 || (page_size & (page_size - 1)) != 0) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
 
     mmio_gpu_command_buffer_device dev(alloc);
@@ -309,7 +309,7 @@ public:
     auto res = alloc.allocate(aligned_bytes, page_size);
     RELOCO_END_UNSAFE_BUFFER_USAGE
     if (!res) {
-      return unexpected(res.error());
+      return reloco::unexpected(res.error());
     }
 
     // Sole owner of res->ptr/res->size, recorded directly here. See mmio_text_console.hpp's docs for why
@@ -346,7 +346,7 @@ public:
    * @return `error::out_of_range` if @p n exceeds @ref capacity(). */
   result<void> set_count(std::size_t n) noexcept {
     if (n > capacity_) {
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     }
     count_ = n;
     return {};
@@ -438,10 +438,10 @@ template <> struct mmio_device_traits<mmio_gpu_command_buffer_device> {
       value = static_cast<std::uint32_t>(d.last_executed());
       break;
     default:
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     if (dst.size() != sizeof(value)) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     // dst.size() was checked equal to sizeof(value) above.
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
@@ -452,7 +452,7 @@ template <> struct mmio_device_traits<mmio_gpu_command_buffer_device> {
 
   static result<void> try_write(device &d, std::uint64_t offset, span<const std::byte> src) noexcept {
     if (src.size() != sizeof(std::uint32_t)) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     std::uint32_t value = {};
     // src.size() was checked equal to sizeof(value) above.
@@ -466,7 +466,7 @@ template <> struct mmio_device_traits<mmio_gpu_command_buffer_device> {
       (void)d.execute_pending(); // the written value itself is ignored -- any write is a doorbell ring
       return {};
     default:
-      return unexpected(error::permission_denied); // capacity is read-only
+      return reloco::unexpected(error::permission_denied); // capacity is read-only
     }
   }
 

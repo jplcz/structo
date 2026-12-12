@@ -187,15 +187,15 @@ public:
   [[nodiscard]] static result<time_manager> try_create(time_source_ref counter, vdso_clock_source source,
                                                        vdso_clock_page *vdso_page = nullptr) noexcept {
     if (!counter)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
 
     auto caps = counter.capabilities();
     if (!caps)
-      return unexpected(caps.error());
+      return reloco::unexpected(caps.error());
     if (caps->clock_hz == 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     if (vdso_page != nullptr && (!caps->is_monotonic || caps->is_per_cpu))
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     return time_manager(counter, source, *caps, vdso_page);
   }
@@ -210,7 +210,7 @@ public:
   [[nodiscard]] result<void> start(duration initial_monotonic = {}) noexcept {
     auto raw = counter_.try_now();
     if (!raw)
-      return unexpected(raw.error());
+      return reloco::unexpected(raw.error());
 
     publish(monotonic_slot_, raw.value(), initial_monotonic);
     publish(realtime_slot_, raw.value(), initial_monotonic + rtc_offset_);
@@ -233,12 +233,12 @@ public:
    */
   [[nodiscard]] result<void> set_realtime(duration wall_clock_now) noexcept {
     if (!started_)
-      return unexpected(error::not_initialized);
+      return reloco::unexpected(error::not_initialized);
 
     const duration current_monotonic = reference_instant(monotonic_slot_);
     auto offset = wall_clock_now.checked_sub(current_monotonic);
     if (!offset)
-      return unexpected(offset.error());
+      return reloco::unexpected(offset.error());
     rtc_offset_ = offset.value();
 
     const cycles ref_counter{monotonic_slot_.reference_counter};
@@ -258,11 +258,11 @@ public:
    */
   [[nodiscard]] result<void> resync() noexcept {
     if (!started_)
-      return unexpected(error::not_initialized);
+      return reloco::unexpected(error::not_initialized);
 
     auto raw = counter_.try_now();
     if (!raw)
-      return unexpected(raw.error());
+      return reloco::unexpected(raw.error());
 
     const elapsed_sample sample = compute_elapsed(raw.value());
     if (sample.backstep)
@@ -270,7 +270,7 @@ public:
 
     auto elapsed = checked_cycles_to_duration(sample.delta, caps_.clock_hz);
     if (!elapsed)
-      return unexpected(elapsed.error());
+      return reloco::unexpected(elapsed.error());
 
     const duration new_monotonic = reference_instant(monotonic_slot_) + elapsed.value();
     const duration new_realtime = new_monotonic + rtc_offset_;
@@ -310,36 +310,36 @@ public:
    */
   [[nodiscard]] result<void> switch_source(time_source_ref new_counter, vdso_clock_source new_source) noexcept {
     if (!started_)
-      return unexpected(error::not_initialized);
+      return reloco::unexpected(error::not_initialized);
     if (!new_counter)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
 
     auto new_caps = new_counter.capabilities();
     if (!new_caps)
-      return unexpected(new_caps.error());
+      return reloco::unexpected(new_caps.error());
     if (new_caps->clock_hz == 0)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     if (vdso_page_ != nullptr && (!new_caps->is_monotonic || new_caps->is_per_cpu))
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     // Finalize elapsed time against the outgoing counter/capabilities first, so the switch neither loses nor
     // double-counts the interval since the last resync()/start().
     auto raw_old = counter_.try_now();
     if (!raw_old)
-      return unexpected(raw_old.error());
+      return reloco::unexpected(raw_old.error());
     const elapsed_sample sample = compute_elapsed(raw_old.value());
     if (sample.backstep)
       ++backstep_count_;
     auto elapsed = checked_cycles_to_duration(sample.delta, caps_.clock_hz);
     if (!elapsed)
-      return unexpected(elapsed.error());
+      return reloco::unexpected(elapsed.error());
     const duration switch_monotonic = reference_instant(monotonic_slot_) + elapsed.value();
 
     // Sample the incoming counter once, to correlate it with switch_monotonic as the new reference pair; any
     // sub-microsecond gap between this read and the one above becomes the (negligible, one-time) switch error.
     auto raw_new = new_counter.try_now();
     if (!raw_new)
-      return unexpected(raw_new.error());
+      return reloco::unexpected(raw_new.error());
 
     counter_ = new_counter;
     source_ = new_source;
@@ -380,7 +380,7 @@ public:
   [[nodiscard]] result<duration> max_resync_interval() const noexcept {
     auto full_period = checked_cycles_to_duration(caps_.max_value, caps_.clock_hz);
     if (!full_period)
-      return unexpected(full_period.error());
+      return reloco::unexpected(full_period.error());
     return full_period.value().checked_div(2);
   }
 
@@ -539,13 +539,13 @@ private:
       }
     }
     if (!consistent)
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
     if (src == vdso_clock_source::none)
-      return unexpected(error::not_initialized);
+      return reloco::unexpected(error::not_initialized);
 
     auto raw_now = counter_.try_now();
     if (!raw_now)
-      return unexpected(raw_now.error());
+      return reloco::unexpected(raw_now.error());
 
     bool backstep = false;
     const cycles delta = elapsed_delta(raw_now.value(), cycles{ref_counter}, backstep);
@@ -553,7 +553,7 @@ private:
       live_backstep_count_.fetch_add(1, std::memory_order_relaxed);
     auto elapsed = checked_cycles_to_duration(delta, hz);
     if (!elapsed)
-      return unexpected(elapsed.error());
+      return reloco::unexpected(elapsed.error());
 
     return duration::from_secs(ref_secs) + duration::from_nanos(ref_nanos) + elapsed.value();
   }

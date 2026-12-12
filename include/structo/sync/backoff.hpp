@@ -53,67 +53,20 @@
  * non-shared, exactly one spinning thread/core ever touches one
  * instance) and call `reset()` only if the very same instance is reused
  * across multiple, logically separate waits.
+ *
+ * The implementation is `reloco::backoff` (`reloco/backoff.hpp`), which
+ * also offers `is_saturated()`; this class only keeps the structo name
+ * (and with it the GDB pretty printer, which matches on it).
  */
 
-#include <reloco/hint.hpp>
-
-#include <cstdint>
-#include <type_traits>
+#include <reloco/backoff.hpp>
 
 namespace structo::sync {
 
-/**
- * @brief Exponential backoff for a spin-wait loop; see the @file-level
- * docs above. Not thread-safe to share -- construct one per spinning
- * thread/core.
- */
-class backoff {
+/** @brief `reloco::backoff` under its structo name: see the file comment. */
+class backoff : public reloco::backoff {
 public:
-  /**
-   * @param initial_spins Number of `reloco::hint::spin_loop()` calls the
-   * first `spin()` performs.
-   * @param max_spins Cap the per-`spin()` burst never grows past, once
-   * doubling would otherwise exceed it.
-   */
-  explicit constexpr backoff(std::uint32_t initial_spins = 1, std::uint32_t max_spins = 1024) noexcept
-      : initial_spins_(initial_spins), max_spins_(max_spins), spins_(initial_spins) {}
-
-  /** @brief Performs one backoff step: issues this call's spin-wait
-   * burst (starting at `initial_spins`, doubling on every call, capped
-   * at `max_spins`), then grows the burst for next time. */
-  void spin() noexcept {
-    for (std::uint32_t i = 0; i < spins_; ++i) {
-      reloco::hint::spin_loop();
-    }
-    if (spins_ < max_spins_) {
-      spins_ = (spins_ > max_spins_ / 2) ? max_spins_ : spins_ * 2;
-    }
-  }
-
-  /** @brief Resets the burst back to `initial_spins`, so this instance
-   * can be reused for another, logically separate wait. */
-  void reset() noexcept { spins_ = initial_spins_; }
-
-  /** @brief The spin-wait burst the *next* `spin()` call will perform. */
-  [[nodiscard]] constexpr std::uint32_t pending_spins() const noexcept { return spins_; }
-
-  /**
-   * @brief Convenience: spins (with backoff) until @p pred returns
-   * `true`, then returns. Equivalent to constructing a `backoff` and
-   * calling `spin()` in a loop around @p pred by hand.
-   * @tparam Pred Invocable as `bool Pred()` (or `Pred() noexcept`).
-   */
-  template <typename Pred> static void spin_until(Pred &&pred) noexcept(std::is_nothrow_invocable_v<Pred &>) {
-    backoff bo;
-    while (!pred()) {
-      bo.spin();
-    }
-  }
-
-private:
-  std::uint32_t initial_spins_{};
-  std::uint32_t max_spins_{};
-  std::uint32_t spins_{};
+  using reloco::backoff::backoff;
 };
 
 } // namespace structo::sync

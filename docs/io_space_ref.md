@@ -62,7 +62,7 @@ template <> struct structo::io_space_traits<my_mmio_backend> {
 
 A backend that genuinely cannot do some width (e.g. a port space with no
 64-bit `IN`/`OUT`) must still provide that function, reporting its own
-lack of support through `unexpected(error::unsupported_operation)`.
+lack of support through `reloco::unexpected(error::unsupported_operation)`.
 
 Optionally, a backend may also supply "rep" string-I/O fast paths for any
 subset of widths:

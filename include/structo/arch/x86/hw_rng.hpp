@@ -110,7 +110,7 @@ template <> struct hw_rng_traits<structo::arch::x86::rdrand_rng> {
                  "setc %1"
                  : "=r"(value), "=qm"(ok));
     if (ok == 0)
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
     return value;
 #elif defined(__i386__)
     std::uint32_t lo, hi;
@@ -119,15 +119,15 @@ template <> struct hw_rng_traits<structo::arch::x86::rdrand_rng> {
                  "setc %1"
                  : "=r"(lo), "=qm"(ok_lo));
     if (!ok_lo)
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
     asm volatile("rdrand %0\n\t"
                  "setc %1"
                  : "=r"(hi), "=qm"(ok_hi));
     if (!ok_hi)
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
     return (static_cast<std::uint64_t>(hi) << 32) | lo;
 #else
-    return unexpected(error::unsupported_operation);
+    return reloco::unexpected(error::unsupported_operation);
 #endif
   }
 };
@@ -165,7 +165,7 @@ template <> struct hw_rng_traits<structo::arch::x86::rdseed_rng> {
                  "setc %1"
                  : "=r"(value), "=qm"(ok));
     if (ok == 0)
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
     return value;
 #elif defined(__i386__)
     std::uint32_t lo, hi;
@@ -174,15 +174,15 @@ template <> struct hw_rng_traits<structo::arch::x86::rdseed_rng> {
                  "setc %1"
                  : "=r"(lo), "=qm"(ok_lo));
     if (!ok_lo)
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
     asm volatile("rdseed %0\n\t"
                  "setc %1"
                  : "=r"(hi), "=qm"(ok_hi));
     if (!ok_hi)
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
     return (static_cast<std::uint64_t>(hi) << 32) | lo;
 #else
-    return unexpected(error::unsupported_operation);
+    return reloco::unexpected(error::unsupported_operation);
 #endif
   }
 };

@@ -96,7 +96,7 @@ template <> struct hw_rng_traits<structo::arch::riscv::seed_rng> {
         asm volatile("csrrw %0, 0x15, x0" : "=r"(csr_value));
         std::uint32_t const opst = csr_value & k_opst_mask;
         if (opst == k_opst_dead)
-          return unexpected(error::io_error);
+          return reloco::unexpected(error::io_error);
         if (opst == k_opst_es16) {
           word = (word << 16) | (csr_value & k_entropy_mask);
           sampled = true;
@@ -105,11 +105,11 @@ template <> struct hw_rng_traits<structo::arch::riscv::seed_rng> {
         // BIST or WAIT: entropy source not ready yet, spin and retry.
       }
       if (!sampled)
-        return unexpected(error::try_again);
+        return reloco::unexpected(error::try_again);
     }
     return word;
 #else
-    return unexpected(error::unsupported_operation);
+    return reloco::unexpected(error::unsupported_operation);
 #endif
   }
 };

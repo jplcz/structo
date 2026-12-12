@@ -153,21 +153,21 @@ struct slot_map_mapper {
   [[nodiscard]] static result<mapped_slot> acquire(phys_addr<void, ExpectedSpace, PhysInt> phys,
                                                    std::size_t size) noexcept {
     if (size == 0 || size > ArchHooks::slot_size)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
 
     const PhysInt slot_mask = static_cast<PhysInt>(ArchHooks::slot_size) - 1;
     const PhysInt phys_aligned = static_cast<PhysInt>(phys.value & ~slot_mask);
     const std::size_t page_offset = static_cast<std::size_t>(phys.value & slot_mask);
     if (page_offset + size > ArchHooks::slot_size)
-      return unexpected(error::out_of_range); // Crosses a slot-sized boundary.
+      return reloco::unexpected(error::out_of_range); // Crosses a slot-sized boundary.
 
     auto free_slot = busy_table().lowest_clear();
     if (!free_slot.has_value())
-      return unexpected(error::busy);
+      return reloco::unexpected(error::busy);
     const std::size_t i = *free_slot;
     auto res = ArchHooks::program(i, phys_aligned);
     if (!res)
-      return unexpected(res.error());
+      return reloco::unexpected(res.error());
     busy_table().set(i);
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     void *vaddr = static_cast<std::byte *>(ArchHooks::slot_base(i)) + page_offset;
@@ -206,7 +206,7 @@ private:
  */
 struct slot_map_no_wait_policy {
   template <typename LockT> [[nodiscard]] static result<void> wait(LockT & /*lock*/) noexcept {
-    return unexpected(error::busy);
+    return reloco::unexpected(error::busy);
   }
   static void notify_all() noexcept {}
 };
@@ -354,7 +354,7 @@ struct shared_slot_map_mapper {
     auto created = flat_hash_map<PhysInt, entry>::try_allocate(alloc);
     if (!created) {
       ls.lock.unlock();
-      return unexpected(created.error());
+      return reloco::unexpected(created.error());
     }
     ls.data.by_phys = std::move(*created);
     auto reserve_res = ls.data.by_phys.try_reserve(EntryCount);
@@ -375,13 +375,13 @@ struct shared_slot_map_mapper {
   [[nodiscard]] static result<mapped_slot> acquire(phys_addr<void, ExpectedSpace, PhysInt> phys,
                                                    std::size_t size) noexcept {
     if (size == 0 || size > ArchHooks::slot_size)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
 
     const PhysInt slot_mask = static_cast<PhysInt>(ArchHooks::slot_size) - 1;
     const PhysInt phys_aligned = static_cast<PhysInt>(phys.value & ~slot_mask);
     const std::size_t page_offset = static_cast<std::size_t>(phys.value & slot_mask);
     if (page_offset + size > ArchHooks::slot_size)
-      return unexpected(error::out_of_range); // Crosses a slot-sized boundary.
+      return reloco::unexpected(error::out_of_range); // Crosses a slot-sized boundary.
 
     locked_state &ls = shared();
     ls.lock.lock();
@@ -412,7 +412,7 @@ struct shared_slot_map_mapper {
         auto wait_res = WaitPolicy::wait(ls.lock);
         if (!wait_res) {
           ls.lock.unlock();
-          return unexpected(wait_res.error());
+          return reloco::unexpected(wait_res.error());
         }
         continue; // Re-scan: the set of free rows may have changed.
       }
@@ -421,14 +421,14 @@ struct shared_slot_map_mapper {
       auto prog_res = ArchHooks::program(free_slot, phys_aligned);
       if (!prog_res) {
         ls.lock.unlock();
-        return unexpected(prog_res.error());
+        return reloco::unexpected(prog_res.error());
       }
 
       auto ins_res = ls.data.by_phys.try_insert(phys_aligned, entry{free_slot, 1});
       if (!ins_res) {
         ArchHooks::unprogram(free_slot);
         ls.lock.unlock();
-        return unexpected(ins_res.error());
+        return reloco::unexpected(ins_res.error());
       }
       ls.data.busy.set(free_slot);
       ls.data.free_hint = free_slot + 1; // Next acquire() resumes just past this one.
@@ -537,7 +537,7 @@ public:
       return slot_map_ptr{};
     }
     if (!Mapper::validate_phys(phys))
-      return unexpected(error::security_violation);
+      return reloco::unexpected(error::security_violation);
     return slot_map_ptr(phys);
   }
 
@@ -611,10 +611,10 @@ public:
    */
   [[nodiscard]] result<guard> try_map(std::size_t size) const noexcept {
     if (is_null())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     auto res = Mapper::acquire(paddr_.template cast_type<void>(), size);
     if (!res.has_value())
-      return unexpected(res.error());
+      return reloco::unexpected(res.error());
     return guard(res.value().index, static_cast<T *>(res.value().vaddr));
   }
 

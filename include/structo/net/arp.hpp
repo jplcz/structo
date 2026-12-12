@@ -44,7 +44,7 @@ struct arp_packet {
 /** @brief Builds `p` into `out`; returns 28, or `error::out_of_range` if `out` is smaller. */
 [[nodiscard]] inline result<std::size_t> build_arp(const arp_packet &p, span<std::uint8_t> out) noexcept {
   if (out.size() < arp_packet_size)
-    return unexpected(error::out_of_range);
+    return reloco::unexpected(error::out_of_range);
   out[0] = 0;
   out[1] = 1; // hardware type: Ethernet
   out[2] = 0x08;
@@ -68,11 +68,11 @@ struct arp_packet {
  * request/reply. */
 [[nodiscard]] inline result<arp_packet> parse_arp(span<const std::uint8_t> d) noexcept {
   if (d.size() < arp_packet_size || d[0] != 0 || d[1] != 1 || d[2] != 0x08 || d[3] != 0x00 || d[4] != 6 || d[5] != 4)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   arp_packet p;
   p.op = static_cast<std::uint16_t>((d[6] << 8) | d[7]);
   if (p.op != arp_request && p.op != arp_reply)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   for (std::size_t i = 0; i < 6; ++i) {
     p.sender_mac[i] = d[8 + i];
     p.target_mac[i] = d[18 + i];

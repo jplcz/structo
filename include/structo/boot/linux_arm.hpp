@@ -88,13 +88,13 @@ struct zimage_header {
   auto end = boot_bytes::read_le_at<uint32_t>(image, 0x2C);
   auto endian = boot_bytes::read_le_at<uint32_t>(image, 0x30);
   if (!magic || !start || !end || !endian)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   if (*magic != zimage_magic)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   if (*endian != zimage_endian_le && *endian != zimage_endian_be)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   if (*end < *start)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   zimage_header h;
   h.start = *start;
   h.end = *end;
@@ -160,9 +160,9 @@ public:
     const auto size = boot_bytes::read_le_at<uint32_t>(list, 0);
     auto tag = boot_bytes::read_le_at<uint32_t>(list, 4);
     if (!size || !tag)
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     if (*tag != static_cast<uint32_t>(atag_tag::core))
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return atag_reader(list);
   }
 
@@ -191,7 +191,7 @@ private:
   explicit atag_reader(span<const std::byte> list) noexcept : list_(list) {}
   [[nodiscard]] optional<item_type> fail(error e) noexcept {
     done_ = true;
-    return optional<item_type>(item_type(unexpected(e)));
+    return optional<item_type>(item_type(reloco::unexpected(e)));
   }
   span<const std::byte> list_;
   std::size_t cursor_ = 0;
@@ -200,33 +200,33 @@ private:
 
 [[nodiscard]] inline result<atag_mem> try_decode_mem(const atag &t) noexcept {
   if (t.tag != atag_tag::mem)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   auto size = boot_bytes::read_le_at<uint32_t>(t.payload, 0);
   auto start = boot_bytes::read_le_at<uint32_t>(t.payload, 4);
   if (!size || !start)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   return atag_mem{*start, *size};
 }
 
 [[nodiscard]] inline result<atag_initrd2> try_decode_initrd2(const atag &t) noexcept {
   if (t.tag != atag_tag::initrd2)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   auto start = boot_bytes::read_le_at<uint32_t>(t.payload, 0);
   auto size = boot_bytes::read_le_at<uint32_t>(t.payload, 4);
   if (!start || !size)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   return atag_initrd2{*start, *size};
 }
 
 /** @brief The command line of an `ATAG_CMDLINE` (without the trailing NUL). */
 [[nodiscard]] inline result<string_view> try_decode_cmdline(const atag &t) noexcept {
   if (t.tag != atag_tag::cmdline)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   std::size_t length = 0;
   while (length < t.payload.size() && t.payload[length] != std::byte{0})
     ++length;
   if (length == t.payload.size())
-    return unexpected(error::invalid_argument); // No terminating NUL.
+    return reloco::unexpected(error::invalid_argument); // No terminating NUL.
   const auto text = t.payload.first(length);
   // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
   // the surrounding contract.
@@ -239,12 +239,12 @@ private:
 template <typename Map> [[nodiscard]] result<void> try_fill_memory_map(atag_reader list, Map &map) noexcept {
   for (auto t : list) {
     if (!t)
-      return unexpected(t.error());
+      return reloco::unexpected(t.error());
     if (t->tag != atag_tag::mem)
       continue;
     auto m = try_decode_mem(*t);
     if (!m)
-      return unexpected(m.error());
+      return reloco::unexpected(m.error());
     if (auto r = map.try_add(memory_kind::usable, m->start, m->size); !r)
       return r;
   }
@@ -297,7 +297,7 @@ public:
       return r;
     auto dst = buf_.try_subspan(cursor_, padded);
     if (!dst)
-      return unexpected(error::capacity_exceeded);
+      return reloco::unexpected(error::capacity_exceeded);
     for (std::size_t i = 0; i < padded; ++i)
       (*dst)[i] = i < text.size() ? static_cast<std::byte>(text[i]) : std::byte{0};
     cursor_ += padded;
@@ -317,7 +317,7 @@ public:
 private:
   [[nodiscard]] result<void> put_word(uint32_t v) noexcept {
     if (const auto r = boot_bytes::write_le_at<uint32_t>(buf_, cursor_, v); !r)
-      return unexpected(error::capacity_exceeded);
+      return reloco::unexpected(error::capacity_exceeded);
     cursor_ += 4;
     return {};
   }

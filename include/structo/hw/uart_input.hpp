@@ -83,7 +83,7 @@ public:
   [[nodiscard]] result<bool> event_ready() noexcept {
     auto r = fill();
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     return head_ != tail_;
   }
 
@@ -91,9 +91,9 @@ public:
   [[nodiscard]] result<input_event> try_read_event() noexcept {
     auto r = fill();
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     if (head_ == tail_)
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
     return queue_[head_++];
   }
 
@@ -391,7 +391,7 @@ private:
     while (head_ == tail_) {
       auto ready = uart_.rx_ready();
       if (!ready)
-        return unexpected(ready.error());
+        return reloco::unexpected(ready.error());
       if (!ready.value()) {
         if (state_ == state::escape && ++idle_ >= cfg_.escape_polls) {
           state_ = state::ground;
@@ -403,7 +403,7 @@ private:
       idle_ = 0;
       auto b = uart_.try_get_byte();
       if (!b)
-        return unexpected(b.error());
+        return reloco::unexpected(b.error());
       feed(b.value());
     }
     return {};

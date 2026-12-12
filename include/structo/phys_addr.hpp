@@ -119,7 +119,7 @@ struct phys_addr {
   [[nodiscard]] constexpr result<phys_addr> try_add(address_type offset) const noexcept {
     auto added = checked_add(value, offset);
     if (!added.has_value())
-      return unexpected(added.error());
+      return reloco::unexpected(added.error());
     return phys_addr{added.value()};
   }
 
@@ -130,7 +130,7 @@ struct phys_addr {
   [[nodiscard]] constexpr result<phys_addr> try_sub(address_type offset) const noexcept {
     auto subtracted = checked_sub(value, offset);
     if (!subtracted.has_value())
-      return unexpected(subtracted.error());
+      return reloco::unexpected(subtracted.error());
     return phys_addr{subtracted.value()};
   }
 
@@ -163,7 +163,7 @@ struct dmap_mapper {
   template <typename T, typename PhysInt>
   [[nodiscard]] static result<T *> to_virt(phys_addr<T, ExpectedSpace, PhysInt> p) noexcept {
     if (p.value >= PhysSize)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     std::uintptr_t vaddr = static_cast<std::uintptr_t>(p.value - PhysBase) + VirtBase;
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
@@ -183,7 +183,7 @@ struct dmap_mapper {
     RELOCO_END_UNSAFE_CODE
 
     if (virt_v < VirtBase || virt_v >= (VirtBase + PhysSize))
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
 
     RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
@@ -225,7 +225,7 @@ public:
 
   [[nodiscard]] result<T *> try_get() const noexcept {
     if (is_null()) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     return Mapper::to_virt(paddr_);
   }
@@ -293,7 +293,7 @@ public:
   [[nodiscard]] result<guard> try_map(std::size_t = sizeof(T)) const noexcept {
     auto res = try_get();
     if (!res.has_value())
-      return unexpected(res.error());
+      return reloco::unexpected(res.error());
     return guard(res.value());
   }
 
@@ -302,7 +302,7 @@ public:
       return dmap_ptr{};
     }
     if (!Mapper::validate_phys(phys))
-      return unexpected(error::security_violation);
+      return reloco::unexpected(error::security_violation);
     return dmap_ptr(phys);
   }
 
@@ -312,7 +312,7 @@ public:
     }
     const auto res = Mapper::to_phys(virt);
     if (!res.has_value())
-      return unexpected(res.error());
+      return reloco::unexpected(res.error());
     return dmap_ptr(res.value());
   }
 

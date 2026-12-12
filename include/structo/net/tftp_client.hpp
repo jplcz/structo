@@ -108,10 +108,10 @@ public:
   /** @brief Provides the next block after `tftp_event::need_data`; fewer than 512 bytes ends the upload. */
   [[nodiscard]] result<void> supply(span<const std::uint8_t> block) noexcept {
     if (state_ != tftp_state::writing || !awaiting_supply_)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     auto n = build_tftp_data(static_cast<std::uint16_t>(block_ + 1), block, span<std::uint8_t>(tx_));
     if (!n)
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     tx_len_ = *n;
     ++block_;
     final_ = block.size() < tftp_block_size;
@@ -133,11 +133,11 @@ public:
     }
     const bool active = state_ == tftp_state::reading || state_ == tftp_state::writing;
     if (!active || awaiting_supply_ || now_ms < deadline_ms_)
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
     if (retries_ >= max_retries) {
       state_ = tftp_state::failed;
       timed_out_ = true;
-      return unexpected(error::try_again);
+      return reloco::unexpected(error::try_again);
     }
     ++retries_;
     deadline_ms_ = now_ms + retry_timeout_ms;
@@ -174,7 +174,7 @@ private:
                                    reloco::string_view filename, std::uint64_t now_ms) noexcept {
     auto n = build_tftp_request(op, filename, span<std::uint8_t>(tx_));
     if (!n)
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     (void)now_ms;
     tx_len_ = *n;
     server_ = server;

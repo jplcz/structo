@@ -278,12 +278,12 @@ public:
    */
   [[nodiscard]] result<void> try_read(std::uint64_t offset, span<std::byte> dst) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     if (dst.empty())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     const std::size_t window = size();
     if (offset > window || dst.size() > window - offset)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     return vtbl_->read(ctx_, offset, dst);
   }
 
@@ -299,12 +299,12 @@ public:
    */
   [[nodiscard]] result<void> try_write(std::uint64_t offset, span<const std::byte> src) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     if (src.empty())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     const std::size_t window = size();
     if (offset > window || src.size() > window - offset)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     return vtbl_->write(ctx_, offset, src);
   }
 
@@ -318,7 +318,7 @@ public:
    */
   [[nodiscard]] result<void> try_reset() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->reset(ctx_);
   }
 
@@ -339,12 +339,12 @@ private:
       (void)ctx;
       (void)offset;
       (void)src;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     } else {
       auto &backend = *static_cast<Backend *>(ctx);
       if constexpr (detail::mmio_device_has_is_read_only<traits>::value) {
         if (traits::is_read_only(backend))
-          return unexpected(error::permission_denied);
+          return reloco::unexpected(error::permission_denied);
       }
       return traits::try_write(backend, offset, src);
     }

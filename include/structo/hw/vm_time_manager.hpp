@@ -241,7 +241,7 @@ public:
   [[nodiscard]] result<void> rebind(vcpu_handle vcpu, cycles guest_target) const noexcept {
     auto host_now = host_counter_.try_now();
     if (!host_now)
-      return unexpected(host_now.error());
+      return reloco::unexpected(host_now.error());
     Traits::apply_offset(vcpu, guest_target.wrapping_sub(host_now.value()));
     return {};
   }
@@ -259,10 +259,10 @@ public:
   [[nodiscard]] result<cycles> try_guest_now(vcpu_handle vcpu) const noexcept {
     auto host_now = host_counter_.try_now();
     if (!host_now)
-      return unexpected(host_now.error());
+      return reloco::unexpected(host_now.error());
     auto offset = Traits::try_read_offset(vcpu);
     if (!offset)
-      return unexpected(offset.error());
+      return reloco::unexpected(offset.error());
     return host_now.value().wrapping_add(offset.value());
   }
 
@@ -292,12 +292,12 @@ public:
   template <typename VCPUs>
   [[nodiscard]] result<void> pause_all(VCPUs &&vcpus, span<cycles> out_snapshots) const noexcept {
     if (std::size(vcpus) != out_snapshots.size())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     std::size_t i = 0;
     for (auto &&vcpu : vcpus) {
       auto guest_now = try_guest_now(vcpu);
       if (!guest_now)
-        return unexpected(guest_now.error());
+        return reloco::unexpected(guest_now.error());
       out_snapshots[i++] = guest_now.value();
     }
     return {};
@@ -317,12 +317,12 @@ public:
   template <typename VCPUs>
   [[nodiscard]] result<void> resume_all(VCPUs &&vcpus, span<const cycles> snapshots) const noexcept {
     if (std::size(vcpus) != snapshots.size())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     std::size_t i = 0;
     for (auto &&vcpu : vcpus) {
       auto rebound = rebind(vcpu, snapshots[i++]);
       if (!rebound)
-        return unexpected(rebound.error());
+        return reloco::unexpected(rebound.error());
     }
     return {};
   }

@@ -272,7 +272,7 @@ public:
 private:
   [[nodiscard]] optional<item_type> fail(error e) noexcept {
     done_ = true;
-    return optional<item_type>(item_type(unexpected(e)));
+    return optional<item_type>(item_type(reloco::unexpected(e)));
   }
 
   span<const std::byte> struct_region_;
@@ -335,7 +335,7 @@ public:
     for (;;) {
       auto tok_r = fdt::detail::read_u32_at(struct_region, cursor);
       if (!tok_r)
-        return unexpected(tok_r.error());
+        return reloco::unexpected(tok_r.error());
       const uint32_t tok = *tok_r;
 
       if (tok == fdt::detail::token_nop) {
@@ -346,7 +346,7 @@ public:
       if (tok == fdt::detail::token_begin_node) {
         auto name_r = fdt::detail::read_cstring(struct_region, cursor + 4);
         if (!name_r)
-          return unexpected(name_r.error());
+          return reloco::unexpected(name_r.error());
 
         fdt_index_node entry{};
         entry.struct_offset = cursor;
@@ -355,7 +355,7 @@ public:
         entry.name = name_r->first;
         const std::size_t new_index = nodes.size();
         if (auto push_res = nodes.try_push_back(std::move(entry)); !push_res)
-          return unexpected(push_res.error());
+          return reloco::unexpected(push_res.error());
 
         if (!scratch.empty()) {
           auto &frame = scratch[scratch.size() - 1];
@@ -368,7 +368,7 @@ public:
 
         if (auto push_frame = scratch.try_push_back(detail::fdt_index_build_frame{new_index, fdt_index_npos});
             !push_frame)
-          return unexpected(push_frame.error());
+          return reloco::unexpected(push_frame.error());
 
         cursor = nodes[new_index].body_offset;
         continue;
@@ -376,9 +376,9 @@ public:
 
       if (tok == fdt::detail::token_end_node) {
         if (scratch.empty())
-          return unexpected(error::invalid_argument); // FDT_END_NODE without a matching FDT_BEGIN_NODE.
+          return reloco::unexpected(error::invalid_argument); // FDT_END_NODE without a matching FDT_BEGIN_NODE.
         if (auto pop_res = scratch.try_pop_back(); !pop_res)
-          return unexpected(pop_res.error());
+          return reloco::unexpected(pop_res.error());
         cursor += 4;
         continue;
       }
@@ -386,16 +386,16 @@ public:
       if (tok == fdt::detail::token_prop) {
         auto len_r = fdt::detail::read_u32_at(struct_region, cursor + 4);
         if (!len_r)
-          return unexpected(len_r.error());
+          return reloco::unexpected(len_r.error());
         auto nameoff_r = fdt::detail::read_u32_at(struct_region, cursor + 8);
         if (!nameoff_r)
-          return unexpected(nameoff_r.error());
+          return reloco::unexpected(nameoff_r.error());
         auto value_r = struct_region.try_subspan(cursor + 12, static_cast<std::size_t>(*len_r));
         if (!value_r)
-          return unexpected(error::out_of_bounds);
+          return reloco::unexpected(error::out_of_bounds);
         auto name_r = fdt::detail::read_cstring(strings_region, static_cast<std::size_t>(*nameoff_r));
         if (!name_r)
-          return unexpected(name_r.error());
+          return reloco::unexpected(name_r.error());
 
         if (!scratch.empty() && *len_r == 4 && (name_r->first == "phandle" || name_r->first == "linux,phandle")) {
           const std::size_t owner = scratch[scratch.size() - 1].node;
@@ -404,7 +404,7 @@ public:
             if (phandle_value != 0) { // 0 is reserved: "this node has no phandle".
               nodes[owner].phandle = phandle_value;
               if (auto push_ph = phandles.try_push_back(fdt_index_phandle_entry{phandle_value, owner}); !push_ph)
-                return unexpected(push_ph.error());
+                return reloco::unexpected(push_ph.error());
             }
           }
         }
@@ -417,11 +417,11 @@ public:
 
       if (tok == fdt::detail::token_end) {
         if (!scratch.empty())
-          return unexpected(error::invalid_argument); // FDT_END while nodes are still open.
+          return reloco::unexpected(error::invalid_argument); // FDT_END while nodes are still open.
         break;
       }
 
-      return unexpected(error::invalid_argument); // Unknown token.
+      return reloco::unexpected(error::invalid_argument); // Unknown token.
     }
 
     if (!phandles.empty()) {
@@ -441,7 +441,7 @@ public:
    * `error::not_found` if the index is empty. */
   [[nodiscard]] result<std::size_t> root() const noexcept {
     if (nodes_.empty())
-      return unexpected(error::not_found);
+      return reloco::unexpected(error::not_found);
     return std::size_t{0};
   }
 
@@ -459,7 +459,7 @@ public:
    * `error::out_of_bounds` instead of asserting. */
   [[nodiscard]] result<const fdt_index_node *> try_node(std::size_t index) const & noexcept RELOCO_LIFETIMEBOUND {
     if (index >= nodes_.size())
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     return &nodes_[index];
   }
 
@@ -473,7 +473,7 @@ public:
   [[nodiscard]] result<std::size_t> try_parent_of(std::size_t index) const noexcept {
     auto n = try_node(index);
     if (!n)
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     return (*n)->parent;
   }
 
@@ -494,7 +494,7 @@ public:
   [[nodiscard]] result<string_view> try_name_of(std::size_t index) const noexcept RELOCO_LIFETIMEBOUND {
     auto n = try_node(index);
     if (!n)
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     return (*n)->name;
   }
 
@@ -512,7 +512,7 @@ public:
   [[nodiscard]] result<fdt_index_child_iterator<node_container>> try_children(std::size_t index) const noexcept {
     auto n = try_node(index);
     if (!n)
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     return fdt_index_child_iterator<node_container>(&nodes_, (*n)->first_child);
   }
 
@@ -532,7 +532,7 @@ public:
   [[nodiscard]] result<fdt_index_property_iterator> try_properties(std::size_t index) const noexcept {
     auto n = try_node(index);
     if (!n)
-      return unexpected(n.error());
+      return reloco::unexpected(n.error());
     return fdt_index_property_iterator(struct_region_, strings_region_, (*n)->body_offset);
   }
 
@@ -544,7 +544,7 @@ public:
   [[nodiscard]] result<optional<std::size_t>> find_child(std::size_t index, string_view name) const noexcept {
     auto kids = try_children(index);
     if (!kids)
-      return unexpected(kids.error());
+      return reloco::unexpected(kids.error());
     for (std::size_t child : *kids) {
       if (node(child).name == name)
         return optional<std::size_t>(child);
@@ -561,10 +561,10 @@ public:
   [[nodiscard]] result<optional<fdt_property_view>> find_property(std::size_t index, string_view name) const noexcept {
     auto props = try_properties(index);
     if (!props)
-      return unexpected(props.error());
+      return reloco::unexpected(props.error());
     for (auto prop : *props) {
       if (!prop)
-        return unexpected(prop.error());
+        return reloco::unexpected(prop.error());
       if (prop->name == name)
         return optional<fdt_property_view>(*prop);
     }
@@ -583,10 +583,10 @@ public:
    * `libfdt`'s `fdt_path_offset` behavior. */
   [[nodiscard]] result<std::size_t> find_by_path(string_view path) const noexcept {
     if (path.empty() || path[0] != '/')
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     auto current = root();
     if (!current)
-      return unexpected(current.error());
+      return reloco::unexpected(current.error());
     std::size_t pos = 1;
     while (pos < path.size()) {
       const std::size_t slash = path.find('/', pos);
@@ -594,9 +594,9 @@ public:
       if (!segment.empty()) {
         auto found = find_child(*current, segment);
         if (!found)
-          return unexpected(found.error());
+          return reloco::unexpected(found.error());
         if (!found->has_value())
-          return unexpected(error::not_found);
+          return reloco::unexpected(error::not_found);
         current = **found;
       }
       if (slash == string_view::npos)

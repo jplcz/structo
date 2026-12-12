@@ -96,15 +96,15 @@ struct RELOCO_COPYABLE image_header {
 [[nodiscard]] inline result<image_header> try_parse_image_header(span<const std::byte> image) noexcept {
   auto magic = boot_bytes::read_le_at<uint32_t>(image, 56);
   if (!magic)
-    return unexpected(magic.error());
+    return reloco::unexpected(magic.error());
   if (*magic != image_magic)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   auto text_offset = boot_bytes::read_le_at<uint64_t>(image, 8);
   auto image_size = boot_bytes::read_le_at<uint64_t>(image, 16);
   auto flags = boot_bytes::read_le_at<uint64_t>(image, 24);
   auto pe = boot_bytes::read_le_at<uint32_t>(image, 60);
   if (!text_offset || !image_size || !flags || !pe)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   return image_header{*text_offset, *image_size, *flags, *pe};
 }
 
@@ -143,18 +143,18 @@ struct RELOCO_COPYABLE image_header {
   auto magic2 = boot_bytes::read_le_at<uint32_t>(image, 56);
   auto magic = boot_bytes::read_le_at<uint64_t>(image, 48);
   if (!magic2 || !magic)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   if (*magic2 != image_magic2 && *magic != image_magic_legacy)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   auto text_offset = boot_bytes::read_le_at<uint64_t>(image, 8);
   auto image_size = boot_bytes::read_le_at<uint64_t>(image, 16);
   auto flags = boot_bytes::read_le_at<uint64_t>(image, 24);
   auto version = boot_bytes::read_le_at<uint32_t>(image, 32);
   auto pe = boot_bytes::read_le_at<uint32_t>(image, 60);
   if (!text_offset || !image_size || !flags || !version || !pe)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   if (*image_size == 0)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   return image_header{*text_offset, *image_size, *flags, *version, *pe};
 }
 

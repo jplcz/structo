@@ -506,24 +506,24 @@ public:
    */
   [[nodiscard]] static result<asid_allocator> try_allocate(allocator_ref alloc, std::size_t asid_bits) noexcept {
     if (asid_bits < min_asid_bits || asid_bits > max_asid_bits) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
 
     const raw_type num_asids = raw_type{1} << asid_bits;
     if (static_cast<std::size_t>(num_asids) <= MaxActive) {
       // Rollover could never free enough bits to make progress: every ASID
       // would always be pinned by some active() slot.
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
 
     const std::size_t words = (static_cast<std::size_t>(num_asids) + 63) / 64;
     auto vec_res = vector<std::uint64_t>::try_allocate(alloc, words);
     if (!vec_res) {
-      return unexpected(vec_res.error());
+      return reloco::unexpected(vec_res.error());
     }
     auto bitmap = std::move(vec_res.value());
     if (auto resize_res = bitmap.try_resize(words, std::uint64_t{0}); !resize_res) {
-      return unexpected(resize_res.error());
+      return reloco::unexpected(resize_res.error());
     }
 
     asid_allocator result(asid_bits, num_asids, std::move(bitmap));
@@ -546,7 +546,7 @@ public:
    */
   [[nodiscard]] result<context_id> reserve(raw_type asid) noexcept {
     if (asid >= num_asids_ || test_bit(asid)) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     mark_used(asid);
     return context_id(pack(generation_, asid));
@@ -566,7 +566,7 @@ public:
    */
   [[nodiscard]] result<allocation> allocate(std::size_t slot, context_id prev = context_id{}) noexcept {
     if (slot >= MaxActive) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
 
     if (prev.is_valid() && generation_of(prev) == generation_) {
@@ -581,7 +581,8 @@ public:
       flush_required = true;
       found = try_alloc_bit();
       if (!found) {
-        return unexpected(error::allocation_failed); // unreachable: num_asids_ > MaxActive is enforced at construction
+        return reloco::unexpected(
+            error::allocation_failed); // unreachable: num_asids_ > MaxActive is enforced at construction
       }
     }
 
@@ -641,7 +642,7 @@ public:
   /** @brief Fallible variant of `active()`. */
   [[nodiscard]] result<context_id> try_active(std::size_t slot) const noexcept {
     if (slot >= MaxActive) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     return active_[slot];
   }

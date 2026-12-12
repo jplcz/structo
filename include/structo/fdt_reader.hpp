@@ -69,7 +69,7 @@ struct RELOCO_POINTER fdt_property_view {
    * unless `value.size() == 4`. */
   [[nodiscard]] result<uint32_t> try_as_u32() const noexcept {
     if (value.size() != 4)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return detail::load_be32(value.data());
   }
 
@@ -78,7 +78,7 @@ struct RELOCO_POINTER fdt_property_view {
    * unless `value.size() == 8`. */
   [[nodiscard]] result<uint64_t> try_as_u64() const noexcept {
     if (value.size() != 8)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return detail::load_be64(value.data());
   }
 
@@ -87,7 +87,7 @@ struct RELOCO_POINTER fdt_property_view {
    * `error::invalid_argument` unless it ends in exactly one trailing NUL. */
   [[nodiscard]] result<string_view> try_as_string() const noexcept {
     if (value.empty() || value[value.size() - 1] != std::byte{0})
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
     RELOCO_BEGIN_UNSAFE_CODE
@@ -127,7 +127,7 @@ public:
     auto entry = region_.try_subspan(cursor_, 16);
     if (!entry) {
       done_ = true;
-      return optional<item_type>(item_type(unexpected(error::invalid_argument)));
+      return optional<item_type>(item_type(reloco::unexpected(error::invalid_argument)));
     }
     const uint64_t address = detail::load_be64(entry->data());
     const uint64_t size = detail::load_be64(entry->data() + 8);
@@ -262,7 +262,7 @@ private:
 
   [[nodiscard]] optional<item_type> fail(error e) noexcept {
     done_ = true;
-    return optional<item_type>(item_type(unexpected(e)));
+    return optional<item_type>(item_type(reloco::unexpected(e)));
   }
 
   span<const std::byte> blob_;
@@ -279,28 +279,29 @@ private:
 
 [[nodiscard]] inline result<std::size_t> fdt_reader::try_probe_size(span<const std::byte> header) noexcept {
   if (header.size() < detail::header_size)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
 
   auto magic_r = detail::read_u32_at(header, 0);
   auto totalsize_r = detail::read_u32_at(header, 4);
   auto version_r = detail::read_u32_at(header, 20);
   if (!magic_r || !totalsize_r || !version_r)
-    return unexpected(error::out_of_bounds); // unreachable: header.size() >= header_size already guarantees this.
+    return reloco::unexpected(
+        error::out_of_bounds); // unreachable: header.size() >= header_size already guarantees this.
 
   if (*magic_r != magic)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   if (*version_r < structo::fdt::last_comp_version)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
 
   const auto totalsize = static_cast<std::size_t>(*totalsize_r);
   if (totalsize < detail::header_size)
-    return unexpected(error::invalid_argument); // Can't be smaller than the header it's embedded in.
+    return reloco::unexpected(error::invalid_argument); // Can't be smaller than the header it's embedded in.
   return totalsize;
 }
 
 [[nodiscard]] inline result<fdt_reader> fdt_reader::try_create(span<const std::byte> blob) noexcept {
   if (blob.size() < detail::header_size)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
 
   auto magic_r = detail::read_u32_at(blob, 0);
   auto totalsize_r = detail::read_u32_at(blob, 4);
@@ -314,20 +315,20 @@ private:
   auto size_struct_r = detail::read_u32_at(blob, 36);
   if (!magic_r || !totalsize_r || !off_struct_r || !off_strings_r || !off_mem_rsvmap_r || !version_r ||
       !last_comp_version_r || !boot_cpuid_r || !size_strings_r || !size_struct_r)
-    return unexpected(error::out_of_bounds); // unreachable: blob.size() >= header_size already guarantees this.
+    return reloco::unexpected(error::out_of_bounds); // unreachable: blob.size() >= header_size already guarantees this.
 
   if (*magic_r != magic)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   // Every DTB in the wild (u-boot, QEMU, `dtc`) emits version 17; accept
   // anything back to the last format revision that uses this fixed
   // 10-field, 40-byte header layout (see `detail/fdt_format.hpp`).
   if (*version_r < structo::fdt::last_comp_version)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
 
   const auto totalsize = static_cast<std::size_t>(*totalsize_r);
   auto logical_r = blob.try_subspan(0, totalsize);
   if (!logical_r)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
   const span<const std::byte> logical = *logical_r;
 
   const auto off_mem_rsvmap = static_cast<std::size_t>(*off_mem_rsvmap_r);
@@ -337,19 +338,19 @@ private:
   const auto size_strings = static_cast<std::size_t>(*size_strings_r);
 
   if (off_mem_rsvmap < detail::header_size || off_struct < off_mem_rsvmap)
-    return unexpected(error::invalid_argument);
+    return reloco::unexpected(error::invalid_argument);
   if (off_struct % 4 != 0)
-    return unexpected(error::invalid_argument); // FDT_BEGIN_NODE/etc. tokens must be 4-byte aligned.
+    return reloco::unexpected(error::invalid_argument); // FDT_BEGIN_NODE/etc. tokens must be 4-byte aligned.
 
   const std::size_t mem_rsvmap_len = off_struct - off_mem_rsvmap;
   if (mem_rsvmap_len % 16 != 0)
-    return unexpected(error::invalid_argument); // Every mem_rsvmap entry is a fixed 16 bytes.
+    return reloco::unexpected(error::invalid_argument); // Every mem_rsvmap entry is a fixed 16 bytes.
 
   auto mem_rsvmap_region_r = logical.try_subspan(off_mem_rsvmap, mem_rsvmap_len);
   auto struct_region_r = logical.try_subspan(off_struct, size_struct);
   auto strings_region_r = logical.try_subspan(off_strings, size_strings);
   if (!mem_rsvmap_region_r || !struct_region_r || !strings_region_r)
-    return unexpected(error::out_of_bounds);
+    return reloco::unexpected(error::out_of_bounds);
 
   return fdt_reader(logical, *mem_rsvmap_region_r, *struct_region_r, *strings_region_r, *version_r,
                     *last_comp_version_r, *boot_cpuid_r);

@@ -171,7 +171,7 @@ public:
                                       uint64_t a3 = 0, uint64_t a4 = 0, uint64_t a5 = 0) noexcept {
     const sbiret r = raw(eid, fid, a0, a1, a2, a3, a4, a5);
     if (r.error != 0)
-      return unexpected(status_to_error(r.error));
+      return reloco::unexpected(status_to_error(r.error));
     return static_cast<uint64_t>(r.value);
   }
 
@@ -180,7 +180,7 @@ public:
   [[nodiscard]] result<spec_version> get_spec_version() noexcept {
     auto v = call(eid_base, base_fid::get_spec_version);
     if (!v)
-      return unexpected(v.error());
+      return reloco::unexpected(v.error());
     return spec_version{static_cast<uint32_t>((*v >> 24) & 0x7F), static_cast<uint32_t>(*v & 0xFFFFFF)};
   }
   [[nodiscard]] result<uint64_t> get_impl_id() noexcept { return call(eid_base, base_fid::get_impl_id); }
@@ -188,7 +188,7 @@ public:
   [[nodiscard]] result<bool> probe_extension(uint32_t eid) noexcept {
     auto v = call(eid_base, base_fid::probe_extension, eid);
     if (!v)
-      return unexpected(v.error());
+      return reloco::unexpected(v.error());
     return *v != 0;
   }
   [[nodiscard]] result<uint64_t> get_mvendorid() noexcept { return call(eid_base, base_fid::get_mvendorid); }
@@ -233,7 +233,7 @@ public:
   [[nodiscard]] result<hart_state> hart_get_status(uint64_t hartid) noexcept {
     auto v = call(eid_hsm, 2, hartid);
     if (!v)
-      return unexpected(v.error());
+      return reloco::unexpected(v.error());
     return static_cast<hart_state>(*v);
   }
 
@@ -263,7 +263,7 @@ public:
 private:
   static result<void> discard(result<uint64_t> r) noexcept {
     if (!r)
-      return unexpected(r.error());
+      return reloco::unexpected(r.error());
     return {};
   }
   Backend backend_;

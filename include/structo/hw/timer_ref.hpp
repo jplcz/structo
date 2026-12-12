@@ -345,7 +345,7 @@ public:
    */
   [[nodiscard]] result<void> try_start(timer_mode mode, duration period) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->try_start(ctx_, mode, period);
   }
 
@@ -355,7 +355,7 @@ public:
    */
   [[nodiscard]] result<void> cancel() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->cancel(ctx_);
   }
 
@@ -366,7 +366,7 @@ public:
    */
   [[nodiscard]] result<bool> is_active() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->is_active(ctx_);
   }
 
@@ -382,7 +382,7 @@ public:
    */
   [[nodiscard]] result<void> try_wait() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->try_wait(ctx_);
   }
 
@@ -400,7 +400,7 @@ public:
    */
   [[nodiscard]] result<duration> remaining() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->remaining(ctx_);
   }
 
@@ -413,7 +413,7 @@ public:
    */
   [[nodiscard]] result<timer_capabilities> capabilities() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->capabilities(ctx_);
   }
 
@@ -440,7 +440,7 @@ public:
    */
   [[nodiscard]] result<void> set_callback(function_ref<void()> cb) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->set_callback(ctx_, cb);
   }
 
@@ -453,7 +453,7 @@ public:
    */
   [[nodiscard]] result<void> clear_callback() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->clear_callback(ctx_);
   }
 
@@ -497,13 +497,13 @@ public:
    */
   [[nodiscard]] result<void> wait(std::uint32_t max_spins = default_max_spins) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     for (std::uint32_t i = 0; i < max_spins; ++i) {
       auto r = vtbl_->try_wait(ctx_);
       if (r || r.error() != error::try_again)
         return r;
     }
-    return unexpected(error::timed_out);
+    return reloco::unexpected(error::timed_out);
   }
 
 private:
@@ -530,7 +530,7 @@ private:
       return traits::remaining(*static_cast<Backend *>(ctx));
     } else {
       (void)ctx;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 
@@ -540,7 +540,7 @@ private:
       return traits::capabilities(*static_cast<Backend *>(ctx));
     } else {
       (void)ctx;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 
@@ -551,7 +551,7 @@ private:
     } else {
       (void)ctx;
       (void)cb;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 
@@ -561,7 +561,7 @@ private:
       return traits::clear_callback(*static_cast<Backend *>(ctx));
     } else {
       (void)ctx;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 

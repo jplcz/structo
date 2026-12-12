@@ -231,7 +231,7 @@ public:
   /** @brief Applies `cfg` (baud rate, frame format, flow control) to the bound backend. */
   [[nodiscard]] result<void> configure(const uart_config &cfg) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->configure(ctx_, cfg);
   }
 
@@ -243,21 +243,21 @@ public:
    */
   [[nodiscard]] result<uart_config> current_config() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->current_config(ctx_);
   }
 
   /** @brief Whether the backend can accept another byte without blocking. */
   [[nodiscard]] result<bool> tx_ready() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->tx_ready(ctx_);
   }
 
   /** @brief Whether the backend has a received byte available to read. */
   [[nodiscard]] result<bool> rx_ready() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->rx_ready(ctx_);
   }
 
@@ -268,7 +268,7 @@ public:
    */
   [[nodiscard]] result<void> try_put_byte(std::uint8_t b) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->try_put_byte(ctx_, b);
   }
 
@@ -279,7 +279,7 @@ public:
    */
   [[nodiscard]] result<std::uint8_t> try_get_byte() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->try_get_byte(ctx_);
   }
 
@@ -297,15 +297,15 @@ public:
    */
   [[nodiscard]] result<void> put_byte(std::uint8_t b, std::uint32_t max_spins = default_max_spins) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     for (std::uint32_t i = 0; i < max_spins; ++i) {
       auto ready = vtbl_->tx_ready(ctx_);
       if (!ready)
-        return unexpected(ready.error());
+        return reloco::unexpected(ready.error());
       if (ready.value())
         return vtbl_->try_put_byte(ctx_, b);
     }
-    return unexpected(error::timed_out);
+    return reloco::unexpected(error::timed_out);
   }
 
   /**
@@ -316,15 +316,15 @@ public:
    */
   [[nodiscard]] result<std::uint8_t> get_byte(std::uint32_t max_spins = default_max_spins) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     for (std::uint32_t i = 0; i < max_spins; ++i) {
       auto ready = vtbl_->rx_ready(ctx_);
       if (!ready)
-        return unexpected(ready.error());
+        return reloco::unexpected(ready.error());
       if (ready.value())
         return vtbl_->try_get_byte(ctx_);
     }
-    return unexpected(error::timed_out);
+    return reloco::unexpected(error::timed_out);
   }
 
   /**
@@ -371,17 +371,17 @@ public:
    */
   [[nodiscard]] result<std::size_t> read_available(span<std::uint8_t> dst) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     std::size_t n = 0;
     while (n < dst.size()) {
       auto ready = vtbl_->rx_ready(ctx_);
       if (!ready)
-        return unexpected(ready.error());
+        return reloco::unexpected(ready.error());
       if (!ready.value())
         break;
       auto b = vtbl_->try_get_byte(ctx_);
       if (!b)
-        return unexpected(b.error());
+        return reloco::unexpected(b.error());
       dst[n] = b.value();
       ++n;
     }
@@ -399,7 +399,7 @@ private:
       return traits::current_config(*static_cast<Backend *>(ctx));
     } else {
       (void)ctx;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 

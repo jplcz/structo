@@ -92,7 +92,7 @@ public:
     for (size_t i = 0; i < seed.size(); ++i) {
       auto add_res = alloc.regions_.try_add(seed[i].base, seed[i].size);
       if (!add_res) {
-        return unexpected(add_res.error());
+        return reloco::unexpected(add_res.error());
       }
     }
     return alloc;
@@ -109,7 +109,7 @@ public:
    */
   [[nodiscard]] result<memory_region<PhysInt>> try_alloc(PhysInt size, PhysInt alignment = 1) noexcept {
     if (size == 0 || alignment == 0 || (alignment & (alignment - 1)) != 0) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
 
     bool found = false;
@@ -143,12 +143,12 @@ public:
     }
 
     if (!found) {
-      return unexpected(error::allocation_failed);
+      return reloco::unexpected(error::allocation_failed);
     }
 
     auto sub_res = regions_.try_subtract(best_base, size);
     if (!sub_res) {
-      return unexpected(sub_res.error());
+      return reloco::unexpected(sub_res.error());
     }
 
     return memory_region<PhysInt>{best_base, size};
@@ -167,10 +167,10 @@ public:
    */
   [[nodiscard]] result<void> try_reserve(PhysInt base, PhysInt size) noexcept {
     if (size == 0) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
     if (!is_entirely_free(base, size)) {
-      return unexpected(error::invalid_state);
+      return reloco::unexpected(error::invalid_state);
     }
     return regions_.try_subtract(base, size);
   }

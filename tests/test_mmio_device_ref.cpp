@@ -37,7 +37,7 @@ template <> struct structo::hypervisor::mmio_device_traits<fake_mmio_device> {
 
   static result<void> try_read(fake_mmio_device &d, std::uint64_t offset, span<std::byte> dst) noexcept {
     if (!d.next_read_error)
-      return unexpected(d.next_read_error.error());
+      return reloco::unexpected(d.next_read_error.error());
     std::memcpy(dst.data(), d.storage + offset, dst.size());
     return {};
   }
@@ -155,7 +155,7 @@ TEST_F(MmioDeviceRefTest, IsAvailableReflectsBackend) {
 }
 
 TEST_F(MmioDeviceRefTest, ReadFailurePropagatesFromBackend) {
-  dev_.next_read_error = unexpected(error::io_error);
+  dev_.next_read_error = reloco::unexpected(error::io_error);
   std::byte buf[4] = {};
   auto read = ref_.try_read(0, span<std::byte>(buf, 4));
   ASSERT_FALSE(read.has_value());

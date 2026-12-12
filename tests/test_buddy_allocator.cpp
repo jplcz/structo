@@ -91,7 +91,7 @@ struct test_os_traits : os_traits_base<test_os_traits, uint32_t> {
 
   static result<os_page_type> from_pfn(uint64_t pfn) noexcept {
     if (pfn >= MOCK_MEM_PAGES)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     return static_cast<uint32_t>(pfn);
   }
 

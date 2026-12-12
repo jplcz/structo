@@ -127,7 +127,7 @@ static reloco::result<structo::hw::timer_capabilities> capabilities(my_backend &
 Detected via SFINAE (the same optional-member idiom
 `uart_traits::current_config`/`hw_rng_traits::is_available` use). If
 absent, `timer_ref::remaining()`/`timer_ref::capabilities()` return
-`unexpected(error::unsupported_operation)`.
+`reloco::unexpected(error::unsupported_operation)`.
 
 A backend that can wire an interrupt to the timer's expiry may also
 supply the `set_callback`/`clear_callback` pair (both or neither):

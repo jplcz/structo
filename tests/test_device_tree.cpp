@@ -28,46 +28,46 @@ namespace {
 reloco::result<reloco::span<const std::byte>> build_sample_tree(reloco::span<std::byte> storage) {
   auto made = fdt_writer::try_create(storage);
   if (!made)
-    return unexpected(made.error());
+    return reloco::unexpected(made.error());
   fdt_writer w = std::move(made).value();
 
   if (auto r = w.begin_node(""); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_u32("#address-cells", 2); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_string("compatible", "linux,dummy-board"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   if (auto r = w.begin_node("cpus"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.begin_node("cpu@0"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_u32("phandle", 0x10); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_string("device_type", "cpu"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.begin_node("cpu@1"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_u32("phandle", 0x11); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r) // end cpus
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   if (auto r = w.begin_node("chosen"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_string("bootargs", "console=ttyS0"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.property_string("stdout-path", "serial0:115200n8"); !r)
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r) // end chosen
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   if (auto r = w.end_node(); !r) // end /
-    return unexpected(r.error());
+    return reloco::unexpected(r.error());
 
   return w.finish();
 }

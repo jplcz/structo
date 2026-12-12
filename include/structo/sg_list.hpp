@@ -66,7 +66,7 @@ public:
   [[nodiscard]] static result<sg_list> try_allocate(allocator_ref alloc, size_t initial_cap = 0) noexcept {
     auto container_res = Container::try_allocate(alloc, initial_cap);
     if (!container_res)
-      return unexpected(container_res.error());
+      return reloco::unexpected(container_res.error());
     return sg_list(std::move(*container_res));
   }
 
@@ -88,7 +88,7 @@ public:
   [[nodiscard]] result<sg_list> try_clone(allocator_ref alloc) const noexcept {
     auto cloned = c_.try_clone(alloc);
     if (!cloned)
-      return unexpected(cloned.error());
+      return reloco::unexpected(cloned.error());
     return sg_list(std::move(*cloned));
   }
 
@@ -102,7 +102,7 @@ public:
   [[nodiscard]] result<sg_list> try_clone() const noexcept {
     auto cloned = c_.try_clone();
     if (!cloned)
-      return unexpected(cloned.error());
+      return reloco::unexpected(cloned.error());
     return sg_list(std::move(*cloned));
   }
 
@@ -139,7 +139,7 @@ public:
     if (length == 0)
       return {};
     if (paddr.is_null())
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
 
     // Attempt to coalesce with the existing tail
     if (!c_.empty()) {
@@ -147,7 +147,7 @@ public:
       if (tail.addr.value + tail.length == paddr.value) {
         // Prevent integer overflow on length
         if (~phys_int(0) - tail.length < length) {
-          return unexpected(error::invalid_argument);
+          return reloco::unexpected(error::invalid_argument);
         }
         tail.length += length;
         return {};
@@ -246,12 +246,12 @@ public:
   template <typename SpaceTag>
   [[nodiscard]] result<sg_entry<SpaceTag, PhysInt>> next_up_to(PhysInt max_length) & noexcept {
     if (max_length == 0 || !holds<SpaceTag>()) {
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     }
 
     result<raw_chunk> chunk = advance_(list_, entry_idx_, offset_, max_length);
     if (!chunk) {
-      return unexpected(chunk.error());
+      return reloco::unexpected(chunk.error());
     }
     return sg_entry<SpaceTag, PhysInt>{phys_addr<void, SpaceTag, PhysInt>{chunk->addr_value}, chunk->length};
   }
@@ -275,7 +275,7 @@ private:
       offset = 0;
     }
     if (entry_idx >= entries.size()) {
-      return unexpected(error::out_of_bounds);
+      return reloco::unexpected(error::out_of_bounds);
     }
 
     const auto &current = entries[entry_idx];

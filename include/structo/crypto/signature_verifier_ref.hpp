@@ -95,9 +95,9 @@ public:
   [[nodiscard]] result<void> try_verify(signature_scheme scheme, hash_algorithm alg, span<const std::byte> public_key,
                                         span<const std::byte> digest, span<const std::byte> signature) const noexcept {
     if (vtbl_ == nullptr || !vtbl_->is_supported(ctx_, scheme))
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     if (digest.size() != digest_size(alg))
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     return vtbl_->verify(ctx_, scheme, alg, public_key, digest, signature);
   }
 

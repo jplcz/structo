@@ -311,7 +311,7 @@ struct irq_map_data {
    */
   [[nodiscard]] static result<irq_map_data> try_from_fdt(span<const std::uint32_t> cells) noexcept {
     if (cells.size() > max_fdt_interrupt_cells)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     irq_map_data data;
     data.kind = irq_map_kind::fdt;
     data.fdt_cell_count = static_cast<std::uint8_t>(cells.size());
@@ -657,14 +657,14 @@ public:
   /** @brief Unmasks @p src at the controller, so it can fire; records `src.is_enabled() == true`. */
   [[nodiscard]] result<void> enable_intr(irq_source &src) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->enable_intr(ctx_, src);
   }
 
   /** @brief Masks @p src at the controller; records `src.is_enabled() == false`. Idempotent. */
   [[nodiscard]] result<void> disable_intr(irq_source &src) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->disable_intr(ctx_, src);
   }
 
@@ -678,14 +678,14 @@ public:
   [[nodiscard]] result<void> setup_intr(irq_source &src, irq_config cfg,
                                         function_ref<void(irq_source &)> handler) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->setup_intr(ctx_, src, cfg, handler);
   }
 
   /** @brief Disables @p src and unregisters its handler -- FreeBSD's `PIC_TEARDOWN_INTR`. */
   [[nodiscard]] result<void> teardown_intr(irq_source &src) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->teardown_intr(ctx_, src);
   }
 
@@ -698,7 +698,7 @@ public:
    */
   [[nodiscard]] result<std::reference_wrapper<irq_source>> map_intr(const irq_map_data &data) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->map_intr(ctx_, data);
   }
 
@@ -713,7 +713,7 @@ public:
    * backend does not implement the optional `irqc_traits::assign_cpu`. */
   [[nodiscard]] result<void> assign_cpu(irq_source &src, std::size_t cpu) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->assign_cpu(ctx_, src, cpu);
   }
 
@@ -723,7 +723,7 @@ public:
    * backend does not implement the optional `irqc_traits::assign_security_domain`. */
   [[nodiscard]] result<void> assign_security_domain(irq_source &src, irq_security_domain domain) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->assign_security_domain(ctx_, src, domain);
   }
 
@@ -742,7 +742,7 @@ public:
   [[nodiscard]] result<void> send_ipi(span<const std::uint64_t> target_mask, irq_security_domain domain,
                                       std::uint32_t ipi_id) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->send_ipi(ctx_, target_mask, domain, ipi_id);
   }
 
@@ -751,7 +751,7 @@ public:
    * `error::unsupported_operation` if unbound/unimplemented. */
   [[nodiscard]] result<void> pre_ithread(irq_source &src) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->pre_ithread(ctx_, src);
   }
 
@@ -760,7 +760,7 @@ public:
    * `error::unsupported_operation` if unbound/unimplemented. */
   [[nodiscard]] result<void> post_ithread(irq_source &src) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->post_ithread(ctx_, src);
   }
 
@@ -770,7 +770,7 @@ public:
    * `error::unsupported_operation` if unbound/unimplemented. */
   [[nodiscard]] result<void> post_filter(irq_source &src) const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->post_filter(ctx_, src);
   }
 
@@ -779,7 +779,7 @@ public:
    * not implement the optional `irqc_traits::capabilities`. */
   [[nodiscard]] result<irqc_capabilities> capabilities() const noexcept {
     if (vtbl_ == nullptr)
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     return vtbl_->capabilities(ctx_);
   }
 
@@ -894,7 +894,7 @@ private:
       (void)ctx;
       (void)src;
       (void)cpu;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 
@@ -907,7 +907,7 @@ private:
       (void)ctx;
       (void)src;
       (void)domain;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 
@@ -922,7 +922,7 @@ private:
       (void)target_mask;
       (void)domain;
       (void)ipi_id;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 
@@ -933,7 +933,7 @@ private:
     } else {
       (void)ctx;
       (void)src;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 
@@ -944,7 +944,7 @@ private:
     } else {
       (void)ctx;
       (void)src;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 
@@ -955,7 +955,7 @@ private:
     } else {
       (void)ctx;
       (void)src;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 
@@ -965,7 +965,7 @@ private:
       return traits::capabilities(*static_cast<Backend *>(ctx));
     } else {
       (void)ctx;
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
     }
   }
 

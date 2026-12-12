@@ -26,7 +26,7 @@ struct guest_to_host_policy {
 
   result<uint64_t> translate(uint64_t address, uint64_t size) const noexcept {
     if (address + size > 0x10000)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     return address + 0x100000;
   }
 };
@@ -280,7 +280,7 @@ template <std::size_t NumSlots, std::size_t BufSize> struct fake_page_hooks {
 
   static result<void> program(std::size_t slot, std::uint64_t phys_aligned) noexcept {
     if (phys_aligned >= BufSize)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     phys_offset[slot] = static_cast<std::size_t>(phys_aligned);
     ++program_calls;
     return {};
@@ -314,7 +314,7 @@ TEST(CompactSgCodecTest, DecodesATableSpanningMultiplePagesViaABarePointerMapper
       return page0.data();
     if (address.value == 0x2000)
       return page1.data();
-    return unexpected(error::not_found);
+    return reloco::unexpected(error::not_found);
   };
 
   sg_list<inline_vector<compact_codec::entry_type, 600>> decoded;
@@ -356,7 +356,7 @@ TEST(CompactSgCodecTest, DecodesATableSpanningMultiplePagesViaASingleSlotRaiiMap
     auto ptr = slot_map_ptr<const packed_type, mapper_type>::from_paddr(
         phys_addr<const packed_type, dma_bus_space>{address.value});
     if (!ptr)
-      return unexpected(ptr.error());
+      return reloco::unexpected(ptr.error());
     return ptr->try_map(page_4k::page_size);
   };
 
@@ -399,7 +399,7 @@ TEST(CompactSgCodecTest, PagedDecodeSkipsAHeaderSpanningMultiplePages) {
       return page1.data();
     if (address.value == 0x3000)
       return page2.data();
-    return unexpected(error::not_found);
+    return reloco::unexpected(error::not_found);
   };
 
   sg_list<inline_vector<huge_header_codec::entry_type, 2>> decoded;
@@ -414,7 +414,7 @@ TEST(CompactSgCodecTest, PagedDecodeRejectsNullOrZeroPageCount) {
   using paddr_type = phys_addr<void, dma_bus_space>;
   auto never_called = [](paddr_type) -> result<const packed_type *> {
     ADD_FAILURE() << "mapper should not be invoked";
-    return unexpected(error::not_found);
+    return reloco::unexpected(error::not_found);
   };
 
   sg_list<inline_vector<compact_codec::entry_type, 2>> decoded;
@@ -447,7 +447,7 @@ TEST(ChainedSgCodecTest, LinksPagesWhenDescriptorPageFills) {
       return pages[0].data();
     if (address.value == 0x2000)
       return pages[1].data();
-    return unexpected(error::not_found);
+    return reloco::unexpected(error::not_found);
   };
 
   sg_list<inline_vector<entry_type, 512>> input;
@@ -465,7 +465,7 @@ TEST(ChainedSgCodecTest, LinksPagesWhenDescriptorPageFills) {
       return pages[0].data();
     if (address.value == 0x2000)
       return pages[1].data();
-    return unexpected(error::not_found);
+    return reloco::unexpected(error::not_found);
   };
   sg_list<inline_vector<entry_type, 512>> decoded;
   ASSERT_TRUE(codec::decode(*root, decoded, map_for_read, 2));
@@ -495,7 +495,7 @@ TEST(TwoLevelSgCodecTest, RoundTripsRootAndLeafTables) {
       return static_cast<void *>(pages[0].data());
     if (address.value == 0x2000)
       return static_cast<void *>(pages[1].data());
-    return unexpected(error::not_found);
+    return reloco::unexpected(error::not_found);
   };
 
   sg_list<inline_vector<entry_type, 2>> input;
@@ -544,7 +544,7 @@ TEST(ChainedSgCodecTest, WorksWithASingleSlotRaiiMapper) {
   auto map_for_write = [](paddr_type address) -> result<slot_map_ptr<packed_type, mapper_type>::guard> {
     auto ptr = slot_map_ptr<packed_type, mapper_type>::from_paddr(phys_addr<packed_type, dma_bus_space>{address.value});
     if (!ptr)
-      return unexpected(ptr.error());
+      return reloco::unexpected(ptr.error());
     return ptr->try_map(page_4k::page_size);
   };
 
@@ -567,7 +567,7 @@ TEST(ChainedSgCodecTest, WorksWithASingleSlotRaiiMapper) {
     auto ptr = slot_map_ptr<const packed_type, mapper_type>::from_paddr(
         phys_addr<const packed_type, dma_bus_space>{address.value});
     if (!ptr)
-      return unexpected(ptr.error());
+      return reloco::unexpected(ptr.error());
     return ptr->try_map(page_4k::page_size);
   };
 
@@ -603,7 +603,7 @@ TEST(TwoLevelSgCodecTest, WorksWithATwoSlotRaiiMapper) {
   auto map_page = [](paddr_type address) -> result<slot_map_ptr<packed_type, mapper_type>::guard> {
     auto ptr = slot_map_ptr<packed_type, mapper_type>::from_paddr(phys_addr<packed_type, dma_bus_space>{address.value});
     if (!ptr)
-      return unexpected(ptr.error());
+      return reloco::unexpected(ptr.error());
     return ptr->try_map(page_4k::page_size);
   };
 

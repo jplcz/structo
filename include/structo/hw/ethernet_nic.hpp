@@ -138,9 +138,9 @@ public:
    */
   [[nodiscard]] result<void> try_send(reloco::span<const std::uint8_t> frame) noexcept {
     if (frame.size() < header_size)
-      return unexpected(error::invalid_argument);
+      return reloco::unexpected(error::invalid_argument);
     if (frame.size() > max_frame_size)
-      return unexpected(error::out_of_range);
+      return reloco::unexpected(error::out_of_range);
     result<void> r;
     if (frame.size() < min_frame_size) {
       reloco::array<std::uint8_t, min_frame_size> padded{};
@@ -172,7 +172,7 @@ public:
       if (!peek) {
         if (peek.error() != error::try_again)
           ++stats_.rx_errors;
-        return unexpected(peek.error());
+        return reloco::unexpected(peek.error());
       }
       std::size_t len = peek->size();
       if constexpr (detail::nic_fcs<Driver>::value) {
@@ -200,7 +200,7 @@ public:
     if constexpr (detail::nic_has_promisc<Driver>::value)
       return drv_->set_promiscuous(on);
     else
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
   }
 
   /** @brief Accepts frames for a multicast group; `error::unsupported_operation` if the driver has no such control. */
@@ -208,7 +208,7 @@ public:
     if constexpr (detail::nic_has_multicast<Driver>::value)
       return drv_->add_multicast(group);
     else
-      return unexpected(error::unsupported_operation);
+      return reloco::unexpected(error::unsupported_operation);
   }
 
 private:
