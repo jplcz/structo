@@ -698,3 +698,27 @@ TEST(ConsoleCharWidthTest, FollowsUnicodeTables) {
   EXPECT_EQ(console_char_width(0x3FFFD), 2); // the end of plane 3, unassigned
   EXPECT_EQ(console_char_width(0x10FFFF), 1);
 }
+
+TEST_F(Vt100Test, RowsScrollingOffTheTopAreReportedFirst) {
+  struct scrollback {
+    vt100_terminal *term;
+    std::vector<std::string> rows;
+  } sb{&term, {}};
+  vt100_callbacks cb;
+  cb.ctx = &sb;
+  cb.scrolled_off = [](void *c, std::size_t row) noexcept {
+    auto &s = *static_cast<scrollback *>(c);
+    s.rows.push_back(row_text(s.term->console(), row)); // still on screen when reported
+  };
+  term.set_callbacks(cb);
+  fill_rows(term);
+  term.feed("\x1b[6;1H\n"); // LF on the last row: row 0 ("A") goes
+  ASSERT_EQ(sb.rows.size(), 1u);
+  EXPECT_EQ(sb.rows[0], "A");
+  term.feed("\x1b[2S"); // SU 2: "B", then "C"
+  ASSERT_EQ(sb.rows.size(), 3u);
+  EXPECT_EQ(sb.rows[1], "B");
+  EXPECT_EQ(sb.rows[2], "C");
+  term.feed("\x1b[2;4r\x1b[4;1H\n"); // a region below the top: nothing leaves the screen
+  EXPECT_EQ(sb.rows.size(), 3u);
+}

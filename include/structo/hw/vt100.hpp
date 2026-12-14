@@ -63,7 +63,8 @@
  * about are reported through @ref vt100_callbacks: bell, window title,
  * other OSC payloads, DEC private mode changes (application cursor keys,
  * bracketed paste, mouse reporting modes, alternate screen, ...), cursor
- * style (`DECSCUSR`), terminal reset, and *replies* the terminal must send
+ * style (`DECSCUSR`), terminal reset, rows scrolling off the top (for a
+ * scrollback buffer), and *replies* the terminal must send
  * back to the application (`DSR` cursor-position/status reports and `DA`
  * device attributes -- write the given bytes to the application's input).
  * All callbacks are optional.
@@ -136,6 +137,12 @@ struct RELOCO_COPYABLE RELOCO_POINTER vt100_callbacks {
   void (*reply)(void *ctx, reloco::string_view bytes) noexcept = nullptr;
   /** `ESC c` (RIS): full terminal reset was performed. */
   void (*reset)(void *ctx) noexcept = nullptr;
+  /**
+   * Row `row` of the main screen is about to scroll off the top (a scroll of a region starting at the first row;
+   * not on the alternate screen): its cells are still there to read, for a scrollback buffer. Called once per row,
+   * top first.
+   */
+  void (*scrolled_off)(void *ctx, std::size_t row) noexcept = nullptr;
 };
 
 /**
@@ -892,6 +899,11 @@ private:
       return;
     }
     n = n < bottom - top + 1 ? n : bottom - top + 1;
+    if (top == 0 && !alt_active_ && cb_.scrolled_off != nullptr) {
+      for (std::size_t y = 0; y < n; ++y) {
+        cb_.scrolled_off(cb_.ctx, y);
+      }
+    }
     if (top == 0 && bottom == rows - 1 && !console_.supports_rich_cells()) {
       console_.scroll_up(n, console_.foreground(), console_.background());
       return;
