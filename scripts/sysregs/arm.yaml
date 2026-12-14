@@ -2140,3 +2140,272 @@ registers:
   - dex:29:1
   - en:30:1
   - ex:31:1
+- name: icc_pmr
+  width: 32
+  access:
+  - read
+  - write
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 0
+    crn: 4
+    crm: 6
+    opc2: 0
+  fields: []
+- name: icc_iar0
+  width: 32
+  access:
+  - read
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 0
+    crn: 12
+    crm: 8
+    opc2: 0
+  fields: []
+- name: icc_eoir0
+  width: 32
+  access:
+  - write
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 0
+    crn: 12
+    crm: 8
+    opc2: 1
+  fields: []
+- name: icc_hppir0
+  width: 32
+  access:
+  - read
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 0
+    crn: 12
+    crm: 8
+    opc2: 2
+  fields: []
+- name: icc_bpr0
+  width: 32
+  access:
+  - read
+  - write
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 0
+    crn: 12
+    crm: 8
+    opc2: 3
+  fields: []
+- name: icc_dir
+  width: 32
+  access:
+  - write
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 0
+    crn: 12
+    crm: 11
+    opc2: 1
+  fields: []
+- name: icc_rpr
+  width: 32
+  access:
+  - read
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 0
+    crn: 12
+    crm: 11
+    opc2: 3
+  fields: []
+- name: icc_iar1
+  width: 32
+  access:
+  - read
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 0
+    crn: 12
+    crm: 12
+    opc2: 0
+  fields: []
+- name: icc_eoir1
+  width: 32
+  access:
+  - write
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 0
+    crn: 12
+    crm: 12
+    opc2: 1
+  fields: []
+- name: icc_hppir1
+  width: 32
+  access:
+  - read
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 0
+    crn: 12
+    crm: 12
+    opc2: 2
+  fields: []
+- name: icc_bpr1
+  width: 32
+  access:
+  - read
+  - write
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 0
+    crn: 12
+    crm: 12
+    opc2: 3
+  fields: []
+- name: icc_ctlr
+  width: 32
+  access:
+  - read
+  - write
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 0
+    crn: 12
+    crm: 12
+    opc2: 4
+  fields: []
+- name: icc_sre
+  width: 32
+  access:
+  - read
+  - write
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 0
+    crn: 12
+    crm: 12
+    opc2: 5
+  fields: []
+- name: icc_igrpen0
+  width: 32
+  access:
+  - read
+  - write
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 0
+    crn: 12
+    crm: 12
+    opc2: 6
+  fields: []
+- name: icc_igrpen1
+  width: 32
+  access:
+  - read
+  - write
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 0
+    crn: 12
+    crm: 12
+    opc2: 7
+  fields: []
+- name: icc_hsre
+  width: 32
+  access:
+  - read
+  - write
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 4
+    crn: 12
+    crm: 9
+    opc2: 5
+  fields: []
+- name: icc_mctlr
+  width: 32
+  access:
+  - read
+  - write
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 6
+    crn: 12
+    crm: 12
+    opc2: 4
+  fields: []
+- name: icc_msre
+  width: 32
+  access:
+  - read
+  - write
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 6
+    crn: 12
+    crm: 12
+    opc2: 5
+  fields: []
+- name: icc_mgrpen1
+  width: 32
+  access:
+  - read
+  - write
+  encoding:
+    kind: coproc
+    coproc: p15
+    opc1: 6
+    crn: 12
+    crm: 12
+    opc2: 7
+  fields: []
+- name: icc_sgi1r
+  width: 64
+  access:
+  - write
+  encoding:
+    kind: coproc64
+    coproc: p15
+    opc1: 0
+    crm: 12
+  fields: []
+- name: icc_asgi1r
+  width: 64
+  access:
+  - write
+  encoding:
+    kind: coproc64
+    coproc: p15
+    opc1: 1
+    crm: 12
+  fields: []
+- name: icc_sgi0r
+  width: 64
+  access:
+  - write
+  encoding:
+    kind: coproc64
+    coproc: p15
+    opc1: 2
+    crm: 12
+  fields: []

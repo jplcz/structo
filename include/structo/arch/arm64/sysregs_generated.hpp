@@ -851,6 +851,258 @@ struct gmid_el1 {
 #endif // defined(__aarch64__)
 };
 
+/** @brief Raw accessor for the `ICC_ASGI1R_EL1` AArch64 system register (no named fields yet). */
+struct icc_asgi1r_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_asgi1r_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C11_6" : "=r"(value));
+    return icc_asgi1r_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C11_6, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_BPR0_EL1` AArch64 system register (no named fields yet). */
+struct icc_bpr0_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_bpr0_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C8_3" : "=r"(value));
+    return icc_bpr0_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C8_3, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_BPR1_EL1` AArch64 system register (no named fields yet). */
+struct icc_bpr1_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_bpr1_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C12_3" : "=r"(value));
+    return icc_bpr1_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C12_3, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_CTLR_EL1` AArch64 system register (no named fields yet). */
+struct icc_ctlr_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_ctlr_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C12_4" : "=r"(value));
+    return icc_ctlr_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C12_4, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_CTLR_EL3` AArch64 system register (no named fields yet). */
+struct icc_ctlr_el3 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_ctlr_el3 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_6_C12_C12_4" : "=r"(value));
+    return icc_ctlr_el3{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_6_C12_C12_4, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_DIR_EL1` AArch64 system register (no named fields yet). */
+struct icc_dir_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_dir_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C11_1" : "=r"(value));
+    return icc_dir_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C11_1, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_EOIR0_EL1` AArch64 system register (no named fields yet). */
+struct icc_eoir0_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_eoir0_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C8_1" : "=r"(value));
+    return icc_eoir0_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C8_1, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_EOIR1_EL1` AArch64 system register (no named fields yet). */
+struct icc_eoir1_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_eoir1_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C12_1" : "=r"(value));
+    return icc_eoir1_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C12_1, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_HPPIR0_EL1` AArch64 system register (no named fields yet). */
+struct icc_hppir0_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_hppir0_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C8_2" : "=r"(value));
+    return icc_hppir0_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C8_2, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_HPPIR1_EL1` AArch64 system register (no named fields yet). */
+struct icc_hppir1_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_hppir1_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C12_2" : "=r"(value));
+    return icc_hppir1_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C12_2, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_IAR0_EL1` AArch64 system register (no named fields yet). */
+struct icc_iar0_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_iar0_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C8_0" : "=r"(value));
+    return icc_iar0_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C8_0, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_IAR1_EL1` AArch64 system register (no named fields yet). */
+struct icc_iar1_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_iar1_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C12_0" : "=r"(value));
+    return icc_iar1_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C12_0, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_IGRPEN0_EL1` AArch64 system register (no named fields yet). */
+struct icc_igrpen0_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_igrpen0_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C12_6" : "=r"(value));
+    return icc_igrpen0_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C12_6, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_IGRPEN1_EL1` AArch64 system register (no named fields yet). */
+struct icc_igrpen1_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_igrpen1_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C12_7" : "=r"(value));
+    return icc_igrpen1_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C12_7, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_IGRPEN1_EL3` AArch64 system register (no named fields yet). */
+struct icc_igrpen1_el3 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_igrpen1_el3 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_6_C12_C12_7" : "=r"(value));
+    return icc_igrpen1_el3{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_6_C12_C12_7, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_PMR_EL1` AArch64 system register (no named fields yet). */
+struct icc_pmr_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_pmr_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C4_C6_0" : "=r"(value));
+    return icc_pmr_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C4_C6_0, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_RPR_EL1` AArch64 system register (no named fields yet). */
+struct icc_rpr_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_rpr_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C11_3" : "=r"(value));
+    return icc_rpr_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C11_3, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_SGI0R_EL1` AArch64 system register (no named fields yet). */
+struct icc_sgi0r_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_sgi0r_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C11_7" : "=r"(value));
+    return icc_sgi0r_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C11_7, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
 /** @brief Raw accessor for the `ICC_SGI1_R_EL1` AArch64 system register (no named fields yet). */
 struct icc_sgi1_r_el1 {
   std::uint64_t raw{0};
@@ -862,6 +1114,48 @@ struct icc_sgi1_r_el1 {
     return icc_sgi1_r_el1{value};
   }
   void write() const noexcept { asm volatile("msr S3_0_C12_C11_5, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_SRE_EL1` AArch64 system register (no named fields yet). */
+struct icc_sre_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_sre_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C12_C12_5" : "=r"(value));
+    return icc_sre_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C12_C12_5, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_SRE_EL2` AArch64 system register (no named fields yet). */
+struct icc_sre_el2 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_sre_el2 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_4_C12_C9_5" : "=r"(value));
+    return icc_sre_el2{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_4_C12_C9_5, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ICC_SRE_EL3` AArch64 system register (no named fields yet). */
+struct icc_sre_el3 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static icc_sre_el3 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_6_C12_C12_5" : "=r"(value));
+    return icc_sre_el3{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_6_C12_C12_5, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
 

@@ -363,6 +363,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_cmdline.cpp
         tests/test_timer_ref.cpp
         tests/test_irqc_ref.cpp
+        tests/test_gic.cpp
         tests/test_framebuffer.cpp
         tests/test_console_ref.cpp
         tests/test_console_uart.cpp

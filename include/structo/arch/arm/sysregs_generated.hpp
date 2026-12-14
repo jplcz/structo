@@ -1285,6 +1285,314 @@ struct short_par {
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
+/** @brief Raw accessor for the AArch32 64-bit `ICC_ASGI1R` coprocessor register pair (no named fields yet). */
+struct icc_asgi1r {
+  std::uint64_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_asgi1r read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrrc p15, 1, %Q0, %R0, c12" : "=r"(value));
+    return icc_asgi1r{value};
+  }
+  void write() const noexcept { asm volatile("mcrr p15, 1, %Q0, %R0, c12" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_BPR0` coprocessor register (no named fields yet). */
+struct icc_bpr0 {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_bpr0 read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 0, %0, c12, c8, 3" : "=r"(value));
+    return icc_bpr0{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c8, 3" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_BPR1` coprocessor register (no named fields yet). */
+struct icc_bpr1 {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_bpr1 read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 0, %0, c12, c12, 3" : "=r"(value));
+    return icc_bpr1{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 3" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_CTLR` coprocessor register (no named fields yet). */
+struct icc_ctlr {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_ctlr read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 0, %0, c12, c12, 4" : "=r"(value));
+    return icc_ctlr{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 4" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_DIR` coprocessor register (no named fields yet). */
+struct icc_dir {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_dir read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 0, %0, c12, c11, 1" : "=r"(value));
+    return icc_dir{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c11, 1" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_EOIR0` coprocessor register (no named fields yet). */
+struct icc_eoir0 {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_eoir0 read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 0, %0, c12, c8, 1" : "=r"(value));
+    return icc_eoir0{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c8, 1" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_EOIR1` coprocessor register (no named fields yet). */
+struct icc_eoir1 {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_eoir1 read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 0, %0, c12, c12, 1" : "=r"(value));
+    return icc_eoir1{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 1" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_HPPIR0` coprocessor register (no named fields yet). */
+struct icc_hppir0 {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_hppir0 read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 0, %0, c12, c8, 2" : "=r"(value));
+    return icc_hppir0{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c8, 2" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_HPPIR1` coprocessor register (no named fields yet). */
+struct icc_hppir1 {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_hppir1 read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 0, %0, c12, c12, 2" : "=r"(value));
+    return icc_hppir1{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 2" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_HSRE` coprocessor register (no named fields yet). */
+struct icc_hsre {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_hsre read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 4, %0, c12, c9, 5" : "=r"(value));
+    return icc_hsre{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 4, %0, c12, c9, 5" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_IAR0` coprocessor register (no named fields yet). */
+struct icc_iar0 {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_iar0 read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 0, %0, c12, c8, 0" : "=r"(value));
+    return icc_iar0{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c8, 0" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_IAR1` coprocessor register (no named fields yet). */
+struct icc_iar1 {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_iar1 read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 0, %0, c12, c12, 0" : "=r"(value));
+    return icc_iar1{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 0" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_IGRPEN0` coprocessor register (no named fields yet). */
+struct icc_igrpen0 {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_igrpen0 read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 0, %0, c12, c12, 6" : "=r"(value));
+    return icc_igrpen0{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 6" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_IGRPEN1` coprocessor register (no named fields yet). */
+struct icc_igrpen1 {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_igrpen1 read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 0, %0, c12, c12, 7" : "=r"(value));
+    return icc_igrpen1{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 7" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_MCTLR` coprocessor register (no named fields yet). */
+struct icc_mctlr {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_mctlr read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 6, %0, c12, c12, 4" : "=r"(value));
+    return icc_mctlr{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 6, %0, c12, c12, 4" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_MGRPEN1` coprocessor register (no named fields yet). */
+struct icc_mgrpen1 {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_mgrpen1 read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 6, %0, c12, c12, 7" : "=r"(value));
+    return icc_mgrpen1{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 6, %0, c12, c12, 7" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_MSRE` coprocessor register (no named fields yet). */
+struct icc_msre {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_msre read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 6, %0, c12, c12, 5" : "=r"(value));
+    return icc_msre{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 6, %0, c12, c12, 5" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_PMR` coprocessor register (no named fields yet). */
+struct icc_pmr {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_pmr read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 0, %0, c4, c6, 0" : "=r"(value));
+    return icc_pmr{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 0, %0, c4, c6, 0" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_RPR` coprocessor register (no named fields yet). */
+struct icc_rpr {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_rpr read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 0, %0, c12, c11, 3" : "=r"(value));
+    return icc_rpr{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c11, 3" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 64-bit `ICC_SGI0R` coprocessor register pair (no named fields yet). */
+struct icc_sgi0r {
+  std::uint64_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_sgi0r read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrrc p15, 2, %Q0, %R0, c12" : "=r"(value));
+    return icc_sgi0r{value};
+  }
+  void write() const noexcept { asm volatile("mcrr p15, 2, %Q0, %R0, c12" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 64-bit `ICC_SGI1R` coprocessor register pair (no named fields yet). */
+struct icc_sgi1r {
+  std::uint64_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_sgi1r read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrrc p15, 0, %Q0, %R0, c12" : "=r"(value));
+    return icc_sgi1r{value};
+  }
+  void write() const noexcept { asm volatile("mcrr p15, 0, %Q0, %R0, c12" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the AArch32 `ICC_SRE` coprocessor register (no named fields yet). */
+struct icc_sre {
+  std::uint32_t raw{0};
+
+#if defined(__arm__) && !defined(__aarch64__)
+  [[nodiscard]] static icc_sre read() noexcept {
+    std::uint32_t value;
+    asm volatile("mrc p15, 0, %0, c12, c12, 5" : "=r"(value));
+    return icc_sre{value};
+  }
+  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 5" ::"r"(raw)); }
+#endif // defined(__arm__) && !defined(__aarch64__)
+};
+
 /** @brief Raw accessor for the AArch32 `ICIMVAU` coprocessor register (no named fields yet). */
 struct icimvau {
   std::uint32_t raw{0};

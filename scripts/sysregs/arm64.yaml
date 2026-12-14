@@ -2548,3 +2548,266 @@ registers:
   - c:29:1
   - z:30:1
   - n:31:1
+- name: icc_pmr_el1
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 4
+    crm: 6
+    op2: 0
+  fields: []
+- name: icc_iar0_el1
+  width: 64
+  access:
+  - read
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 8
+    op2: 0
+  fields: []
+- name: icc_eoir0_el1
+  width: 64
+  access:
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 8
+    op2: 1
+  fields: []
+- name: icc_hppir0_el1
+  width: 64
+  access:
+  - read
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 8
+    op2: 2
+  fields: []
+- name: icc_bpr0_el1
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 8
+    op2: 3
+  fields: []
+- name: icc_dir_el1
+  width: 64
+  access:
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 11
+    op2: 1
+  fields: []
+- name: icc_rpr_el1
+  width: 64
+  access:
+  - read
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 11
+    op2: 3
+  fields: []
+- name: icc_asgi1r_el1
+  width: 64
+  access:
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 11
+    op2: 6
+  fields: []
+- name: icc_sgi0r_el1
+  width: 64
+  access:
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 11
+    op2: 7
+  fields: []
+- name: icc_iar1_el1
+  width: 64
+  access:
+  - read
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 12
+    op2: 0
+  fields: []
+- name: icc_eoir1_el1
+  width: 64
+  access:
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 12
+    op2: 1
+  fields: []
+- name: icc_hppir1_el1
+  width: 64
+  access:
+  - read
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 12
+    op2: 2
+  fields: []
+- name: icc_bpr1_el1
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 12
+    op2: 3
+  fields: []
+- name: icc_ctlr_el1
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 12
+    op2: 4
+  fields: []
+- name: icc_sre_el1
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 12
+    op2: 5
+  fields: []
+- name: icc_igrpen0_el1
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 12
+    op2: 6
+  fields: []
+- name: icc_igrpen1_el1
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 12
+    crm: 12
+    op2: 7
+  fields: []
+- name: icc_sre_el2
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 4
+    crn: 12
+    crm: 9
+    op2: 5
+  fields: []
+- name: icc_ctlr_el3
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 6
+    crn: 12
+    crm: 12
+    op2: 4
+  fields: []
+- name: icc_sre_el3
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 6
+    crn: 12
+    crm: 12
+    op2: 5
+  fields: []
+- name: icc_igrpen1_el3
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 6
+    crn: 12
+    crm: 12
+    op2: 7
+  fields: []
