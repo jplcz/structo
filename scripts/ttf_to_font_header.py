@@ -89,10 +89,39 @@ def render_glyph_rows(
     return rows
 
 
-def load_bdf(path: str, first: int, last: int) -> tuple[int, int, list[list[int]]]:
-    """Reads a BDF bitmap font; returns (width, height, glyph rows for first..last).
-    Glyphs are placed in the font's bounding-box cell using their BBX offsets; characters the
-    font lacks stay blank."""
+# Named character sets for --charset: lists of inclusive code point ranges.
+CHARSETS: dict[str, list[tuple[int, int]]] = {
+    "ascii": [(0x20, 0x7E)],
+    # What a text UI draws: Latin (with Latin-1 and Extended-A), Greek, Cyrillic, typographic punctuation, the euro,
+    # arrows, mathematical operators, technical symbols, box drawing, block elements, geometric shapes, assorted
+    # symbols and dingbats (check marks), and the replacement character.
+    "console": [
+        (0x20, 0x7E), (0xA0, 0x17F), (0x192, 0x192), (0x218, 0x21B), (0x2C6, 0x2DD), (0x370, 0x3FF),
+        (0x400, 0x4FF), (0x2010, 0x205E), (0x20A0, 0x20BF), (0x2100, 0x215F), (0x2190, 0x21FF), (0x2200, 0x22FF),
+        (0x2300, 0x23FF), (0x2400, 0x243F), (0x2500, 0x25FF), (0x2600, 0x26FF), (0x2700, 0x27BF),
+        (0xFFFD, 0xFFFD),
+    ],
+}
+
+
+def parse_ranges(value: str) -> list[tuple[int, int]]:
+    """Parses --ranges: comma-separated code points or FIRST-LAST ranges (decimal or 0x-prefixed hex)."""
+    out = []
+    for part in value.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part[1:]:
+            a, b = part.split("-", 1) if not part.startswith("-") else (part, part)
+            out.append((int(a, 0), int(b, 0)))
+        else:
+            out.append((int(part, 0), int(part, 0)))
+    return out
+
+
+def load_bdf_all(path: str) -> tuple[int, int, dict[int, list[int]]]:
+    """Reads a BDF bitmap font; returns (width, height, {code point: glyph rows}) for every encoded glyph.
+    Glyphs are placed in the font's bounding-box cell using their BBX offsets."""
     cell_w = cell_h = cell_xoff = cell_yoff = 0
     glyphs: dict[int, list[int]] = {}
     enc = -1
@@ -107,7 +136,7 @@ def load_bdf(path: str, first: int, last: int) -> tuple[int, int, list[list[int]
         if reading:
             if key == "ENDCHAR":
                 reading = False
-                if 0 <= enc <= 0xFF and len(rows) >= 0:
+                if enc >= 0:
                     w, h, xoff, yoff = bbx
                     shift = xoff - cell_xoff
                     top = cell_yoff + cell_h - (yoff + h)
@@ -131,6 +160,13 @@ def load_bdf(path: str, first: int, last: int) -> tuple[int, int, list[list[int]
             rows = []
     if not 1 <= cell_w <= 8:
         sys.exit(f"error: {path}: cell width {cell_w} is not 1-8 (one row = one uint8_t)")
+    return cell_w, cell_h, glyphs
+
+
+def load_bdf(path: str, first: int, last: int) -> tuple[int, int, list[list[int]]]:
+    """Reads a BDF bitmap font; returns (width, height, glyph rows for first..last); characters the
+    font lacks stay blank."""
+    cell_w, cell_h, glyphs = load_bdf_all(path)
     blank = [0] * cell_h
     return cell_w, cell_h, [glyphs.get(c, blank) for c in range(first, last + 1)]
 
@@ -145,6 +181,8 @@ def glyph_art(rows: list[int], width: int) -> list[str]:
 
 
 def char_label(code: int) -> str:
+    if code > 0xFF:
+        return f"U+{code:04X} {chr(code)}"
     ch = chr(code)
     if ch == "\\":
         printable = "'\\\\'"
@@ -245,6 +283,76 @@ def format_header(args: argparse.Namespace, first: int, last: int, glyphs: list[
     return "\n".join(lines)
 
 
+def format_unicode_header(args: argparse.Namespace, glyphs: dict[int, list[int]], charset: str) -> str:
+    """A font covering scattered code points: a sorted code point table searched by `glyph_bitmap_unicode`, with
+    `glyph_bitmap(char)` reading the byte as Latin-1."""
+    width = args.width
+    height = args.height
+    codes = sorted(glyphs)
+    count = len(codes)
+    # The header text up to the namespaces is the same as for a byte font.
+    head = format_header(args, 0x20, 0x20, [[0] * height]).split("\n")
+    head = [l for l in head if not l.startswith("//   Char range:")]
+    cut = next(i for i, l in enumerate(head) if l.startswith("/** @brief ") and "bitmap font generated" in l)
+    lines = head[:cut]
+    lines.insert(next(i for i, l in enumerate(lines) if l.startswith("// clang-format on")),
+                 f"//   Characters:   {count} ({charset}), the ones the source font has")
+    lines.append(f"/** @brief {width}x{height} bitmap font generated from "
+                 f"{args.font_name or Path(args.bdf).name}, with {count} characters. */")
+    lines.append(f"struct {args.struct_name} {{")
+    lines.append(f"  static constexpr std::size_t glyph_width = {width};")
+    lines.append(f"  static constexpr std::size_t glyph_height = {height};")
+    lines.append(f"  static constexpr std::size_t glyph_count = {count};")
+    lines.append("")
+    lines.append("  /** @brief The code points it has, in ascending order. */")
+    lines.append(f"  static constexpr reloco::array<char32_t, {count}> codepoints{{{{")
+    for i in range(0, count, 8):
+        lines.append("      " + " ".join(f"0x{c:04X}," for c in codes[i:i + 8]))
+    lines.append("  }};")
+    lines.append("")
+    lines.append("  /** @brief Their glyphs, in the same order: `glyph_height` rows each. */")
+    lines.append(f"  static constexpr reloco::array<reloco::array<std::uint8_t, {height}>, {count}> glyphs{{{{")
+    for code in codes:
+        rows = glyphs[code]
+        lines.append(f"      // {char_label(code)}")
+        if code < 0x7F:
+            for art_line in glyph_art(rows, width):
+                lines.append(f"      //   |{art_line}|")
+        lines.append("      {{" + ", ".join(f"0x{b:02X}" for b in rows) + "}},")
+    lines.append("  }};")
+    lines.append("")
+    lines.append("  /** @brief The glyph of @p cp, or null if the font lacks it. */")
+    lines.append("  [[nodiscard]] static const std::uint8_t *glyph_bitmap_unicode(char32_t cp) noexcept {")
+    lines.append("    std::size_t lo = 0;")
+    lines.append("    std::size_t hi = glyph_count;")
+    lines.append("    while (lo < hi) {")
+    lines.append("      const std::size_t mid = lo + (hi - lo) / 2;")
+    lines.append("      if (codepoints[mid] < cp) {")
+    lines.append("        lo = mid + 1;")
+    lines.append("      } else {")
+    lines.append("        hi = mid;")
+    lines.append("      }")
+    lines.append("    }")
+    lines.append("    return lo < glyph_count && codepoints[lo] == cp ? glyphs[lo].data() : nullptr;")
+    lines.append("  }")
+    lines.append("")
+    lines.append("  /** @brief The glyph of byte @p ch read as Latin-1; blank if the font lacks it. */")
+    lines.append("  [[nodiscard]] static const std::uint8_t *glyph_bitmap(char ch) noexcept {")
+    blank_row = ", ".join("0" for _ in range(height))
+    lines.append(f"    static constexpr reloco::array<std::uint8_t, {height}> blank{{{{{blank_row}}}}};")
+    lines.append("    const std::uint8_t *g = glyph_bitmap_unicode(static_cast<unsigned char>(ch));")
+    lines.append("    return g != nullptr ? g : blank.data();")
+    lines.append("  }")
+    lines.append("};")
+    namespaces = [n for n in args.namespace.split("::") if n]
+    if namespaces:
+        lines.append("")
+        for ns in reversed(namespaces):
+            lines.append(f"}} // namespace {ns}")
+    lines.append("")
+    return "\n".join(lines)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Convert a TTF/OTF font into a structo-compatible 8xN bitmap Font header.",
@@ -264,6 +372,12 @@ def main() -> int:
                          help="First character to render (literal char or int); default 0x20")
     parser.add_argument("--last", default="0x7E",
                          help="Last character to render (literal char or int); default 0x7E")
+    parser.add_argument("--charset", choices=sorted(CHARSETS),
+                         help="A named set of characters past one byte (BDF only): 'console' is what a text UI "
+                              "draws (Latin, Greek, Cyrillic, box drawing, blocks, arrows, shapes, symbols). "
+                              "Characters the font lacks are left out. Overrides --first/--last")
+    parser.add_argument("--ranges",
+                         help="Like --charset, as comma-separated code points and FIRST-LAST ranges")
     parser.add_argument("--threshold", type=int, default=128,
                          help="Coverage threshold (0-255) above which a pixel is considered set; "
                               "default 128")
@@ -294,6 +408,19 @@ def main() -> int:
         parser.error("--height must be >= 1")
     if not (0 <= args.threshold <= 255):
         parser.error("--threshold must be between 0 and 255")
+
+    if args.charset or args.ranges:
+        if not args.bdf:
+            parser.error("--charset and --ranges need --bdf")
+        ranges = CHARSETS[args.charset] if args.charset else parse_ranges(args.ranges)
+        args.width, args.height, all_glyphs = load_bdf_all(args.bdf)
+        picked = {c: g for c, g in all_glyphs.items() if any(a <= c <= b for a, b in ranges)}
+        header = format_unicode_header(args, picked, args.charset or "chosen ranges")
+        output_path = Path(args.output)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(header, encoding="utf-8")
+        print(f"wrote {output_path} ({len(picked)} glyphs, {args.width}x{args.height})")
+        return 0
 
     first = parse_codepoint(args.first)
     last = parse_codepoint(args.last)

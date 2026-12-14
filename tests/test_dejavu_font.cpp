@@ -117,3 +117,104 @@ TEST(BundledFonts, SelectFontDispatchesByNameAndRejectsUnknown) {
   for (const font_entry &e : font_list)
     EXPECT_TRUE(visit_font(e.name, height_of, out)) << e.name;
 }
+
+namespace {
+
+template <typename Font> bool has_ink(const std::uint8_t *g) {
+  unsigned bits = 0;
+  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
+  for (std::size_t y = 0; y < Font::glyph_height; ++y)
+    bits |= g[y];
+  RELOCO_END_UNSAFE_BUFFER_USAGE;
+  return bits != 0;
+}
+
+template <typename Font> void expect_unicode_font() {
+  for (std::size_t i = 1; i < Font::glyph_count; ++i)
+    ASSERT_LT(Font::codepoints[i - 1], Font::codepoints[i]); // sorted, for the binary search
+  for (const char32_t cp : {U'─', U'│', U'┌', U'═', U'█', U'░', U'▲', U'▼', U'←', U'→', U'é', U'ł', U'π', U'Ж'}) {
+    const std::uint8_t *g = Font::glyph_bitmap_unicode(cp);
+    ASSERT_NE(g, nullptr) << static_cast<unsigned>(cp);
+    EXPECT_TRUE(has_ink<Font>(g)) << static_cast<unsigned>(cp);
+  }
+  EXPECT_EQ(Font::glyph_bitmap_unicode(U'\U0001F600'), nullptr); // not in the console set
+  EXPECT_EQ(Font::glyph_bitmap_unicode(U'\x01'), nullptr);
+  EXPECT_EQ(Font::glyph_bitmap('A'), Font::glyph_bitmap_unicode(U'A'));
+  EXPECT_EQ(Font::glyph_bitmap('\xE9'), Font::glyph_bitmap_unicode(U'é')); // a byte reads as Latin-1
+}
+
+} // namespace
+
+TEST(BundledFonts, BitmapFontsCoverTheConsoleCharacters) {
+  using namespace structo::examples::fonts;
+  expect_unicode_font<terminus_8x16>();
+  expect_unicode_font<terminus_bold_8x16>();
+  expect_unicode_font<terminus_8x14>();
+  expect_unicode_font<spleen_8x16>();
+  EXPECT_NE(terminus_8x16::glyph_bitmap_unicode(U'✓'), nullptr);
+}
+
+TEST(BundledFonts, FramebufferConsoleDrawsRichCellsWithUnicodeGlyphs) {
+  using Font = structo::examples::fonts::terminus_8x16;
+  constexpr std::size_t kW = Font::glyph_width * 2;
+  constexpr std::size_t kH = Font::glyph_height;
+  std::byte fb_storage[kW * kH * 4]{};
+  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage, sizeof(fb_storage)), kW, kH, kW * 4);
+  ASSERT_TRUE(fb);
+  console_cell cells[2]{};
+  console_rich_cell rich[2]{};
+  auto console = framebuffer_console<xrgb8888, Font>::try_create(*fb, reloco::span<console_cell>(cells, 2),
+                                                                 reloco::span<console_rich_cell>(rich, 2));
+  ASSERT_TRUE(console);
+  console->set_cursor_visible(false);
+  console_ref ref(*console);
+  EXPECT_TRUE(ref.supports_rich_cells());
+
+  // A full block in RGB orange on xterm blue (palette 4): every pixel orange.
+  console_rich_cell block;
+  block.ch = U'█';
+  block.fg = console_rich_color::rgb(0xFF, 0x80, 0x00);
+  block.bg = console_rich_color::indexed(4);
+  ASSERT_TRUE(ref.put_rich(0, 0, block));
+  EXPECT_EQ(px(*fb, 0, 0), (rgb_color{0xFF, 0x80, 0x00}));
+  EXPECT_EQ(px(*fb, 7, 15), (rgb_color{0xFF, 0x80, 0x00}));
+  // Reversed: every pixel the background, the VGA blue.
+  block.attrs = console_attr::reverse;
+  ASSERT_TRUE(ref.put_rich(0, 0, block));
+  EXPECT_EQ(px(*fb, 3, 8), console_color_to_rgb(console_color::blue));
+  // Read back whole with rich storage; the legacy cell is the look-alike.
+  auto back = ref.get_rich(0, 0);
+  ASSERT_TRUE(back);
+  EXPECT_EQ(*back, block);
+  // An underlined space in the 6x6x6 cube: only the last row lit.
+  console_rich_cell space;
+  space.fg = console_rich_color::indexed(196); // (5, 0, 0): 255, 0, 0
+  space.attrs = console_attr::underline;
+  ASSERT_TRUE(ref.put_rich(1, 0, space));
+  EXPECT_EQ(px(*fb, 8, 15), (rgb_color{0xFF, 0, 0}));
+  EXPECT_EQ(px(*fb, 8, 0), rgb_color::black());
+  // The cursor shown on the block cell swaps it back; hiding it restores it from the rich cell.
+  console->move_cursor(0, 0);
+  console->set_cursor_visible(true);
+  EXPECT_EQ(px(*fb, 3, 8), (rgb_color{0xFF, 0x80, 0x00}));
+  console->set_cursor_visible(false);
+  EXPECT_EQ(px(*fb, 3, 8), console_color_to_rgb(console_color::blue));
+}
+
+TEST(BundledFonts, AByteFontDrawsRichCellsAsLookAlikes) {
+  using Font = structo::examples::fonts::dejavu_sans_mono_8x16;
+  std::byte fb_storage[8 * 16 * 4]{};
+  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage, sizeof(fb_storage)), 8, 16, 32);
+  ASSERT_TRUE(fb);
+  console_cell cells[1]{};
+  auto console = framebuffer_console<xrgb8888, Font>::try_create(*fb, reloco::span<console_cell>(cells, 1));
+  ASSERT_TRUE(console);
+  console_ref ref(*console);
+  console_rich_cell line;
+  line.ch = U'─';
+  ASSERT_TRUE(ref.put_rich(0, 0, line));
+  EXPECT_EQ(console->get_cell(0, 0).ch, '-'); // no rich storage: the 16-colour form is kept
+  auto back = ref.get_rich(0, 0);
+  ASSERT_TRUE(back);
+  EXPECT_EQ(back->ch, U'-');
+}

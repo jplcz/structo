@@ -36,6 +36,21 @@
  *   static const std::uint8_t *glyph_bitmap(char ch) noexcept;
  * };
  * @endcode
+ * A `Font` may also have glyphs past one byte:
+ * @code
+ *   // The glyph of a Unicode code point, or null if the font lacks it.
+ *   static const std::uint8_t *glyph_bitmap_unicode(char32_t cp) noexcept;
+ * @endcode
+ * The generated fonts in `examples/fonts` have it (Latin, Greek, Cyrillic, box drawing, blocks, arrows, shapes).
+ *
+ * ## Rich cells
+ *
+ * The console also takes @ref console_rich_cell "rich cells" (`console_ref::put_rich`): a Unicode character in
+ * 256-colour or RGB colours with reverse, underline, strike, bold and dim. Characters the font lacks (or all past
+ * one byte, with a byte-only font) are drawn as their ASCII look-alike. Give `try_create` a second span of
+ * `columns() * rows()` rich cells to keep them, so that the software cursor and `get_rich` see the full cell;
+ * without it the console keeps the 16-colour form.
+ *
  * This header ships exactly one built-in `Font`, @ref block_font_8x8,
  * which is an intentionally honest *placeholder*: every non-space,
  * printable character renders as a solid filled block, not a real
@@ -86,6 +101,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 namespace structo {
 namespace hw {
@@ -150,6 +166,48 @@ struct block_font_8x8 {
   return rgb_color::black();
 }
 
+namespace detail {
+
+template <typename Font, typename = void> struct font_has_unicode : std::false_type {};
+template <typename Font>
+struct font_has_unicode<Font, std::void_t<decltype(Font::glyph_bitmap_unicode(char32_t{}))>> : std::true_type {};
+
+/** @brief The RGB of xterm palette entry @p n: the 16 console colours, the 6x6x6 cube, then 24 grays. */
+[[nodiscard]] constexpr rgb_color xterm_rgb(std::uint32_t n) noexcept {
+  if (n < 16) {
+    // The xterm order: black, red, green, yellow, blue, magenta, cyan, white, then their bright forms.
+    constexpr reloco::array<console_color, 16> xterm_order{
+        {console_color::black, console_color::red, console_color::green, console_color::brown, console_color::blue,
+         console_color::magenta, console_color::cyan, console_color::light_gray, console_color::dark_gray,
+         console_color::light_red, console_color::light_green, console_color::yellow, console_color::light_blue,
+         console_color::light_magenta, console_color::light_cyan, console_color::white}};
+    return console_color_to_rgb(xterm_order[n]);
+  }
+  if (n < 232) {
+    constexpr reloco::array<std::uint8_t, 6> level{{0, 95, 135, 175, 215, 255}};
+    const std::uint32_t c = n - 16U;
+    return {level[c / 36U], level[(c / 6U) % 6U], level[c % 6U]};
+  }
+  const auto gray = static_cast<std::uint8_t>(8U + 10U * ((n - 232U) % 24U));
+  return {gray, gray, gray};
+}
+
+/** @brief The RGB of @p c, @p fallback for the default colour. */
+[[nodiscard]] constexpr rgb_color rich_rgb(const console_rich_color &c, rgb_color fallback) noexcept {
+  switch (c.type) {
+  case console_rich_color::kind::indexed:
+    return xterm_rgb(c.value & 0xFFU);
+  case console_rich_color::kind::rgb:
+    return {static_cast<std::uint8_t>((c.value >> 16U) & 0xFFU), static_cast<std::uint8_t>((c.value >> 8U) & 0xFFU),
+            static_cast<std::uint8_t>(c.value & 0xFFU)};
+  case console_rich_color::kind::default_color:
+    return fallback;
+  }
+  return fallback;
+}
+
+} // namespace detail
+
 /**
  * @brief Backend rasterizing a character-cell console onto a
  * `framebuffer<PixelFormat>`, adaptable to @ref console_ref. See the
@@ -170,21 +228,24 @@ public:
    * every cell to a space on black.
    * @param cell_storage Caller-owned storage, must outlive this
    * console and hold at least `columns() * rows()` cells.
+   * @param rich_storage Optional caller-owned storage for rich cells
+   * (see the @file-level docs): empty, or at least `columns() * rows()`.
    * @return `error::invalid_argument` if @p fb is too small to fit even
-   * one glyph; `error::out_of_range` if @p cell_storage is smaller than
-   * `columns() * rows()`.
+   * one glyph; `error::out_of_range` if @p cell_storage (or a non-empty
+   * @p rich_storage) is smaller than `columns() * rows()`.
    */
   [[nodiscard]] static result<framebuffer_console> try_create(framebuffer<PixelFormat> fb,
-                                                              span<console_cell> cell_storage) noexcept {
+                                                              span<console_cell> cell_storage,
+                                                              span<console_rich_cell> rich_storage = {}) noexcept {
     std::size_t cols = fb.width() / Font::glyph_width;
     std::size_t r = fb.height() / Font::glyph_height;
     if (cols == 0 || r == 0) {
       return reloco::unexpected(error::invalid_argument);
     }
-    if (cell_storage.size() < cols * r) {
+    if (cell_storage.size() < cols * r || (!rich_storage.empty() && rich_storage.size() < cols * r)) {
       return reloco::unexpected(error::out_of_range);
     }
-    framebuffer_console console(fb, cols, r, cell_storage);
+    framebuffer_console console(fb, cols, r, cell_storage, rich_storage);
     console.clear();
     return console;
   }
@@ -205,7 +266,26 @@ public:
    * "erases" it. */
   void put_cell(std::size_t x, std::size_t y, char ch, console_color fg, console_color bg) noexcept {
     cell_storage_[y * columns_ + x] = {ch, fg, bg};
+    if (!rich_storage_.empty()) {
+      rich_storage_[y * columns_ + x] = console_rich_of({ch, fg, bg});
+    }
     draw_cell(x, y, ch, fg, bg);
+  }
+
+  /** @brief Writes a rich cell at `(x, y)` and rasterizes it (see the
+   * @file-level docs). UB if out of bounds. */
+  void put_rich_cell(std::size_t x, std::size_t y, const console_rich_cell &cell) noexcept {
+    cell_storage_[y * columns_ + x] = console_legacy_cell(cell);
+    if (!rich_storage_.empty()) {
+      rich_storage_[y * columns_ + x] = cell;
+    }
+    draw_rich(x, y, cell);
+  }
+
+  /** @brief Reads the rich cell at `(x, y)`: as written, with rich
+   * storage; else the 16-colour cell. UB if out of bounds. */
+  [[nodiscard]] console_rich_cell get_rich_cell(std::size_t x, std::size_t y) const noexcept {
+    return rich_storage_.empty() ? console_rich_of(cell_storage_[y * columns_ + x]) : rich_storage_[y * columns_ + x];
   }
 
   /** @brief Reads the shadow cell at `(x, y)`. UB if out of bounds. */
@@ -245,9 +325,9 @@ public:
   }
 
 private:
-  framebuffer_console(framebuffer<PixelFormat> fb, std::size_t cols, std::size_t rows,
-                      span<console_cell> cell_storage) noexcept
-      : fb_(fb), columns_(cols), rows_(rows), cell_storage_(cell_storage) {}
+  framebuffer_console(framebuffer<PixelFormat> fb, std::size_t cols, std::size_t rows, span<console_cell> cell_storage,
+                      span<console_rich_cell> rich_storage) noexcept
+      : fb_(fb), columns_(cols), rows_(rows), cell_storage_(cell_storage), rich_storage_(rich_storage) {}
 
   void clear() noexcept {
     for (std::size_t y = 0; y < rows_; ++y) {
@@ -261,8 +341,63 @@ private:
    * in reverse video if it is the visible cursor cell, normally
    * otherwise. */
   void redraw_cell(std::size_t x, std::size_t y) noexcept {
+    if (!rich_storage_.empty()) {
+      draw_rich(x, y, rich_storage_[y * columns_ + x]);
+      return;
+    }
     console_cell cell = cell_storage_[y * columns_ + x];
     draw_cell(x, y, cell.ch, cell.fg, cell.bg);
+  }
+
+  /** @brief The glyph for @p cp: the font's own, else its ASCII look-alike's. */
+  [[nodiscard]] static const std::uint8_t *glyph_of(char32_t cp) noexcept {
+    if constexpr (detail::font_has_unicode<Font>::value) {
+      if (const std::uint8_t *g = Font::glyph_bitmap_unicode(cp); g != nullptr) {
+        return g;
+      }
+    }
+    return Font::glyph_bitmap(console_ascii_lookalike(cp));
+  }
+
+  /** @brief Rasterizes rich cell @p c at `(x, y)`, reversed if it is
+   * the visible cursor cell. */
+  void draw_rich(std::size_t x, std::size_t y, const console_rich_cell &c) noexcept {
+    console_rich_color fg_color = c.fg;
+    if ((c.attrs & console_attr::bold) != 0 && fg_color.type == console_rich_color::kind::indexed &&
+        fg_color.value < 8) {
+      fg_color.value += 8; // bold brightens the first eight palette colours, as terminals do
+    }
+    rgb_color fg = detail::rich_rgb(fg_color, console_color_to_rgb(console_color::light_gray));
+    rgb_color bg = detail::rich_rgb(c.bg, console_color_to_rgb(console_color::black));
+    if ((c.attrs & console_attr::dim) != 0) {
+      fg = {static_cast<std::uint8_t>((fg.r + bg.r) / 2), static_cast<std::uint8_t>((fg.g + bg.g) / 2),
+            static_cast<std::uint8_t>((fg.b + bg.b) / 2)};
+    }
+    const bool reversed = (c.attrs & console_attr::reverse) != 0;
+    const bool cursor = cursor_visible_ && x == cursor_x_ && y == cursor_y_;
+    if (reversed != cursor) {
+      const rgb_color t = fg;
+      fg = bg;
+      bg = t;
+    }
+    // The right half of a wide character: the font's glyphs are one cell wide, so it stays blank.
+    const std::uint8_t *bitmap = glyph_of(c.width == 0 ? U' ' : c.ch);
+    std::size_t base_x = x * Font::glyph_width;
+    std::size_t base_y = y * Font::glyph_height;
+    for (std::size_t row = 0; row < Font::glyph_height; ++row) {
+      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
+      std::uint8_t bits = bitmap[row];
+      RELOCO_END_UNSAFE_BUFFER_USAGE
+      if (((c.attrs & console_attr::underline) != 0 && row + 1 == Font::glyph_height) ||
+          ((c.attrs & console_attr::strike) != 0 && row == Font::glyph_height / 2)) {
+        bits = 0xFF;
+      }
+      for (std::size_t col = 0; col < Font::glyph_width; ++col) {
+        bool set = (bits & (0x80u >> col)) != 0;
+        auto discard = fb_.put_pixel(base_x + col, base_y + row, set ? fg : bg);
+        (void)discard;
+      }
+    }
   }
 
   /** @brief Rasterizes `ch`/`fg`/`bg` at `(x, y)`, swapping `fg`/`bg`
@@ -298,6 +433,7 @@ private:
   std::size_t columns_ = 0;
   std::size_t rows_ = 0;
   span<console_cell> cell_storage_{};
+  span<console_rich_cell> rich_storage_{};
   std::size_t cursor_x_ = 0;
   std::size_t cursor_y_ = 0;
   bool cursor_visible_ = true;
@@ -317,6 +453,12 @@ template <typename PixelFormat, typename Font> struct console_traits<framebuffer
   static std::size_t rows(const backend &b) noexcept { return b.rows(); }
   static void move_cursor(backend &b, std::size_t x, std::size_t y) noexcept { b.move_cursor(x, y); }
   static void set_cursor_visible(backend &b, bool visible) noexcept { b.set_cursor_visible(visible); }
+  static void put_rich_cell(backend &b, std::size_t x, std::size_t y, const console_rich_cell &c) noexcept {
+    b.put_rich_cell(x, y, c);
+  }
+  static result<console_rich_cell> get_rich_cell(const backend &b, std::size_t x, std::size_t y) noexcept {
+    return b.get_rich_cell(x, y);
+  }
 };
 
 } // namespace hw

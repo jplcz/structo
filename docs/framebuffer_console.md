@@ -56,6 +56,20 @@ struct my_font {
 };
 ```
 
+A font may also have glyphs past one byte:
+
+```cpp
+  // The glyph of a Unicode code point, or null if the font lacks it.
+  static const std::uint8_t *glyph_bitmap_unicode(char32_t cp) noexcept;
+```
+
+The fonts in `examples/fonts` (Terminus 8x14, 8x16 and bold 8x16, Spleen 8x16) have it, with `glyph_count`, a sorted
+`codepoints` table and `glyphs`: some 900 characters each from the "console" set of
+`scripts/ttf_to_font_header.py --charset console` (Latin with Latin-1 and Extended-A, Greek, Cyrillic, typographic
+punctuation, currency signs, arrows, mathematical operators, technical symbols, box drawing, block elements, geometric
+shapes, symbols and dingbats), those the source font has. Their `glyph_bitmap(char)` reads the byte as Latin-1. The
+DejaVu fonts, rasterized from TrueType, stay ASCII.
+
 This header ships exactly one built-in `Font`, `block_font_8x8`, which
 is an intentionally honest *placeholder*: every non-space, printable
 character renders as a solid filled block, not a real glyph shape. This
@@ -66,14 +80,23 @@ dump you have the rights to use) for legible text; `block_font_8x8` only
 proves the rendering pipeline works and is good enough for
 cursor/cell-geometry testing.
 
+## Rich cells
+
+The console takes `console_rich_cell`s through `console_ref::put_rich`: a Unicode character in 256-colour or RGB
+colours, with reverse, underline, strike, bold (brightening palette colours 0-7) and dim. The glyph comes from the
+font's `glyph_bitmap_unicode` when it has one, else from the character's ASCII look-alike; the right half of a wide
+character is blank. Give `try_create` a second span of `columns() * rows()` rich cells to keep them whole, for the
+software cursor and `get_rich`; without it the console keeps their 16-colour form (`console_legacy_cell`).
+
 ## API
 
 | Member | Behavior |
 |---|---|
-| `try_create(fb, cell_storage)` | `error::invalid_argument` if `fb` is too small to fit even one glyph; `error::out_of_range` if `cell_storage` is smaller than `columns() * rows()`. Clears every cell to a space on black. |
+| `try_create(fb, cell_storage, rich_storage = {})` | `error::invalid_argument` if `fb` is too small to fit even one glyph; `error::out_of_range` if `cell_storage` (or a non-empty `rich_storage`) is smaller than `columns() * rows()`. Clears every cell to a space on black. |
 | `columns()`/`rows()` | `fb.width() / Font::glyph_width` / `fb.height() / Font::glyph_height`. |
 | `pixels()` | The underlying `framebuffer<PixelFormat>` being rasterized onto. |
 | `put_cell(x, y, ch, fg, bg)` / `get_cell(x, y)` | Updates the shadow cell and rasterizes the glyph / reads the shadow cell. Used by `console_traits<framebuffer_console<...>>`. |
+| `put_rich_cell(x, y, cell)` / `get_rich_cell(x, y)` | Rasterizes a rich cell (see above) / reads it back: whole with rich storage, else from the shadow cell. |
 
 `console_color_to_rgb(console_color)` maps the 16-color palette to RGB
 using the conventional CGA/VGA default palette values; it's also usable
