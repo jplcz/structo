@@ -81,6 +81,8 @@
  * should blank the other half.
  */
 
+#include "console_width.hpp"
+
 #include <reloco/array.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/detail/compat.hpp>
@@ -199,31 +201,6 @@ struct RELOCO_COPYABLE console_rich_cell {
     return !(a == b);
   }
 };
-
-/**
- * @brief The columns @p cp takes on a terminal: 0 for controls and combining marks, 2 for East Asian wide
- * characters and emoji, 1 otherwise. A compact table, not full `wcwidth`: enough for CJK and the common emoji.
- */
-[[nodiscard]] constexpr int console_char_width(char32_t cp) noexcept {
-  if (cp < 0x20 || (cp >= 0x7F && cp < 0xA0)) {
-    return 0;
-  }
-  if (cp < 0x300) {
-    return 1;
-  }
-  if ((cp >= 0x300 && cp <= 0x36F) || (cp >= 0x200B && cp <= 0x200F) || (cp >= 0xFE00 && cp <= 0xFE0F) ||
-      (cp >= 0x20D0 && cp <= 0x20FF)) {
-    return 0;
-  }
-  if ((cp >= 0x1100 && cp <= 0x115F) || (cp >= 0x2E80 && cp <= 0x303E) || (cp >= 0x3041 && cp <= 0x33FF) ||
-      (cp >= 0x3400 && cp <= 0x4DBF) || (cp >= 0x4E00 && cp <= 0x9FFF) || (cp >= 0xA000 && cp <= 0xA4CF) ||
-      (cp >= 0xAC00 && cp <= 0xD7A3) || (cp >= 0xF900 && cp <= 0xFAFF) || (cp >= 0xFE30 && cp <= 0xFE4F) ||
-      (cp >= 0xFF00 && cp <= 0xFF60) || (cp >= 0xFFE0 && cp <= 0xFFE6) || (cp >= 0x1F300 && cp <= 0x1F64F) ||
-      (cp >= 0x1F900 && cp <= 0x1F9FF) || (cp >= 0x20000 && cp <= 0x3FFFD)) {
-    return 2;
-  }
-  return 1;
-}
 
 /**
  * @brief An ASCII look-alike for @p cp, for an 8-bit cell font: ASCII stays, box drawing becomes `-`/`|`/`+`,

@@ -665,3 +665,36 @@ TEST(ConsoleRichFallbackTest, ApproximatesOnAnEightBitConsole) {
   EXPECT_EQ(console_char_width(U'́'), 0);
   EXPECT_EQ(console_ascii_lookalike(U'┼'), '+');
 }
+
+TEST(ConsoleCharWidthTest, FollowsUnicodeTables) {
+  static_assert(console_char_width(U'a') == 1, "usable in constant expressions");
+  EXPECT_EQ(console_char_width(U'\t'), 0);
+  EXPECT_EQ(console_char_width(0x7F), 0);
+  EXPECT_EQ(console_char_width(0x9F), 0);
+  EXPECT_EQ(console_char_width(U'é'), 1);
+  EXPECT_EQ(console_char_width(0x00AD), 1);  // the soft hyphen
+  EXPECT_EQ(console_char_width(0x0301), 0);  // combining acute
+  EXPECT_EQ(console_char_width(0x0E31), 0);  // Thai vowel sign (Mn)
+  EXPECT_EQ(console_char_width(0x20DD), 0);  // combining enclosing circle (Me)
+  EXPECT_EQ(console_char_width(0x200B), 0);  // zero width space
+  EXPECT_EQ(console_char_width(0x200D), 0);  // zero width joiner
+  EXPECT_EQ(console_char_width(0xFE0F), 0);  // variation selector 16
+  EXPECT_EQ(console_char_width(0xE0001), 0); // language tag (Cf)
+  EXPECT_EQ(console_char_width(0x1160), 0);  // Hangul medial jamo
+  EXPECT_EQ(console_char_width(0x1100), 2);  // Hangul initial jamo
+  EXPECT_EQ(console_char_width(0xAC00), 2);  // 가
+  EXPECT_EQ(console_char_width(0x4E2D), 2);  // 中
+  EXPECT_EQ(console_char_width(0x3000), 2);  // ideographic space
+  EXPECT_EQ(console_char_width(0xFF21), 2);  // fullwidth A
+  EXPECT_EQ(console_char_width(0xFF61), 1);  // halfwidth ideographic full stop
+  EXPECT_EQ(console_char_width(0x231A), 2);  // watch emoji
+  EXPECT_EQ(console_char_width(0x2705), 2);  // check mark button
+  EXPECT_EQ(console_char_width(0x1F600), 2); // grinning face
+  EXPECT_EQ(console_char_width(0x1FAE8), 2); // shaking face (Unicode 15)
+  EXPECT_EQ(console_char_width(0x2603), 1);  // snowman: text presentation by default
+  EXPECT_EQ(console_char_width(0x1F1E6), 1); // regional indicator A (narrow alone)
+  EXPECT_EQ(console_char_width(0x2500), 1);  // box drawing
+  EXPECT_EQ(console_char_width(0x20000), 2); // CJK extension B
+  EXPECT_EQ(console_char_width(0x3FFFD), 2); // the end of plane 3, unassigned
+  EXPECT_EQ(console_char_width(0x10FFFF), 1);
+}
