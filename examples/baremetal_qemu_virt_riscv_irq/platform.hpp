@@ -32,6 +32,16 @@ template <privilege Level> inline void disable_interrupts() noexcept {
     asm volatile("csrci sstatus, 2" ::: "memory");
 }
 
+/** @brief Unmasks / masks local interrupts of machine level (`mie`) or supervisor level (`sie`): the software and
+ * timer interrupts the ACLINT raises. */
+inline constexpr unsigned long mie_msie = 1ul << 3; // Machine software interrupt (MSWI / CLINT msip)
+inline constexpr unsigned long mie_mtie = 1ul << 7; // Machine timer interrupt (MTIMER)
+inline constexpr unsigned long sie_ssie = 1ul << 1; // Supervisor software interrupt (SSWI)
+inline void mie_set(unsigned long bits) noexcept { asm volatile("csrs mie, %0" ::"r"(bits) : "memory"); }
+inline void mie_clear(unsigned long bits) noexcept { asm volatile("csrc mie, %0" ::"r"(bits) : "memory"); }
+inline void sie_set(unsigned long bits) noexcept { asm volatile("csrs sie, %0" ::"r"(bits) : "memory"); }
+inline void sie_clear(unsigned long bits) noexcept { asm volatile("csrc sie, %0" ::"r"(bits) : "memory"); }
+
 /** @brief The time counter (`time`; supervisor level reads it once `mcounteren.TM` is set). */
 inline std::uint64_t counter() noexcept {
 #if __riscv_xlen == 64

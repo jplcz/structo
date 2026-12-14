@@ -5,7 +5,8 @@
 #
 # Builds the RISC-V interrupt controller test kernel for RV64 and RV32 and boots it on QEMU's virt board with each
 # interrupt controller: the PLIC (aia=none), the APLIC in direct mode (aia=aplic) and the APLIC with IMSICs
-# (aia=aplic-imsic). Exits non-zero if any run fails.
+# (aia=aplic-imsic), each with the SiFive CLINT (aclint=off) and with the ACLINT devices (aclint=on: MTIMER, MSWI and
+# SSWI; with aia=aplic-imsic only the MTIMER). Exits non-zero if any run fails.
 #
 #   ./run_matrix.sh [build-root]        (default: ./build)
 
@@ -20,11 +21,11 @@ for arch in riscv64 riscv32; do
         cmake --build "$root/$arch" >/dev/null || { echo "build failed: $arch"; exit 1; }
 done
 
-run() { # arch qemu cpu aia
-    arch=$1 qemu=$2 cpu=$3 aia=$4
-    name="$arch aia=$aia"
+run() { # arch qemu cpu aia aclint
+    arch=$1 qemu=$2 cpu=$3 aia=$4 aclint=$5
+    name="$arch aia=$aia aclint=$aclint"
     echo "===== $name"
-    timeout 60 "$qemu" -M "virt,aia=$aia" -cpu "$cpu,smaia=true,ssaia=true" -smp 1 -m 128 -nographic -bios none \
+    timeout 60 "$qemu" -M "virt,aia=$aia,aclint=$aclint" -cpu "$cpu,smaia=true,ssaia=true" -smp 1 -m 128 -nographic -bios none \
         -no-reboot -kernel "$root/$arch/riscv_irq_test.elf"
     status=$?
     if [ "$status" -eq 0 ]; then
@@ -36,8 +37,10 @@ run() { # arch qemu cpu aia
 }
 
 for aia in none aplic aplic-imsic; do
-    run riscv64 qemu-system-riscv64 rv64 "$aia"
-    run riscv32 qemu-system-riscv32 rv32 "$aia"
+    for aclint in off on; do
+        run riscv64 qemu-system-riscv64 rv64 "$aia" "$aclint"
+        run riscv32 qemu-system-riscv32 rv32 "$aia" "$aclint"
+    done
 done
 
 printf "\nSummary:$summary\n"

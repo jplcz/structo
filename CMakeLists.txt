@@ -365,6 +365,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_irqc_ref.cpp
         tests/test_gic.cpp
         tests/test_riscv_irq.cpp
+        tests/test_riscv_aclint.cpp
         tests/test_framebuffer.cpp
         tests/test_console_ref.cpp
         tests/test_console_uart.cpp

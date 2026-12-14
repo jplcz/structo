@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 // Entry, trap vectors and the M-mode -> S-mode drop of the RISC-V interrupt controller test kernel, for RV64 and
-// RV32. QEMU's virt board with -bios none starts every hart in M-mode at 0x8000'0000; hart 0 runs the test.
+// RV32. QEMU's virt board with -bios none starts every hart in M-mode at 0x8000'0000, with the devicetree's address
+// in a1; hart 0 runs the test, test_main(devicetree).
 //
 // m_trap (mtvec) and s_trap (stvec) save the registers a C call may clobber on the current stack and call
 // riscv_irq_trap(cause, epc, level). A machine-level interrupt taken while supervisor code runs lands in m_trap on the
@@ -26,6 +27,7 @@
 _start:
     csrr    t0, mhartid
     bnez    t0, park
+    mv      s1, a1                  // The devicetree, kept across the calls below.
     .option push
     .option norelax
     la      gp, __global_pointer$
@@ -41,6 +43,7 @@ _start:
     addi    t0, t0, SZREG
     j       1b
 2:  call    run_init_array
+    mv      a0, s1
     call    test_main
 park:
     wfi
@@ -108,7 +111,7 @@ s_trap:
     sret
 
 // drop_to_supervisor(entry, stack_top): supervisor level may reach all memory (PMP entry 0, NAPOT over everything)
-// and read the time; its external interrupt is delegated to it; its traps go to s_trap. Exceptions stay at machine
+// and read the time; its external and software interrupts are delegated to it; its traps go to s_trap. Exceptions stay at machine
 // level (m_trap reports them).
     .global drop_to_supervisor
 drop_to_supervisor:
@@ -119,7 +122,7 @@ drop_to_supervisor:
     csrw    satp, zero
     li      t0, 7
     csrw    mcounteren, t0
-    li      t0, (1 << 9)            // Supervisor external interrupt
+    li      t0, (1 << 9) | (1 << 1) // Supervisor external and software interrupts
     csrw    mideleg, t0
     csrw    medeleg, zero
     la      t0, s_trap

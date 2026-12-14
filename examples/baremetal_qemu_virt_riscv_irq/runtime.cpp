@@ -65,4 +65,31 @@ void __cxa_pure_virtual() { baremetal_panic("pure virtual", __FILE__, __LINE__, 
 int __cxa_atexit(void (*)(void *), void *, void *) { return 0; } // Nothing is ever torn down.
 void *__dso_handle = nullptr;
 
+#if __riscv_xlen == 32
+// 64-bit division for RV32 (the drivers convert between durations and timer ticks): the cross toolchain ships no
+// RV32 libgcc. Shift-and-subtract; the kernel divides rarely.
+unsigned long long __udivmoddi4(unsigned long long n, unsigned long long d, unsigned long long *rem) {
+  if (d == 0)
+    baremetal_panic("d != 0", __FILE__, __LINE__, "64-bit division by zero");
+  unsigned long long q = 0;
+  unsigned long long r = 0;
+  for (int i = 63; i >= 0; --i) {
+    r = (r << 1) | ((n >> i) & 1u);
+    if (r >= d) {
+      r -= d;
+      q |= 1ull << i;
+    }
+  }
+  if (rem != nullptr)
+    *rem = r;
+  return q;
+}
+unsigned long long __udivdi3(unsigned long long n, unsigned long long d) { return __udivmoddi4(n, d, nullptr); }
+unsigned long long __umoddi3(unsigned long long n, unsigned long long d) {
+  unsigned long long r = 0;
+  (void)__udivmoddi4(n, d, &r);
+  return r;
+}
+#endif
+
 } // extern "C"

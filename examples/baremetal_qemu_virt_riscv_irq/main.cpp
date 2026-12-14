@@ -17,18 +17,29 @@
  * IPI (IMSIC), handing an interrupt to a thread, and a save / power-loss / restore of the controller and hart
  * contexts. Machine level then keeps the RTC, arms it, hands the rest to supervisor level and drops to S-mode, which
  * runs the same checks through its own drivers and checks that the RTC's interrupt was taken by M-mode underneath
- * it. The result goes to the UART and is QEMU's exit status (0 = pass).
+ * it.
+ *
+ * Machine level also runs the core-local devices it finds in the devicetree (`aclint.hpp`, `clint.hpp`): the machine
+ * timer through `timer_ref` and `mtime` as a time source and clock, and MSWI IPIs through `irqc_ref`; supervisor
+ * level runs the SSWI's IPIs. The result goes to the UART and is QEMU's exit status (0 = pass).
  */
 
 #include "platform.hpp"
 #include "runtime.hpp"
 
+#include <structo/arch/riscv/aclint.hpp>
 #include <structo/arch/riscv/aplic.hpp>
 #include <structo/arch/riscv/imsic.hpp>
 #include <structo/arch/riscv/imsic_csr.hpp>
 #include <structo/arch/riscv/plic.hpp>
+#include <structo/fdt_reader.hpp>
+#include <structo/hw/clock_ref.hpp>
 #include <structo/hw/irqc_ref.hpp>
+#include <structo/hw/time_source_ref.hpp>
+#include <structo/hw/timer_ref.hpp>
 #include <structo/mmio_space.hpp>
+
+#include <reloco/optional.hpp>
 
 #include <cstdint>
 
@@ -433,6 +444,310 @@ template <typename D> void hand_over(D &d) noexcept {
   platform::rtc_alarm_in(20);
 }
 
+// ============================================================================
+// ACLINT / CLINT, found through the devicetree
+// ============================================================================
+
+// One window over the core-local devices: the CLINT or ACLINT MSWI/MTIMER at 0x0200'0000, the SSWI at 0x02f0'0000.
+constexpr std::uint64_t local_base = 0x0200'0000;
+constexpr std::uint64_t local_size = 0x100'0000;
+structo::mmio_space_backend local_window(reinterpret_cast<void *>(static_cast<std::uintptr_t>(local_base)), local_size);
+structo::io_space_ref<structo::device_io_space> local_regs(local_window);
+
+/** What the devicetree says: bus addresses (0 if absent) and the timebase. */
+struct local_devices {
+  std::uint64_t mtime = 0;
+  std::uint64_t mtimecmp = 0;
+  std::uint64_t mswi = 0;
+  std::uint64_t sswi = 0;
+  bool clint = false;
+  std::uint32_t timebase = 0;
+};
+local_devices locals;
+
+bool named(reloco::string_view name, const char *want) noexcept {
+  std::size_t i = 0;
+  for (; want[i] != '\0'; ++i)
+    if (i >= name.size() || name[i] != want[i])
+      return false;
+  return i == name.size();
+}
+/** Whether a `compatible` list (NUL-terminated strings) has @p want. */
+bool lists(reloco::span<const std::byte> list, const char *want) noexcept {
+  std::size_t at = 0;
+  while (at < list.size()) {
+    std::size_t i = 0;
+    while (at + i < list.size() && want[i] != '\0' && static_cast<char>(list[at + i]) == want[i])
+      ++i;
+    if (want[i] == '\0' && at + i < list.size() && list[at + i] == std::byte{0})
+      return true;
+    while (at < list.size() && list[at] != std::byte{0})
+      ++at;
+    ++at;
+  }
+  return false;
+}
+/** The address of `reg` entry @p n (virt's /soc: two address cells, two size cells). */
+std::uint64_t reg_address(reloco::span<const std::byte> reg, std::size_t n) noexcept {
+  std::uint64_t v = 0;
+  for (std::size_t i = 0; i < 8 && 16 * n + i < reg.size(); ++i)
+    v = (v << 8) | static_cast<std::uint8_t>(reg[16 * n + i]);
+  return v;
+}
+
+struct node_props {
+  bool clint = false, mtimer = false, mswi = false, sswi = false;
+  reloco::span<const std::byte> reg{};
+};
+void take(const node_props &n) noexcept {
+  if (n.clint) {
+    locals.clint = true;
+    locals.mswi = reg_address(n.reg, 0) + riscv::aclint_regs::clint_msip;
+    locals.mtimecmp = reg_address(n.reg, 0) + riscv::aclint_regs::clint_mtimecmp;
+    locals.mtime = reg_address(n.reg, 0) + riscv::aclint_regs::clint_mtime;
+  }
+  if (n.mtimer) { // reg: mtime, then the mtimecmp array.
+    locals.mtime = reg_address(n.reg, 0);
+    locals.mtimecmp = reg_address(n.reg, 1);
+  }
+  if (n.mswi)
+    locals.mswi = reg_address(n.reg, 0);
+  if (n.sswi)
+    locals.sswi = reg_address(n.reg, 0);
+}
+
+/** Walks the devicetree QEMU passes: the timebase, and the CLINT or the ACLINT devices. Properties come before a
+ * node's children, so a node is complete at the next node boundary. */
+bool discover(const void *fdt) noexcept {
+  if (fdt == nullptr)
+    return false;
+  const auto *bytes = static_cast<const std::byte *>(fdt);
+  const auto size = structo::fdt::fdt_reader::try_probe_size(reloco::span<const std::byte>(bytes, 40));
+  if (!size)
+    return false;
+  auto made = structo::fdt::fdt_reader::try_create(reloco::span<const std::byte>(bytes, *size));
+  if (!made)
+    return false;
+  node_props node;
+  for (auto ev : *made) {
+    if (!ev)
+      return false;
+    if (ev->kind != structo::fdt::fdt_event_kind::property) {
+      take(node);
+      node = {};
+      continue;
+    }
+    const auto &prop = ev->prop;
+    if (named(prop.name, "compatible")) {
+      node.clint = lists(prop.value, "riscv,clint0") || lists(prop.value, "sifive,clint0");
+      node.mtimer = lists(prop.value, "riscv,aclint-mtimer");
+      node.mswi = lists(prop.value, "riscv,aclint-mswi");
+      node.sswi = lists(prop.value, "riscv,aclint-sswi");
+    } else if (named(prop.name, "reg")) {
+      node.reg = prop.value;
+    } else if (named(prop.name, "timebase-frequency")) {
+      const auto hz = prop.try_as_u32();
+      if (hz)
+        locals.timebase = *hz;
+    }
+  }
+  return locals.timebase != 0 && locals.mtime != 0;
+}
+
+bool local(std::uint64_t address) noexcept { return address >= local_base && address < local_base + local_size; }
+
+using mtimer_t = riscv::aclint_mtimer<>;
+using mswi_t = riscv::aclint_mswi<>;
+using sswi_t = riscv::aclint_sswi<>;
+reloco::optional<mtimer_t> mtimer;
+reloco::optional<mswi_t> mswi;
+reloco::optional<sswi_t> sswi;
+
+const std::uint32_t local_harts[] = {0}; // interrupts-extended: hart index 0 is hart 0.
+riscv::aclint_timer_slot timer_slots[1];
+irq::line mswi_lines[1 + 4];
+irq::line sswi_lines[1 + 4];
+riscv::aclint_ipi_word mswi_pending[1];
+riscv::aclint_ipi_word sswi_pending[1];
+
+volatile std::uint32_t ticks = 0;
+volatile std::uint32_t swi_hits = 0;
+volatile std::uint32_t swi_traps = 0;
+dispatch_fn volatile m_swi = nullptr;
+dispatch_fn volatile s_swi = nullptr;
+
+void on_tick() noexcept { ticks = ticks + 1; }
+void on_swi(irq_source &) noexcept { swi_hits = swi_hits + 1; }
+template <auto &O> void swi_dispatch_with() noexcept { stray = stray + (*O).dispatch().unhandled; }
+template <auto &O> void defer_on() noexcept { (*O).defer_to_thread(); }
+
+/** The machine timer: mtime as a time source and clock, then the calling hart's timer through timer_ref. */
+void timer_checks() noexcept {
+  const char *phase = "machine timer";
+  if (!local(locals.mtime) || !local(locals.mtimecmp))
+    return check(false, phase, "MTIMER inside the core-local window");
+  mtimer.emplace(local_regs, riscv::aclint_mtimer_layout{locals.mtimecmp - local_base, locals.mtime - local_base});
+  mtimer_t &mt = *mtimer;
+  if (!ok_or_report(mt.try_init({locals.timebase}, {local_harts, timer_slots}), phase, "MTIMER try_init"))
+    return;
+
+  structo::hw::time_source_ref source(mt);
+  structo::hw::clock_ref clock(mt);
+  const auto before = source.try_now();
+  const std::uint64_t csr = platform::counter();
+  const auto after = clock.read();
+  check(before && after && before->raw() <= csr && csr <= after->raw(), phase,
+        "mtime (time_source_ref, clock_ref) agrees with the time CSR");
+  const auto hz = clock.frequency_hz();
+  check(hz && *hz == locals.timebase, phase, "clock frequency is the devicetree's timebase");
+
+  structo::hw::timer_ref t(mt);
+  const auto caps = t.capabilities();
+  check(caps && caps->is_per_cpu && caps->supports_callback, phase, "per-hart timer with a callback");
+  (void)t.set_callback(on_tick);
+  platform::mie_set(platform::mie_mtie);
+  ticks = 0;
+  check(static_cast<bool>(t.start(reloco::duration::from_millis(2))) && wait_for(ticks, 1, 50), phase,
+        "one-shot: the machine timer interrupt calls back");
+  const auto active = t.is_active();
+  check(active && !*active && static_cast<bool>(t.try_wait()) && stays(ticks, 1, 5), phase,
+        "one-shot: fired once, then inactive");
+  ticks = 0;
+  check(static_cast<bool>(t.start_periodic(reloco::duration::from_millis(1))) && wait_for(ticks, 5, 50), phase,
+        "periodic 1 ms: five expiries");
+  (void)t.cancel();
+  const std::uint32_t n = ticks;
+  check(stays(ticks, n, 5), phase, "cancel stops it");
+  (void)t.start(reloco::duration::from_millis(10));
+  const auto left = t.remaining();
+  check(left && *left <= reloco::duration::from_millis(10) && *left > reloco::duration::from_millis(5), phase,
+        "remaining() counts down");
+  (void)t.cancel();
+
+  platform::mie_clear(platform::mie_mtie);
+  ticks = 0;
+  check(static_cast<bool>(t.start(reloco::duration::from_millis(1))) && static_cast<bool>(t.wait(10'000'000)) &&
+            ticks == 1,
+        phase, "polled: wait() sees the expiry with the interrupt masked");
+  platform::mie_set(platform::mie_mtie);
+
+  // The hart going offline and back.
+  ticks = 0;
+  std::uint32_t hart_ctx[mtimer_t::hart_context_words()];
+  bool ok = static_cast<bool>(t.start(reloco::duration::from_millis(3))) && static_cast<bool>(mt.save_hart(hart_ctx)) &&
+            static_cast<bool>(mt.try_disable_hart());
+  check(ok && stays(ticks, 0, 6), phase, "hart offline: its compare disarmed, the timer stays quiet");
+  check(static_cast<bool>(mt.restore_hart(hart_ctx)) && wait_for(ticks, 1, 5), phase,
+        "hart back: the deadline that passed fires at once");
+
+  // Suspend: the MTIMER loses mtime and the compares.
+  ticks = 0;
+  const reloco::span<std::uint32_t> pool =
+      reloco::span<std::uint32_t>(context_pool, sizeof(context_pool) / sizeof(context_pool[0]))
+          .first(mt.context_words());
+  platform::disable_interrupts<privilege::machine>();
+  ok = static_cast<bool>(t.start(reloco::duration::from_millis(5)));
+  const auto saved = mt.now(); // save() records mtime a little later than this.
+  ok = ok && static_cast<bool>(mt.save(pool));
+  (void)mt.set_time(0);
+  (void)mt.set_compare(0, 0);
+  ok = ok && static_cast<bool>(mt.restore(pool));
+  const auto resumed = mt.now();
+  platform::enable_interrupts<privilege::machine>();
+  check(ok && saved && resumed && *resumed >= *saved, phase, "suspend: mtime restored, never backwards");
+  check(wait_for(ticks, 1, 50) && stays(ticks, 1, 3), phase, "the timer armed before suspend fires once after it");
+  platform::mie_clear(platform::mie_mtie);
+  check(stray == 0, phase, "no stray timer interrupt");
+}
+
+/** IPIs through an MSWI (machine level) or SSWI (supervisor level): identities multiplexed on its interrupt. */
+template <auto &O, privilege Level>
+void swi_checks(const char *phase, reloco::span<irq::line> lines, reloco::span<riscv::aclint_ipi_word> pending,
+                unsigned long enable_bit) noexcept {
+  auto &d = *O;
+  if (!ok_or_report(d.try_init({4}, {lines, local_harts, pending}), phase, "try_init"))
+    return;
+  (Level == privilege::machine ? m_swi : s_swi) = swi_dispatch_with<O>;
+  if constexpr (Level == privilege::machine)
+    platform::mie_set(enable_bit);
+  else
+    platform::sie_set(enable_bit);
+  irqc_ref pic(d);
+  const auto caps = pic.capabilities();
+  check(caps && caps->supports_ipi && caps->max_sources == 4, phase, "4 IPI identities");
+  irq_source *ids[5] = {};
+  bool ok = true;
+  for (std::uint32_t id = 1; id <= 4; ++id) {
+    ids[id] = source_of(d, id);
+    ok = ok && ids[id] != nullptr && static_cast<bool>(pic.setup_intr(*ids[id], edge, id == 4 ? on_deferred : on_swi));
+  }
+  check(ok, phase, "identities 1 .. 4 set up");
+  if (!ok)
+    return;
+
+  swi_hits = 0;
+  const std::uint64_t self = 1;
+  check(static_cast<bool>(pic.send_ipi(reloco::span<const std::uint64_t>(&self, 1), {}, 1)) && wait_for(swi_hits, 1),
+        phase, "IPI to itself");
+
+  platform::disable_interrupts<Level>();
+  swi_hits = 0;
+  const std::uint32_t traps = swi_traps;
+  (void)d.send_to(0, 3);
+  (void)d.send_to(0, 1);
+  (void)d.send_to(0, 2);
+  platform::enable_interrupts<Level>();
+  check(wait_for(swi_hits, 3) && stays(swi_hits, 3) && swi_traps == traps + 1, phase,
+        "three identities, one software interrupt, three handlers");
+
+  swi_hits = 0;
+  check(static_cast<bool>(pic.disable_intr(*ids[1])) && static_cast<bool>(d.send_to(0, 1)) && stays(swi_hits, 0), phase,
+        "masked: it stays quiet");
+  const auto held = d.pending(1);
+  check(held && *held, phase, "... and pending");
+  check(static_cast<bool>(pic.enable_intr(*ids[1])) && wait_for(swi_hits, 1), phase, "unmasking raises it again");
+
+  defer_current = defer_on<O>;
+  deferred_hits = 0;
+  check(static_cast<bool>(d.send_to(0, 4)) && wait_for(deferred_hits, 1), phase, "IPI deferred to a thread");
+  const auto masked = d.enabled(4);
+  check(masked && !*masked && static_cast<bool>(d.send_to(0, 4)) && stays(deferred_hits, 1), phase,
+        "masked until its thread is done; a new one waits");
+  check(static_cast<bool>(pic.post_ithread(*ids[4])) && wait_for(deferred_hits, 2), phase,
+        "post_ithread: the waiting one is taken");
+  (void)pic.post_ithread(*ids[4]);
+
+  platform::disable_interrupts<Level>();
+  swi_hits = 0;
+  std::uint32_t hart_ctx[1];
+  ok = static_cast<bool>(d.save_hart(hart_ctx)) && static_cast<bool>(d.try_disable_hart()) &&
+       static_cast<bool>(d.send_to(0, 2)) && static_cast<bool>(d.try_disable_hart()); // The raise lost with power.
+  ok = ok && static_cast<bool>(d.restore_hart(hart_ctx));
+  platform::enable_interrupts<Level>();
+  check(ok && wait_for(swi_hits, 1), phase, "hart back online: an IPI sent while it was off is taken");
+
+  for (std::uint32_t id = 1; id <= 4; ++id)
+    (void)pic.teardown_intr(*ids[id]);
+  if constexpr (Level == privilege::machine)
+    platform::mie_clear(enable_bit);
+  else
+    platform::sie_clear(enable_bit);
+  check(stray == 0, phase, "no IPI without a handler");
+}
+
+/** Machine level's core-local devices. */
+void local_machine_checks() noexcept {
+  rt::print(locals.clint ? "  CLINT" : locals.mswi != 0 ? "  ACLINT MTIMER + MSWI" : "  ACLINT MTIMER");
+  rt::print(locals.sswi != 0 ? " + SSWI\n" : "\n");
+  timer_checks();
+  if (locals.mswi == 0)
+    return;
+  if (!local(locals.mswi))
+    return check(false, "machine IPIs", "MSWI inside the core-local window");
+  mswi.emplace(local_regs, locals.mswi - local_base);
+  swi_checks<mswi, privilege::machine>("machine IPIs", mswi_lines, mswi_pending, platform::mie_msie);
+}
+
 [[noreturn]] void finish() noexcept {
   platform::disable_interrupts<privilege::supervisor>();
   rt::print(failures == 0 ? "ALL PASSED\n" : "FAILED\n");
@@ -464,6 +779,18 @@ extern "C" void riscv_irq_trap(unsigned long cause, unsigned long epc, unsigned 
     platform::exit(101);
   }
   const unsigned long code = cause & 0xFF;
+  if (from_supervisor == 0 && code == 7) { // Machine timer
+    if (!mtimer || !mtimer->handle_interrupt())
+      stray = stray + 1;
+    return;
+  }
+  const dispatch_fn swi = from_supervisor == 0 && code == 3   ? m_swi
+                          : from_supervisor != 0 && code == 1 ? s_swi
+                                                              : nullptr;
+  if (swi != nullptr) {
+    swi_traps = swi_traps + 1;
+    return swi();
+  }
   const dispatch_fn fn = from_supervisor == 0 && code == 11  ? m_dispatch
                          : from_supervisor != 0 && code == 9 ? s_dispatch
                                                              : nullptr;
@@ -473,8 +800,9 @@ extern "C" void riscv_irq_trap(unsigned long cause, unsigned long epc, unsigned 
     stray = stray + 1;
 }
 
-extern "C" void test_main() {
+extern "C" void test_main(const void *devicetree) {
   rt::print("\nstructo RISC-V interrupt controller test (" STRUCTO_TEST_ARCH ")\n");
+  check(discover(devicetree), "devicetree", "timebase and the core-local devices found");
   board = detect();
   rt::print(board == kind::plic ? "  PLIC" : board == kind::aplic ? "  APLIC" : "  APLIC + IMSIC");
   rt::print(", machine level\n");
@@ -487,6 +815,7 @@ extern "C" void test_main() {
     run_aplic<m_aplic, m_imsic, privilege::machine>("machine");
     break;
   }
+  local_machine_checks();
   if (failures != 0)
     finish();
   platform::disable_interrupts<privilege::machine>();
@@ -509,6 +838,10 @@ extern "C" void supervisor_entry() {
   case kind::aplic_imsic:
     run_aplic<s_aplic, s_imsic, privilege::supervisor>("supervisor");
     break;
+  }
+  if (locals.sswi != 0 && local(locals.sswi)) {
+    sswi.emplace(local_regs, locals.sswi - local_base);
+    swi_checks<sswi, privilege::supervisor>("supervisor IPIs", sswi_lines, sswi_pending, platform::sie_ssie);
   }
   check(wait_for(rtc_hits, 1, 200), "supervisor", "RTC interrupt taken by machine level while S-mode ran");
   finish();
