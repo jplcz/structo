@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 Jarosław Pelczar <jarek@jpelczar.com>
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
+#pragma once
+
+/** @file runtime.hpp
+ * @brief The little the freestanding test kernel needs: text out of QEMU virt's NS16550 (polled), and the panic hook
+ * reloco's assertions call (`RELOCO_KERNEL_PANIC`, force-included into every translation unit by `CMakeLists.txt`).
+ */
+
+extern "C" [[noreturn]] void baremetal_panic(const char *expression, const char *file, int line,
+                                             const char *message) noexcept;
+
+#define RELOCO_KERNEL_PANIC(expr, file, line, msg) ::baremetal_panic((expr), (file), (line), (msg))
+
+#ifdef __cplusplus
+namespace rt {
+void print(const char *text) noexcept;
+void print_hex(unsigned long value) noexcept;
+} // namespace rt
+#endif
