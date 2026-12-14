@@ -9,17 +9,22 @@
  * interface are both memory-mapped, so the driver is the same on AArch32 and AArch64.
  *
  * It runs in the Secure world (TrustZone firmware, a TEE) or the Non-secure world (the REE), and on GICs with one
- * Security state; see `gic_common.hpp` for what each combination may do.
+ * Security state; see `gic_common.hpp` for what each combination may do. A guest drives its virtual CPU interface
+ * (`GICV_*`, the layout of `GICC_*`) with the same class, `config::init_distributor` and `config::init_private`
+ * false; the hypervisor's side is `gicv2_hyp.hpp`.
  *
  * @code
  * // QEMU virt: GICD at 0x0800'0000, GICC at 0x0801'0000; one window covering both.
  * structo::mmio_space_backend window(reinterpret_cast<void *>(0x0800'0000), 0x2'0000);
  * structo::io_space_ref<structo::device_io_space> regs(window);
- * static structo::arch::arm::gicv2<288> gic(regs, 0x0, 0x1'0000);
+ * static structo::arch::arm::gicv2<> gic(regs, 0x0, 0x1'0000);
+ *
+ * auto info = gic.probe();                              // what the distributor implements
+ * static structo::arch::arm::gic::line lines[1020];      // or allocate info->lines entries
  *
  * structo::arch::arm::gic::config cfg;
  * cfg.security = structo::arch::arm::gic::world::non_secure;
- * (void)gic.try_init(cfg);                 // boot CPU: distributor and this CPU's interface
+ * (void)gic.try_init(cfg, reloco::span<structo::arch::arm::gic::line>(lines, info->lines));
  *
  * structo::hw::irqc_ref pic(gic);
  * auto uart = pic.map_intr(structo::hw::irq_map_data::from_gsi(33));   // SPI 1
@@ -33,11 +38,9 @@
  * number `assign_cpu`/`send_ipi` use. SGIs and PPIs (INTIDs 0..31) are banked per CPU: enabling, disabling or
  * configuring one acts on the calling CPU's copy.
  *
- * Interrupts are ended with `EOImode` 0: the write to `GICC_EOIR` drops the priority and deactivates. `dispatch()`
- * writes it after the handler returns, so a handler of a level-triggered source must quiet its device first.
- *
- * Not covered: the GICv2 virtualization extensions (`GICH`/`GICV`), split priority drop and deactivation, binary
- * point and preemption settings beyond the reset values.
+ * Interrupts end after their handler returns, so a handler of a level-triggered source must quiet its device first,
+ * or call `defer_to_thread()` and finish later with `complete_deferred`. With `config::split_eoi` the priority drop
+ * (`GICC_EOIR`) and the deactivation (`GICC_DIR`) are separate steps (see `gic_common.hpp`).
  */
 
 #include "gic_common.hpp"
@@ -69,18 +72,25 @@ struct RELOCO_COPYABLE gicv2_ack {
   [[nodiscard]] constexpr bool is_spurious() const noexcept { return gic::is_special_intid(intid()); }
 };
 
+/** @brief What `gicv2::probe` found. */
+struct RELOCO_COPYABLE gicv2_info {
+  std::uint32_t lines = 0;    ///< INTIDs 0 .. lines - 1: the size of the `gic::line` array `try_init` wants.
+  std::uint32_t cpus = 0;     ///< CPU interfaces (`GICD_TYPER.CPUNumber + 1`).
+  std::uint32_t revision = 0; ///< Architecture revision: 1 or 2.
+  bool two_security_states = false;
+};
+
 /**
- * @brief GICv2 driver. @tparam MaxIntids INTIDs with an `irq_source` (32..1020; INTIDs past it are still
- * acknowledged and ended, but have no handler). @tparam Sync barrier policy (`gic::native_sync`).
- * Neither copyable nor movable: `irqc_ref` and handlers hold its address.
+ * @brief GICv2 driver. @tparam Sync barrier policy (`gic::native_sync`). Neither copyable nor movable: `irqc_ref`
+ * and handlers hold its address.
  */
-template <std::size_t MaxIntids = gic::max_intids, typename Sync = gic::native_sync> class RELOCO_OWNER gicv2 {
+template <typename Sync = gic::native_sync> class RELOCO_OWNER gicv2 {
 public:
   /** @brief The most CPU interfaces a GICv2 has. */
   static constexpr std::size_t max_cpus = 8;
 
-  /** @param regs The register space. @param gicd_base, gicc_base Offsets of the distributor and CPU interface in
-   * it. Touches no register; `try_init` does. */
+  /** @param regs The register space. @param gicd_base, gicc_base Offsets of the distributor and CPU interface (or,
+   * for a guest, the virtual CPU interface) in it. Touches no register; `probe`/`try_init` do. */
   gicv2(io_space_ref<device_io_space> regs, std::uint64_t gicd_base, std::uint64_t gicc_base) noexcept
       : regs_(regs), dist_(regs, gicd_base), gicc_base_(gicc_base) {}
 
@@ -89,28 +99,41 @@ public:
   gicv2(gicv2 &&) = delete;
   gicv2 &operator=(gicv2 &&) = delete;
 
-  /**
-   * @brief Boot CPU: reads the distributor's size and Security support, initializes it (if
-   * `cfg.init_distributor`), then this CPU's banked interrupts and CPU interface as logical CPU @p cpu.
-   * Fails with `error::not_found` if the distributor does not identify as GICv1/v2.
-   */
-  [[nodiscard]] reloco::result<void> try_init(const gic::config &cfg, std::size_t cpu = 0) noexcept {
-    cfg_ = cfg;
+  /** @brief Reads what the distributor implements. Fails with `error::not_found` if it is not a GICv1/v2. */
+  [[nodiscard]] reloco::result<gicv2_info> probe() const noexcept {
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t pidr2, dist_.read32(gic::gicd::pidr2_v2));
     const std::uint32_t rev = gic::gicd::arch_rev(pidr2);
     if (rev != 1 && rev != 2)
       return reloco::unexpected(reloco::error::not_found);
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t typer, dist_.read32(gic::gicd::typer));
-    lines_ = gic::gicd::lines_from_typer(typer);
-    mode_ = gic::detail::mode_of(cfg.security, (typer & gic::gicd::typer_security_extn) != 0);
+    gicv2_info info;
+    info.lines = gic::gicd::lines_from_typer(typer);
+    info.cpus = ((typer >> gic::gicd::typer_cpu_number_shift) & gic::gicd::typer_cpu_number_mask) + 1;
+    info.revision = rev;
+    info.two_security_states = (typer & gic::gicd::typer_security_extn) != 0;
+    return info;
+  }
+
+  /**
+   * @brief Boot CPU: probes, binds @p lines (one per INTID from 0, `probe().lines` of them for every INTID to have
+   * a source), initializes the distributor (if `cfg.init_distributor`), then this CPU's banked interrupts and CPU
+   * interface as logical CPU @p cpu. Fails with `error::not_found` if the distributor is not a GICv1/v2.
+   */
+  [[nodiscard]] reloco::result<void> try_init(const gic::config &cfg, reloco::span<gic::line> lines,
+                                              std::size_t cpu = 0) noexcept {
+    cfg_ = cfg;
+    RELOCO_ASSIGN_OR_RETURN(const gicv2_info info, probe());
+    info_ = info;
+    mode_ = gic::detail::mode_of(cfg.security, info.two_security_states);
+    table_.bind(lines, gic::detail::intid_map{info.lines, 0, 0});
     initialized_ = true;
     if (cfg.init_distributor)
       RELOCO_RETURN_IF_ERROR(init_distributor());
     return try_init_cpu(cpu);
   }
 
-  /** @brief Secondary CPU (after `try_init` on the boot CPU): this CPU's banked interrupts and CPU interface, as
-   * logical CPU @p cpu (below 8). */
+  /** @brief Secondary CPU (after `try_init` on the boot CPU): this CPU's banked interrupts (if `init_private`) and
+   * CPU interface, as logical CPU @p cpu (below 8). */
   [[nodiscard]] reloco::result<void> try_init_cpu(std::size_t cpu) noexcept {
     if (!initialized_)
       return reloco::unexpected(reloco::error::invalid_argument);
@@ -118,7 +141,8 @@ public:
       return reloco::unexpected(reloco::error::out_of_range);
     RELOCO_ASSIGN_OR_RETURN(std::uint8_t mask, current_cpu_mask());
     cpu_masks_[cpu] = mask;
-    RELOCO_RETURN_IF_ERROR(dist_.reset_word(0, group1_by_default(), false, base_priority()));
+    if (cfg_.init_private)
+      RELOCO_RETURN_IF_ERROR(dist_.reset_word(0, group1_by_default(), false, base_priority(), true));
     RELOCO_RETURN_IF_ERROR(write_gicc(gic::gicc::pmr, 0xFF));
     return write_gicc(gic::gicc::ctlr, cpu_interface_ctlr());
   }
@@ -127,11 +151,74 @@ public:
   [[nodiscard]] reloco::result<void> try_disable_cpu() noexcept { return write_gicc(gic::gicc::ctlr, 0); }
 
   // ------------------------------------------------------------------
+  // Suspend, resume and CPU hotplug (see gic_common.hpp)
+  // ------------------------------------------------------------------
+
+  /** @brief Words `save_cpu`/`restore_cpu` use: the calling CPU's banked SGIs and PPIs. */
+  static constexpr std::size_t cpu_context_words = gic::detail::word_context::words(false);
+  /** @brief Words `save_distributor`/`restore_distributor` use (after `try_init`). */
+  [[nodiscard]] std::size_t distributor_context_words() const noexcept {
+    return 1 + (info_.lines / 32 - 1) * (gic::detail::word_context::words(false) + 8);
+  }
+
+  /** @brief System suspend: saves the distributor (SPIs, their targets, `GICD_CTLR`) into @p words. */
+  [[nodiscard]] reloco::result<void> save_distributor(reloco::span<std::uint32_t> words) const noexcept {
+    RELOCO_RETURN_IF_ERROR(check_ready());
+    gic::detail::context_cursor<std::uint32_t> c(words);
+    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t ctlr, dist_.read32(gic::gicd::ctlr));
+    RELOCO_RETURN_IF_ERROR(c.put(ctlr));
+    for (std::uint32_t w = 1; w < info_.lines / 32; ++w) {
+      RELOCO_RETURN_IF_ERROR(gic::detail::word_context::save(dist_, gic::detail::classic_offsets, w, false, c));
+      for (std::uint32_t i = 0; i < 8; ++i) {
+        RELOCO_ASSIGN_OR_RETURN(const std::uint32_t t, dist_.read32(gic::gicd::itargetsr + w * 32 + i * 4));
+        RELOCO_RETURN_IF_ERROR(c.put(t));
+      }
+    }
+    return {};
+  }
+  /** @brief Resume: writes back what `save_distributor` saved, the distributor disabled meanwhile. */
+  [[nodiscard]] reloco::result<void> restore_distributor(reloco::span<const std::uint32_t> words) noexcept {
+    RELOCO_RETURN_IF_ERROR(check_ready());
+    gic::detail::context_cursor<const std::uint32_t> c(words);
+    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t ctlr, c.get());
+    RELOCO_RETURN_IF_ERROR(dist_.write32(gic::gicd::ctlr, 0));
+    for (std::uint32_t w = 1; w < info_.lines / 32; ++w) {
+      RELOCO_RETURN_IF_ERROR(
+          gic::detail::word_context::restore(dist_, gic::detail::classic_offsets, w, false, false, c));
+      for (std::uint32_t i = 0; i < 8; ++i) {
+        RELOCO_ASSIGN_OR_RETURN(const std::uint32_t t, c.get());
+        RELOCO_RETURN_IF_ERROR(dist_.write32(gic::gicd::itargetsr + w * 32 + i * 4, t));
+      }
+    }
+    return dist_.write32(gic::gicd::ctlr, ctlr);
+  }
+
+  /** @brief CPU going offline (or suspend): saves the calling CPU's banked SGIs and PPIs into @p words; follow with
+   * `try_disable_cpu`. */
+  [[nodiscard]] reloco::result<void> save_cpu(reloco::span<std::uint32_t> words) const noexcept {
+    RELOCO_RETURN_IF_ERROR(check_ready());
+    gic::detail::context_cursor<std::uint32_t> c(words);
+    return gic::detail::word_context::save(dist_, gic::detail::classic_offsets, 0, false, c);
+  }
+  /** @brief CPU back online (or resume), on that CPU: writes back its banked SGIs and PPIs and re-initializes its
+   * CPU interface. */
+  [[nodiscard]] reloco::result<void> restore_cpu(reloco::span<const std::uint32_t> words) noexcept {
+    RELOCO_RETURN_IF_ERROR(check_ready());
+    gic::detail::context_cursor<const std::uint32_t> c(words);
+    RELOCO_RETURN_IF_ERROR(gic::detail::word_context::restore(dist_, gic::detail::classic_offsets, 0, false, true, c));
+    RELOCO_RETURN_IF_ERROR(write_gicc(gic::gicc::pmr, 0xFF));
+    return write_gicc(gic::gicc::ctlr, cpu_interface_ctlr());
+  }
+
+  // ------------------------------------------------------------------
   // What the GIC is
   // ------------------------------------------------------------------
 
+  /** @brief What `try_init` probed. */
+  [[nodiscard]] const gicv2_info &info() const & noexcept RELOCO_LIFETIMEBOUND { return info_; }
+  const gicv2_info &info() const && = delete;
   /** @brief INTIDs the distributor implements (after `try_init`). */
-  [[nodiscard]] std::uint32_t lines() const noexcept { return lines_; }
+  [[nodiscard]] std::uint32_t lines() const noexcept { return info_.lines; }
   /** @brief Whether the GIC has two Security states (the Security Extensions). */
   [[nodiscard]] bool two_security_states() const noexcept { return mode_ != gic::detail::mode::single; }
   [[nodiscard]] const gic::config &settings() const & noexcept RELOCO_LIFETIMEBOUND { return cfg_; }
@@ -160,6 +247,15 @@ public:
     RELOCO_RETURN_IF_ERROR(check(intid));
     return dist_.pending(intid);
   }
+  /** @brief Activates or deactivates @p intid through the distributor (`GICD_ISACTIVER`/`ICACTIVER`). */
+  [[nodiscard]] reloco::result<void> set_active(std::uint32_t intid, bool active) noexcept {
+    RELOCO_RETURN_IF_ERROR(check(intid));
+    return dist_.set_active(intid, active);
+  }
+  [[nodiscard]] reloco::result<bool> active(std::uint32_t intid) noexcept {
+    RELOCO_RETURN_IF_ERROR(check(intid));
+    return dist_.active(intid);
+  }
   [[nodiscard]] reloco::result<void> set_priority(std::uint32_t intid, std::uint8_t priority) noexcept {
     RELOCO_RETURN_IF_ERROR(check(intid));
     return dist_.set_priority(intid, priority);
@@ -168,11 +264,12 @@ public:
     RELOCO_RETURN_IF_ERROR(check(intid));
     return dist_.priority(intid);
   }
-  /** @brief Level (high) or edge (rising); `conform` leaves it. Active-low fails with `error::invalid_argument`. */
+  /** @brief Level (high) or edge (rising); `conform` leaves it. Active-low fails with `error::invalid_argument`.
+   * SGIs are always edge-triggered: left alone. */
   [[nodiscard]] reloco::result<void> set_trigger(std::uint32_t intid, hw::irq_config cfg) noexcept {
     RELOCO_RETURN_IF_ERROR(check(intid));
     RELOCO_ASSIGN_OR_RETURN(const gic::detail::trigger_request t, gic::detail::trigger_from_config(cfg));
-    if (t == gic::detail::trigger_request::leave)
+    if (t == gic::detail::trigger_request::leave || intid < gic::sgi_count)
       return {};
     return dist_.set_edge(intid, t == gic::detail::trigger_request::edge);
   }
@@ -199,6 +296,10 @@ public:
     return dist_.group(intid, false);
   }
 
+  /** @brief Whether @p intid is routed to CPUs (an SPI). */
+  [[nodiscard]] bool routable(std::uint32_t intid) const noexcept {
+    return intid >= gic::spi_base && intid < info_.lines;
+  }
   /** @brief Routes SPI @p intid to logical CPU @p cpu (one that ran `try_init`/`try_init_cpu`). SGIs and PPIs
    * are not routed (`error::invalid_argument`). */
   [[nodiscard]] reloco::result<void> set_target(std::uint32_t intid, std::size_t cpu) noexcept {
@@ -287,11 +388,45 @@ public:
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t raw, read_gicc(gic::gicc::iar));
     return gicv2_ack{raw};
   }
-  /** @brief Ends an interrupt `acknowledge` returned (a no-op for a spurious one). */
+  /** @brief Ends an interrupt `acknowledge` returned (a no-op for a spurious one): `GICC_EOIR`, which with
+   * `split_eoi` only drops the running priority. */
   [[nodiscard]] reloco::result<void> end_of_interrupt(gicv2_ack ack) noexcept {
     if (ack.is_spurious())
       return {};
     return write_gicc(gic::gicc::eoir, ack.raw);
+  }
+  /** @brief With `split_eoi`: deactivates an interrupt whose priority was dropped (`GICC_DIR`). */
+  [[nodiscard]] reloco::result<void> deactivate(gicv2_ack ack) noexcept {
+    if (ack.is_spurious())
+      return {};
+    if (!cfg_.split_eoi)
+      return reloco::unexpected(reloco::error::invalid_argument);
+    return write_gicc(gic::gicc::dir, ack.raw);
+  }
+  /** @brief From a handler running under `dispatch()`: the rest of the work runs later (in a thread); the interrupt
+   * must not fire again until `complete_deferred`. EOImode 0 masks it before ending it; with `split_eoi` it is only
+   * priority-dropped and stays active. */
+  void defer_to_thread() noexcept { defer_ = deferral::thread; }
+  /** @brief From a handler running under `dispatch()` with `split_eoi`: leave this interrupt active; whoever takes
+   * it over deactivates it (`deactivate`, `set_active`, or a guest through a hardware list register). */
+  void defer_deactivation() noexcept {
+    if (cfg_.split_eoi)
+      defer_ = deferral::deactivation;
+  }
+  /** @brief The thread an interrupt was deferred to is done: unmask it (EOImode 0; only if @p unmask, so a source
+   * disabled meanwhile stays so) or deactivate it through the distributor (EOImode 1; from any CPU for SPIs, on the
+   * CPU that took it for SGIs and PPIs). */
+  [[nodiscard]] reloco::result<void> complete_deferred(std::uint32_t intid, bool unmask = true) noexcept {
+    if (cfg_.split_eoi)
+      return set_active(intid, false);
+    return unmask ? set_enabled(intid, true) : reloco::result<void>{};
+  }
+  /** @brief For a caller's own dispatch loop (`irqc_ref::pre_ithread`): masks @p intid before it is ended, in
+   * EOImode 0. With `split_eoi` the interrupt stays active instead, so nothing is done. */
+  [[nodiscard]] reloco::result<void> mask_for_thread(std::uint32_t intid) noexcept {
+    if (cfg_.split_eoi)
+      return {};
+    return set_enabled(intid, false);
   }
 
   /** @brief Acknowledges, handles and ends interrupts until none is pending; call from the IRQ and FIQ vectors.
@@ -302,12 +437,18 @@ public:
       auto ack = acknowledge();
       if (!ack || ack->is_spurious())
         break;
-      if (lines_table_.dispatch(ack->intid()))
+      defer_ = deferral::none;
+      if (table_.dispatch(ack->intid()))
         ++out.handled;
       else
         ++out.unhandled;
+      if (defer_ == deferral::thread && !cfg_.split_eoi)
+        (void)set_enabled(ack->intid(), false);
       (void)end_of_interrupt(*ack);
+      if (cfg_.split_eoi && defer_ == deferral::none)
+        (void)deactivate(*ack);
     }
+    defer_ = deferral::none;
     return out;
   }
 
@@ -315,18 +456,20 @@ public:
   // For irqc_ref
   // ------------------------------------------------------------------
 
-  /** @brief The `irq_source` of @p intid (`error::not_found` past `MaxIntids` or the implemented lines). */
+  /** @brief The `irq_source` of @p intid (`error::not_found` for an INTID without one). */
   [[nodiscard]] reloco::result<std::reference_wrapper<hw::irq_source>>
   source(std::uint32_t intid) & noexcept RELOCO_LIFETIMEBOUND {
-    if (intid >= lines_)
-      return reloco::unexpected(reloco::error::not_found);
-    return lines_table_.try_get(intid);
+    return table_.try_get(intid);
   }
-  [[nodiscard]] gic::detail::line_table<MaxIntids> &table() & noexcept RELOCO_LIFETIMEBOUND { return lines_table_; }
+  reloco::result<std::reference_wrapper<hw::irq_source>> source(std::uint32_t) && = delete;
+  /** @brief GICv2 has no MSIs of its own: `error::unsupported_operation`. */
+  [[nodiscard]] reloco::result<std::reference_wrapper<hw::irq_source>> msi_source(std::uint32_t) noexcept {
+    return reloco::unexpected(reloco::error::unsupported_operation);
+  }
 
   [[nodiscard]] reloco::result<hw::irqc_capabilities> capabilities() const noexcept {
     hw::irqc_capabilities c;
-    c.max_sources = lines_ < MaxIntids ? lines_ : static_cast<std::uint32_t>(MaxIntids);
+    c.max_sources = table_.sources();
     c.supports_fdt_mapping = true;
     c.supports_gsi_mapping = true;
     c.supports_affinity = true;
@@ -337,10 +480,15 @@ public:
   }
 
 private:
+  enum class deferral : std::uint8_t { none, thread, deactivation };
+
+  [[nodiscard]] reloco::result<void> check_ready() const noexcept {
+    return initialized_ ? reloco::result<void>{} : reloco::unexpected(reloco::error::invalid_argument);
+  }
   [[nodiscard]] reloco::result<void> check(std::uint32_t intid) const noexcept {
     if (!initialized_)
       return reloco::unexpected(reloco::error::invalid_argument);
-    if (intid >= lines_)
+    if (intid >= info_.lines)
       return reloco::unexpected(reloco::error::out_of_range);
     return {};
   }
@@ -364,26 +512,29 @@ private:
 
   [[nodiscard]] std::uint32_t cpu_interface_ctlr() const noexcept {
     namespace c = gic::gicc;
+    const bool split = cfg_.split_eoi;
     switch (mode_) {
     case gic::detail::mode::non_secure:
-      return c::ctlr_ns_enable_grp1 | c::ctlr_ns_fiq_byp_dis_grp1 | c::ctlr_ns_irq_byp_dis_grp1;
+      return c::ctlr_ns_enable_grp1 | c::ctlr_ns_fiq_byp_dis_grp1 | c::ctlr_ns_irq_byp_dis_grp1 |
+             (split ? c::ctlr_ns_eoimode_ns : 0);
     case gic::detail::mode::secure:
       // Group 1 is enabled by the Non-secure world itself, through its view of this register.
       return c::ctlr_s_enable_grp0 | (group0_fiq() ? c::ctlr_s_fiq_en : 0) | c::ctlr_s_fiq_byp_dis_grp0 |
-             c::ctlr_s_irq_byp_dis_grp0 | c::ctlr_s_fiq_byp_dis_grp1 | c::ctlr_s_irq_byp_dis_grp1;
+             c::ctlr_s_irq_byp_dis_grp0 | c::ctlr_s_fiq_byp_dis_grp1 | c::ctlr_s_irq_byp_dis_grp1 |
+             (split ? c::ctlr_s_eoimode_s : 0);
     case gic::detail::mode::single:
       break;
     }
     return c::ctlr_s_enable_grp0 | c::ctlr_s_enable_grp1 | c::ctlr_s_ack_ctl | (group0_fiq() ? c::ctlr_s_fiq_en : 0) |
            c::ctlr_s_fiq_byp_dis_grp0 | c::ctlr_s_irq_byp_dis_grp0 | c::ctlr_s_fiq_byp_dis_grp1 |
-           c::ctlr_s_irq_byp_dis_grp1;
+           c::ctlr_s_irq_byp_dis_grp1 | (split ? (c::ctlr_s_eoimode_s | c::ctlr_s_eoimode_ns) : 0);
   }
 
   [[nodiscard]] reloco::result<void> init_distributor() noexcept {
     RELOCO_RETURN_IF_ERROR(dist_.write32(gic::gicd::ctlr, 0));
     RELOCO_ASSIGN_OR_RETURN(std::uint8_t mask, current_cpu_mask());
     const std::uint32_t mask4 = 0x01010101u * mask;
-    for (std::uint32_t word = 1; word < lines_ / 32; ++word) {
+    for (std::uint32_t word = 1; word < info_.lines / 32; ++word) {
       RELOCO_RETURN_IF_ERROR(dist_.reset_word(word, group1_by_default(), false, base_priority()));
       for (std::uint32_t i = 0; i < 8; ++i)
         RELOCO_RETURN_IF_ERROR(dist_.write32(gic::gicd::itargetsr + word * 32 + i * 4, mask4));
@@ -417,16 +568,17 @@ private:
   gic::detail::intid_regs dist_;
   std::uint64_t gicc_base_;
   gic::config cfg_{};
+  gicv2_info info_{};
   gic::detail::mode mode_ = gic::detail::mode::single;
-  std::uint32_t lines_ = 0;
   bool initialized_ = false;
+  deferral defer_ = deferral::none;
   reloco::array<std::uint8_t, max_cpus> cpu_masks_{};
-  gic::detail::line_table<MaxIntids> lines_table_;
+  gic::detail::line_table table_;
 };
 
 } // namespace structo::arch::arm
 
 /** @brief `irqc_ref` support for `gicv2`: see `gic::detail::irqc_glue`. */
-template <std::size_t MaxIntids, typename Sync>
-struct structo::hw::irqc_traits<structo::arch::arm::gicv2<MaxIntids, Sync>>
-    : structo::arch::arm::gic::detail::irqc_glue<structo::arch::arm::gicv2<MaxIntids, Sync>> {};
+template <typename Sync>
+struct structo::hw::irqc_traits<structo::arch::arm::gicv2<Sync>>
+    : structo::arch::arm::gic::detail::irqc_glue<structo::arch::arm::gicv2<Sync>> {};

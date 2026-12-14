@@ -12,8 +12,13 @@
  *   driver while the Secure timer's FIQ is taken by EL3/Monitor mode underneath it.
  *
  * Each phase: an SGI to self, an SGI through `irqc_ref::send_ipi`, the virtual timer (PPI 27), the PL011's transmit
- * interrupt (SPI 33), a software-pended SPI (40), masking, and the group checks of its world. The result goes to
- * the UART and is the semihosting exit status (0 = pass).
+ * interrupt (SPI 33), a software-pended SPI (40), masking, and the group checks of its world; then split priority
+ * drop/deactivation and handing interrupts to a thread (both EOI modes); then a system suspend and a CPU going
+ * offline and back (distributor and CPU contexts saved, the state scrambled as power loss would, restored, and the
+ * interrupts delivered again). On GICv3 the Non-secure world also enables LPIs and drives them through the ITS
+ * (INT commands, a write to `GITS_TRANSLATER`, masking through the configuration table, an ITS context restore).
+ * The line storage each driver uses is sized from what `probe()` finds. The result goes to the UART and is the
+ * semihosting exit status (0 = pass).
  */
 
 #include "platform.hpp"
@@ -21,6 +26,7 @@
 
 #include <structo/arch/arm/gicv2.hpp>
 #include <structo/arch/arm/gicv3.hpp>
+#include <structo/arch/arm/gicv3_its.hpp>
 #include <structo/hw/irqc_ref.hpp>
 #include <structo/mmio_space.hpp>
 
@@ -42,8 +48,8 @@ using structo::hw::irqc_ref;
 constexpr std::uintptr_t gic_window = 0x0800'0000;
 constexpr std::uint64_t gicd_offset = 0x0;
 constexpr std::uint64_t gicc_offset = 0x1'0000; // GICv2
+constexpr std::uint64_t gits_offset = 0x8'0000; // GICv3 ITS
 constexpr std::uint64_t gicr_offset = 0xA'0000; // GICv3
-constexpr std::uint32_t lines = 288;
 
 constexpr std::uint32_t test_sgi = 1;
 constexpr std::uint32_t vtimer_ppi = 27;
@@ -57,20 +63,48 @@ constexpr irq_config edge{irq_trigger::edge, irq_polarity::active_high};
 structo::mmio_space_backend window(reinterpret_cast<void *>(gic_window), 0x100'0000);
 structo::io_space_ref<structo::device_io_space> regs(window);
 
-using v2 = arm::gicv2<lines>;
-using v3 = arm::gicv3<platform::cpu_interface, lines, 1>;
+using v2 = arm::gicv2<>;
+using v3 = arm::gicv3<platform::cpu_interface>;
+using its_t = arm::gicv3_its<v3>;
+template <typename D> constexpr bool is_v3 = false;
+template <> constexpr bool is_v3<v3> = true;
 
 // One driver per world: the Secure phase's stays alive under the Non-secure world for the Secure timer.
 v2 secure_v2(regs, gicd_offset, gicc_offset);
 v2 non_secure_v2(regs, gicd_offset, gicc_offset);
 v3 secure_v3(regs, gicd_offset, gicr_offset, platform::make_cpu_interface(true));
 v3 non_secure_v3(regs, gicd_offset, gicr_offset, platform::make_cpu_interface(false));
+its_t its(regs, gits_offset, non_secure_v3, gic_window);
+
+// Storage the drivers are given, carved to what probe() reports.
+reloco::array<gic::line, 2048> line_pool;
+std::size_t line_pool_used = 0;
+reloco::array<arm::gicv3_cpu, 1> secure_cpus{};
+reloco::array<arm::gicv3_cpu, 1> non_secure_cpus{};
+reloco::array<std::uint32_t, 2048> context_pool{};
+
+// LPI and ITS memory. The MMU is off: the GIC sees the same addresses as the CPU.
+alignas(4096) std::uint8_t lpi_properties[8192];
+alignas(65536) std::uint8_t lpi_pending[65536];
+alignas(65536) std::uint8_t its_commands[4096];
+alignas(65536) std::uint8_t its_devices[4096];
+alignas(65536) std::uint8_t its_collections[4096];
+alignas(256) std::uint8_t its_itt[256];
+reloco::array<gic::line, 64> lpi_lines;
+
+template <std::size_t N> gic::dma_buffer dma(std::uint8_t (&bytes)[N]) noexcept {
+  return {reloco::span<std::uint8_t>(bytes, N),
+          structo::phys_addr<void, structo::dma_bus_space>{
+              static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&bytes[0]))}};
+}
 
 volatile std::uint32_t sgi_hits = 0;
 volatile std::uint32_t vtimer_hits = 0;
 volatile std::uint32_t uart_hits = 0;
 volatile std::uint32_t soft_hits = 0;
 volatile std::uint32_t secure_timer_hits = 0;
+volatile std::uint32_t deferred_hits = 0;
+volatile std::uint32_t lpi_hits[2] = {0, 0};
 volatile std::uint32_t stray = 0;
 volatile int failures = 0;
 int gic_version = 0;
@@ -111,6 +145,12 @@ void on_uart(irq_source &) noexcept {
   uart_hits = uart_hits + 1;
 }
 void on_soft(irq_source &) noexcept { soft_hits = soft_hits + 1; }
+void on_lpi(irq_source &s) noexcept { lpi_hits[s.irq() - gic::lpi_base] = lpi_hits[s.irq() - gic::lpi_base] + 1; }
+void (*volatile defer_current)() noexcept = nullptr;
+void on_deferred(irq_source &) noexcept {
+  defer_current(); // The driver's defer_to_thread(): the thread (here, the test) finishes it.
+  deferred_hits = deferred_hits + 1;
+}
 void on_secure_timer(irq_source &) noexcept {
   mask_secure_timer(); // The timer keeps its output asserted; masking the PPI is enough (and world-independent).
   secure_timer_hits = secure_timer_hits + 1;
@@ -155,7 +195,7 @@ template <typename D> void run_phase(D &d, const char *phase, bool secure_world)
   platform::enable_interrupts();
 
   auto caps = pic.capabilities();
-  check(caps && caps->max_sources == lines, phase, "capabilities report 288 sources");
+  check(caps && caps->max_sources == 288, phase, "capabilities report the 288 lines probed");
 
   irq_source *sgi = source_of(pic, test_sgi);
   irq_source *vtimer = source_of(pic, vtimer_ppi);
@@ -225,19 +265,216 @@ template <typename D> void hand_over(D &d, dispatch_fn dispatch, void (*mask)() 
   platform::secure_timer_start(20 * ticks_per_ms());
 }
 
-template <typename D> bool init(D &d, gic::world w, const char *phase) noexcept {
+/** Line storage for one driver, sized from what @p info reports; kept across re-initializations. */
+reloco::span<gic::line> lines_for(reloco::span<gic::line> &kept, std::size_t slots) noexcept {
+  if (kept.size() == 0 && line_pool_used + slots <= line_pool.size()) {
+    kept = reloco::span<gic::line>(line_pool.data(), line_pool.size()).subspan(line_pool_used, slots);
+    line_pool_used += slots;
+  }
+  return kept;
+}
+reloco::span<gic::line> secure_lines, non_secure_lines;
+
+reloco::result<void> try_init(v2 &d, const gic::config &cfg) noexcept {
+  RELOCO_ASSIGN_OR_RETURN(const arm::gicv2_info info, d.probe());
+  return d.try_init(cfg, lines_for(&d == &secure_v2 ? secure_lines : non_secure_lines, info.lines));
+}
+reloco::result<void> try_init(v3 &d, const gic::config &cfg) noexcept {
+  RELOCO_ASSIGN_OR_RETURN(const arm::gicv3_info info, d.probe());
+  const bool s = &d == &secure_v3;
+  auto &cpus = s ? secure_cpus : non_secure_cpus;
+  return d.try_init(cfg, {lines_for(s ? secure_lines : non_secure_lines, info.line_slots()),
+                          reloco::span<arm::gicv3_cpu>(cpus.data(), cpus.size())});
+}
+
+void print_error(reloco::error e) noexcept {
+  rt::print("    error: ");
+  rt::print(reloco::error_name(e));
+  rt::print("\n");
+}
+
+template <typename D> bool init(D &d, gic::world w, const char *phase, bool split_eoi = false) noexcept {
   gic::config cfg;
   cfg.security = w;
-  auto r = d.try_init(cfg);
-  check(static_cast<bool>(r), phase, "try_init");
+  cfg.split_eoi = split_eoi;
+  auto r = try_init(d, cfg);
+  check(static_cast<bool>(r), phase, split_eoi ? "try_init with split EOI" : "try_init");
   if (!r) {
-    rt::print("    error: ");
-    rt::print(reloco::error_name(r.error()));
-    rt::print("\n");
+    print_error(r.error());
     return false;
   }
-  rt::print(d.two_security_states() ? "    GIC with two Security states\n" : "    GIC with one Security state\n");
+  if (!split_eoi)
+    rt::print(d.two_security_states() ? "    GIC with two Security states\n" : "    GIC with one Security state\n");
   return true;
+}
+
+template <typename D> D *deferring = nullptr;
+template <typename D> void defer_with() noexcept { deferring<D>->defer_to_thread(); }
+
+/** Ending interrupts in two steps, and handing them to a thread, in both EOI modes. */
+template <typename D> void run_eoi_phase(D &d, gic::world w, const char *phase) noexcept {
+  deferring<D> = &d;
+  defer_current = defer_with<D>;
+  for (const bool split : {true, false}) {
+    if (!init(d, w, phase, split))
+      return;
+    irqc_ref pic(d);
+    irq_source *soft = source_of(pic, soft_spi);
+    if (soft == nullptr)
+      return;
+    soft_hits = deferred_hits = 0;
+    if (split) {
+      check(static_cast<bool>(pic.setup_intr(*soft, edge, on_soft)) &&
+                static_cast<bool>(d.set_pending(soft_spi, true)) && wait_for(soft_hits, 1) &&
+                static_cast<bool>(d.set_pending(soft_spi, true)) && wait_for(soft_hits, 2),
+            phase, "split EOI: GICC_DIR/ICC_DIR deactivates (SPI 40 taken twice)");
+      (void)pic.teardown_intr(*soft);
+    }
+    check(static_cast<bool>(pic.setup_intr(*soft, edge, on_deferred)) &&
+              static_cast<bool>(d.set_pending(soft_spi, true)) && wait_for(deferred_hits, 1),
+          phase, split ? "split EOI: SPI 40 deferred to a thread" : "SPI 40 deferred to a thread");
+    const auto still_enabled = d.enabled(soft_spi);
+    const auto still_active = d.active(soft_spi);
+    if (split)
+      check(still_active && *still_active && still_enabled && *still_enabled, phase,
+            "split EOI: deferred SPI 40 stays active, not masked");
+    else
+      check(still_enabled && !*still_enabled, phase, "deferred SPI 40 is masked until its thread finishes");
+    check(static_cast<bool>(d.set_pending(soft_spi, true)) && stays(deferred_hits, 1), phase,
+          "deferred SPI 40 does not fire again meanwhile");
+    check(static_cast<bool>(pic.post_ithread(*soft)) && wait_for(deferred_hits, 2), phase,
+          "post_ithread completes it and the pending SPI 40 is taken");
+    (void)pic.post_ithread(*soft);
+    (void)pic.teardown_intr(*soft);
+  }
+}
+
+/** A system suspend and this CPU going offline: save, lose the state, restore, and the interrupts still work. */
+template <typename D> void run_context_phase(D &d, const char *phase, bool may_sleep) noexcept {
+  irqc_ref pic(d);
+  irq_source *soft = source_of(pic, soft_spi);
+  irq_source *vtimer = source_of(pic, vtimer_ppi);
+  if (soft == nullptr || vtimer == nullptr)
+    return;
+  soft_hits = vtimer_hits = 0;
+  (void)pic.setup_intr(*soft, edge, on_soft);
+  (void)pic.setup_intr(*vtimer, level, on_vtimer);
+  (void)d.set_priority(soft_spi, 0x60);
+  (void)d.set_priority(vtimer_ppi, 0x70);
+  const auto soft_priority = d.priority(soft_spi);
+  const auto vtimer_priority = d.priority(vtimer_ppi);
+
+  std::size_t cpu_words = 0;
+  if constexpr (!is_v3<D>)
+    cpu_words = D::cpu_context_words;
+  else
+    cpu_words = d.cpu_context_words();
+  const std::size_t dist_words = d.distributor_context_words();
+  check(dist_words + cpu_words <= context_pool.size(), phase, "context sizes from what was probed fit the pool");
+  if (dist_words + cpu_words > context_pool.size())
+    return;
+  const reloco::span<std::uint32_t> all(context_pool.data(), context_pool.size());
+  const reloco::span<std::uint32_t> dist = all.subspan(0, dist_words);
+  const reloco::span<std::uint32_t> cpu = all.subspan(dist_words, cpu_words);
+
+  platform::disable_interrupts();
+  bool ok = static_cast<bool>(d.save_distributor(dist)) && static_cast<bool>(d.save_cpu(cpu)) &&
+            static_cast<bool>(d.try_disable_cpu());
+  if constexpr (is_v3<D>) {
+    const auto slept = d.try_sleep_cpu();
+    check(may_sleep ? static_cast<bool>(slept) : (!slept && slept.error() == reloco::error::permission_denied), phase,
+          may_sleep ? "redistributor put to sleep" : "redistributor sleep is the Secure world's");
+  }
+  // What power loss would do to what this world can see.
+  for (std::uint32_t intid : {soft_spi, vtimer_ppi}) {
+    (void)d.set_enabled(intid, false);
+    (void)d.set_priority(intid, 0xF0);
+  }
+  (void)d.set_trigger(soft_spi, level);
+  ok = ok && static_cast<bool>(d.restore_distributor(dist)) && static_cast<bool>(d.restore_cpu(cpu));
+  platform::enable_interrupts();
+  check(ok, phase, "distributor and CPU contexts saved and restored");
+  const auto soft_after = d.priority(soft_spi);
+  const auto vtimer_after = d.priority(vtimer_ppi);
+  check(soft_priority && soft_after && *soft_after == *soft_priority && vtimer_priority && vtimer_after &&
+            *vtimer_after == *vtimer_priority,
+        phase, "priorities restored");
+  check(static_cast<bool>(d.set_pending(soft_spi, true)) && wait_for(soft_hits, 1) &&
+            static_cast<bool>(d.set_pending(soft_spi, true)) && wait_for(soft_hits, 2),
+        phase, "SPI 40 enabled and edge-triggered again after restore");
+  platform::vtimer_start(ticks_per_ms());
+  check(wait_for(vtimer_hits, 1), phase, "virtual timer PPI 27 delivered after restore");
+  (void)pic.teardown_intr(*soft);
+  (void)pic.teardown_intr(*vtimer);
+}
+
+/** LPIs and the ITS (GICv3, Non-secure world). */
+void run_lpi_phase(v3 &d, const char *phase) noexcept {
+  auto info = d.probe();
+  if (!info || !info->lpis) {
+    rt::print("    no LPIs\n");
+    return;
+  }
+  auto r = d.try_init_lpis({reloco::span<gic::line>(lpi_lines.data(), lpi_lines.size()), dma(lpi_properties)},
+                           dma(lpi_pending));
+  check(static_cast<bool>(r), phase, "LPIs enabled (configuration and pending tables)");
+  if (!r)
+    return print_error(r.error());
+  auto its_info = its.probe();
+  check(static_cast<bool>(its_info), phase, "ITS found");
+  if (!its_info)
+    return;
+  r = its.try_init({dma(its_commands), dma(its_devices), dma(its_collections)});
+  check(static_cast<bool>(r), phase, "ITS tables, command queue and collection set up");
+  if (!r)
+    return print_error(r.error());
+
+  irqc_ref pic(d);
+  auto lpi0 = pic.map_intr(irq_map_data::from_msi(0));
+  auto lpi1 = pic.map_intr(irq_map_data::from_msi(1));
+  check(lpi0 && lpi1 && lpi0->get().irq() == gic::lpi_base, phase, "MSI vectors 0 and 1 map to LPIs 8192, 8193");
+  if (!lpi0 || !lpi1)
+    return;
+  lpi_hits[0] = lpi_hits[1] = 0;
+  check(static_cast<bool>(pic.setup_intr(*lpi0, edge, on_lpi)) &&
+            static_cast<bool>(pic.setup_intr(*lpi1, edge, on_lpi)),
+        phase, "LPIs set up");
+  check(static_cast<bool>(its.map_device(0, 2, dma(its_itt))) &&
+            static_cast<bool>(its.map_event(0, 0, gic::lpi_base, 0)) &&
+            static_cast<bool>(its.map_event(0, 1, gic::lpi_base + 1, 0)),
+        phase, "device 0 events 0, 1 mapped (MAPD, MAPTI)");
+  check(static_cast<bool>(its.trigger(0, 0)) && wait_for(lpi_hits[0], 1), phase, "INT command raises LPI 8192");
+  *reinterpret_cast<volatile std::uint32_t *>(static_cast<std::uintptr_t>(its.doorbell())) = 1;
+  check(wait_for(lpi_hits[1], 1), phase, "a write of EventID 1 to GITS_TRANSLATER raises LPI 8193");
+  check(static_cast<bool>(pic.disable_intr(*lpi0)) && static_cast<bool>(its.trigger(0, 0)) && stays(lpi_hits[0], 1),
+        phase, "masked LPI 8192 (configuration table, INVALL) stays quiet");
+  check(static_cast<bool>(pic.enable_intr(*lpi0)) && wait_for(lpi_hits[0], 2), phase,
+        "unmasking delivers the pending LPI 8192");
+
+  arm::gicv3_its_context ctx;
+  check(static_cast<bool>(its.save(ctx)) && static_cast<bool>(its.restore(ctx)) &&
+            static_cast<bool>(its.trigger(0, 1)) && wait_for(lpi_hits[1], 2),
+        phase, "ITS context saved, restored, and the queue runs again");
+  (void)its.unmap_event(0, 0);
+  (void)its.unmap_event(0, 1);
+  (void)its.unmap_device(0);
+  (void)pic.teardown_intr(*lpi0);
+  (void)pic.teardown_intr(*lpi1);
+  check(stray == 0, phase, "no LPI without a handler");
+}
+
+/** Everything one world runs on @p d. */
+template <typename D> void run_world(D &d, gic::world w, const char *phase, bool secure_world) noexcept {
+  if (!init(d, w, phase))
+    return;
+  run_phase(d, phase, secure_world);
+  run_eoi_phase(d, w, phase);
+  if (!init(d, w, phase))
+    return;
+  run_context_phase(d, phase, secure_world || !d.two_security_states());
+  if constexpr (is_v3<D>)
+    if (!secure_world)
+      run_lpi_phase(d, phase);
 }
 
 [[noreturn]] void finish() noexcept {
@@ -285,14 +522,10 @@ extern "C" void test_main() {
   const char *phase = secure ? "secure" : "non-secure";
   if (gic_version == 2) {
     world_dispatch = secure ? dispatch_secure_v2 : dispatch_non_secure_v2;
-    v2 &d = secure ? secure_v2 : non_secure_v2;
-    if (init(d, w, phase))
-      run_phase(d, phase, secure);
+    run_world(secure ? secure_v2 : non_secure_v2, w, phase, secure);
   } else {
     world_dispatch = secure ? dispatch_secure_v3 : dispatch_non_secure_v3;
-    v3 &d = secure ? secure_v3 : non_secure_v3;
-    if (init(d, w, phase))
-      run_phase(d, phase, secure);
+    run_world(secure ? secure_v3 : non_secure_v3, w, phase, secure);
   }
   if (!secure || failures != 0)
     finish();
@@ -310,12 +543,10 @@ extern "C" void test_non_secure_main() {
   rt::print("  in the Non-secure world\n");
   if (gic_version == 2) {
     world_dispatch = dispatch_non_secure_v2;
-    if (init(non_secure_v2, gic::world::non_secure, "non-secure"))
-      run_phase(non_secure_v2, "non-secure", false);
+    run_world(non_secure_v2, gic::world::non_secure, "non-secure", false);
   } else {
     world_dispatch = dispatch_non_secure_v3;
-    if (init(non_secure_v3, gic::world::non_secure, "non-secure"))
-      run_phase(non_secure_v3, "non-secure", false);
+    run_world(non_secure_v3, gic::world::non_secure, "non-secure", false);
   }
   check(wait_for(secure_timer_hits, 1, 200), "non-secure",
         "Secure timer FIQ taken by the Secure world while the Non-secure world ran");

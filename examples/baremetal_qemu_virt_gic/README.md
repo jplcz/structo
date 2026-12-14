@@ -41,7 +41,19 @@ The kernel finds the GIC version from the distributor's `PIDR2` and the world it
 - a software-pended edge SPI (40), masked (stays quiet) and unmasked (delivered);
 - Secure world: an SPI handed to Non-secure Group 1 no longer reaches it, and reads back as Non-secure Group 1;
 - Non-secure world: moving an interrupt to Group 0 fails with `permission_denied`;
-- no interrupt arrives without a handler.
+- no interrupt arrives without a handler;
+- split priority drop/deactivation (`config::split_eoi`): an SPI taken twice proves `DIR` deactivates it;
+- a handler that calls `defer_to_thread()`, in both EOI modes: the interrupt stays masked (EOImode 0) or active
+  (split EOI) and does not fire again until `irqc_ref::post_ithread` completes it;
+- a system suspend and the CPU going offline: distributor and CPU contexts saved into storage sized from the
+  driver's `*_context_words()`, the redistributor put to sleep (GICv3, where the world may; the Non-secure world of a
+  GIC with two Security states gets `permission_denied`), the state scrambled, restored, and the SPI and the timer
+  delivered again with their priorities and triggers back;
+- GICv3, Non-secure world: LPIs enabled, the ITS set up, a device's events mapped to LPIs 8192 and 8193 and raised
+  by an `INT` command and by a write to `GITS_TRANSLATER`, an LPI masked through the configuration table (`INVALL`)
+  and unmasked, and an ITS context saved and restored.
+
+Each driver's line storage is carved from a pool to the size its `probe()` reports.
 
 With `secure=on` there are two phases. The Secure one runs at EL3 (AArch64) or in Secure SVC (AArch32, where EL3 is
 AArch32). It then hands the test interrupts to Non-secure Group 1 and arms the Secure physical timer (PPI 29) as a

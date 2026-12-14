@@ -92,6 +92,7 @@ public:
   [[nodiscard]] std::uint32_t read_iar1() noexcept { return acquire(sysreg_raw::icc_iar1::read().raw); }
   void write_eoir0(std::uint32_t value) noexcept { write(sysreg_raw::icc_eoir0{value}); }
   void write_eoir1(std::uint32_t value) noexcept { write(sysreg_raw::icc_eoir1{value}); }
+  void write_dir(std::uint32_t value) noexcept { write(sysreg_raw::icc_dir{value}); }
 
   void write_sgi0r(std::uint64_t value) noexcept { write(sysreg_raw::icc_sgi0r{value}); }
   void write_sgi1r(std::uint64_t value) noexcept { write(sysreg_raw::icc_sgi1r{value}); }

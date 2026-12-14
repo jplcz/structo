@@ -82,6 +82,7 @@ public:
   [[nodiscard]] std::uint32_t read_iar1() noexcept { return acquire(sysreg_raw::icc_iar1_el1::read().raw); }
   void write_eoir0(std::uint32_t value) noexcept { sysreg_raw::icc_eoir0_el1{value}.write(); }
   void write_eoir1(std::uint32_t value) noexcept { sysreg_raw::icc_eoir1_el1{value}.write(); }
+  void write_dir(std::uint32_t value) noexcept { sysreg_raw::icc_dir_el1{value}.write(); }
 
   void write_sgi0r(std::uint64_t value) noexcept { sysreg_raw::icc_sgi0r_el1{value}.write(); }
   void write_sgi1r(std::uint64_t value) noexcept { sysreg_raw::icc_sgi1_r_el1{value}.write(); }
