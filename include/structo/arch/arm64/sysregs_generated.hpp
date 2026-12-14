@@ -3671,6 +3671,202 @@ struct cntvoff_el2 {
 #endif // defined(__aarch64__)
 };
 
+/** @brief Raw accessor for the `CNTFRQ_EL0` AArch64 system register (no named fields yet). */
+struct cntfrq_el0 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static cntfrq_el0 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_3_C14_C0_0" : "=r"(value));
+    return cntfrq_el0{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_3_C14_C0_0, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `CNTVCT_EL0` AArch64 system register (no named fields yet). */
+struct cntvct_el0 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static cntvct_el0 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_3_C14_C0_2" : "=r"(value));
+    return cntvct_el0{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_3_C14_C0_2, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `CNTHP_CTL_EL2` AArch64 system register (no named fields yet). */
+struct cnthp_ctl_el2 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static cnthp_ctl_el2 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_4_C14_C2_1" : "=r"(value));
+    return cnthp_ctl_el2{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_4_C14_C2_1, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `CNTHP_CVAL_EL2` AArch64 system register (no named fields yet). */
+struct cnthp_cval_el2 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static cnthp_cval_el2 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_4_C14_C2_2" : "=r"(value));
+    return cnthp_cval_el2{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_4_C14_C2_2, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `CNTHV_CTL_EL2` AArch64 system register (no named fields yet). */
+struct cnthv_ctl_el2 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static cnthv_ctl_el2 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_4_C14_C3_1" : "=r"(value));
+    return cnthv_ctl_el2{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_4_C14_C3_1, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `CNTHV_CVAL_EL2` AArch64 system register (no named fields yet). */
+struct cnthv_cval_el2 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static cnthv_cval_el2 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_4_C14_C3_2" : "=r"(value));
+    return cnthv_cval_el2{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_4_C14_C3_2, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `CNTPS_CTL_EL1` AArch64 system register (no named fields yet). */
+struct cntps_ctl_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static cntps_ctl_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_7_C14_C2_1" : "=r"(value));
+    return cntps_ctl_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_7_C14_C2_1, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `CNTPS_CVAL_EL1` AArch64 system register (no named fields yet). */
+struct cntps_cval_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static cntps_cval_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_7_C14_C2_2" : "=r"(value));
+    return cntps_cval_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_7_C14_C2_2, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `CNTHPS_CTL_EL2` AArch64 system register (no named fields yet). */
+struct cnthps_ctl_el2 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static cnthps_ctl_el2 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_4_C14_C5_1" : "=r"(value));
+    return cnthps_ctl_el2{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_4_C14_C5_1, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `CNTHPS_CVAL_EL2` AArch64 system register (no named fields yet). */
+struct cnthps_cval_el2 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static cnthps_cval_el2 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_4_C14_C5_2" : "=r"(value));
+    return cnthps_cval_el2{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_4_C14_C5_2, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `CNTHVS_CTL_EL2` AArch64 system register (no named fields yet). */
+struct cnthvs_ctl_el2 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static cnthvs_ctl_el2 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_4_C14_C4_1" : "=r"(value));
+    return cnthvs_ctl_el2{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_4_C14_C4_1, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `CNTHVS_CVAL_EL2` AArch64 system register (no named fields yet). */
+struct cnthvs_cval_el2 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static cnthvs_cval_el2 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_4_C14_C4_2" : "=r"(value));
+    return cnthvs_cval_el2{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_4_C14_C4_2, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ID_AA64PFR0_EL1` AArch64 system register (no named fields yet). */
+struct id_aa64pfr0_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static id_aa64pfr0_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C0_C4_0" : "=r"(value));
+    return id_aa64pfr0_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C0_C4_0, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
+/** @brief Raw accessor for the `ID_AA64MMFR1_EL1` AArch64 system register (no named fields yet). */
+struct id_aa64mmfr1_el1 {
+  std::uint64_t raw{0};
+
+#if defined(__aarch64__)
+  [[nodiscard]] static id_aa64mmfr1_el1 read() noexcept {
+    std::uint64_t value;
+    asm volatile("mrs %0, S3_0_C0_C7_1" : "=r"(value));
+    return id_aa64mmfr1_el1{value};
+  }
+  void write() const noexcept { asm volatile("msr S3_0_C0_C7_1, %0" ::"r"(raw) : "memory"); }
+#endif // defined(__aarch64__)
+};
+
 /** @brief Raw accessor for the `FPCR` AArch64 system register (12 named field(s)). */
 struct fpcr {
   std::uint64_t raw{0};

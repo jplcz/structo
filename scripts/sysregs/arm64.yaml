@@ -2811,3 +2811,185 @@ registers:
     crm: 12
     op2: 7
   fields: []
+- name: cntfrq_el0
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 3
+    crn: 14
+    crm: 0
+    op2: 0
+  fields: []
+- name: cntvct_el0
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 3
+    crn: 14
+    crm: 0
+    op2: 2
+  fields: []
+- name: cnthp_ctl_el2
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 4
+    crn: 14
+    crm: 2
+    op2: 1
+  fields: []
+- name: cnthp_cval_el2
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 4
+    crn: 14
+    crm: 2
+    op2: 2
+  fields: []
+- name: cnthv_ctl_el2
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 4
+    crn: 14
+    crm: 3
+    op2: 1
+  fields: []
+- name: cnthv_cval_el2
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 4
+    crn: 14
+    crm: 3
+    op2: 2
+  fields: []
+- name: cntps_ctl_el1
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 7
+    crn: 14
+    crm: 2
+    op2: 1
+  fields: []
+- name: cntps_cval_el1
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 7
+    crn: 14
+    crm: 2
+    op2: 2
+  fields: []
+- name: cnthps_ctl_el2
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 4
+    crn: 14
+    crm: 5
+    op2: 1
+  fields: []
+- name: cnthps_cval_el2
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 4
+    crn: 14
+    crm: 5
+    op2: 2
+  fields: []
+- name: cnthvs_ctl_el2
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 4
+    crn: 14
+    crm: 4
+    op2: 1
+  fields: []
+- name: cnthvs_cval_el2
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 4
+    crn: 14
+    crm: 4
+    op2: 2
+  fields: []
+- name: id_aa64pfr0_el1
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 0
+    crm: 4
+    op2: 0
+  fields: []
+- name: id_aa64mmfr1_el1
+  width: 64
+  access:
+  - read
+  - write
+  encoding:
+    kind: mrs_msr
+    op0: 3
+    op1: 0
+    crn: 0
+    crm: 7
+    op2: 1
+  fields: []
