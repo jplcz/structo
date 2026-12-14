@@ -544,3 +544,124 @@ TEST_F(Vt100Test, MalformedUtf8IsDroppedWithoutDesync) {
   term.feed("\xe2\x94\x1b[1;1HX"); // sequence broken by ESC: the escape still works
   EXPECT_EQ(row_text(term.console(), 0), "Xbc");
 }
+
+// ---- rich consoles ---------------------------------------------------------
+
+namespace {
+
+struct rich_console {
+  reloco::array<console_rich_cell, kCols * kRows> cells{};
+  std::size_t legacy_writes = 0;
+};
+
+} // namespace
+
+template <> struct structo::hw::console_traits<rich_console> {
+  static void put_cell(rich_console &b, std::size_t x, std::size_t y, char ch, console_color fg,
+                       console_color bg) noexcept {
+    ++b.legacy_writes;
+    b.cells[y * kCols + x] = console_rich_of(console_cell{ch, fg, bg});
+  }
+  static void put_rich_cell(rich_console &b, std::size_t x, std::size_t y, const console_rich_cell &c) noexcept {
+    b.cells[y * kCols + x] = c;
+  }
+  static result<console_rich_cell> get_rich_cell(const rich_console &b, std::size_t x, std::size_t y) noexcept {
+    return b.cells[y * kCols + x];
+  }
+  static std::size_t columns(const rich_console &) noexcept { return kCols; }
+  static std::size_t rows(const rich_console &) noexcept { return kRows; }
+};
+
+namespace {
+
+struct Vt100RichTest : ::testing::Test {
+  rich_console backend;
+  vt100_terminal term{console_ref(backend)};
+  [[nodiscard]] const console_rich_cell &at(std::size_t x, std::size_t y) const { return backend.cells[y * kCols + x]; }
+};
+
+} // namespace
+
+TEST_F(Vt100RichTest, KeepsUnicodeAndWideCharacters) {
+  EXPECT_TRUE(term.console().supports_rich_cells());
+  term.feed("\xc5\xbc"
+            "\xe4\xb8\xad"
+            "x"); // ż中x
+  EXPECT_EQ(at(0, 0).ch, U'ż');
+  EXPECT_EQ(at(1, 0).ch, U'中');
+  EXPECT_EQ(at(1, 0).width, 2u);
+  EXPECT_EQ(at(2, 0).width, 0u); // the right half
+  EXPECT_EQ(at(3, 0).ch, U'x');
+  EXPECT_EQ(term.console().cursor_x(), 4u);
+  EXPECT_EQ(backend.legacy_writes, 0u);
+
+  term.feed("\x1b[1;20H"
+            "\xe4\xb8\xad"); // no room in the last column: pad it and wrap
+  EXPECT_EQ(at(19, 0).ch, U' ');
+  EXPECT_EQ(at(0, 1).ch, U'中');
+  EXPECT_EQ(term.console().cursor_x(), 2u);
+  EXPECT_EQ(term.console().cursor_y(), 1u);
+
+  term.feed("\x1b(0lqk\x1b(B"); // DEC line drawing
+  EXPECT_EQ(at(2, 1).ch, U'┌');
+  EXPECT_EQ(at(3, 1).ch, U'─');
+  EXPECT_EQ(at(4, 1).ch, U'┐');
+}
+
+TEST_F(Vt100RichTest, KeepsColoursAndAttributes) {
+  term.feed("\x1b[1;4;31ma\x1b[38;5;208;48;2;1;2;3mb\x1b[22;24;39;49;7mc\x1b[0md");
+  EXPECT_EQ(at(0, 0).fg, console_rich_color::indexed(1));
+  EXPECT_EQ(at(0, 0).attrs, console_attr::bold | console_attr::underline);
+  EXPECT_EQ(at(1, 0).fg, console_rich_color::indexed(208));
+  EXPECT_EQ(at(1, 0).bg, console_rich_color::rgb(1, 2, 3));
+  EXPECT_EQ(at(2, 0).fg, console_rich_color::default_color());
+  EXPECT_EQ(at(2, 0).attrs, console_attr::reverse);
+  EXPECT_EQ(at(3, 0), (console_rich_cell{U'd', {}, {}, 0, 1}));
+}
+
+TEST_F(Vt100RichTest, ErasingScrollingAndEditingKeepRichCells) {
+  term.feed("\x1b[44m\x1b[2J"); // erase with a blue background
+  EXPECT_EQ(at(5, 3).bg, console_rich_color::indexed(4));
+  term.feed("\x1b[0m\x1b[H\xe2\x86\x92"
+            "b");             // →b
+  term.feed("\x1b[H\x1b[2@"); // insert two cells
+  EXPECT_EQ(at(2, 0).ch, U'→');
+  EXPECT_EQ(at(3, 0).ch, U'b');
+  term.feed("\x1b[6;1H\n"); // scroll the whole screen up
+  EXPECT_EQ(at(2, kRows - 1).ch, U' ');
+  term.feed("\x1b[H\xe2\x86\x92"
+            "\x1b[6;1H\n"); // what was on row 0 moves up and off; row 1 (blank) becomes row 0
+  EXPECT_NE(at(0, 0).ch, U'→');
+  EXPECT_EQ(backend.legacy_writes, 0u);
+}
+
+TEST_F(Vt100RichTest, AlternateScreenKeepsRichCells) {
+  reloco::array<console_rich_cell, kCols * kRows> storage{};
+  term.set_alternate_screen_storage(reloco::span<console_rich_cell>(storage.data(), storage.size()));
+  term.feed("\x1b[32m\xe4\xb8\xad\x1b[?1049h");
+  EXPECT_EQ(at(0, 0).ch, U' ');
+  term.feed("alt\x1b[?1049l");
+  EXPECT_EQ(at(0, 0).ch, U'中');
+  EXPECT_EQ(at(0, 0).fg, console_rich_color::indexed(2));
+  EXPECT_EQ(at(1, 0).width, 0u);
+}
+
+TEST(ConsoleRichFallbackTest, ApproximatesOnAnEightBitConsole) {
+  fake_console backend;
+  console_ref console(backend);
+  EXPECT_FALSE(console.supports_rich_cells());
+  console_rich_cell c{U'ł', console_rich_color::indexed(1), console_rich_color::rgb(0, 0, 160), console_attr::bold, 1};
+  ASSERT_TRUE(console.put_rich(0, 0, c));
+  EXPECT_EQ(cell_at(console, 0, 0), (console_cell{'l', console_color::light_red, console_color::blue}));
+  c.attrs = console_attr::reverse;
+  ASSERT_TRUE(console.put_rich(1, 0, c));
+  EXPECT_EQ(cell_at(console, 1, 0), (console_cell{'l', console_color::blue, console_color::red}));
+  auto back = console.get_rich(1, 0);
+  ASSERT_TRUE(back);
+  EXPECT_EQ(back->ch, U'l');
+  EXPECT_EQ(back->fg, console_rich_color::indexed(4)); // VGA blue is ANSI 4
+  EXPECT_EQ(back->bg, console_rich_color::indexed(1));
+  EXPECT_EQ(console_char_width(U'中'), 2);
+  EXPECT_EQ(console_char_width(U'́'), 0);
+  EXPECT_EQ(console_ascii_lookalike(U'┼'), '+');
+}

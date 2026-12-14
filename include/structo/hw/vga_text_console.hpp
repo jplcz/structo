@@ -28,9 +28,14 @@
  * structo::hw::console_ref ref(*console);
  * ref.write("Hello, VGA!\n");
  * @endcode
+ *
+ * Rich cells (`console_ref::put_rich`, which `vt100_terminal` draws with) are shown in code page 437
+ * (`cp437.hpp`): box drawing, shades, arrows and accented letters use the font's glyphs; colours are the nearest
+ * of the 16.
  */
 
 #include "console_ref.hpp"
+#include "cp437.hpp"
 
 #include <reloco/error.hpp>
 #include <reloco/function_ref.hpp>
@@ -147,6 +152,15 @@ template <> struct console_traits<vga_text_console> {
   }
   static result<console_cell> get_cell(const vga_text_console &b, std::size_t x, std::size_t y) noexcept {
     return b.get_cell(x, y);
+  }
+  // Rich cells (`console_ref::put_rich`, what `vt100_terminal` draws with) are shown with the font's own code page
+  // 437 glyphs -- box drawing, shades, accented letters -- rather than ASCII look-alikes, and read back the same way.
+  static void put_rich_cell(vga_text_console &b, std::size_t x, std::size_t y, const console_rich_cell &c) noexcept {
+    const console_cell cell = console_cp437_cell(c);
+    b.put_cell(x, y, cell.ch, cell.fg, cell.bg);
+  }
+  static result<console_rich_cell> get_rich_cell(const vga_text_console &b, std::size_t x, std::size_t y) noexcept {
+    return console_rich_of_cp437(b.get_cell(x, y));
   }
   static std::size_t columns(const vga_text_console &b) noexcept { return b.columns(); }
   static std::size_t rows(const vga_text_console &b) noexcept { return b.rows(); }

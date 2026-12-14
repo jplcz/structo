@@ -75,6 +75,52 @@ Without `get_cell`, `console_ref::get_char()` always fails with
 newly-exposed rows but cannot read back and shift the rows above them
 (see `scroll_up`'s docs). Both built-in backends implement `get_cell`.
 
+## Rich cells
+
+A backend that can show more than an 8-bit glyph in 16 colours (a GUI cell
+grid, a terminal emulator view, a framebuffer with a Unicode font) can
+also supply
+
+```cpp
+  static void put_rich_cell(my_backend &, std::size_t x, std::size_t y,
+                            const structo::hw::console_rich_cell &) noexcept;
+  static structo::result<structo::hw::console_rich_cell> get_rich_cell(my_backend &, std::size_t x,
+                                                                         std::size_t y) noexcept; // optional
+```
+
+A `console_rich_cell` holds:
+
+- `ch`: a Unicode character;
+- `width`: 1, or 2 for a wide character, whose right half follows as a
+  cell of width 0;
+- `fg` and `bg`: `console_rich_color` values, each the default colour, an
+  xterm palette index (0-255, ANSI order) or 24-bit RGB;
+- `attrs`: `console_attr` bits (`bold`, `dim`, `italic`, `underline`,
+  `blink`, `reverse`, `strike`).
+
+`put_rich`, `get_rich` and `fill_rich` work on every backend:
+
+- **Writing without `put_rich_cell`:** the cell is approximated by
+  `console_legacy_cell`, giving the ASCII look-alike in the nearest of
+  the 16 colours, with bold brightening palette colours 0-7 and reverse
+  swapping the colours.
+- **Reading without `get_rich_cell`:** the cell is converted back from
+  `get_cell` by `console_rich_of`.
+
+`supports_rich_cells()` says whether the backend shows rich cells itself.
+[`vt100_terminal`](vt100.md) draws through this path, so on a rich console
+it keeps Unicode, wide characters, full colour and attributes. A backend
+that gets a write over half of a wide character should blank the other
+half.
+
+The helpers behind this are public:
+
+- `console_char_width`: the cell width of a character;
+- `console_ascii_lookalike`: an ASCII stand-in for a character;
+- `console_nearest_color`, `console_color_from_256` and `console_color_of`:
+  RGB, 256-colour and rich colours to the 16;
+- `console_color_index`: VGA order to ANSI order.
+
 ## API
 
 | Member | Behavior |
@@ -87,7 +133,9 @@ newly-exposed rows but cannot read back and shift the rows above them
 | `set_cursor_visible(bool)` | Forwards to the optional `set_cursor_visible` trait, or a no-op. |
 | `put_char(x, y, ch, fg, bg)` / `get_char(x, y)` | Explicit-coordinate, bounds-checked single-cell write/read (`error::out_of_bounds`). Never touches the cursor. |
 | `fill_rect(x, y, w, h, ch, fg, bg)` / `clear(fg, bg)` | Clipped, never-failing multi-cell fill. Never touches the cursor. |
-| `scroll_up(lines, fg, bg)` | Moves content up `lines` rows (needs the backend's `get_cell`), blanking the newly-exposed bottom rows. |
+| `scroll_up(lines, fg, bg)` | Moves content up `lines` rows (needs the backend's `get_cell`; rich cells on a rich console), blanking the newly-exposed bottom rows. |
+| `supports_rich_cells()` | Whether the backend has `put_rich_cell`. |
+| `put_rich(x, y, cell)` / `get_rich(x, y)` / `fill_rich(x, y, w, h, cell)` | Rich-cell write, read and clipped fill; approximated on an 8-bit backend (see [Rich cells](#rich-cells)). |
 | `write_char(ch)` | Core "insert one glyph" primitive: writes at the cursor using the current colors, then advances it with wrap/scroll. No special-case characters. |
 | `put(ch)` / `write(text)` | Friendly convenience: interprets `'\n'` as CR+LF, `'\r'`, `'\t'` (next multiple-of-8 column), `'\b'`; everything else goes through `write_char`. |
 

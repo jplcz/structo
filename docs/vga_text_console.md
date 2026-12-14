@@ -61,6 +61,19 @@ mode-control register.
 `get_cell`, `columns`, `rows`, and `move_cursor` (VGA text memory is
 readable, so [`console_ref::scroll_up`](console_ref.md) works fully).
 
+It also implements `put_rich_cell` and `get_rich_cell`
+([rich cells](console_ref.md#rich-cells)) through code page 437
+(`hw/cp437.hpp`), the VGA ROM font's character set:
+
+- **Writing a rich cell:** box drawing, shades, arrows and accented
+  letters use the font's own glyphs instead of ASCII look-alikes, and
+  colours become the nearest of the 16.
+- **Reading a rich cell back:** the glyph is turned back into its Unicode
+  character, so cells survive scrolling and insert/delete in
+  [`vt100_terminal`](vt100.md).
+- **Characters CP437 lacks:** they become the nearest it has (rounded
+  corners as square ones), then an ASCII look-alike, then `?`.
+
 ## See also
 
 - [`console_ref.md`](console_ref.md) -- the type-erased console handle this backend adapts to

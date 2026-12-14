@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 #include <structo/hw/vga_text_console.hpp>
+#include <structo/hw/vt100.hpp>
 
 #include <reloco/lifetime.hpp>
 
@@ -109,6 +110,31 @@ TEST(VgaTextConsoleTest, AdaptsToConsoleRefAndSupportsScrollViaGetCell) {
   auto c = ref.get_char(0, 0);
   ASSERT_TRUE(c);
   EXPECT_EQ(c->ch, 'R'); // "Row1" moved up to row 0 after the scroll.
+}
+
+TEST(VgaTextConsoleTest, RichCellsUseCodePage437) {
+  std::byte storage[kCols * kRows * 2]{};
+  auto backend = vga_text_console::try_create(reloco::span<std::byte>(storage, sizeof(storage)), kCols, kRows);
+  ASSERT_TRUE(backend);
+  console_ref ref(*backend);
+  EXPECT_TRUE(ref.supports_rich_cells());
+  vt100_terminal term(ref);
+  term.feed("\xe2\x94\x8c\xe2\x94\x80\xc3\xa9\xe2\x96\x91\x1b(0q\x1b(B"); // ┌─é░ and DEC ─
+  EXPECT_EQ(backend->get_cell(0, 0).ch, '\xda');
+  EXPECT_EQ(backend->get_cell(1, 0).ch, '\xc4');
+  EXPECT_EQ(backend->get_cell(2, 0).ch, '\x82');
+  EXPECT_EQ(backend->get_cell(3, 0).ch, '\xb0');
+  EXPECT_EQ(backend->get_cell(4, 0).ch, '\xc4');
+  term.feed("\x1b[H\x1b[2@"); // shifting reads the cells back: they must survive the round trip
+  EXPECT_EQ(backend->get_cell(2, 0).ch, '\xda');
+  EXPECT_EQ(backend->get_cell(4, 0).ch, '\x82');
+  for (unsigned b = 1; b < 256; ++b) {
+    EXPECT_EQ(static_cast<unsigned char>(
+                  console_cp437_from_unicode(console_unicode_from_cp437(static_cast<unsigned char>(b)))),
+              b);
+  }
+  EXPECT_EQ(console_cp437_from_unicode(U'╭'), '\xda'); // the nearest CP437 has
+  EXPECT_EQ(console_cp437_from_unicode(U'中'), '?');
 }
 
 RELOCO_END_UNSAFE_BUFFER_USAGE
