@@ -369,6 +369,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_vga_text_console.cpp
         tests/test_framebuffer_console.cpp
         tests/test_vt100.cpp
+        tests/test_bare_metal_platform.cpp
         tests/test_dejavu_font.cpp
         tests/test_clock_cycles.cpp
         tests/test_time_source_ref.cpp
@@ -701,6 +702,7 @@ if(JPLCZ_STRUCTO_BUILD_HEADER_CHECKS)
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/usb/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/kobj/*.hpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/runtime/*.hpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/include/structo/io/*.hpp"
     )
     list(APPEND JPLCZ_STRUCTO_PUBLIC_HEADERS ${JPLCZ_STRUCTO_ARCH_HEADERS})
 
