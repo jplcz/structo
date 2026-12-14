@@ -50,6 +50,7 @@ have a linked, standalone page going into more depth.
 | [`boot/linux_image_header.hpp`](boot-protocols.md) | `linux_arm64::image_header`, `linux_riscv::image_header` | arm64 and RISC-V Linux `Image` header decoders (load offset, size, flags, version) |
 | [`arch/riscv/sbi.hpp`](boot-protocols.md) | `riscv::sbi::client<Backend>`, `sbiret`, `status` | RISC-V SBI client (Base/TIME/IPI/RFENCE/HSM/SRST/DBCN) over a pluggable `ecall` backend |
 | [`boot/uboot.hpp`](boot-protocols.md) | `uboot::try_parse_image`, `try_write_header`, `env_reader` | U-Boot legacy `uImage` parse/verify/build with CRC-32, FIT detection and environment lookups |
+| [`boot/decompress.hpp`](decompress.md) | `detect_payload_format`, `decompress_payload`, `uncompressed_size_hint`, `uboot::decompress_image` | Recognises compressed kernel/initramfs/U-Boot payloads by magic and decompresses gzip, zlib and LZ4 (frame and Linux legacy), including concatenated initramfs members |
 | [`boot/arm_tf_fip.hpp`](boot-protocols.md) | `arm_tf_fip::fip_reader`, `toc_writer`, `uuid`, `uuids::*` | Arm Trusted Firmware FIP parser: ToC validation, bounds-checked entry iteration/lookup by UUID, plus a ToC writer |
 | [`boot/memory_kind.hpp`](boot-protocols.md) | `boot::memory_kind` | Protocol-neutral memory classification feeding `boot_memory_map::try_add` |
 
