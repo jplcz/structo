@@ -118,17 +118,17 @@ A `Container` must be default-constructible and provide:
   leaves the holder's `backref_ptr` untouched in that case.
 - `void remove(Holder &holder) & noexcept;` -- unlinks `holder`,
   already known (by the caller) to be currently linked.
-- `template <typename F> void clear_and_dispose(F &&fn) & noexcept;`
-  -- calls `fn(holder)` once for every currently-linked holder (in
-  unspecified order), leaving the container empty once it returns.
+- `reloco::optional<Holder &> pop_any() & noexcept;` -- unlinks one
+  currently-linked holder (any one) and returns it, or returns an
+  empty optional if the container is empty.
 - `template <typename F> void for_each(F &&fn) & noexcept;` -- calls
   `fn(holder)` once for every currently-linked holder (in unspecified
   order) without unlinking anything.
-- `template <typename Pred, typename Disposer> void remove_if(Pred
-  &&pred, Disposer &&disposer) & noexcept;` -- for every
-  currently-linked holder for which `pred(holder)` returns `true`,
-  unlinks it and calls `disposer(holder)`; holders for which `pred`
-  returns `false` stay linked and untouched.
+- `template <typename Pred> reloco::optional<Holder &>
+  remove_first_if(Pred &&pred) & noexcept;` -- unlinks and returns
+  the first currently-linked holder (in the container's own order) for
+  which `pred(holder)` returns `true`, or returns an empty optional if
+  none does; every other holder stays linked and untouched.
 - `[[nodiscard]] bool empty() const & noexcept;`
 
 A `Container` may optionally also provide `template <typename K>
@@ -154,23 +154,24 @@ template <typename Holder, auto Hook> struct tailq_container {
     return {};
   }
   void remove(Holder &holder) & noexcept { list.remove(holder); }
-  template <typename F> void clear_and_dispose(F &&fn) & noexcept {
-    while (Holder *h = list.pop_front())
-      fn(*h);
+  reloco::optional<Holder &> pop_any() & noexcept {
+    if (list.empty())
+      return reloco::nullopt;
+    Holder &h = *list.begin();
+    list.remove(h);
+    return h;
   }
   template <typename F> void for_each(F &&fn) & noexcept {
     for (Holder &holder : list)
       fn(holder);
   }
-  template <typename Pred, typename Disposer> void remove_if(Pred &&pred, Disposer &&disposer) & noexcept {
-    for (auto it = list.begin(); it != list.end();) {
-      Holder &holder = *it;
-      ++it; // advance past `holder` before possibly unlinking it
+  template <typename Pred> reloco::optional<Holder &> remove_first_if(Pred &&pred) & noexcept {
+    for (Holder &holder : list)
       if (pred(holder)) {
-        list.remove(holder);
-        disposer(holder);
+        list.remove(holder); // the walk stops here, so unlinking does not disturb it
+        return holder;
       }
-    }
+    return reloco::nullopt;
   }
   [[nodiscard]] bool empty() const & noexcept { return list.empty(); }
 };
@@ -182,23 +183,23 @@ struct splay_container {
 
   reloco::result<void> insert(Holder &holder) & noexcept { return tree.try_insert(holder); }
   void remove(Holder &holder) & noexcept { tree.remove(holder); }
-  template <typename F> void clear_and_dispose(F &&fn) & noexcept {
-    tree.clear_and_dispose(std::forward<F>(fn));
+  reloco::optional<Holder &> pop_any() & noexcept {
+    if (auto h = tree.try_pop_first())
+      return *h;
+    return reloco::nullopt;
   }
   template <typename F> void for_each(F &&fn) & noexcept {
     for (Holder &holder : tree)
       fn(holder);
   }
-  template <typename Pred, typename Disposer> void remove_if(Pred &&pred, Disposer &&disposer) & noexcept {
-    for (auto it = tree.begin(); it != tree.end();) {
+  template <typename Pred> reloco::optional<Holder &> remove_first_if(Pred &&pred) & noexcept {
+    for (auto it = tree.begin(); it != tree.end(); ++it)
       if (pred(*it)) {
         Holder &holder = *it;
-        it = tree.erase(it);
-        disposer(holder);
-      } else {
-        ++it;
+        (void)tree.erase(it);
+        return holder;
       }
-    }
+    return reloco::nullopt;
   }
   [[nodiscard]] bool empty() const & noexcept { return tree.empty(); }
 
@@ -213,7 +214,7 @@ struct splay_container {
 
 `backref_owner` holds exactly one lock of its own (`LockT`, default
 `reloco::spin_lock`), guarding `Container` membership only -- it is
-taken and released around `insert`/`remove`/`clear_and_dispose` calls.
+taken and released around each `insert`/`remove`/`pop_any`/`remove_first_if` call.
 In `attach()`/`detach()` (and their `try_` counterparts) it is never
 held nested with a holder's own `Cell` lock (that lock is always
 acquired strictly after this one has already been released). There is

@@ -230,13 +230,13 @@ public:
   /** @brief Largest data stage / bulk / interrupt transfer. */
   static constexpr std::size_t max_transfer_length = 1u << 18;
 
-  explicit dwc2_hcd(Env &env, const dwc2_config &cfg = {}) noexcept : env_(&env), cfg_(cfg) {}
+  explicit dwc2_hcd(Env &env RELOCO_LIFETIMEBOUND, const dwc2_config &cfg = {}) noexcept : env_(env), cfg_(cfg) {}
   dwc2_hcd(const dwc2_hcd &) = delete;
   dwc2_hcd &operator=(const dwc2_hcd &) = delete;
   ~dwc2_hcd() { stop(); }
 
   /** @brief Called from `irq()` when the root port reports a status change (optional; the port is also polled). */
-  void set_port_event_hook(void (*hook)(void *ctx) noexcept, void *ctx) noexcept {
+  void set_port_event_hook(void (*hook)(void *ctx) noexcept, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     hook_ = hook;
     hook_ctx_ = ctx;
   }
@@ -341,10 +341,10 @@ public:
     for (std::size_t c = 0; c < channels_; ++c) {
       resource &r = res_[c];
       if (r.stage == chan_stage::active) {
-        usb_transfer *t = r.slot->xfer;
+        usb_transfer &t = r.slot->transfer();
         table_.release(*r.slot);
         r = resource{};
-        t->complete(usb_status::cancelled, 0);
+        t.complete(usb_status::cancelled, 0);
       } else {
         r = resource{};
       }
@@ -405,20 +405,20 @@ public:
       co_await reloco::unexpected(reloco::error::invalid_argument);
     if (power_wait_pending_) {
       power_wait_pending_ = false;
-      (void)co_await env_->delay_ms(cfg_.power_good_ms);
+      (void)co_await env_.delay_ms(cfg_.power_good_ms);
     }
     if ((rd(dwc2::reg_hprt) & dwc2::prt_conn_sts) == 0)
       co_await reloco::unexpected(reloco::error::not_found);
 
     wr(dwc2::reg_hprt, hprt_base() | dwc2::prt_rst);
-    (void)co_await env_->delay_ms(reset_ms);
+    (void)co_await env_.delay_ms(reset_ms);
     wr(dwc2::reg_hprt, hprt_base() & ~dwc2::prt_rst);
 
     bool enabled = false;
     for (unsigned waited = 0; waited <= enable_wait_ms && !enabled; waited += 10) {
       enabled = (rd(dwc2::reg_hprt) & dwc2::prt_ena) != 0;
       if (!enabled)
-        (void)co_await env_->delay_ms(10);
+        (void)co_await env_.delay_ms(10);
     }
     std::uint32_t s = rd(dwc2::reg_hprt);
     if ((s & dwc2::prt_conn_sts) == 0)
@@ -428,11 +428,11 @@ public:
     wr(dwc2::reg_hprt, (s & ~dwc2::prt_w1c) | (s & dwc2::prt_en_chng)); // acknowledge the enable change
     program_clocks(speed_of(s));
     device_port_up_ = true;
-    (void)co_await env_->delay_ms(10);
+    (void)co_await env_.delay_ms(10);
   }
 
   /** @brief Queues `t`; see the file-level docs for the limits. */
-  [[nodiscard]] reloco::result<void> submit(usb_transfer &t) noexcept {
+  [[nodiscard]] reloco::result<void> submit(usb_transfer &t RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (!started_ || dead_)
       return reloco::unexpected(reloco::error::invalid_state);
     const usb_pipe &p = t.pipe;
@@ -458,7 +458,7 @@ public:
         c = i;
     if (c == channels_)
       return reloco::unexpected(reloco::error::try_again);
-    table_slot *slot = table_.acquire(t);
+    reloco::optional<table_slot &> slot = table_.acquire(t);
     if (!slot)
       return reloco::unexpected(reloco::error::try_again);
 
@@ -466,7 +466,7 @@ public:
     const std::size_t hdr = (mps + 63u) & ~std::size_t{63};
     const std::size_t data_bytes = in ? ((t.buffer.size() + mps - 1) / mps) * mps : t.buffer.size();
     const std::size_t total = hdr + data_bytes;
-    if (!r.bounce.allocate(*env_, total, 64) || r.bounce.phys_at(total - 1) >= 0x1'0000'0000ull) {
+    if (!r.bounce.allocate(env_, total, 64) || r.bounce.phys_at(total - 1) >= 0x1'0000'0000ull) {
       r.bounce.reset();
       table_.release(*slot);
       return reloco::unexpected(reloco::error::allocation_failed);
@@ -503,12 +503,12 @@ public:
   /** @brief Withdraws `t`; its channel and memory are recycled once the channel halted. Never touches `t` afterwards.
    */
   void cancel(usb_transfer &t) noexcept {
-    table_slot *slot = table_.find(t);
+    reloco::optional<table_slot &> slot = table_.find(t);
     if (!slot)
       return;
     const std::size_t c = slot->st.chan;
     resource &r = res_[c];
-    r.slot = nullptr;
+    r.slot.reset();
     table_.release(*slot);
     r.stage = chan_stage::halting;
     if (halt_channel(c))
@@ -582,14 +582,14 @@ private:
     std::size_t moved = 0;     ///< Data stage bytes moved so far.
     std::size_t prog_len = 0;  ///< XferSize of the run in flight.
     std::size_t prog_pkts = 0; ///< PktCnt of the run in flight.
-    table_slot *slot = nullptr;
+    reloco::optional<table_slot &> slot{};
     usb_dma_block<Env> bounce;
   };
 
   // ---- register helpers ----
 
-  [[nodiscard]] std::uint32_t rd(std::size_t off) noexcept { return env_->read32(off); }
-  void wr(std::size_t off, std::uint32_t v) noexcept { env_->write32(off, v); }
+  [[nodiscard]] std::uint32_t rd(std::size_t off) noexcept { return env_.read32(off); }
+  void wr(std::size_t off, std::uint32_t v) noexcept { env_.write32(off, v); }
   [[nodiscard]] static constexpr std::size_t ch_reg(std::size_t c, std::size_t reg) noexcept {
     return dwc2::reg_hc_base + c * dwc2::reg_hc_stride + reg;
   }
@@ -781,7 +781,7 @@ private:
                                        (static_cast<std::uint32_t>(pkts) << dwc2::tsiz_pktcnt_shift) |
                                        (pid << dwc2::tsiz_pid_shift) | (r.ping_run ? dwc2::tsiz_dopng : 0u));
     wr(ch_reg(c, dwc2::hc_hcdma), static_cast<std::uint32_t>(phys));
-    env_->barrier();
+    env_.barrier();
     r.running = true;
     wr(ch_reg(c, dwc2::hc_hcchar), chr | dwc2::chr_chena);
   }
@@ -909,17 +909,17 @@ private:
   /** @brief Finishes bookkeeping for the transfer on halted channel `c`, then (last) completes it. */
   void retire(std::size_t c, usb_status status) noexcept {
     resource &r = res_[c];
-    usb_transfer *t = r.slot->xfer;
+    usb_transfer &t = r.slot->transfer();
     const std::size_t actual = r.moved;
     if (r.in && r.bounce && actual != 0)
-      r.bounce.copy_out(r.hdr, t->buffer.subspan(0, actual));
+      r.bounce.copy_out(r.hdr, t.buffer.subspan(0, actual));
     if (!r.ctl)
       set_toggle(r.key, r.tog);
     else if (status == usb_status::ok)
-      observe_control(t->pipe.address, t->setup);
+      observe_control(t.pipe.address, t.setup);
     table_.release(*r.slot);
     r = resource{};
-    t->complete(status, actual);
+    t.complete(status, actual);
   }
 
   /** @brief Recycles a cancelled/aborted channel once it is idle; keeps the toggle of the packets that got through. */
@@ -952,12 +952,12 @@ private:
         retire(c, status);
       } else {
         // The channel did not halt in time: the transfer ends, the channel and its memory become a zombie.
-        usb_transfer *t = r.slot->xfer;
+        usb_transfer &t = r.slot->transfer();
         const std::size_t actual = r.moved;
         table_.release(*r.slot);
-        r.slot = nullptr;
+        r.slot.reset();
         r.stage = chan_stage::halting;
-        t->complete(status, actual);
+        t.complete(status, actual);
       }
     }
   }
@@ -986,7 +986,7 @@ private:
       hook_(hook_ctx_);
   }
 
-  Env *env_;
+  Env &env_;
   dwc2_config cfg_;
   table_type table_;
   reloco::array<resource, MaxTransfers> res_{};
@@ -1011,7 +1011,10 @@ template <typename Env, std::size_t N> struct usb_host_traits<dwc2_hcd<Env, N>> 
   static reloco::result<usb_port_status> port_status(dwc2_hcd<Env, N> &h, unsigned port) noexcept {
     return h.port_status(port);
   }
-  RELOCO_CORO_WRAPPER static reloco::local_task<void> reset_port(dwc2_hcd<Env, N> &h, unsigned port) noexcept { return h.reset_port(port); }
+  RELOCO_CORO_WRAPPER static reloco::local_task<void> reset_port(dwc2_hcd<Env, N> &h RELOCO_LIFETIMEBOUND,
+                                                                 unsigned port) noexcept {
+    return h.reset_port(port);
+  }
   static reloco::result<void> submit(dwc2_hcd<Env, N> &h, usb_transfer &t) noexcept { return h.submit(t); }
   static void cancel(dwc2_hcd<Env, N> &h, usb_transfer &t) noexcept { h.cancel(t); }
   static void reset_data_toggle(dwc2_hcd<Env, N> &h, const usb_pipe &p) noexcept { h.reset_data_toggle(p); }

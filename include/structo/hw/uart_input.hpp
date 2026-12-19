@@ -74,7 +74,8 @@ struct uart_input_config {
 /** @brief xterm-input decoder over a `uart_ref`, bindable through `input_device_ref`; see the @file docs. */
 class RELOCO_POINTER uart_input {
 public:
-  explicit uart_input(uart_ref uart, const uart_input_config &cfg = {}) noexcept : uart_(uart), cfg_(cfg) {}
+  explicit uart_input(uart_ref uart RELOCO_LIFETIMEBOUND, const uart_input_config &cfg = {}) noexcept
+      : uart_(uart), cfg_(cfg) {}
 
   uart_input(const uart_input &) = delete;
   uart_input &operator=(const uart_input &) = delete;

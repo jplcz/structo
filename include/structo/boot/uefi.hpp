@@ -301,7 +301,7 @@ public:
 
   /** @brief Validates @p descriptor_size (`>= 40`, and a multiple of 8 as the spec's 8-byte alignment implies)
    * and that @p map is a whole number of descriptors. */
-  [[nodiscard]] static result<memory_map_reader> try_create(span<const std::byte> map,
+  [[nodiscard]] static result<memory_map_reader> try_create(span<const std::byte> map RELOCO_LIFETIMEBOUND,
                                                             std::size_t descriptor_size) noexcept {
     if (descriptor_size < memory_descriptor_min_size || descriptor_size % 8 != 0)
       return reloco::unexpected(error::invalid_argument);
@@ -336,7 +336,8 @@ public:
   }
 
 private:
-  memory_map_reader(span<const std::byte> map, std::size_t stride) noexcept : map_(map), stride_(stride) {}
+  memory_map_reader(span<const std::byte> map RELOCO_LIFETIMEBOUND, std::size_t stride) noexcept
+      : map_(map), stride_(stride) {}
   span<const std::byte> map_;
   std::size_t stride_{};
   std::size_t cursor_ = 0;
@@ -415,7 +416,7 @@ public:
   using item_type = result<config_table_entry>;
 
   /** @brief @p pointer_bits is 32 or 64 (the firmware's `UINTN` width). */
-  [[nodiscard]] static result<config_table_reader> try_create(span<const std::byte> table,
+  [[nodiscard]] static result<config_table_reader> try_create(span<const std::byte> table RELOCO_LIFETIMEBOUND,
                                                               unsigned pointer_bits = 64) noexcept {
     if (pointer_bits != 32 && pointer_bits != 64)
       return reloco::unexpected(error::invalid_argument);
@@ -452,7 +453,8 @@ public:
   }
 
 private:
-  config_table_reader(span<const std::byte> table, std::size_t stride) noexcept : table_(table), stride_(stride) {}
+  config_table_reader(span<const std::byte> table RELOCO_LIFETIMEBOUND, std::size_t stride) noexcept
+      : table_(table), stride_(stride) {}
   span<const std::byte> table_;
   std::size_t stride_{};
   std::size_t cursor_ = 0;

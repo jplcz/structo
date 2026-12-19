@@ -339,7 +339,7 @@ struct memory_range {
 class RELOCO_POINTER boot_params_reader {
 public:
   /** @brief @p page must cover at least the zero page's 4096 bytes. */
-  [[nodiscard]] static result<boot_params_reader> try_create(span<const std::byte> page) noexcept {
+  [[nodiscard]] static result<boot_params_reader> try_create(span<const std::byte> page RELOCO_LIFETIMEBOUND) noexcept {
     if (page.size() < boot_params_size)
       return reloco::unexpected(error::out_of_bounds);
     return boot_params_reader(page.first(boot_params_size));
@@ -452,7 +452,7 @@ public:
   }
 
 private:
-  explicit boot_params_reader(span<const std::byte> page) noexcept : page_(page) {}
+  explicit boot_params_reader(span<const std::byte> page RELOCO_LIFETIMEBOUND) noexcept : page_(page) {}
   span<const std::byte> page_;
 };
 
@@ -464,7 +464,7 @@ private:
 class RELOCO_POINTER boot_params_writer {
 public:
   /** @brief @p page must be exactly/at least 4096 bytes; it is zeroed by `init_from_setup_header()`. */
-  explicit boot_params_writer(span<std::byte> page) noexcept : page_(page) {}
+  explicit boot_params_writer(span<std::byte> page RELOCO_LIFETIMEBOUND) noexcept : page_(page) {}
 
   /** @brief Zeroes the page and copies the bzImage's setup header (offsets 0x1F1..0x268) into it, as the
    * protocol requires, after validating the image. */

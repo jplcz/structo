@@ -118,7 +118,7 @@ public:
   static_assert(max_frame_size > min_frame_size, "max_frame_size too small");
 
   /** @param drv Driver to wrap; must outlive this adapter. */
-  explicit ethernet_nic(Driver &drv) noexcept : drv_(&drv) {}
+  explicit ethernet_nic(Driver &drv RELOCO_LIFETIMEBOUND) noexcept : drv_(&drv) {}
 
   [[nodiscard]] Driver &driver() & noexcept RELOCO_LIFETIMEBOUND { return *drv_; }
   [[nodiscard]] const ethernet_nic_stats &stats() const & noexcept RELOCO_LIFETIMEBOUND { return stats_; }

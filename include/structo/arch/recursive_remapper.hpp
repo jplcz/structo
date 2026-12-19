@@ -329,7 +329,7 @@ public:
   }
 
 private:
-  reloco::span<word> view() const noexcept { return window_(window_va(), entry_count); }
+  reloco::span<word> view() const noexcept RELOCO_LIFETIMEBOUND { return window_(window_va(), entry_count); }
 
   constexpr std::uint64_t va_of(std::size_t index) const noexcept { return base_ + index * page_size; }
 

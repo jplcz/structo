@@ -17,7 +17,8 @@
  *   return mapping != *static_cast<std::size_t *>(ctx) || t.state == structo::sim::security_state::secure;
  * }
  * // Fault hook: called for every transaction that does not end in bus_status::ok.
- * static void on_fault(void *ctx, const structo::sim::txn &t, structo::sim::bus_status st) noexcept { ++*static_cast<int *>(ctx); }
+ * static void on_fault(void *ctx, const structo::sim::txn &t, structo::sim::bus_status st) noexcept {
+ * ++*static_cast<int *>(ctx); }
  *
  * structo::sim::bus<8, 4> fabric;                       // up to 8 mappings and 4 filters
  * auto slot = fabric.try_map(0x4000'0000, dev.size(), dev);   // dev: structo::sim::device (see device.hpp)
@@ -67,7 +68,8 @@ public:
    * Fails with `invalid_argument` (empty/unbound device or zero size), `out_of_range` (wrapping range),
    * `already_exists` (overlaps an existing mapping) or `capacity_exceeded`.
    */
-  [[nodiscard]] reloco::result<std::size_t> try_map(std::uint64_t base, std::uint64_t size, device dev) noexcept {
+  [[nodiscard]] reloco::result<std::size_t> try_map(std::uint64_t base, std::uint64_t size,
+                                                    device dev RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (size == 0 || !dev)
       return reloco::unexpected(reloco::error::invalid_argument);
     if (size - 1 > UINT64_MAX - base)
@@ -85,12 +87,14 @@ public:
   }
 
   /** @brief Convenience: maps @p dev at @p base using the device's own window size. */
-  [[nodiscard]] reloco::result<std::size_t> try_map(std::uint64_t base, device dev) noexcept {
+  [[nodiscard]] reloco::result<std::size_t> try_map(std::uint64_t base,
+                                                    device dev RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     return try_map(base, dev.size(), dev);
   }
 
   /** @brief Appends a filter (run in insertion order; the first denial wins). `capacity_exceeded` when full. */
-  [[nodiscard]] reloco::result<void> try_add_filter(bus_filter_fn fn, void *ctx) noexcept {
+  [[nodiscard]] reloco::result<void> try_add_filter(bus_filter_fn fn,
+                                                    void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (fn == nullptr)
       return reloco::unexpected(reloco::error::invalid_argument);
     if (filter_count_ == MaxFilters)
@@ -100,7 +104,7 @@ public:
   }
 
   /** @brief Installs (or clears with `nullptr`) the fault hook. */
-  void set_fault_hook(bus_fault_fn fn, void *ctx) noexcept {
+  void set_fault_hook(bus_fault_fn fn, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     fault_fn_ = fn;
     fault_ctx_ = ctx;
   }
@@ -189,7 +193,6 @@ private:
 
 namespace detail {
 template <std::size_t M, std::size_t F> struct bus_device_ops {
-  // NOLINTNEXTLINE(reloco-no-raw-pointer): signature fixed by the device_ops function-pointer table
   static bus_status access(void *ctx, std::uint64_t offset, txn *t) noexcept {
     // The child bus decodes relative to its own window.
     const std::uint64_t abs = t->address;
@@ -198,7 +201,6 @@ template <std::size_t M, std::size_t F> struct bus_device_ops {
     t->address = abs;
     return st;
   }
-  // NOLINTNEXTLINE(reloco-no-raw-pointer): signature fixed by the device_ops function-pointer table
   static void reset(void *ctx) noexcept { static_cast<bus<M, F> *>(ctx)->reset(); }
   static constexpr device_ops ops{&access, &reset};
 };

@@ -82,7 +82,7 @@ inline constexpr std::uint32_t tzasc_top_low_ones = tzc::granule - 1;
 
 /** @brief Builds the static register table; hooks are attached to every register they service. */
 [[nodiscard]] constexpr reloco::array<reg_def, tzasc_reg_count> make_tzasc_defs(reg_read_fn rd,
-                                                                                 reg_write_fn wr) noexcept {
+                                                                                reg_write_fn wr) noexcept {
   reloco::array<reg_def, tzasc_reg_count> d{};
   d[tzasc_idx_build] = reg_def{tzc::reg_build_config, 0, 0xffff'ffffu, 0, 0, 0, nullptr, nullptr};
   d[tzasc_idx_action] = reg_def{tzc::reg_action, 0, ~0x3u, 0, 0, 0, nullptr, wr};
@@ -92,16 +92,23 @@ inline constexpr std::uint32_t tzasc_top_low_ones = tzc::granule - 1;
   d[tzasc_idx_int_clear] = reg_def{tzc::reg_int_clear, 0, 0, 0, 0, 0, nullptr, wr};
   for (std::size_t f = 0; f < tzc::max_filters; ++f)
     for (std::size_t k = 0; k < 4; ++k)
-      d[tzasc_idx_fail + 4 * f + k] = reg_def{static_cast<std::uint32_t>(tzc::reg_fail_base + f * tzc::fail_stride + 4 * k),
-                                              0, 0xffff'ffffu, 0, 0, 0, rd, nullptr};
+      d[tzasc_idx_fail + 4 * f + k] =
+          reg_def{static_cast<std::uint32_t>(tzc::reg_fail_base + f * tzc::fail_stride + 4 * k),
+                  0,
+                  0xffff'ffffu,
+                  0,
+                  0,
+                  0,
+                  rd,
+                  nullptr};
   for (std::size_t r = 0; r < tzc::max_regions; ++r) {
     const std::uint32_t base = static_cast<std::uint32_t>(tzc::reg_region_base + r * tzc::region_stride);
     const bool bg = r == 0;
     const std::size_t i = tzasc_idx_region + 6 * r;
     d[i + 0] = reg_def{base + 0x00, 0, bg ? 0xffff'ffffu : tzasc_top_low_ones, 0, 0, 0, rd, wr};
     d[i + 1] = reg_def{base + 0x04, 0, bg ? 0xffff'ffffu : 0u, 0, 0, 0, rd, wr};
-    d[i + 2] = reg_def{base + 0x08, bg ? 0xffff'ffffu : tzasc_top_low_ones, bg ? 0xffff'ffffu : tzasc_top_low_ones,
-                       0, 0, 0, rd, wr};
+    d[i + 2] = reg_def{
+        base + 0x08, bg ? 0xffff'ffffu : tzasc_top_low_ones, bg ? 0xffff'ffffu : tzasc_top_low_ones, 0, 0, 0, rd, wr};
     d[i + 3] = reg_def{base + 0x0c, bg ? 0xffff'ffffu : 0u, bg ? 0xffff'ffffu : 0u, 0, 0, 0, rd, wr};
     // Region 0: filter enables are hard-wired on and it starts permissive for the secure world.
     d[i + 4] = reg_def{base + 0x10, bg ? 0xc000'000fu : 0u, bg ? ~0xc000'0000u : ~0xc000'000fu, 0, 0, 0, rd, wr};
@@ -110,8 +117,8 @@ inline constexpr std::uint32_t tzasc_top_low_ones = tzc::granule - 1;
   // PID4..7, PID0..3, CID0..3 (part number 0x460).
   const reloco::array<std::uint32_t, 12> ids{{0x04, 0, 0, 0, 0x60, 0xb4, 0x0b, 0x00, 0x0d, 0xf0, 0x05, 0xb1}};
   for (std::size_t k = 0; k < 12; ++k)
-    d[tzasc_idx_id + k] = reg_def{static_cast<std::uint32_t>(tzc::reg_periph_id4 + 4 * k), ids[k], 0xffff'ffffu, 0, 0,
-                                  0, nullptr, nullptr};
+    d[tzasc_idx_id + k] = reg_def{
+        static_cast<std::uint32_t>(tzc::reg_periph_id4 + 4 * k), ids[k], 0xffff'ffffu, 0, 0, 0, nullptr, nullptr};
   return d;
 }
 
@@ -176,7 +183,7 @@ public:
   [[nodiscard]] reloco::result<void> attach(bus<M, F> &b, unsigned filter = 0) noexcept {
     if (filter >= cfg_.filters)
       return reloco::unexpected(reloco::error::invalid_argument);
-    return b.try_add_filter(&bus_filter, &ports_[filter]); // NOLINT(reloco-no-raw-pointer): filter ctx
+    return b.try_add_filter(&bus_filter, &ports_[filter]);
   }
 
   /** @brief The register bank (hardware side: bypasses masks), for tests and tooling. */
@@ -184,7 +191,6 @@ public:
   [[nodiscard]] reg_bank<detail::tzasc_reg_count> &bank() && = delete;
 
 private:
-  // NOLINTBEGIN(reloco-no-raw-pointer): raw function-pointer hooks and contexts are the framework's ABI
   struct RELOCO_POINTER port {
     tzasc400 *self = nullptr;
     unsigned filter = 0;
@@ -334,7 +340,6 @@ private:
   }
   static void reg_reset(void *ctx) noexcept { static_cast<tzasc400 *>(ctx)->reset(); }
   static constexpr device_ops reg_ops{&reg_access, &reg_reset};
-  // NOLINTEND(reloco-no-raw-pointer)
 
   tzasc400_config cfg_;
   reloco::array<reg_def, detail::tzasc_reg_count> defs_;
@@ -352,7 +357,7 @@ private:
  */
 class RELOCO_POINTER tzasc400_guard {
 public:
-  tzasc400_guard(tzasc400 &tzc RELOCO_LIFETIMEBOUND, device target, unsigned filter = 0) noexcept
+  tzasc400_guard(tzasc400 &tzc RELOCO_LIFETIMEBOUND, device target RELOCO_LIFETIMEBOUND, unsigned filter = 0) noexcept
       : tzc_(&tzc), target_(target), filter_(filter) {}
 
   /** @brief The guard as a mappable device; window size is the target's. */
@@ -361,7 +366,6 @@ public:
   }
 
 private:
-  // NOLINTBEGIN(reloco-no-raw-pointer): device_ops signature
   static bus_status guard_access(void *ctx, std::uint64_t offset, txn *t) noexcept {
     auto &g = *static_cast<tzasc400_guard *>(ctx);
     switch (g.tzc_->check(*t, g.filter_)) {
@@ -380,7 +384,6 @@ private:
   static constexpr device_ops guard_ops{&guard_access, &guard_reset};
 
   tzasc400 *tzc_ = nullptr;
-  // NOLINTEND(reloco-no-raw-pointer)
   device target_;
   unsigned filter_ = 0;
 };

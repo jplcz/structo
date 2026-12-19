@@ -114,9 +114,11 @@ public:
   using segment = typename Queue::segment;
   using chain = typename Queue::chain;
 
-  mmio_queue_view(Queue &q, Mem &mem, bool indirect) noexcept : q_(&q), mem_(&mem), indirect_(indirect) {}
+  mmio_queue_view(Queue &q RELOCO_LIFETIMEBOUND, Mem &mem RELOCO_LIFETIMEBOUND, bool indirect) noexcept
+      : q_(&q), mem_(&mem), indirect_(indirect) {}
 
-  [[nodiscard]] reloco::result<reloco::optional<chain>> try_pop(reloco::span<segment> storage) noexcept {
+  [[nodiscard]] reloco::result<reloco::optional<chain>>
+  try_pop(reloco::span<segment> storage RELOCO_LIFETIMEBOUND) noexcept {
     if constexpr (Split) {
       if (indirect_)
         return q_->try_pop(storage, *mem_);
@@ -152,7 +154,8 @@ public:
   static_assert(Function::queue_max_size >= 1, "queue_max_size must be non-zero");
 
   /** @brief Binds the transport. @p mem and @p fn must outlive it. */
-  virtio_mmio_device(Mem &mem, Function &fn) noexcept : mem_(&mem), fn_(&fn) {}
+  virtio_mmio_device(Mem &mem RELOCO_LIFETIMEBOUND, Function &fn RELOCO_LIFETIMEBOUND) noexcept
+      : mem_(&mem), fn_(&fn) {}
 
   /** @brief Whether the interrupt line should be asserted. */
   [[nodiscard]] bool irq_asserted() const noexcept { return irq_status_ != 0; }

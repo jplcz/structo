@@ -184,8 +184,9 @@ public:
    * `is_monotonic` and *not* `is_per_cpu` (see the @file-level docs' `is_monotonic`/`is_per_cpu` section);
    * otherwise whatever error `time_source_ref::capabilities()` itself reports.
    */
-  [[nodiscard]] static result<time_manager> try_create(time_source_ref counter, vdso_clock_source source,
-                                                       vdso_clock_page *vdso_page = nullptr) noexcept {
+  [[nodiscard]] static result<time_manager>
+  try_create(time_source_ref counter RELOCO_LIFETIMEBOUND, vdso_clock_source source,
+             vdso_clock_page *vdso_page RELOCO_LIFETIMEBOUND = nullptr) noexcept {
     if (!counter)
       return reloco::unexpected(error::unsupported_operation);
 
@@ -308,7 +309,8 @@ public:
    * converting elapsed cycles reports. On any error, the manager is left bound to the *outgoing* counter,
    * unmodified.
    */
-  [[nodiscard]] result<void> switch_source(time_source_ref new_counter, vdso_clock_source new_source) noexcept {
+  [[nodiscard]] result<void> switch_source(time_source_ref new_counter RELOCO_LIFETIME_CAPTURE_BY_THIS,
+                                           vdso_clock_source new_source) noexcept {
     if (!started_)
       return reloco::unexpected(error::not_initialized);
     if (!new_counter)
@@ -420,8 +422,8 @@ private:
     bool backstep{};
   };
 
-  time_manager(time_source_ref counter, vdso_clock_source source, time_source_capabilities caps,
-               vdso_clock_page *vdso_page) noexcept
+  time_manager(time_source_ref counter RELOCO_LIFETIMEBOUND, vdso_clock_source source, time_source_capabilities caps,
+               vdso_clock_page *vdso_page RELOCO_LIFETIMEBOUND) noexcept
       : counter_(counter), source_(source), caps_(caps), vdso_page_(vdso_page) {}
 
   [[nodiscard]] static duration reference_instant(const vdso_clock_slot &slot) noexcept {

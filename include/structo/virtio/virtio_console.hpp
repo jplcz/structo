@@ -74,7 +74,8 @@ public:
   static_assert(InputCapacity >= 1, "need at least one byte of input staging");
 
   /** @param columns,rows Terminal size to advertise; both non-zero to offer `SIZE`. */
-  explicit virtio_console_function(Sink &sink, std::uint16_t columns = 0, std::uint16_t rows = 0) noexcept
+  explicit virtio_console_function(Sink &sink RELOCO_LIFETIMEBOUND, std::uint16_t columns = 0,
+                                   std::uint16_t rows = 0) noexcept
       : sink_(&sink), cols_(columns), rows_(rows) {}
 
   [[nodiscard]] std::uint64_t device_features() const noexcept {

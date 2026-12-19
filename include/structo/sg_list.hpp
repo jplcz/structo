@@ -56,14 +56,15 @@ public:
    * one (i.e. `reloco::vector`/`reloco::inline_vector`, not `std::vector`).
    */
   template <typename C = Container, typename = std::enable_if_t<std::is_constructible_v<C, allocator_ref>>>
-  constexpr explicit sg_list(allocator_ref alloc) noexcept : c_(alloc) {}
+  constexpr explicit sg_list(allocator_ref alloc RELOCO_LIFETIMEBOUND) noexcept : c_(alloc) {}
 
   /**
    * @brief Builds, optionally reserving capacity, using an explicit
    * allocator. Only available when `Container::try_allocate` exists.
    */
   template <typename C = Container, typename = std::enable_if_t<has_try_allocate_v<C, size_t>>>
-  [[nodiscard]] static result<sg_list> try_allocate(allocator_ref alloc, size_t initial_cap = 0) noexcept {
+  [[nodiscard]] static result<sg_list> try_allocate(allocator_ref alloc RELOCO_LIFETIMEBOUND,
+                                                    size_t initial_cap = 0) noexcept {
     auto container_res = Container::try_allocate(alloc, initial_cap);
     if (!container_res)
       return reloco::unexpected(container_res.error());
@@ -85,7 +86,7 @@ public:
    * when `Container::try_clone(allocator_ref)` exists.
    */
   template <typename C = Container, typename = std::enable_if_t<has_try_clone_allocator_aware_v<C>>>
-  [[nodiscard]] result<sg_list> try_clone(allocator_ref alloc) const noexcept {
+  [[nodiscard]] result<sg_list> try_clone(allocator_ref alloc RELOCO_LIFETIMEBOUND) const noexcept {
     auto cloned = c_.try_clone(alloc);
     if (!cloned)
       return reloco::unexpected(cloned.error());
@@ -125,10 +126,10 @@ public:
     return c_.capacity();
   }
 
-  [[nodiscard]] iterator begin() & noexcept { return c_.begin(); }
+  [[nodiscard]] iterator begin() & noexcept RELOCO_LIFETIMEBOUND { return c_.begin(); }
   [[nodiscard]] iterator end() & noexcept { return c_.end(); }
-  [[nodiscard]] const_iterator begin() const & noexcept { return c_.begin(); }
-  [[nodiscard]] const_iterator end() const & noexcept { return c_.end(); }
+  [[nodiscard]] const_iterator begin() const & noexcept RELOCO_LIFETIMEBOUND { return c_.begin(); }
+  [[nodiscard]] const_iterator end() const & noexcept RELOCO_LIFETIMEBOUND { return c_.end(); }
 
   void clear() & noexcept { c_.clear(); }
 
@@ -299,5 +300,8 @@ sg_list_cursor(const sg_list<Container> &) -> sg_list_cursor<typename sg_list<Co
 
 } // namespace structo
 
-/** @brief Propagates relocatability from an SG list's container element type. */
-template <typename T> struct reloco::is_trivially_relocatable<structo::sg_list<T>> : is_trivially_relocatable<T> {};
+/** @brief Propagates relocatability from an SG list's container type. */
+template <typename T>
+struct RELOCO_UNSAFE("an sg_list is its one Container member and nothing that refers to its own address, so its "
+                     "bytes move it exactly when the Container's do") reloco::is_trivially_relocatable<structo::sg_list<T>>
+    : is_trivially_relocatable<T> {};

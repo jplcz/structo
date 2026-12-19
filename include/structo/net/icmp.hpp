@@ -42,7 +42,7 @@ struct RELOCO_POINTER icmp_echo {
  * `error::invalid_argument` if truncated or the checksum is wrong;
  * `error::unsupported_operation` for any other ICMP type/code.
  */
-[[nodiscard]] inline result<icmp_echo> parse_icmp_echo(span<const std::uint8_t> m) noexcept {
+[[nodiscard]] inline result<icmp_echo> parse_icmp_echo(span<const std::uint8_t> m RELOCO_LIFETIMEBOUND) noexcept {
   if (m.size() < icmp_echo_header_size || internet_checksum(m) != 0)
     return reloco::unexpected(error::invalid_argument);
   if ((m[0] != icmp_echo_request && m[0] != icmp_echo_reply) || m[1] != 0)

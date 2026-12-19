@@ -590,7 +590,7 @@ public:
 
   private:
     friend class slot_map_ptr;
-    guard(std::size_t slot, T *ptr) noexcept : m_slot(slot), m_ptr(ptr) {}
+    guard(std::size_t slot, T *ptr RELOCO_LIFETIMEBOUND) noexcept : m_slot(slot), m_ptr(ptr) {}
 
     static constexpr std::size_t invalid_slot = ~std::size_t(0);
     std::size_t m_slot{invalid_slot};

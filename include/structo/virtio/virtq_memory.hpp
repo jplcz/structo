@@ -102,7 +102,7 @@ template <typename T, typename Mem, typename Space>
   auto r = virtq_memory_traits<Mem, Space>::try_read(
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-       mem, addr, reloco::span<std::byte>(reinterpret_cast<std::byte *>(&value), sizeof(T)));
+      mem, addr, reloco::span<std::byte>(reinterpret_cast<std::byte *>(&value), sizeof(T)));
   if (!r)
     return reloco::unexpected(r.error());
   return value;
@@ -115,8 +115,7 @@ template <typename T, typename Mem, typename Space>
   return virtq_memory_traits<Mem, Space>::try_write(
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-       mem, addr,
-      reloco::span<const std::byte>(reinterpret_cast<const std::byte *>(&value), sizeof(T)));
+      mem, addr, reloco::span<const std::byte>(reinterpret_cast<const std::byte *>(&value), sizeof(T)));
 }
 
 /* The bounds checks in `at()` are what make the raw pointer arithmetic and
@@ -144,7 +143,7 @@ public:
    * @param size Window size in bytes.
    * @param base Address (in @p Space) that @p host corresponds to.
    */
-  constexpr direct_virtq_memory(std::byte *host, std::size_t size, addr_type base) noexcept
+  constexpr direct_virtq_memory(std::byte *host RELOCO_LIFETIMEBOUND, std::size_t size, addr_type base) noexcept
       : host_(host), size_(size), base_(base) {}
 
   [[nodiscard]] constexpr bool is_bound() const noexcept { return host_ != nullptr; }
@@ -235,6 +234,5 @@ private:
     return (reinterpret_cast<std::uintptr_t>(p) % alignof(std::uint16_t)) == 0;
   }
 };
-
 
 } // namespace structo::virtio

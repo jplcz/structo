@@ -83,7 +83,7 @@ struct gicv3_its_context {
  * @brief GICv3 ITS driver. @tparam Gic the `gicv3` it delivers LPIs through. @tparam Sync barrier policy.
  * Neither copyable nor movable: the `gicv3` holds its address (the LPI invalidator).
  */
-template <typename Gic, typename Sync = gic::native_sync> class RELOCO_OWNER gicv3_its {
+template <typename Gic, typename Sync = gic::native_sync> class RELOCO_POINTER gicv3_its {
 public:
   static constexpr std::uint32_t poll_limit = 1'000'000;
   static constexpr std::uint64_t itt_alignment = 256;
@@ -91,8 +91,8 @@ public:
   /** @param regs The register space. @param gits_base Offset of the ITS's control frame in it. @param gic The GIC
    * whose LPIs it raises. @param regs_bus_base The bus address of offset 0 of @p regs: what `doorbell()` and, when
    * `GITS_TYPER.PTA` is set, collection targets are computed from. */
-  gicv3_its(io_space_ref<device_io_space> regs, std::uint64_t gits_base, Gic &gic RELOCO_LIFETIMEBOUND,
-            std::uint64_t regs_bus_base = 0) noexcept
+  gicv3_its(io_space_ref<device_io_space> regs RELOCO_LIFETIMEBOUND, std::uint64_t gits_base,
+            Gic &gic RELOCO_LIFETIMEBOUND, std::uint64_t regs_bus_base = 0) noexcept
       : regs_(regs, gits_base), gits_base_(gits_base), gic_(&gic), bus_base_(regs_bus_base) {}
 
   gicv3_its(const gicv3_its &) = delete;
@@ -147,7 +147,7 @@ public:
    * Fails with `error::invalid_argument` for memory too small or misaligned, `error::timed_out` if the ITS never
    * goes quiescent, `error::io_error` if it rejects a command.
    */
-  [[nodiscard]] reloco::result<void> try_init(gicv3_its_memory memory) noexcept {
+  [[nodiscard]] reloco::result<void> try_init(gicv3_its_memory memory RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     namespace s = gic::gits;
     if (!gic_->lpis_enabled())
       return reloco::unexpected(reloco::error::invalid_argument);
@@ -371,7 +371,7 @@ private:
     return reloco::unexpected(reloco::error::timed_out);
   }
 
-  [[nodiscard]] reloco::result<void> init_queue(gic::dma_buffer q) noexcept {
+  [[nodiscard]] reloco::result<void> init_queue(gic::dma_buffer q RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     namespace s = gic::gits;
     namespace r = gic::gicr;
     const std::uint64_t pages = std::uint64_t{q.size()} >> 12;

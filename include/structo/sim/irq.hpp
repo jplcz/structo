@@ -33,7 +33,7 @@ using irq_sink_fn = void (*)(void *ctx, bool level) noexcept;
 class RELOCO_POINTER irq_out {
 public:
   /** @brief Installs the sink (replacing any previous). If the line is high, the sink is told immediately. */
-  void connect(irq_sink_fn sink, void *ctx) noexcept {
+  void connect(irq_sink_fn sink, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     sink_ = sink;
     ctx_ = ctx;
     if (sink_ != nullptr && level_)

@@ -170,7 +170,8 @@ public:
     std::pair<span<uint8_t>, span<uint8_t>> spans_;
 
     friend class ipc_producer;
-    write_tx(ipc_producer *p RELOCO_LIFETIMEBOUND, std::pair<span<uint8_t>, span<uint8_t>> spans) noexcept
+    write_tx(ipc_producer *p RELOCO_LIFETIMEBOUND,
+             std::pair<span<uint8_t>, span<uint8_t>> spans RELOCO_LIFETIMEBOUND) noexcept
         RELOCO_RETURN_TYPESTATE(unconsumed)
         : p_(p), spans_(spans) {}
 
@@ -323,7 +324,8 @@ public:
     std::pair<span<const uint8_t>, span<const uint8_t>> spans_;
 
     friend class ipc_consumer;
-    read_tx(ipc_consumer *c RELOCO_LIFETIMEBOUND, std::pair<span<const uint8_t>, span<const uint8_t>> spans) noexcept
+    read_tx(ipc_consumer *c RELOCO_LIFETIMEBOUND,
+            std::pair<span<const uint8_t>, span<const uint8_t>> spans RELOCO_LIFETIMEBOUND) noexcept
         RELOCO_RETURN_TYPESTATE(unconsumed)
         : c_(c), spans_(spans) {}
 

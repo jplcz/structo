@@ -18,9 +18,10 @@
  *   `class size + offset` bytes. The `offset` bytes in front of the pointer handed to the caller hold a small
  *   header (`{offset, class index}`, 16 bytes on 64-bit targets) padded up to `alignment`. The header makes
  *   `deallocate()` independent of the caller's size (class and upstream footprint are read back from it) and is what
- *   lets over-aligned blocks be recognised and freed to upstream. A freed normal block is not returned to the upstream allocator: it is pushed onto its
- *   class's intrusive singly-linked free list (the link lives in the first word of the free block's user area, so
- *   there is no extra allocation). The next `allocate()` of that class pops it with no upstream call.
+ *   lets over-aligned blocks be recognised and freed to upstream. A freed normal block is not returned to the upstream
+ * allocator: it is pushed onto its class's intrusive singly-linked free list (the link lives in the first word of the
+ * free block's user area, so there is no extra allocation). The next `allocate()` of that class pops it with no
+ * upstream call.
  * - **Alignment.** Requests up to `options.alignment` (default `alignof(std::max_align_t)`) use normal, cacheable
  *   blocks. Over-aligned requests are rare, so they are never cached: they get a block of `class size + A` bytes
  *   from upstream (aligned to `A`, header offset `A`) and `deallocate()` hands it straight back to upstream.
@@ -93,7 +94,6 @@
 #include <cstdint>
 #include <cstring>
 
-
 // Unsafe by design: blocks carry an in-band header and free blocks are threaded onto intrusive lists through their
 // own memory. Exempt from reloco-tidy memory-safety rules; callers see the typed, checked API.
 
@@ -146,7 +146,7 @@ template <typename Lock, std::size_t... BlockSizes> class RELOCO_OWNER softc_all
 
 public:
   /** @param upstream Allocator that supplies and receives every block. Must outlive this context. */
-  constexpr explicit softc_allocator_context(reloco::allocator_ref upstream,
+  constexpr explicit softc_allocator_context(reloco::allocator_ref upstream RELOCO_LIFETIMEBOUND,
                                              const softc_allocator_options &options = {}) noexcept
       : upstream_(upstream), alignment_(normalize_alignment(options.alignment)),
         offset_(round_up(sizeof(block_header), alignment_)), max_cached_bytes_(options.max_cached_bytes),
@@ -162,8 +162,8 @@ public:
 
   ~softc_allocator_context() noexcept { (void)trim(0); }
 
-  [[nodiscard]] reloco::result<reloco::mem_block> try_allocate_block(std::size_t bytes,
-                                                                    std::size_t alignment) noexcept {
+  [[nodiscard]] reloco::result<reloco::mem_block>
+  try_allocate_block(std::size_t bytes, std::size_t alignment) noexcept RELOCO_LIFETIMEBOUND {
     const std::size_t idx = find_bucket(bytes);
     if (idx == bucket_count)
       return upstream_.allocate(bytes, alignment);
@@ -204,7 +204,7 @@ public:
     return reloco::mem_block{ptr, size};
   }
 
-  void deallocate_block(void *ptr, std::size_t bytes) noexcept {
+  void deallocate_block(void *ptr RELOCO_LIFETIME_CAPTURE_BY_THIS, std::size_t bytes) noexcept {
     if (find_bucket(bytes) == bucket_count) {
       upstream_.deallocate(ptr, bytes);
       return;
@@ -214,8 +214,8 @@ public:
 
     lock_.lock();
     // Over-aligned blocks (offset != offset_) are never cached.
-    const bool keep = hdr.offset == offset_ && cached_bytes_ <= max_cached_bytes_ &&
-                      footprint <= max_cached_bytes_ - cached_bytes_;
+    const bool keep =
+        hdr.offset == offset_ && cached_bytes_ <= max_cached_bytes_ && footprint <= max_cached_bytes_ - cached_bytes_;
     if (keep) {
       *static_cast<void **>(ptr) = heads_[hdr.cls];
       heads_[hdr.cls] = ptr;
@@ -248,9 +248,9 @@ public:
     return reloco::unexpected(reloco::error::allocation_failed);
   }
 
-  [[nodiscard]] reloco::result<reloco::mem_block> try_reallocate_block(void *ptr, std::size_t old_size,
-                                                                       std::size_t new_size,
-                                                                       std::size_t alignment) noexcept {
+  [[nodiscard]] reloco::result<reloco::mem_block>
+  try_reallocate_block(void *ptr RELOCO_LIFETIME_CAPTURE_BY_THIS RELOCO_LIFETIMEBOUND, std::size_t old_size,
+                       std::size_t new_size, std::size_t alignment) noexcept RELOCO_LIFETIMEBOUND {
     if (find_bucket(old_size) == bucket_count) {
       if (!upstream_.can_reallocate())
         return reloco::unexpected(reloco::error::allocation_failed);
@@ -325,7 +325,7 @@ private:
     return requested < alignof(block_header) ? alignof(block_header) : requested;
   }
 
-  [[nodiscard]] static block_header *header_of(void *user) noexcept {
+  [[nodiscard]] static block_header *header_of(void *user RELOCO_LIFETIMEBOUND) noexcept {
     return reinterpret_cast<block_header *>(static_cast<std::byte *>(user) - sizeof(block_header));
   }
 
@@ -339,7 +339,7 @@ private:
   }
 
   // Both pops run with lock_ held and update the cache accounting.
-  [[nodiscard]] void *pop_normal(std::size_t idx) noexcept {
+  [[nodiscard]] void *pop_normal(std::size_t idx) noexcept RELOCO_LIFETIMEBOUND {
     void *ptr = heads_[idx];
     if (ptr == nullptr)
       return nullptr;
@@ -395,8 +395,9 @@ struct allocator_traits<structo::softc_allocator_tag<Lock, BlockSizes...>> {
     return ctx->try_expand_in_place(ptr, old_size, new_size);
   }
 
-  [[nodiscard]] static result<mem_block> reallocate(value_ref<context_type> ctx, void *ptr, std::size_t old_size,
-                                                    std::size_t new_size, std::size_t alignment) noexcept {
+  [[nodiscard]] static result<mem_block> reallocate(value_ref<context_type> ctx, void *ptr RELOCO_LIFETIMEBOUND,
+                                                    std::size_t old_size, std::size_t new_size,
+                                                    std::size_t alignment) noexcept {
     return ctx->try_reallocate_block(ptr, old_size, new_size, alignment);
   }
   // `advise` is intentionally omitted: allocator_ref::can_advise() reports false.
@@ -413,7 +414,7 @@ namespace structo {
  */
 template <typename Lock, std::size_t... BlockSizes> class RELOCO_OWNER softc_allocator {
 public:
-  constexpr explicit softc_allocator(reloco::allocator_ref upstream,
+  constexpr explicit softc_allocator(reloco::allocator_ref upstream RELOCO_LIFETIMEBOUND,
                                      const softc_allocator_options &options = {}) noexcept
       : context_(upstream, options) {}
 
@@ -440,5 +441,3 @@ private:
 };
 
 } // namespace structo
-
-

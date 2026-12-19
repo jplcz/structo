@@ -83,7 +83,8 @@ public:
    * @param clock Monotonic millisecond clock, called with `clock_ctx`.
    * @param mac Our MAC; all zero = ask `raw.mac_address()`, else a built-in locally administered one.
    */
-  ethernet_device(net_device_ref raw, clock_fn clock, void *clock_ctx, const net_mac_address &mac = {}) noexcept
+  ethernet_device(net_device_ref raw RELOCO_LIFETIMEBOUND, clock_fn clock, void *clock_ctx RELOCO_LIFETIMEBOUND,
+                  const net_mac_address &mac = {}) noexcept
       : raw_(raw), clock_(clock), clock_ctx_(clock_ctx), mac_(resolve_mac(raw, mac)), arp_(mac_, {}) {}
 
   /** @brief Same, with time from a `clock_reader`/`atomic_clock_reader` (already `reset()`). */
@@ -314,8 +315,14 @@ template <std::size_t Mtu, std::size_t ArpSlots> struct net_device_traits<ethern
   static std::size_t mtu(const device &d) noexcept { return d.mtu(); }
   static result<bool> link_up(device &d) noexcept { return d.link_up(); }
   static result<net_mac_address> mac_address(device &d) noexcept { return d.mac(); }
-  RELOCO_CORO_WRAPPER static local_task<std::size_t> receive(device &d, span<std::uint8_t> dst) noexcept { return d.receive(dst); }
-  RELOCO_CORO_WRAPPER static local_task<void> send(device &d, span<const std::uint8_t> frame) noexcept { return d.send(frame); }
+  RELOCO_CORO_WRAPPER static local_task<std::size_t> receive(device &d RELOCO_LIFETIMEBOUND,
+                                                             span<std::uint8_t> dst RELOCO_LIFETIMEBOUND) noexcept {
+    return d.receive(dst);
+  }
+  RELOCO_CORO_WRAPPER static local_task<void> send(device &d RELOCO_LIFETIMEBOUND,
+                                                   span<const std::uint8_t> frame RELOCO_LIFETIMEBOUND) noexcept {
+    return d.send(frame);
+  }
 };
 
 } // namespace structo::hw

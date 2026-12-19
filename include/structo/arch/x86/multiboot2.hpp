@@ -259,7 +259,8 @@ public:
    * @return `error::out_of_bounds` if @p info is shorter than 8 bytes or
    * shorter than its own declared `total_size`.
    */
-  [[nodiscard]] static result<multiboot2_boot_info_reader> try_create(span<const std::byte> info) noexcept {
+  [[nodiscard]] static result<multiboot2_boot_info_reader>
+  try_create(span<const std::byte> info RELOCO_LIFETIMEBOUND) noexcept {
     if (info.size() < 8) // Fixed `total_size`/`reserved` prefix, always present.
       return reloco::unexpected(error::out_of_bounds);
     auto total_size_r = detail::read_u32_at(info, 0);
@@ -318,7 +319,7 @@ public:
   }
 
 private:
-  explicit multiboot2_boot_info_reader(span<const std::byte> blob) noexcept : blob_(blob) {}
+  explicit multiboot2_boot_info_reader(span<const std::byte> blob RELOCO_LIFETIMEBOUND) noexcept : blob_(blob) {}
 
   [[nodiscard]] optional<item_type> fail(error e) noexcept {
     done_ = true;
@@ -403,7 +404,7 @@ public:
 private:
   friend result<multiboot2_mmap_iterator> multiboot2_mmap_entries(const multiboot2_tag &tag) noexcept;
 
-  multiboot2_mmap_iterator(span<const std::byte> entries, std::size_t entry_size) noexcept
+  multiboot2_mmap_iterator(span<const std::byte> entries RELOCO_LIFETIMEBOUND, std::size_t entry_size) noexcept
       : entries_(entries), entry_size_(entry_size) {}
 
   [[nodiscard]] optional<item_type> fail(error e) noexcept {
@@ -438,6 +439,5 @@ private:
     return reloco::unexpected(error::out_of_bounds);
   return multiboot2_mmap_iterator(*entries_r, static_cast<std::size_t>(*entry_size_r));
 }
-
 
 } // namespace structo::arch::x86

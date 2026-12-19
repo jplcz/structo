@@ -143,7 +143,8 @@ public:
    * starting at @p base (a byte offset into @p regs's address space --
    * `0` for the common case of one `io_space_ref`/`mmio_space_backend`
    * dedicated to exactly this UART's own page). */
-  explicit pl011_uart(structo::io_space_ref<structo::device_io_space> regs, std::uint64_t base = 0) noexcept
+  explicit pl011_uart(structo::io_space_ref<structo::device_io_space> regs RELOCO_LIFETIMEBOUND,
+                      std::uint64_t base = 0) noexcept
       : regs_(regs), base_(base) {}
 
   /** @brief Sets the `UARTCLK` input clock rate (Hz) used by subsequent

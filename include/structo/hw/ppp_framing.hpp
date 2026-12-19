@@ -125,7 +125,7 @@ struct RELOCO_POINTER ppp_frame {
  */
 class RELOCO_POINTER ppp_decoder {
 public:
-  explicit ppp_decoder(reloco::span<std::uint8_t> buf) noexcept : buf_(buf) {}
+  explicit ppp_decoder(reloco::span<std::uint8_t> buf RELOCO_LIFETIMEBOUND) noexcept : buf_(buf) {}
 
   [[nodiscard]] bool push(std::uint8_t b) noexcept {
     if (done_) {

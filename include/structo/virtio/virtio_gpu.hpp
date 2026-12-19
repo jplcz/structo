@@ -72,7 +72,9 @@
 #include <reloco/default_allocator.hpp>
 #include <reloco/error.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
 #include <reloco/span.hpp>
+#include <reloco/vector.hpp>
 #include <type_traits>
 #include <utility>
 
@@ -180,7 +182,7 @@ struct has_cursor<
  * Not copyable or movable: it owns allocator blocks and the transport holds a reference to it.
  */
 template <typename GuestSpace, typename Display, std::size_t MaxResources = 16, std::uint32_t Scanouts = 1>
-class RELOCO_POINTER virtio_gpu_function {
+class RELOCO_OWNER virtio_gpu_function {
 public:
   static constexpr std::uint32_t device_id = gpu::device_id;
   static constexpr std::uint32_t queue_count = 2; // 0 = control, 1 = cursor
@@ -189,9 +191,10 @@ public:
   static_assert(Scanouts >= 1 && Scanouts <= gpu::max_scanouts, "virtio-gpu supports 1..16 scanouts");
   static_assert(MaxResources >= 1, "need at least one resource slot");
 
-  explicit virtio_gpu_function(Display &display, reloco::allocator_ref alloc = reloco::default_allocator(),
+  explicit virtio_gpu_function(Display &display RELOCO_LIFETIMEBOUND,
+                               reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND = reloco::default_allocator(),
                                gpu::limits lim = {}) noexcept
-      : display_(&display), alloc_(alloc), limits_(lim) {}
+      : display_(display), alloc_(alloc), limits_(lim) {}
 
   virtio_gpu_function(const virtio_gpu_function &) = delete;
   virtio_gpu_function &operator=(const virtio_gpu_function &) = delete;
@@ -256,17 +259,13 @@ private:
     std::uint32_t len = 0;
   };
 
-  struct RELOCO_POINTER resource {
+  struct RELOCO_OWNER resource {
     std::uint32_t id = 0; // 0 = free slot
     std::uint32_t format = 0;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
-    std::byte *pixels = nullptr;
-    std::size_t pixels_alloc = 0;
-    std::uint64_t pixel_bytes = 0;
-    backing_entry *entries = nullptr;
-    std::size_t entries_alloc = 0;
-    std::uint32_t entry_count = 0;
+    reloco::vector<std::byte> pixels{};      // width * height * bytes_per_pixel, from the function's allocator
+    reloco::vector<backing_entry> entries{}; // the guest scatter list; empty until ATTACH_BACKING
     std::uint64_t backing_bytes = 0;
   };
 
@@ -280,33 +279,28 @@ private:
   static std::uint32_t u32(u32span s, std::size_t off) noexcept { return load_le<std::uint32_t>(s.subspan(off)); }
 
   void release(resource &r) noexcept {
-    // pixels/entries and their *_alloc sizes are exactly what allocate() returned for this resource.
-    if (r.pixels != nullptr)
-      alloc_.deallocate(r.pixels, r.pixels_alloc);
-    if (r.entries != nullptr)
-      alloc_.deallocate(r.entries, r.entries_alloc);
-    used_bytes_ -= r.pixel_bytes;
-    r = resource{};
+    used_bytes_ -= r.pixels.size();
+    r = resource{}; // frees pixels and entries
   }
 
-  resource *find(std::uint32_t id) & noexcept RELOCO_LIFETIMEBOUND {
+  reloco::optional<resource &> find(std::uint32_t id) & noexcept RELOCO_LIFETIMEBOUND {
     if (id == 0)
-      return nullptr;
+      return reloco::nullopt;
     for (auto &r : res_)
       if (r.id == id)
-        return &r;
-    return nullptr;
+        return r;
+    return reloco::nullopt;
   }
 
-  [[nodiscard]] gpu::surface surface_of(const resource &r) const noexcept {
-    return gpu::surface{reloco::span<const std::byte>(r.pixels, static_cast<std::size_t>(r.pixel_bytes)), r.width,
-                        r.height, r.width * gpu::bytes_per_pixel, r.format};
+  [[nodiscard]] static gpu::surface surface_of(const resource &r RELOCO_LIFETIMEBOUND) noexcept {
+    return gpu::surface{reloco::span<const std::byte>(r.pixels), r.width, r.height, r.width * gpu::bytes_per_pixel,
+                        r.format};
   }
 
   void disable_scanout(std::uint32_t i) noexcept {
     scan_[i] = scanout_binding{};
     if constexpr (gpu::detail::has_scanout_disabled<Display>::value)
-      display_->scanout_disabled(i);
+      display_.scanout_disabled(i);
   }
 
   // Writes the response header (echoing a fence if requested) and returns the used length.
@@ -329,8 +323,7 @@ private:
   }
 
   // reloco-borrow-check: `req` views cmd_; the cmd_* handlers only write resp_ and device state, never cmd_.
-  template <typename Mem, typename Chain>
-  std::uint32_t handle_control(Mem &mem, const Chain &c) noexcept {
+  template <typename Mem, typename Chain> std::uint32_t handle_control(Mem &mem, const Chain &c) noexcept {
     ++stats_.commands;
     const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(c.readable_bytes, cmd_.size()));
     if (n < gpu::header_size || !try_read_chain(mem, c.readable, 0, reloco::span<std::byte>(cmd_.data(), n)))
@@ -378,7 +371,7 @@ private:
     for (std::size_t i = gpu::header_size; i < resp_len; ++i)
       rs[i] = std::byte{0};
     for (std::uint32_t i = 0; i < Scanouts; ++i) {
-      auto size = display_->try_display_size(i);
+      auto size = display_.try_display_size(i);
       if (!size || size->width == 0 || size->height == 0)
         continue;
       auto e = rs.subspan(gpu::header_size + i * 24);
@@ -398,40 +391,35 @@ private:
     if (id == 0 || (format != gpu::format_b8g8r8a8 && format != gpu::format_b8g8r8x8) || w == 0 || h == 0 ||
         w > gpu::max_dimension || h > gpu::max_dimension)
       return gpu::resp_err_invalid_parameter;
-    if (find(id) != nullptr)
+    if (find(id))
       return gpu::resp_err_invalid_resource_id;
     const std::uint64_t bytes = std::uint64_t{w} * h * gpu::bytes_per_pixel; // <= 2^30, no overflow
     if (bytes > limits_.max_total_bytes - std::min(limits_.max_total_bytes, used_bytes_))
       return gpu::resp_err_out_of_memory;
-    resource *slot = nullptr;
+    reloco::optional<resource &> slot{};
     for (auto &r : res_)
       if (r.id == 0) {
-        slot = &r;
+        slot = r;
         break;
       }
-    if (slot == nullptr)
+    if (!slot)
       return gpu::resp_err_out_of_memory;
-    // allocate() is only checked for failure here; its block is used with the size it reports.
-    auto block = alloc_.allocate(static_cast<std::size_t>(bytes), 64);
-    if (!block)
+    reloco::vector<std::byte> pixels(alloc_);
+    if (!pixels.try_resize(static_cast<std::size_t>(bytes), std::byte{0}))
       return gpu::resp_err_out_of_memory;
-    auto mem_span = reloco::span<std::byte>(static_cast<std::byte *>(block->ptr), block->size);
-    std::fill(mem_span.begin(), mem_span.end(), std::byte{0});
     *slot = resource{};
     slot->id = id;
     slot->format = format;
     slot->width = w;
     slot->height = h;
-    slot->pixels = static_cast<std::byte *>(block->ptr);
-    slot->pixels_alloc = block->size;
-    slot->pixel_bytes = bytes;
+    slot->pixels = std::move(pixels);
     used_bytes_ += bytes;
     return gpu::resp_ok_nodata;
   }
 
   std::uint32_t cmd_unref(u32span req) noexcept {
-    resource *r = find(u32(req, 24));
-    if (r == nullptr)
+    reloco::optional<resource &> r = find(u32(req, 24));
+    if (!r)
       return gpu::resp_err_invalid_resource_id;
     for (std::uint32_t i = 0; i < Scanouts; ++i)
       if (scan_[i].res == r->id)
@@ -450,8 +438,8 @@ private:
       disable_scanout(scanout);
       return gpu::resp_ok_nodata;
     }
-    resource *r = find(id);
-    if (r == nullptr)
+    reloco::optional<resource &> r = find(id);
+    if (!r)
       return gpu::resp_err_invalid_resource_id;
     if (!gpu::detail::in_bounds(rc, r->width, r->height))
       return gpu::resp_err_invalid_parameter;
@@ -461,8 +449,8 @@ private:
 
   std::uint32_t cmd_flush(u32span req) noexcept {
     const gpu::rect rc{u32(req, 24), u32(req, 28), u32(req, 32), u32(req, 36)};
-    resource *r = find(u32(req, 40));
-    if (r == nullptr)
+    reloco::optional<resource &> r = find(u32(req, 40));
+    if (!r)
       return gpu::resp_err_invalid_resource_id;
     if (!gpu::detail::in_bounds(rc, r->width, r->height))
       return gpu::resp_err_invalid_parameter;
@@ -479,7 +467,7 @@ private:
       const std::uint32_t y1 = std::min(rc.y + rc.height, b.r.y + b.r.height);
       if (x0 >= x1 || y0 >= y1)
         continue;
-      if (!display_->try_present(i, src, gpu::rect{x0, y0, x1 - x0, y1 - y0}, x0 - b.r.x, y0 - b.r.y))
+      if (!display_.try_present(i, src, gpu::rect{x0, y0, x1 - x0, y1 - y0}, x0 - b.r.x, y0 - b.r.y))
         code = gpu::resp_err_unspec;
     }
     return code;
@@ -490,8 +478,7 @@ private:
   [[nodiscard]] static reloco::result<void> read_backing(Mem &mem, const resource &r, std::uint64_t off,
                                                          reloco::span<std::byte> dst) noexcept {
     std::size_t done = 0;
-    const reloco::span<const backing_entry> entries(r.entries, r.entry_count);
-    for (const auto &e : entries) {
+    for (const auto &e : r.entries) {
       if (done == dst.size())
         break;
       if (off >= e.len) {
@@ -515,10 +502,10 @@ private:
   template <typename Mem> std::uint32_t cmd_transfer(Mem &mem, u32span req) noexcept {
     const gpu::rect rc{u32(req, 24), u32(req, 28), u32(req, 32), u32(req, 36)};
     const std::uint64_t offset = load_le<std::uint64_t>(req.subspan(40));
-    resource *r = find(u32(req, 48));
-    if (r == nullptr)
+    reloco::optional<resource &> r = find(u32(req, 48));
+    if (!r)
       return gpu::resp_err_invalid_resource_id;
-    if (r->entry_count == 0)
+    if (r->entries.empty())
       return gpu::resp_err_unspec; // no backing attached
     if (!gpu::detail::in_bounds(rc, r->width, r->height))
       return gpu::resp_err_invalid_parameter;
@@ -531,7 +518,7 @@ private:
       return gpu::resp_err_invalid_parameter;
 
     const std::uint64_t dst0 = std::uint64_t{rc.y} * stride + std::uint64_t{rc.x} * gpu::bytes_per_pixel;
-    const reloco::span<std::byte> pix(r->pixels, static_cast<std::size_t>(r->pixel_bytes));
+    const reloco::span<std::byte> pix(r->pixels);
     ++stats_.transfers;
     if (rc.x == 0 && rc.width == r->width) { // full-width rows are contiguous on both sides
       if (!read_backing(mem, *r, offset,
@@ -549,24 +536,21 @@ private:
   }
 
   template <typename Mem, typename Chain> std::uint32_t cmd_attach(Mem &mem, const Chain &c, u32span req) noexcept {
-    resource *r = find(u32(req, 24));
-    if (r == nullptr)
+    reloco::optional<resource &> r = find(u32(req, 24));
+    if (!r)
       return gpu::resp_err_invalid_resource_id;
     const std::uint32_t count = u32(req, 28);
     constexpr std::uint64_t entry_wire = 16;
     constexpr std::uint64_t fixed = gpu::header_size + 8;
     if (count == 0 || count > limits_.max_backing_entries || c.readable_bytes < fixed + entry_wire * count)
       return gpu::resp_err_invalid_parameter;
-    if (r->entry_count != 0)
+    if (!r->entries.empty())
       return gpu::resp_err_unspec; // already has backing
 
-    const std::size_t bytes = std::size_t{count} * sizeof(backing_entry);
-    // allocate() is only checked for failure here; its block is used with the size it reports.
-    auto block = alloc_.allocate(bytes, alignof(backing_entry));
-    if (!block)
+    reloco::vector<backing_entry> entries(alloc_);
+    if (!entries.try_resize(count))
       return gpu::resp_err_out_of_memory;
-    auto *entries = static_cast<backing_entry *>(block->ptr);
-    const reloco::span<backing_entry> out(entries, count);
+    const reloco::span<backing_entry> out(entries);
 
     std::uint64_t total = 0;
     reloco::array<std::byte, 16 * 16> chunk{};
@@ -593,29 +577,18 @@ private:
       }
       done += n;
     }
-    if (!ok) {
-      // block is the allocation just made above, released with its own reported size.
-      alloc_.deallocate(block->ptr, block->size);
-      return gpu::resp_err_invalid_parameter;
-    }
-    r->entries = entries;
-    r->entries_alloc = block->size;
-    r->entry_count = count;
+    if (!ok)
+      return gpu::resp_err_invalid_parameter; // entries is freed on return
+    r->entries = std::move(entries);
     r->backing_bytes = total;
     return gpu::resp_ok_nodata;
   }
 
   std::uint32_t cmd_detach(u32span req) noexcept {
-    resource *r = find(u32(req, 24));
-    if (r == nullptr)
+    reloco::optional<resource &> r = find(u32(req, 24));
+    if (!r)
       return gpu::resp_err_invalid_resource_id;
-    if (r->entries != nullptr) {
-      // entries/entries_alloc are exactly what allocate() returned in cmd_attach_backing.
-      alloc_.deallocate(r->entries, r->entries_alloc);
-    }
-    r->entries = nullptr;
-    r->entries_alloc = 0;
-    r->entry_count = 0;
+    r->entries = reloco::vector<backing_entry>(alloc_); // frees the old scatter list
     r->backing_bytes = 0;
     return gpu::resp_ok_nodata;
   }
@@ -635,16 +608,16 @@ private:
       if (scanout >= Scanouts)
         return 0;
       if (type == gpu::cmd_move_cursor) {
-        display_->cursor_move(scanout, x, y);
+        display_.cursor_move(scanout, x, y);
       } else if (type == gpu::cmd_update_cursor) {
         const std::uint32_t id = u32(req, 40);
         const std::uint32_t hot_x = u32(req, 44);
         const std::uint32_t hot_y = u32(req, 48);
         if (id == 0) {
-          display_->cursor_update(scanout, nullptr, x, y, hot_x, hot_y);
-        } else if (resource *r = find(id)) {
+          display_.cursor_update(scanout, nullptr, x, y, hot_x, hot_y);
+        } else if (reloco::optional<resource &> r = find(id)) {
           const gpu::surface s = surface_of(*r);
-          display_->cursor_update(scanout, &s, x, y, hot_x, hot_y);
+          display_.cursor_update(scanout, &s, x, y, hot_x, hot_y);
         }
       }
     } else {
@@ -654,7 +627,7 @@ private:
     return 0;
   }
 
-  Display *display_;
+  Display &display_;
   reloco::allocator_ref alloc_;
   gpu::limits limits_;
   std::uint32_t events_ = 0;

@@ -38,8 +38,8 @@ struct RELOCO_POINTER udp_datagram {
  * `error::invalid_argument` if truncated, the length field is inconsistent,
  * or a non-zero checksum is wrong (a zero checksum means "not computed").
  */
-[[nodiscard]] inline result<udp_datagram> parse_udp(span<const std::uint8_t> d, const ipv4_address &src,
-                                                    const ipv4_address &dst) noexcept {
+[[nodiscard]] inline result<udp_datagram> parse_udp(span<const std::uint8_t> d RELOCO_LIFETIMEBOUND,
+                                                    const ipv4_address &src, const ipv4_address &dst) noexcept {
   if (d.size() < udp_header_size)
     return reloco::unexpected(error::invalid_argument);
   const std::size_t len = static_cast<std::size_t>((d[4] << 8) | d[5]);

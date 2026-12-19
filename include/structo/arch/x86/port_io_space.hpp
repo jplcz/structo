@@ -123,28 +123,52 @@ inline void hw_outl(std::uint16_t port, std::uint32_t value) noexcept {
   asm volatile("outl %0, %1" : : "a"(value), "Nd"(port));
 }
 
-inline void hw_insb(std::uint16_t port, std::uint8_t *dst, std::size_t count) noexcept {
-  asm volatile("rep insb" : "+D"(dst), "+c"(count) : "d"(port) : "memory");
+inline void hw_insb(std::uint16_t port, reloco::span<std::uint8_t> dst) noexcept {
+  RELOCO_UNSAFE("rep insb stores exactly dst.size() elements at dst.data(), the span's own range") {
+    std::uint8_t *at = dst.data();
+    std::size_t count = dst.size();
+    asm volatile("rep insb" : "+D"(at), "+c"(count) : "d"(port) : "memory");
+  }
 }
 
-inline void hw_outsb(std::uint16_t port, const std::uint8_t *src, std::size_t count) noexcept {
-  asm volatile("rep outsb" : "+S"(src), "+c"(count) : "d"(port) : "memory");
+inline void hw_outsb(std::uint16_t port, reloco::span<const std::uint8_t> src) noexcept {
+  RELOCO_UNSAFE("rep outsb loads exactly src.size() elements at src.data(), the span's own range") {
+    const std::uint8_t *at = src.data();
+    std::size_t count = src.size();
+    asm volatile("rep outsb" : "+S"(at), "+c"(count) : "d"(port) : "memory");
+  }
 }
 
-inline void hw_insw(std::uint16_t port, std::uint16_t *dst, std::size_t count) noexcept {
-  asm volatile("rep insw" : "+D"(dst), "+c"(count) : "d"(port) : "memory");
+inline void hw_insw(std::uint16_t port, reloco::span<std::uint16_t> dst) noexcept {
+  RELOCO_UNSAFE("rep insw stores exactly dst.size() elements at dst.data(), the span's own range") {
+    std::uint16_t *at = dst.data();
+    std::size_t count = dst.size();
+    asm volatile("rep insw" : "+D"(at), "+c"(count) : "d"(port) : "memory");
+  }
 }
 
-inline void hw_outsw(std::uint16_t port, const std::uint16_t *src, std::size_t count) noexcept {
-  asm volatile("rep outsw" : "+S"(src), "+c"(count) : "d"(port) : "memory");
+inline void hw_outsw(std::uint16_t port, reloco::span<const std::uint16_t> src) noexcept {
+  RELOCO_UNSAFE("rep outsw loads exactly src.size() elements at src.data(), the span's own range") {
+    const std::uint16_t *at = src.data();
+    std::size_t count = src.size();
+    asm volatile("rep outsw" : "+S"(at), "+c"(count) : "d"(port) : "memory");
+  }
 }
 
-inline void hw_insl(std::uint16_t port, std::uint32_t *dst, std::size_t count) noexcept {
-  asm volatile("rep insl" : "+D"(dst), "+c"(count) : "d"(port) : "memory");
+inline void hw_insl(std::uint16_t port, reloco::span<std::uint32_t> dst) noexcept {
+  RELOCO_UNSAFE("rep insl stores exactly dst.size() elements at dst.data(), the span's own range") {
+    std::uint32_t *at = dst.data();
+    std::size_t count = dst.size();
+    asm volatile("rep insl" : "+D"(at), "+c"(count) : "d"(port) : "memory");
+  }
 }
 
-inline void hw_outsl(std::uint16_t port, const std::uint32_t *src, std::size_t count) noexcept {
-  asm volatile("rep outsl" : "+S"(src), "+c"(count) : "d"(port) : "memory");
+inline void hw_outsl(std::uint16_t port, reloco::span<const std::uint32_t> src) noexcept {
+  RELOCO_UNSAFE("rep outsl loads exactly src.size() elements at src.data(), the span's own range") {
+    const std::uint32_t *at = src.data();
+    std::size_t count = src.size();
+    asm volatile("rep outsl" : "+S"(at), "+c"(count) : "d"(port) : "memory");
+  }
 }
 
 } // namespace detail
@@ -222,56 +246,56 @@ template <> struct io_space_traits<structo::arch::x86::port_io_backend> {
   }
 
   [[nodiscard]] static reloco::result<void> read_rep8(structo::arch::x86::port_io_backend &, std::uint64_t addr,
-                                                      std::uint8_t *dst, std::size_t count) noexcept {
+                                                      reloco::span<std::uint8_t> dst) noexcept {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    structo::arch::x86::detail::hw_insb(*port, dst, count);
+    structo::arch::x86::detail::hw_insb(*port, dst);
     return {};
   }
 
   [[nodiscard]] static reloco::result<void> write_rep8(structo::arch::x86::port_io_backend &, std::uint64_t addr,
-                                                       const std::uint8_t *src, std::size_t count) noexcept {
+                                                       reloco::span<const std::uint8_t> src) noexcept {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    structo::arch::x86::detail::hw_outsb(*port, src, count);
+    structo::arch::x86::detail::hw_outsb(*port, src);
     return {};
   }
 
   [[nodiscard]] static reloco::result<void> read_rep16(structo::arch::x86::port_io_backend &, std::uint64_t addr,
-                                                       std::uint16_t *dst, std::size_t count) noexcept {
+                                                       reloco::span<std::uint16_t> dst) noexcept {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    structo::arch::x86::detail::hw_insw(*port, dst, count);
+    structo::arch::x86::detail::hw_insw(*port, dst);
     return {};
   }
 
   [[nodiscard]] static reloco::result<void> write_rep16(structo::arch::x86::port_io_backend &, std::uint64_t addr,
-                                                        const std::uint16_t *src, std::size_t count) noexcept {
+                                                        reloco::span<const std::uint16_t> src) noexcept {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    structo::arch::x86::detail::hw_outsw(*port, src, count);
+    structo::arch::x86::detail::hw_outsw(*port, src);
     return {};
   }
 
   [[nodiscard]] static reloco::result<void> read_rep32(structo::arch::x86::port_io_backend &, std::uint64_t addr,
-                                                       std::uint32_t *dst, std::size_t count) noexcept {
+                                                       reloco::span<std::uint32_t> dst) noexcept {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    structo::arch::x86::detail::hw_insl(*port, dst, count);
+    structo::arch::x86::detail::hw_insl(*port, dst);
     return {};
   }
 
   [[nodiscard]] static reloco::result<void> write_rep32(structo::arch::x86::port_io_backend &, std::uint64_t addr,
-                                                        const std::uint32_t *src, std::size_t count) noexcept {
+                                                        reloco::span<const std::uint32_t> src) noexcept {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    structo::arch::x86::detail::hw_outsl(*port, src, count);
+    structo::arch::x86::detail::hw_outsl(*port, src);
     return {};
   }
 

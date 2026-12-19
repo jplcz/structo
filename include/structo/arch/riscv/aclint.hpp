@@ -170,14 +170,15 @@ template <typename Hart = irq::single_hart> class RELOCO_POINTER aclint_mtimer {
 public:
   static constexpr std::uint64_t never = ~std::uint64_t{0};
 
-  aclint_mtimer(io_space_ref<device_io_space> regs, aclint_mtimer_layout layout) noexcept
+  aclint_mtimer(io_space_ref<device_io_space> regs RELOCO_LIFETIMEBOUND, aclint_mtimer_layout layout) noexcept
       : regs_(regs), layout_(layout) {}
   aclint_mtimer(const aclint_mtimer &) = delete;
   aclint_mtimer &operator=(const aclint_mtimer &) = delete;
 
   /** @brief Binds @p storage; `error::invalid_argument` without a frequency or harts, `capacity_exceeded` with
    * fewer slots than harts. */
-  [[nodiscard]] reloco::result<void> try_init(const aclint_mtimer_config &cfg, aclint_mtimer_storage storage) noexcept {
+  [[nodiscard]] reloco::result<void> try_init(const aclint_mtimer_config &cfg,
+                                              aclint_mtimer_storage storage RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (cfg.frequency_hz == 0 || storage.harts.size() == 0 || storage.harts.size() > aclint_regs::max_harts)
       return reloco::unexpected(reloco::error::invalid_argument);
     if (storage.slots.size() < storage.harts.size())
@@ -297,7 +298,8 @@ public:
     return hw::checked_cycles_to_duration(hw::cycles{ticks}, cfg_.frequency_hz);
   }
 
-  [[nodiscard]] reloco::result<void> set_callback(reloco::function_ref<void()> cb) noexcept {
+  [[nodiscard]] reloco::result<void>
+  set_callback(reloco::function_ref<void()> cb RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t i, current_index());
     slots_[i].callback = cb;
     return {};
@@ -521,13 +523,14 @@ class RELOCO_POINTER aclint_swi {
 public:
   static constexpr std::uint32_t max_ipis = 31;
 
-  aclint_swi(io_space_ref<device_io_space> regs, std::uint64_t base, Csr csr = {}) noexcept
+  aclint_swi(io_space_ref<device_io_space> regs RELOCO_LIFETIMEBOUND, std::uint64_t base, Csr csr = {}) noexcept
       : regs_(regs, base), csr_(csr) {}
   aclint_swi(const aclint_swi &) = delete;
   aclint_swi &operator=(const aclint_swi &) = delete;
 
   /** @brief Binds @p storage, all identities masked and nothing pending; each hart then calls `try_init_hart`. */
-  [[nodiscard]] reloco::result<void> try_init(const aclint_swi_config &cfg, aclint_swi_storage storage) noexcept {
+  [[nodiscard]] reloco::result<void> try_init(const aclint_swi_config &cfg,
+                                              aclint_swi_storage storage RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (cfg.ipis == 0 || cfg.ipis > max_ipis || storage.harts.size() == 0 ||
         storage.harts.size() > aclint_regs::max_harts)
       return reloco::unexpected(reloco::error::invalid_argument);

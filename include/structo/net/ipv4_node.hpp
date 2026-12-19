@@ -66,9 +66,11 @@ namespace structo::net {
 template <std::size_t Mtu = 1006> class RELOCO_POINTER ipv4_node {
 public:
   /** @brief Node with a static address (no netmask/gateway). */
-  ipv4_node(hw::net_device_ref dev, ipv4_address local) noexcept : dev_(dev), cfg_(ipv4_config::make_static(local)) {}
+  ipv4_node(hw::net_device_ref dev RELOCO_LIFETIMEBOUND, ipv4_address local) noexcept
+      : dev_(dev), cfg_(ipv4_config::make_static(local)) {}
   /** @brief Node with a full static configuration, or unconfigured if `cfg` has no address. */
-  explicit ipv4_node(hw::net_device_ref dev, const ipv4_config &cfg = {}) noexcept : dev_(dev), cfg_(cfg) {}
+  explicit ipv4_node(hw::net_device_ref dev RELOCO_LIFETIMEBOUND, const ipv4_config &cfg = {}) noexcept
+      : dev_(dev), cfg_(cfg) {}
   ipv4_node(const ipv4_node &) = delete;
   ipv4_node &operator=(const ipv4_node &) = delete;
 
@@ -109,7 +111,7 @@ public:
 
   /** @brief Builds and sends one datagram to `dst`; completes once the device accepted it. */
   [[nodiscard]] reloco::local_task<void> send(std::uint8_t protocol, ipv4_address dst,
-                                        span<const std::uint8_t> payload) noexcept {
+                                              span<const std::uint8_t> payload) noexcept {
     if (tx_busy_)
       co_await reloco::unexpected(error::busy);
     flag_guard guard{tx_busy_};

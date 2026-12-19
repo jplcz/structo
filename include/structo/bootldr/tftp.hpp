@@ -59,7 +59,7 @@ struct tftp_options {
   std::size_t max_queue = 4;                         ///< Datagrams the socket may buffer (lock-step needs few).
 };
 
-class RELOCO_POINTER tftp_client {
+class RELOCO_OWNER tftp_client {
 public:
   /** Receives each downloaded block in order; an error aborts the transfer and is its result. */
   using sink_fn = reloco::result<void> (*)(void *ctx, reloco::span<const std::uint8_t> block) noexcept;
@@ -87,9 +87,9 @@ public:
     auto b = sock_.bind(0);
     if (!b)
       co_await reloco::unexpected(b.error());
-    struct closer {
+    struct RELOCO_POINTER closer {
       udp_socket &s;
-      explicit closer(udp_socket &sock) noexcept : s(sock) {}
+      explicit closer(udp_socket &sock RELOCO_LIFETIMEBOUND) noexcept : s(sock) {}
       ~closer() { s.close(); }
       closer(const closer &) = delete;
       closer &operator=(const closer &) = delete;
@@ -173,9 +173,9 @@ public:
     auto b = sock_.bind(0);
     if (!b)
       co_await reloco::unexpected(b.error());
-    struct closer {
+    struct RELOCO_POINTER closer {
       udp_socket &s;
-      explicit closer(udp_socket &sock) noexcept : s(sock) {}
+      explicit closer(udp_socket &sock RELOCO_LIFETIMEBOUND) noexcept : s(sock) {}
       ~closer() { s.close(); }
       closer(const closer &) = delete;
       closer &operator=(const closer &) = delete;

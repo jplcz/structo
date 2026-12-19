@@ -199,7 +199,7 @@ public:
   class [[nodiscard]] RELOCO_POINTER RELOCO_ATOMIC_SCOPE guard {
   public:
     /** @brief Disables interrupts and binds to `owner`'s protected value. */
-    explicit guard(irq_locked &owner) noexcept : m_irq_guard(), m_value(owner.m_value) {}
+    explicit guard(irq_locked &owner RELOCO_LIFETIMEBOUND) noexcept : m_irq_guard(), m_value(owner.m_value) {}
 
     ~guard() noexcept = default;
 
@@ -232,7 +232,7 @@ public:
    * @return A `guard` holding interrupts disabled until it is destroyed or
    * explicitly `unlock()`ed via its underlying `irq_guard`.
    */
-  [[nodiscard]] guard lock() noexcept { return guard(*this); }
+  [[nodiscard]] guard lock() noexcept RELOCO_LIFETIMEBOUND { return guard(*this); }
 
   /**
    * @brief Fast-path zero-cost borrow using a preexisting critical section token.

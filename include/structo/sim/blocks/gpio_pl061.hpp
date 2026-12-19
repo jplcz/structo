@@ -54,7 +54,7 @@ inline constexpr std::size_t gpio_idx_id = 9;
 inline constexpr std::size_t gpio_reg_count = gpio_idx_id + 8;
 
 [[nodiscard]] constexpr reloco::array<reg_def, gpio_reg_count> make_gpio_defs(reg_read_fn rd,
-                                                                               reg_write_fn wr) noexcept {
+                                                                              reg_write_fn wr) noexcept {
   reloco::array<reg_def, gpio_reg_count> d{};
   constexpr std::uint32_t all = 0xffff'ffffu;
   constexpr std::uint32_t rw8 = ~0xffu;
@@ -99,7 +99,7 @@ public:
   [[nodiscard]] irq_out &irq() && = delete;
 
   /** @brief Installs the callback for output pin changes (`nullptr` = none). */
-  void set_output_sink(gpio_out_fn fn, void *ctx) noexcept {
+  void set_output_sink(gpio_out_fn fn, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     out_fn_ = fn;
     out_ctx_ = ctx;
   }
@@ -136,7 +136,6 @@ public:
   [[nodiscard]] reg_bank<detail::gpio_reg_count> &bank() && = delete;
 
 private:
-  // NOLINTBEGIN(reloco-no-raw-pointer): function-pointer hooks are the framework's ABI
   // Internals use 32-bit values masked to 8 bits, so no narrowing casts are needed in the arithmetic.
   [[nodiscard]] std::uint32_t reg8(std::size_t idx) const noexcept { return bank_.value(idx) & 0xffu; }
 
@@ -222,7 +221,6 @@ private:
 
   gpio_out_fn out_fn_ = nullptr;
   void *out_ctx_ = nullptr;
-  // NOLINTEND(reloco-no-raw-pointer)
 
   reloco::array<reg_def, detail::gpio_reg_count> defs_;
   reg_bank<detail::gpio_reg_count> bank_;

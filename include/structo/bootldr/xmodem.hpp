@@ -342,7 +342,8 @@ private:
  */
 class RELOCO_POINTER xmodem_sender {
 public:
-  explicit constexpr xmodem_sender(span<const std::uint8_t> image, const xmodem_config &cfg = {}) noexcept
+  explicit constexpr xmodem_sender(span<const std::uint8_t> image RELOCO_LIFETIMEBOUND,
+                                   const xmodem_config &cfg = {}) noexcept
       : cfg_(cfg), image_(image) {}
 
   /** @brief Consume the receiver's response byte. */

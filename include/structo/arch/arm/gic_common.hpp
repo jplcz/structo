@@ -308,7 +308,8 @@ public:
   using space = io_space_ref<device_io_space>;
 
   constexpr intid_regs() noexcept = default;
-  constexpr intid_regs(space regs, std::uint64_t base, reg_offsets offsets = classic_offsets) noexcept
+  constexpr intid_regs(space regs RELOCO_LIFETIMEBOUND, std::uint64_t base,
+                       reg_offsets offsets = classic_offsets) noexcept
       : regs_(regs), base_(base), o_(offsets) {}
 
   [[nodiscard]] reloco::result<std::uint32_t> read32(std::uint32_t offset) const noexcept {
@@ -461,14 +462,14 @@ public:
 
   /** Constructs a fresh source, numbered with its INTID, in every slot of @p storage (past `map.slots()` too: those
    * stay unused). */
-  void bind(reloco::span<line> storage, intid_map map) noexcept {
+  void bind(reloco::span<line> storage RELOCO_LIFETIME_CAPTURE_BY_THIS, intid_map map) noexcept {
     lines_ = storage;
     map_ = map;
     for (std::uint32_t slot = 0; slot < lines_.size(); ++slot)
       place(lines_[slot], map_.intid_of(slot));
   }
   /** The LPIs' sources: `storage[i]` stands for INTID 8192 + i. */
-  void bind_lpis(reloco::span<line> storage) noexcept {
+  void bind_lpis(reloco::span<line> storage RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     lpis_ = storage;
     for (std::uint32_t i = 0; i < lpis_.size(); ++i)
       place(lpis_[i], lpi_base + i);
@@ -526,7 +527,7 @@ private:
  * `error::capacity_exceeded` past its end. */
 template <typename Word> class RELOCO_POINTER context_cursor {
 public:
-  explicit context_cursor(reloco::span<Word> words) noexcept : words_(words) {}
+  explicit context_cursor(reloco::span<Word> words RELOCO_LIFETIMEBOUND) noexcept : words_(words) {}
 
   [[nodiscard]] reloco::result<void> put(std::uint32_t value) noexcept {
     if (at_ >= words_.size())

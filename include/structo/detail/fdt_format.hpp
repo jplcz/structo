@@ -49,27 +49,31 @@ inline constexpr std::size_t header_size = 40; // 10 big-endian uint32 fields.
   return (n + 3u) & ~static_cast<std::size_t>(3u);
 }
 
-inline void store_be32(std::byte *p, uint32_t v) noexcept {
-  p[0] = static_cast<std::byte>((v >> 24) & 0xffu);
-  p[1] = static_cast<std::byte>((v >> 16) & 0xffu);
-  p[2] = static_cast<std::byte>((v >> 8) & 0xffu);
-  p[3] = static_cast<std::byte>(v & 0xffu);
+/** @brief Stores `v` big-endian at `out[at, at + 4)`; traps if that is out of bounds. */
+inline void store_be32(reloco::span<std::byte> out, std::size_t at, uint32_t v) noexcept {
+  for (std::size_t i = 0; i < 4; ++i)
+    out[at + i] = static_cast<std::byte>((v >> (8u * (3u - i))) & 0xffu);
 }
 
-inline void store_be64(std::byte *p, uint64_t v) noexcept {
+/** @brief Stores `v` big-endian at `out[at, at + 8)`; traps if that is out of bounds. */
+inline void store_be64(reloco::span<std::byte> out, std::size_t at, uint64_t v) noexcept {
   for (std::size_t i = 0; i < 8; ++i)
-    p[i] = static_cast<std::byte>((v >> (8u * (7u - i))) & 0xffu);
+    out[at + i] = static_cast<std::byte>((v >> (8u * (7u - i))) & 0xffu);
 }
 
-[[nodiscard]] inline uint32_t load_be32(const std::byte *p) noexcept {
-  return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16) |
-         (static_cast<uint32_t>(p[2]) << 8) | static_cast<uint32_t>(p[3]);
+/** @brief Loads a big-endian `uint32_t` from `in[at, at + 4)`; traps if that is out of bounds. */
+[[nodiscard]] inline uint32_t load_be32(reloco::span<const std::byte> in, std::size_t at = 0) noexcept {
+  uint32_t v = 0;
+  for (std::size_t i = 0; i < 4; ++i)
+    v = (v << 8) | static_cast<uint32_t>(in[at + i]);
+  return v;
 }
 
-[[nodiscard]] inline uint64_t load_be64(const std::byte *p) noexcept {
+/** @brief Loads a big-endian `uint64_t` from `in[at, at + 8)`; traps if that is out of bounds. */
+[[nodiscard]] inline uint64_t load_be64(reloco::span<const std::byte> in, std::size_t at = 0) noexcept {
   uint64_t v = 0;
   for (std::size_t i = 0; i < 8; ++i)
-    v = (v << 8) | static_cast<uint64_t>(p[i]);
+    v = (v << 8) | static_cast<uint64_t>(in[at + i]);
   return v;
 }
 
@@ -82,7 +86,7 @@ inline void store_be64(std::byte *p, uint64_t v) noexcept {
   auto slice = region.try_subspan(offset, 4);
   if (!slice)
     return reloco::unexpected(reloco::error::out_of_bounds);
-  return load_be32(slice->data());
+  return load_be32(*slice);
 }
 
 /** @brief Scans `region` for a NUL byte starting at `start`, returning the
@@ -93,7 +97,7 @@ inline void store_be64(std::byte *p, uint64_t v) noexcept {
  * yet"). Shared by `fdt_reader.hpp` and `fdt_index.hpp` for the same
  * reason as `read_u32_at` above. */
 [[nodiscard]] inline reloco::result<std::pair<reloco::string_view, std::size_t>>
-read_cstring(reloco::span<const std::byte> region, std::size_t start) noexcept {
+read_cstring(reloco::span<const std::byte> region RELOCO_LIFETIMEBOUND, std::size_t start) noexcept {
   if (start > region.size())
     return reloco::unexpected(reloco::error::out_of_bounds);
   std::size_t i = start;
@@ -101,14 +105,10 @@ read_cstring(reloco::span<const std::byte> region, std::size_t start) noexcept {
     ++i;
   if (i == region.size())
     return reloco::unexpected(reloco::error::invalid_argument);
-  return std::pair<reloco::string_view, std::size_t>(
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-       reloco::string_view(reinterpret_cast<const char *>(region.data() + start), i - start),
-      i + 1);
+  return std::pair<reloco::string_view, std::size_t>(reloco::string_view::from_bytes(region.subspan(start, i - start)),
+                                                     i + 1);
 }
 
 } // namespace detail
-
 
 } // namespace structo::fdt

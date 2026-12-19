@@ -62,10 +62,11 @@ using namespace reloco;
  * @brief Runtime-sized bitmap managing its own heap-allocated
  * `unsigned long[]` buffer. Move-only; see the @file-level docs.
  */
-class RELOCO_POINTER dynamic_bitmap : public bitmap_ops<dynamic_bitmap> {
+class dynamic_bitmap : public bitmap_ops<dynamic_bitmap> {
 public:
   /** @brief Constructs an empty (`nbits() == 0`), storage-less bitmap bound to `alloc`. Never fails. */
-  constexpr explicit dynamic_bitmap(allocator_ref alloc = default_allocator()) noexcept : alloc_(alloc) {}
+  constexpr explicit dynamic_bitmap(allocator_ref alloc RELOCO_LIFETIMEBOUND = default_allocator()) noexcept
+      : alloc_(alloc) {}
 
   dynamic_bitmap(dynamic_bitmap &&other) noexcept
       : alloc_(other.alloc_), words_(other.words_), word_count_(other.word_count_), nbits_(other.nbits_) {
@@ -101,7 +102,8 @@ public:
    * @return The bitmap (all bits clear), or `error::allocation_failed` if `alloc` could not provide the backing
    * storage. `nbits == 0` always succeeds without allocating.
    */
-  [[nodiscard]] static result<dynamic_bitmap> try_allocate(allocator_ref alloc, std::size_t nbits) noexcept {
+  [[nodiscard]] static result<dynamic_bitmap> try_allocate(allocator_ref alloc RELOCO_LIFETIMEBOUND,
+                                                           std::size_t nbits) noexcept {
     dynamic_bitmap bm(alloc);
     const std::size_t wc = bitmap_utils::word_count_for(nbits);
     if (wc == 0) {
@@ -127,7 +129,7 @@ public:
   }
 
   /** @brief Fallible explicit copy, using `alloc` for the clone's storage. */
-  [[nodiscard]] result<dynamic_bitmap> try_clone(allocator_ref alloc) const noexcept {
+  [[nodiscard]] result<dynamic_bitmap> try_clone(allocator_ref alloc RELOCO_LIFETIMEBOUND) const noexcept {
     auto res = try_allocate(alloc, nbits_);
     if (!res) {
       return res;

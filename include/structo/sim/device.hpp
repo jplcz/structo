@@ -53,7 +53,7 @@ public:
 
   /** @param ops Table of function pointers; must outlive the handle. @param ctx Passed back to every call.
    * @param size Window size in bytes. @param name Static string for diagnostics (may be null). */
-  constexpr device(const device_ops *ops RELOCO_LIFETIMEBOUND, void *ctx, std::uint64_t size,
+  constexpr device(const device_ops *ops RELOCO_LIFETIMEBOUND, void *ctx RELOCO_LIFETIMEBOUND, std::uint64_t size,
                    const char *RELOCO_STATIC_STR name = nullptr) noexcept
       : ops_(ops), ctx_(ctx), size_(size), name_(name) {}
 

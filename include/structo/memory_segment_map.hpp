@@ -149,8 +149,9 @@ public:
    * Wraps already-built contents (a sorted segment array plus its lookup table). Used by owners that copy
    * snapshots around; the arguments must come from a previous `commit`.
    */
-  [[nodiscard]] static constexpr memory_segment_map attach(reloco::span<const segment> segments,
-                                                           reloco::span<const Index> table, std::uint64_t base_section,
+  [[nodiscard]] static constexpr memory_segment_map attach(reloco::span<const segment> segments RELOCO_LIFETIMEBOUND,
+                                                           reloco::span<const Index> table RELOCO_LIFETIMEBOUND,
+                                                           std::uint64_t base_section,
                                                            std::uint64_t generation) noexcept {
     memory_segment_map m;
     m.segments_ = segments;
@@ -377,7 +378,7 @@ public:
   fixed_memory_segment_map() noexcept = default;
 
   /** Read-only snapshot over this object's storage (invalidated by moving/destroying the object). */
-  [[nodiscard]] map_type view() const noexcept {
+  [[nodiscard]] map_type view() const noexcept RELOCO_LIFETIMEBOUND {
     return map_type::attach(reloco::span<const segment>(segments_.data(), count_),
                             reloco::span<const Index>(table_.data(), sections_), base_section_, generation_);
   }

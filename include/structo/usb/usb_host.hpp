@@ -34,11 +34,12 @@ class RELOCO_POINTER usb_device {
 public:
   /** @param cfg_storage buffer for the configuration descriptor (a larger descriptor fails with `capacity_exceeded`).
    */
-  usb_device(hw::usb_host_controller_ref ctrl, reloco::span<std::uint8_t> cfg_storage) noexcept
+  usb_device(hw::usb_host_controller_ref ctrl RELOCO_LIFETIMEBOUND,
+             reloco::span<std::uint8_t> cfg_storage RELOCO_LIFETIMEBOUND) noexcept
       : ctrl_(ctrl), cfg_storage_(cfg_storage) {}
 
   /** @brief Replaces the configuration descriptor storage (call before `enumerate`). */
-  void set_config_storage(reloco::span<std::uint8_t> storage) noexcept {
+  void set_config_storage(reloco::span<std::uint8_t> storage RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     cfg_storage_ = storage;
     cfg_len_ = 0;
   }
@@ -83,7 +84,7 @@ public:
 
   /** @brief Control transfer on EP0. Result is the number of data-stage bytes (`error::io_error` on STALL etc.). */
   [[nodiscard]] reloco::local_task<std::size_t> control(hw::usb_setup_packet setup,
-                                                  reloco::span<std::uint8_t> data = {}) const noexcept {
+                                                        reloco::span<std::uint8_t> data = {}) const noexcept {
     const hw::usb_completion c = co_await ctrl_.control(control_pipe(), setup, data);
     auto r = c.to_result();
     if (!r)
@@ -152,7 +153,8 @@ public:
   /** @brief Waits `ms` milliseconds; needed for the 2 ms SET_ADDRESS recovery if the controller does not do it. */
   using delay_fn = reloco::local_task<void> (*)(void *ctx, unsigned ms) noexcept;
 
-  explicit usb_host(hw::usb_host_controller_ref ctrl, delay_fn delay = nullptr, void *delay_ctx = nullptr) noexcept
+  explicit usb_host(hw::usb_host_controller_ref ctrl RELOCO_LIFETIMEBOUND, delay_fn delay = nullptr,
+                    void *delay_ctx RELOCO_LIFETIMEBOUND = nullptr) noexcept
       : ctrl_(ctrl), delay_(delay), delay_ctx_(delay_ctx) {}
 
   [[nodiscard]] const hw::usb_host_controller_ref &controller() const & noexcept RELOCO_LIFETIMEBOUND { return ctrl_; }

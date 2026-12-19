@@ -210,7 +210,6 @@ struct gray8 {
   }
 };
 
-
 // ============================================================================
 // Framebuffer
 // ============================================================================
@@ -240,8 +239,8 @@ public:
    * `error::out_of_range` if @p buffer is smaller than
    * `stride_bytes * height`.
    */
-  [[nodiscard]] static result<framebuffer> try_create(span<std::byte> buffer, std::size_t width, std::size_t height,
-                                                      std::size_t stride_bytes) noexcept {
+  [[nodiscard]] static result<framebuffer> try_create(span<std::byte> buffer RELOCO_LIFETIMEBOUND, std::size_t width,
+                                                      std::size_t height, std::size_t stride_bytes) noexcept {
     if (width == 0 || height == 0 || stride_bytes < width * bytes_per_pixel) {
       return reloco::unexpected(error::invalid_argument);
     }
@@ -382,7 +381,7 @@ public:
   }
 
 private:
-  constexpr framebuffer(span<std::byte> buffer, std::size_t width, std::size_t height,
+  constexpr framebuffer(span<std::byte> buffer RELOCO_LIFETIMEBOUND, std::size_t width, std::size_t height,
                         std::size_t stride_bytes) noexcept
       : buffer_(buffer), width_(width), height_(height), stride_bytes_(stride_bytes) {}
 

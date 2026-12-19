@@ -129,7 +129,7 @@ template <> struct pixel_format_id<hw::gray8> {
  * allocator-owned and page-aligned, or bound over caller-supplied external memory) plus a small trapped
  * "virtual GPU control" register window. Move-only. See the @file-level docs.
  */
-template <typename PixelFormat> class RELOCO_POINTER mmio_framebuffer_device {
+template <typename PixelFormat> class RELOCO_OWNER mmio_framebuffer_device {
 public:
   using pixel_format = PixelFormat;
   static constexpr std::size_t bytes_per_pixel = PixelFormat::bytes_per_pixel;
@@ -151,7 +151,8 @@ public:
 
   /** @brief Constructs an empty (`width() == height() == 0`), storage-less device bound to @p alloc for a
    * future @ref try_allocate-style use. Never fails. */
-  constexpr explicit mmio_framebuffer_device(allocator_ref alloc = default_allocator()) noexcept : alloc_(alloc) {}
+  constexpr explicit mmio_framebuffer_device(allocator_ref alloc RELOCO_LIFETIMEBOUND = default_allocator()) noexcept
+      : alloc_(alloc) {}
 
   mmio_framebuffer_device(mmio_framebuffer_device &&other) noexcept
       : alloc_(other.alloc_), owned_base_(other.owned_base_), owned_size_(other.owned_size_), fb_(std::move(other.fb_)),
@@ -197,7 +198,7 @@ public:
    * `error::allocation_failed` if @p alloc could not provide the backing storage.
    */
   [[nodiscard]] static result<mmio_framebuffer_device>
-  try_allocate(allocator_ref alloc, std::size_t width, std::size_t height,
+  try_allocate(allocator_ref alloc RELOCO_LIFETIMEBOUND, std::size_t width, std::size_t height,
                std::size_t page_size = default_page_size) noexcept {
     if (width == 0 || height == 0 || page_size == 0 || (page_size & (page_size - 1)) != 0) {
       return reloco::unexpected(error::invalid_argument);
@@ -252,10 +253,9 @@ public:
    * `width * bytes_per_pixel`; `error::out_of_range` if @p offset_bytes/@p stride_bytes * @p height does
    * not fit within @p external_memory.
    */
-  [[nodiscard]] static result<mmio_framebuffer_device> try_bind_external(span<std::byte> external_memory,
-                                                                         std::size_t width, std::size_t height,
-                                                                         std::size_t stride_bytes,
-                                                                         std::size_t offset_bytes = 0) noexcept {
+  [[nodiscard]] static result<mmio_framebuffer_device>
+  try_bind_external(span<std::byte> external_memory RELOCO_LIFETIMEBOUND, std::size_t width, std::size_t height,
+                    std::size_t stride_bytes, std::size_t offset_bytes = 0) noexcept {
     auto region = external_memory.try_subspan(offset_bytes);
     if (!region) {
       return reloco::unexpected(region.error());

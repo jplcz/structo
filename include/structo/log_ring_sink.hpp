@@ -295,7 +295,8 @@ public:
   using callback = void (*)(void *ctx, const log_ring_sync_info &info) noexcept;
 
   constexpr log_ring_sync() noexcept = default;
-  constexpr log_ring_sync(reloco::value_ptr<void> ctx RELOCO_LIFETIME_CAPTURE_BY_THIS, callback cb) noexcept
+  constexpr log_ring_sync(reloco::value_ptr<void> ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
+                          callback cb) noexcept
       : ctx_(ctx), cb_(cb) {}
 
   void operator()(const log_ring_sync_info &info) const noexcept {
@@ -439,7 +440,7 @@ public:
    * @brief Installs the per-write sync hook (see @ref log_ring_sync); an empty one removes it. Call it before
    * records flow, or with @ref lock held.
    */
-  void set_sync(log_ring_sync hook) & noexcept { sync_ = std::move(hook); }
+  void set_sync(log_ring_sync hook RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept { sync_ = std::move(hook); }
 
   /** @brief Registers the callback used by @ref notify_space (e.g. `fanout_log_sink::notifier()`). */
   void set_space_notifier(microfmt::log::space_notifier n) & noexcept { notifier_ = n; }
@@ -453,7 +454,7 @@ public:
 
 private:
   struct RELOCO_POINTER guard {
-    explicit guard(Lock &l) noexcept : l_(l) { l_.lock(); }
+    explicit guard(Lock &l RELOCO_LIFETIMEBOUND) noexcept : l_(l) { l_.lock(); }
     ~guard() noexcept { l_.unlock(); }
     guard(const guard &) = delete;
     guard &operator=(const guard &) = delete;
@@ -549,8 +550,11 @@ private:
 
   ring_type &ring_;
   mutable Lock lock_{};
-  RELOCO_UNSAFE("guarded by lock_: only code holding it reads or writes the counters") mutable log_ring_stats stats_{};
-  RELOCO_UNSAFE("guarded by lock_: only code holding it reads or advances the sequence") mutable std::uint32_t next_seq_{0};
+  RELOCO_UNSAFE("guarded by lock_: only code holding it reads or writes the counters") mutable log_ring_stats stats_ {};
+  RELOCO_UNSAFE("guarded by lock_: only code holding it reads or advances the sequence")
+  mutable std::uint32_t next_seq_ {
+    0
+  };
   microfmt::log::space_notifier notifier_{};
   log_ring_sync sync_{};
 };

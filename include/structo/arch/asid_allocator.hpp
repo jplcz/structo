@@ -504,7 +504,8 @@ public:
    * contexts), or `error::allocation_failed` if `alloc` could not provide
    * the bitmap's backing storage.
    */
-  [[nodiscard]] static result<asid_allocator> try_allocate(allocator_ref alloc, std::size_t asid_bits) noexcept {
+  [[nodiscard]] static result<asid_allocator> try_allocate(allocator_ref alloc RELOCO_LIFETIMEBOUND,
+                                                           std::size_t asid_bits) noexcept {
     if (asid_bits < min_asid_bits || asid_bits > max_asid_bits) {
       return reloco::unexpected(error::invalid_argument);
     }

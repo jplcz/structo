@@ -157,7 +157,7 @@ public:
    * @param world_thread This CPU's dedicated world-thread `Entry`; must outlive this object. Not copied/enqueued
    * by the constructor -- the caller is responsible for its initial scheduling, same as any other task.
    */
-  explicit sched_world_handoff(Entry &world_thread) noexcept : world_thread_(&world_thread) {}
+  explicit sched_world_handoff(Entry &world_thread RELOCO_LIFETIMEBOUND) noexcept : world_thread_(&world_thread) {}
 
   /**
    * @brief Records that this CPU has just started (or resumed) executing the other world. Clears any previously
@@ -169,7 +169,8 @@ public:
    * `Sched::force_next`, same as `request_force_switch` does for the world thread itself. Left unconsumed (not
    * cleared) if it blocks before ever being dispatched; see `on_block`.
    */
-  void on_world_entered(instant now, world_entry_kind kind, Entry *resume_hint = nullptr) noexcept {
+  void on_world_entered(instant now, world_entry_kind kind,
+                        Entry *resume_hint RELOCO_LIFETIME_CAPTURE_BY_THIS = nullptr) noexcept {
     in_world_ = true;
     entry_kind_ = kind;
     entered_at_ = now;

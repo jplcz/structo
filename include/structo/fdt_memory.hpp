@@ -91,7 +91,7 @@ template <typename Fn>
 }
 
 /** @brief `name`, ignoring any trailing `"@unit-address"`. */
-[[nodiscard]] inline string_view base_node_name(string_view name) noexcept {
+[[nodiscard]] inline string_view base_node_name(string_view name RELOCO_LIFETIMEBOUND) noexcept {
   const std::size_t at = name.find('@');
   if (at == string_view::npos)
     return name;

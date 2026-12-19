@@ -156,7 +156,7 @@ class RELOCO_POINTER atag_reader : public iterator_adaptor<atag_reader, result<a
 public:
   using item_type = result<atag>;
 
-  [[nodiscard]] static result<atag_reader> try_create(span<const std::byte> list) noexcept {
+  [[nodiscard]] static result<atag_reader> try_create(span<const std::byte> list RELOCO_LIFETIMEBOUND) noexcept {
     const auto size = boot_bytes::read_le_at<uint32_t>(list, 0);
     auto tag = boot_bytes::read_le_at<uint32_t>(list, 4);
     if (!size || !tag)
@@ -188,7 +188,7 @@ public:
   }
 
 private:
-  explicit atag_reader(span<const std::byte> list) noexcept : list_(list) {}
+  explicit atag_reader(span<const std::byte> list RELOCO_LIFETIMEBOUND) noexcept : list_(list) {}
   [[nodiscard]] optional<item_type> fail(error e) noexcept {
     done_ = true;
     return optional<item_type>(item_type(reloco::unexpected(e)));
@@ -253,7 +253,7 @@ template <typename Map> [[nodiscard]] result<void> try_fill_memory_map(atag_read
  * should appear; `add_core()` first and `finish()` last. */
 class RELOCO_POINTER atag_writer {
 public:
-  explicit atag_writer(span<std::byte> buffer) noexcept : buf_(buffer) {}
+  explicit atag_writer(span<std::byte> buffer RELOCO_LIFETIMEBOUND) noexcept : buf_(buffer) {}
 
   /** @brief `ATAG_CORE` in its empty form (size field 2). Must be first. */
   [[nodiscard]] result<void> add_core() noexcept { return put_header(2, atag_tag::core); }

@@ -59,7 +59,10 @@
 #if RELOCO_HAS_COROUTINES
 
 #include <reloco/array.hpp>
+#include <reloco/detail/assert.hpp>
+#include <reloco/from_bytes.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
 #include <reloco/span.hpp>
 
 #include "usb_host_controller_ref.hpp"
@@ -117,23 +120,23 @@ public:
   ~usb_dma_block() { reset(); }
 
   /** @brief Allocates `size` zeroed bytes aligned to `align`; false on failure (the block stays empty). */
-  [[nodiscard]] bool allocate(Env &env, std::size_t size, std::size_t align) noexcept {
+  [[nodiscard]] bool allocate(Env &env RELOCO_LIFETIME_CAPTURE_BY_THIS, std::size_t size, std::size_t align) noexcept {
     reset();
     usb_dma_buffer b = env.dma_alloc(size, align);
     if (b.virt == nullptr)
       return false;
     b.size = size;
-    const reloco::span<std::uint8_t> all(static_cast<std::uint8_t *>(b.virt), size);
-    for (std::size_t i = 0; i < size; ++i)
-      all[i] = 0;
-    env_ = &env;
+    env_ = env;
     buf_ = b;
+    for (auto &byte : as_span())
+      byte = 0;
     return true;
   }
 
   void reset() noexcept {
     if (buf_.virt && env_)
       env_->dma_free(buf_);
+    env_.reset();
     buf_ = {};
   }
 
@@ -143,7 +146,9 @@ public:
   [[nodiscard]] void *virt() const && = delete;
   /** @brief The whole block as a byte span (empty if unallocated). */
   [[nodiscard]] reloco::span<std::uint8_t> as_span() const & noexcept RELOCO_LIFETIMEBOUND {
-    return reloco::span<std::uint8_t>(static_cast<std::uint8_t *>(buf_.virt), buf_.size);
+    RELOCO_UNSAFE("buf_ is size bytes Env::dma_alloc gave this block, which owns them until reset()") {
+      return reloco::span<std::uint8_t>(static_cast<std::uint8_t *>(buf_.virt), buf_.size);
+    }
   }
 
   [[nodiscard]] reloco::span<std::uint8_t> as_span() const && = delete;
@@ -151,36 +156,61 @@ public:
   void copy_in(std::size_t offset, reloco::span<const std::uint8_t> src) const noexcept {
     if (src.empty())
       return;
-    const reloco::span<std::uint8_t> whole = as_span();
-    const reloco::span<std::uint8_t> dst = whole.subspan(offset, src.size());
-    for (std::size_t i = 0; i < src.size(); ++i)
-      dst[i] = src[i];
+    as_span().subspan(offset, src.size()).copy_from(src);
   }
   /** @brief Copies `dst.size()` bytes starting at `offset` out of the block (bounds-checked). */
   void copy_out(std::size_t offset, reloco::span<std::uint8_t> dst) const noexcept {
     if (dst.empty())
       return;
-    const reloco::span<std::uint8_t> whole = as_span();
-    const reloco::span<std::uint8_t> src = whole.subspan(offset, dst.size());
-    for (std::size_t i = 0; i < dst.size(); ++i)
-      dst[i] = src[i];
+    dst.copy_from(reloco::span<const std::uint8_t>(as_span()).subspan(offset, dst.size()));
   }
   [[nodiscard]] std::uint64_t phys() const noexcept { return buf_.phys; }
   [[nodiscard]] std::size_t size() const noexcept { return buf_.size; }
   /** @brief Bus address of byte `offset` into the block. */
   [[nodiscard]] std::uint64_t phys_at(std::size_t offset) const noexcept { return buf_.phys + offset; }
-  /** @brief Typed view of the hardware structure at byte `offset` (bounds-checked; `offset` must be aligned for T). */
-  template <typename T> [[nodiscard]] T *at(std::size_t offset = 0) const & noexcept RELOCO_LIFETIMEBOUND {
-    const reloco::span<std::uint8_t> whole = as_span();
-    (void)whole.subspan(offset, sizeof(T)); // the bounds check; the address is formed as an integer
-    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-    // the surrounding contract.
-    return reinterpret_cast<T *>(reinterpret_cast<std::uintptr_t>(buf_.virt) + offset);
+  /** @brief The hardware structure at byte `offset` (bounds- and alignment-checked). The controller writes this
+   * memory too, so every bit pattern must be a `T` (zerocopy's `FromBytes`). */
+  template <typename T> [[nodiscard]] T &at(std::size_t offset = 0) const & noexcept RELOCO_LIFETIMEBOUND {
+    static_assert(reloco::is_from_bytes_v<T>, "the controller may leave any bit pattern in a DMA structure");
+    const reloco::span<std::uint8_t> place = as_span().subspan(offset, sizeof(T));
+    RELOCO_ASSERT(reinterpret_cast<std::uintptr_t>(place.data()) % alignof(T) == 0,
+                  "usb_dma_block::at: offset is not aligned for T");
+    RELOCO_UNSAFE("place is sizeof(T) bytes of this block, aligned for T (checked above), and every pattern is a T; "
+                  "the reference borrows the block") {
+      return *reinterpret_cast<T *>(place.data());
+    }
   }
 
 private:
-  Env *env_ = nullptr;
+  reloco::optional<Env &> env_{};
   usb_dma_buffer buf_{};
+};
+
+/**
+ * @brief A driver's registration of one in-flight `usb_transfer` (Rust: a `NonNull<UsbTransfer>` kept under an
+ * invariant). A transfer stays alive while registered: its owner (`transfer_awaiter`) cancels it before it is
+ * destroyed, and the driver's cancel() clears the registration. `transfer()` is the one place that relies on it.
+ */
+class registered_transfer {
+public:
+  [[nodiscard]] bool busy() const noexcept { return xfer_ != nullptr; }
+  [[nodiscard]] bool holds(const usb_transfer &t) const noexcept { return xfer_ == &t; }
+
+  /** @brief The registered transfer (the registration must be busy). */
+  [[nodiscard]] usb_transfer &transfer() const noexcept {
+    RELOCO_ASSERT(xfer_ != nullptr, "registered_transfer: nothing is registered");
+    RELOCO_UNSAFE("a registered transfer outlives its registration: it is cancelled, which clears it, before it is "
+                  "destroyed") {
+      return *xfer_;
+    }
+  }
+
+  /** @brief Registers @p t, which submit() received: the registration lasts until clear(). */
+  void bind(usb_transfer &t RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { xfer_ = &t; }
+  void clear() noexcept { xfer_ = nullptr; }
+
+private:
+  usb_transfer *xfer_ = nullptr;
 };
 
 /**
@@ -190,35 +220,36 @@ private:
  */
 template <typename State, std::size_t N> class usb_transfer_table {
 public:
-  struct RELOCO_POINTER slot {
-    usb_transfer *xfer = nullptr; ///< nullptr = free.
+  /** @brief One registration: a transfer in flight and the driver's state for it. */
+  struct slot : registered_transfer {
     State st{};
   };
 
   [[nodiscard]] static constexpr std::size_t capacity() noexcept { return N; }
 
   /** @brief Claims a free slot for `t` with default-initialized state; nullptr if the table is full. */
-  [[nodiscard]] slot *acquire(usb_transfer &t) & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] reloco::optional<slot &>
+  acquire(usb_transfer &t RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept RELOCO_LIFETIMEBOUND {
     for (auto &s : slots_) {
-      if (!s.xfer) {
-        s.xfer = &t;
+      if (!s.busy()) {
+        s.bind(t);
         s.st = State{};
-        return &s;
+        return s;
       }
     }
-    return nullptr;
+    return reloco::nullopt;
   }
 
-  [[nodiscard]] slot *find(const usb_transfer &t) & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] reloco::optional<slot &> find(const usb_transfer &t) & noexcept RELOCO_LIFETIMEBOUND {
     for (auto &s : slots_)
-      if (s.xfer == &t)
-        return &s;
-    return nullptr;
+      if (s.holds(t))
+        return s;
+    return reloco::nullopt;
   }
 
   /** @brief Frees the slot (the state is reset). */
   void release(slot &s) noexcept {
-    s.xfer = nullptr;
+    s.clear();
     s.st = State{};
   }
 
@@ -226,7 +257,7 @@ public:
   [[nodiscard]] std::size_t in_use() const noexcept {
     std::size_t n = 0;
     for (const auto &s : slots_)
-      n += s.xfer != nullptr;
+      n += s.busy();
     return n;
   }
 

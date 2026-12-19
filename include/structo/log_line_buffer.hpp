@@ -76,7 +76,7 @@ public:
   [[nodiscard]] std::size_t capacity() const noexcept { return storage_.size(); }
 
   /** @brief Selects the sink records go to. A pending partial line is sent to the old one first. */
-  void set_upstream(microfmt::log::extended_log_sink upstream) & noexcept {
+  void set_upstream(microfmt::log::extended_log_sink upstream RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
     emit_pending();
     upstream_ = upstream;
   }
@@ -216,7 +216,8 @@ public:
   log_line_buffer() noexcept { bind(reloco::span<char>(inline_)); }
 
   /** @param upstream Sink receiving the records (a cheap handle; copied). */
-  explicit log_line_buffer(microfmt::log::extended_log_sink upstream) noexcept : log_line_buffer() {
+  explicit log_line_buffer(microfmt::log::extended_log_sink upstream RELOCO_LIFETIMEBOUND) noexcept
+      : log_line_buffer() {
     set_upstream(upstream);
   }
 
@@ -239,7 +240,7 @@ public:
 
   template <std::size_t N>
   outline_log_line_buffer(RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS char (&storage)[N],
-                          microfmt::log::extended_log_sink upstream) noexcept
+                          microfmt::log::extended_log_sink upstream RELOCO_LIFETIMEBOUND) noexcept
       : outline_log_line_buffer(storage) {
     set_upstream(upstream);
   }

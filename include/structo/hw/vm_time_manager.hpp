@@ -226,7 +226,8 @@ public:
    * time_source_ref's own non-owning-handle convention. Marked `explicit`: binding a host counter is
    * always a deliberate step, never an implicit conversion.
    */
-  constexpr explicit vm_time_manager(time_source_ref host_counter) noexcept : host_counter_(host_counter) {}
+  constexpr explicit vm_time_manager(time_source_ref host_counter RELOCO_LIFETIMEBOUND) noexcept
+      : host_counter_(host_counter) {}
 
   /**
    * @brief Programs @p vcpu's offset register so its virtual counter reads @p guest_target *now* (at

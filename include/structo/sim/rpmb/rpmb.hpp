@@ -154,18 +154,16 @@ public:
   rpmb_hmac &operator=(const rpmb_hmac &) = delete;
 
   [[nodiscard]] bool start(reloco::span<const std::uint8_t> key) noexcept {
-    // NOLINTBEGIN(reloco-no-raw-pointer): mbedTLS C API
     const mbedtls_md_info_t *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
     if (info == nullptr || mbedtls_md_setup(&ctx_, info, 1) != 0)
       return false;
     return mbedtls_md_hmac_starts(&ctx_, key.data(), key.size()) == 0;
-    // NOLINTEND(reloco-no-raw-pointer)
   }
   [[nodiscard]] bool update(reloco::span<const std::uint8_t> d) noexcept {
-    return mbedtls_md_hmac_update(&ctx_, d.data(), d.size()) == 0; // NOLINT(reloco-no-raw-pointer)
+    return mbedtls_md_hmac_update(&ctx_, d.data(), d.size()) == 0;
   }
   [[nodiscard]] bool finish(reloco::array<std::uint8_t, 32> &out) noexcept {
-    return mbedtls_md_hmac_finish(&ctx_, out.data()) == 0; // NOLINT(reloco-no-raw-pointer)
+    return mbedtls_md_hmac_finish(&ctx_, out.data()) == 0;
   }
 
 private:

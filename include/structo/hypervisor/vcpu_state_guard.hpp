@@ -133,7 +133,7 @@ template <typename Traits> class vcpu_entry_guard;
  * state_type &)` (writes a snapshot back to the live registers). See
  * the file-level docs above for the full contract and an example.
  */
-template <typename Traits> class [[nodiscard]] vcpu_entry_guard {
+template <typename Traits> class [[nodiscard]] RELOCO_POINTER vcpu_entry_guard {
 public:
   using traits_type = Traits;
   using state_type = typename Traits::state_type;
@@ -145,7 +145,7 @@ public:
    * it is typically a field inside the owning vCPU's own long-lived
    * object, not a temporary.
    */
-  explicit vcpu_entry_guard(state_type &guest_state) noexcept
+  explicit vcpu_entry_guard(state_type &guest_state RELOCO_LIFETIMEBOUND) noexcept
       : m_guest_state(&guest_state), m_host_state(Traits::save()), m_armed(true) {
     Traits::restore(guest_state);
   }

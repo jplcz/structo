@@ -96,7 +96,8 @@ public:
 
   /** @param name single word without spaces. @param help one-line usage text for `help`. @param ctx returned by
    * `command_call::ctx()`. */
-  shell_command(reloco::string_view name, reloco::string_view help, handler_fn handler, void *ctx = nullptr) noexcept
+  shell_command(reloco::string_view name RELOCO_LIFETIMEBOUND, reloco::string_view help RELOCO_LIFETIMEBOUND,
+                handler_fn handler, void *ctx RELOCO_LIFETIMEBOUND = nullptr) noexcept
       : name_(name), help_(help), handler_(handler), ctx_(ctx) {}
   shell_command(const shell_command &) = delete;
   shell_command &operator=(const shell_command &) = delete;
@@ -128,10 +129,10 @@ private:
 };
 
 /** @brief The non-template part of the shell: the command table, the evaluation context and console output. */
-class shell_base {
+class RELOCO_OWNER shell_base {
 public:
   /** @param alloc Heap of the variables, functions, expanded lines and word lists. */
-  shell_base(const reactor &r RELOCO_LIFETIMEBOUND, hw::uart_ref uart,
+  shell_base(const reactor &r RELOCO_LIFETIMEBOUND, hw::uart_ref uart RELOCO_LIFETIMEBOUND,
              reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept
       : io_(&r), alloc_(alloc), uart_(uart), ctx_(alloc), expanded_(alloc), argv_(alloc),
         help_("help", "help [command]: list the commands or show one", &help_handler, this),
@@ -347,9 +348,11 @@ inline shell_command::~shell_command() {
 }
 
 /** @brief What a command handler receives: its arguments, output and registration context. */
-class command_call {
+class RELOCO_POINTER command_call {
 public:
-  command_call(shell_base &sh, reloco::span<char *> argv, void *ctx) noexcept : sh_(&sh), argv_(argv), ctx_(ctx) {}
+  command_call(shell_base &sh RELOCO_LIFETIMEBOUND, reloco::span<char *> argv RELOCO_LIFETIMEBOUND,
+               void *ctx RELOCO_LIFETIMEBOUND) noexcept
+      : sh_(&sh), argv_(argv), ctx_(ctx) {}
 
   [[nodiscard]] shell_base &sh() const & noexcept RELOCO_LIFETIMEBOUND { return *sh_; }
 
@@ -504,7 +507,8 @@ public:
   static constexpr std::size_t line_capacity = 256;
 
   /** @param prompt printed before each line; must outlive the shell. */
-  shell(const reactor &r RELOCO_LIFETIMEBOUND, hw::uart_ref uart, reloco::string_view prompt = "> ",
+  shell(const reactor &r RELOCO_LIFETIMEBOUND, hw::uart_ref uart RELOCO_LIFETIMEBOUND,
+        reloco::string_view prompt RELOCO_LIFETIMEBOUND = "> ",
         reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept
       : shell_base(r, uart, alloc), prompt_(prompt), task_(r) {}
   ~shell() { stop(); }

@@ -69,9 +69,9 @@ subset of widths:
 
 ```cpp
 static reloco::result<void> read_rep8(my_backend &, std::uint64_t addr,
-                                       std::uint8_t *dst, std::size_t count) noexcept;
+                                       reloco::span<std::uint8_t> dst) noexcept;
 static reloco::result<void> write_rep8(my_backend &, std::uint64_t addr,
-                                        const std::uint8_t *src, std::size_t count) noexcept;
+                                        reloco::span<const std::uint8_t> src) noexcept;
 // ... and the 16/32/64-bit counterparts.
 ```
 

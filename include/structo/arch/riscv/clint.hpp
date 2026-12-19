@@ -29,7 +29,7 @@ namespace structo::arch::riscv {
 
 /** @brief A SiFive CLINT at @p base of an I/O space: its machine software interrupts and machine timer. */
 template <typename Sync = irq::native_sync, typename Hart = irq::single_hart> struct clint {
-  clint(io_space_ref<device_io_space> regs, std::uint64_t base) noexcept
+  clint(io_space_ref<device_io_space> regs RELOCO_LIFETIMEBOUND, std::uint64_t base) noexcept
       : ipi(regs, base + aclint_regs::clint_msip), timer(regs, aclint_mtimer_layout::clint(base)) {}
 
   aclint_mswi<Sync, Hart> ipi;

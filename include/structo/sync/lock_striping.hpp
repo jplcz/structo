@@ -138,7 +138,7 @@ public:
 
   private:
     friend class lock_striping;
-    explicit guard(stripe *s) noexcept : stripe_(s) {}
+    explicit guard(stripe *s RELOCO_LIFETIMEBOUND) noexcept : stripe_(s) {}
     stripe *stripe_{nullptr};
   };
 
@@ -177,7 +177,7 @@ public:
 
   private:
     friend class lock_striping;
-    explicit shared_guard(stripe *s) noexcept : stripe_(s) {}
+    explicit shared_guard(stripe *s RELOCO_LIFETIMEBOUND) noexcept : stripe_(s) {}
     stripe *stripe_{nullptr};
   };
 
@@ -187,7 +187,7 @@ public:
    * @param key Any address used purely as a hash input -- it is never
    * dereferenced; typically the protected object's own address.
    */
-  [[nodiscard]] guard lock_for(const void *key) & noexcept {
+  [[nodiscard]] guard lock_for(const void *key) & noexcept RELOCO_LIFETIMEBOUND {
     stripe &s = stripe_for(key);
     s.lock.lock();
     s.seq.fetch_add(1, std::memory_order_acquire); // Signal readers: now ODD.
@@ -197,7 +197,7 @@ public:
   /** @brief Non-blocking counterpart to `lock_for`; fails with
    * `error::busy` if the stripe is currently held (shared or exclusive)
    * elsewhere. */
-  [[nodiscard]] reloco::result<guard> try_lock_for(const void *key) & noexcept {
+  [[nodiscard]] reloco::result<guard> try_lock_for(const void *key) & noexcept RELOCO_LIFETIMEBOUND {
     stripe &s = stripe_for(key);
     if (!s.lock.try_lock())
       return reloco::unexpected(reloco::error::busy);
@@ -209,7 +209,7 @@ public:
    * @brief Blocks until the stripe `key` hashes to is acquired for
    * shared (read) access. Requires `LockT::lock_shared()`.
    */
-  [[nodiscard]] shared_guard shared_lock_for(const void *key) & noexcept {
+  [[nodiscard]] shared_guard shared_lock_for(const void *key) & noexcept RELOCO_LIFETIMEBOUND {
     stripe &s = stripe_for(key);
     s.lock.lock_shared();
     return shared_guard(&s);
@@ -218,7 +218,7 @@ public:
   /** @brief Non-blocking counterpart to `shared_lock_for`; fails with
    * `error::busy` if an exclusive lock is currently held elsewhere.
    * Requires `LockT::try_lock_shared()`. */
-  [[nodiscard]] reloco::result<shared_guard> try_shared_lock_for(const void *key) & noexcept {
+  [[nodiscard]] reloco::result<shared_guard> try_shared_lock_for(const void *key) & noexcept RELOCO_LIFETIMEBOUND {
     stripe &s = stripe_for(key);
     if (!s.lock.try_lock_shared())
       return reloco::unexpected(reloco::error::busy);

@@ -55,7 +55,7 @@ struct RELOCO_POINTER device_tree {
    * `storage`'s node/phandle/stack capacity being too small for it. */
   template <std::size_t NodeCapacity, std::size_t PhandleCapacity, std::size_t StackDepth>
   [[nodiscard]] static reloco::result<device_tree>
-  try_open(reloco::span<const std::byte> dtb_blob,
+  try_open(reloco::span<const std::byte> dtb_blob RELOCO_LIFETIMEBOUND,
            device_tree_storage<NodeCapacity, PhandleCapacity, StackDepth> &storage) noexcept {
     auto reader = structo::fdt::fdt_reader::try_create(dtb_blob);
     if (!reader)

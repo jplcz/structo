@@ -97,7 +97,9 @@ struct phys_addr {
   //    (e.g., when the IOMMU is configured for identity mapping, DMA == HPA).
   //    Requires Clang unsafe block as operation is trivial to misuse
   template <typename NewSpaceTag>
-  [[nodiscard]] RELOCO_UNSAFE("callers ensure the address names the same bytes in NewSpaceTag's space (an identity-mapped alias)") constexpr phys_addr<T, NewSpaceTag, PhysInt> cast_space() const noexcept {
+  [[nodiscard]] RELOCO_UNSAFE(
+      "callers ensure the address names the same bytes in NewSpaceTag's space (an identity-mapped "
+      "alias)") constexpr phys_addr<T, NewSpaceTag, PhysInt> cast_space() const noexcept {
     return phys_addr<T, NewSpaceTag, PhysInt>{value};
   }
 
@@ -265,7 +267,7 @@ public:
 
   private:
     friend class dmap_ptr;
-    constexpr explicit guard(T *ptr) noexcept : m_ptr(ptr) {}
+    constexpr explicit guard(T *ptr RELOCO_LIFETIMEBOUND) noexcept : m_ptr(ptr) {}
 
     T *m_ptr{nullptr};
   };

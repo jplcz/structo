@@ -166,8 +166,8 @@ public:
    * Wraps an already-built sorted segment array. The array must come from a previous `commit` (or be sorted by
    * first page frame and non-overlapping).
    */
-  [[nodiscard]] static constexpr linear_memory_segment_map attach(reloco::span<const segment> segments,
-                                                                  std::uint64_t generation) noexcept {
+  [[nodiscard]] static constexpr linear_memory_segment_map
+  attach(reloco::span<const segment> segments RELOCO_LIFETIMEBOUND, std::uint64_t generation) noexcept {
     linear_memory_segment_map m;
     m.segments_ = segments;
     m.generation_ = generation;

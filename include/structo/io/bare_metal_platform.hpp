@@ -224,7 +224,7 @@ private:
   }
 
   // Both with interrupts masked.
-  void hook(entry &e) noexcept {
+  void hook(entry &e RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     e.next = first_;
     first_ = &e;
   }

@@ -155,7 +155,7 @@ public:
   /** @brief Parses and validates @p file. Errors: `out_of_bounds` (truncated or out-of-file ranges),
    * `invalid_argument` (not ELF, inconsistent or policy-violating), `unsupported_operation` (not an executable or
    * shared object, wrong machine, ELF version), `integer_overflow` (address arithmetic). */
-  [[nodiscard]] static reloco::result<elf_image> try_parse(reloco::span<const std::byte> file,
+  [[nodiscard]] static reloco::result<elf_image> try_parse(reloco::span<const std::byte> file RELOCO_LIFETIMEBOUND,
                                                            const load_policy &policy = {}) noexcept {
     elf_image img;
     img.file_ = file;

@@ -83,7 +83,7 @@ inline constexpr std::uint32_t region_stride = 0x20;
 inline constexpr std::uint32_t reg_periph_id4 = 0xfd0; ///< PID4..PID7 then PID0..PID3 then CID0..CID3, 4 bytes apart.
 
 inline constexpr unsigned max_filters = 4;
-inline constexpr unsigned max_regions = 9; ///< Region 0 (background) plus 8 programmable ones.
+inline constexpr unsigned max_regions = 9;       ///< Region 0 (background) plus 8 programmable ones.
 inline constexpr std::uint32_t granule = 0x8000; ///< Region base/size granularity (32 KiB).
 
 /** @brief Offsets of the per-filter fail registers. */
@@ -142,8 +142,8 @@ struct info {
 
 /** @brief One programmable region (1..8); see the file comment for an annotated example. */
 struct region_config {
-  std::uint64_t base = 0;       ///< Inclusive start; multiple of `granule`.
-  std::uint64_t size = 0;       ///< Bytes; non-zero multiple of `granule`.
+  std::uint64_t base = 0; ///< Inclusive start; multiple of `granule`.
+  std::uint64_t size = 0; ///< Bytes; non-zero multiple of `granule`.
   region_sec secure = region_sec::none;
   std::uint16_t nsaid_read = 0;  ///< Bit n: NSAID n may read.
   std::uint16_t nsaid_write = 0; ///< Bit n: NSAID n may write.
@@ -170,7 +170,8 @@ namespace structo::arch::arm {
 class RELOCO_POINTER tzasc400 {
 public:
   /** @brief Binds to @p regs; @p base is the byte offset of the TZC-400 page in @p regs's address space. */
-  explicit tzasc400(structo::io_space_ref<structo::device_io_space> regs, std::uint64_t base = 0) noexcept
+  explicit tzasc400(structo::io_space_ref<structo::device_io_space> regs RELOCO_LIFETIMEBOUND,
+                    std::uint64_t base = 0) noexcept
       : regs_(regs), base_(base) {}
 
   /** @brief Reads `BUILD_CONFIG` and caches/returns the implemented filter/region counts. */

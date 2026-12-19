@@ -90,7 +90,6 @@ namespace structo::fdt {
 
 using namespace reloco;
 
-
 /** @brief Sentinel `fdt_index` node index meaning "no such node": returned
  * for the root's parent, a leaf's first child, and a last child's next
  * sibling. */
@@ -191,18 +190,19 @@ class RELOCO_POINTER fdt_index_child_iterator
 public:
   using item_type = std::size_t;
 
-  fdt_index_child_iterator(const NodeContainer *nodes, std::size_t first) noexcept : nodes_(nodes), current_(first) {}
+  fdt_index_child_iterator(const NodeContainer &nodes RELOCO_LIFETIMEBOUND, std::size_t first) noexcept
+      : nodes_(nodes), current_(first) {}
 
   [[nodiscard]] optional<item_type> next_impl() noexcept {
     if (current_ == fdt_index_npos)
       return nullopt;
     const std::size_t yielded = current_;
-    current_ = (*nodes_)[current_].next_sibling;
+    current_ = nodes_[current_].next_sibling;
     return optional<item_type>(yielded);
   }
 
 private:
-  const NodeContainer *nodes_;
+  const NodeContainer &nodes_;
   std::size_t current_;
 };
 
@@ -221,7 +221,8 @@ class RELOCO_POINTER fdt_index_property_iterator
 public:
   using item_type = result<fdt_property_view>;
 
-  fdt_index_property_iterator(span<const std::byte> struct_region, span<const std::byte> strings_region,
+  fdt_index_property_iterator(span<const std::byte> struct_region RELOCO_LIFETIMEBOUND,
+                              span<const std::byte> strings_region RELOCO_LIFETIMEBOUND,
                               std::size_t start_offset) noexcept
       : struct_region_(struct_region), strings_region_(strings_region), cursor_(start_offset) {}
 
@@ -399,7 +400,7 @@ public:
         if (!scratch.empty() && *len_r == 4 && (name_r->first == "phandle" || name_r->first == "linux,phandle")) {
           const std::size_t owner = scratch[scratch.size() - 1].node;
           if (nodes[owner].phandle == 0) {
-            const uint32_t phandle_value = fdt::detail::load_be32(value_r->data());
+            const uint32_t phandle_value = fdt::detail::load_be32(*value_r);
             if (phandle_value != 0) { // 0 is reserved: "this node has no phandle".
               nodes[owner].phandle = phandle_value;
               if (auto push_ph = phandles.try_push_back(fdt_index_phandle_entry{phandle_value, owner}); !push_ph)
@@ -456,10 +457,10 @@ public:
 
   /** @brief Fallible access to node `index`, failing with
    * `error::out_of_bounds` instead of asserting. */
-  [[nodiscard]] result<const fdt_index_node *> try_node(std::size_t index) const & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] result<const fdt_index_node &> try_node(std::size_t index) const & noexcept RELOCO_LIFETIMEBOUND {
     if (index >= nodes_.size())
       return reloco::unexpected(error::out_of_bounds);
-    return &nodes_[index];
+    return nodes_[index];
   }
 
   /** @brief `O(1)` parent lookup: the parent of `node(index)`, or
@@ -473,7 +474,7 @@ public:
     auto n = try_node(index);
     if (!n)
       return reloco::unexpected(n.error());
-    return (*n)->parent;
+    return n->parent;
   }
 
   /** @brief `node(index)`'s name (e.g. `"cpu@0"`, or `""` for the root) --
@@ -494,25 +495,27 @@ public:
     auto n = try_node(index);
     if (!n)
       return reloco::unexpected(n.error());
-    return (*n)->name;
+    return n->name;
   }
 
   /** @brief An `O(1)`-per-hop iterator over `node(index)`'s direct
    * children only -- never descending into grandchildren. Asserts if
    * `index` is out of bounds; use `try_children` if `index` may be
    * untrusted. */
-  [[nodiscard]] fdt_index_child_iterator<node_container> children(std::size_t index) const noexcept {
-    return fdt_index_child_iterator<node_container>(&nodes_, node(index).first_child);
+  [[nodiscard]] fdt_index_child_iterator<node_container>
+  children(std::size_t index) const noexcept RELOCO_LIFETIMEBOUND {
+    return fdt_index_child_iterator<node_container>(nodes_, node(index).first_child);
   }
 
   /** @brief Fallible variant of `children`, failing with
    * `error::out_of_bounds` instead of asserting if `index >=
    * node_count()`. */
-  [[nodiscard]] result<fdt_index_child_iterator<node_container>> try_children(std::size_t index) const noexcept {
+  [[nodiscard]] result<fdt_index_child_iterator<node_container>>
+  try_children(std::size_t index) const noexcept RELOCO_LIFETIMEBOUND {
     auto n = try_node(index);
     if (!n)
       return reloco::unexpected(n.error());
-    return fdt_index_child_iterator<node_container>(&nodes_, (*n)->first_child);
+    return fdt_index_child_iterator<node_container>(nodes_, n->first_child);
   }
 
   /** @brief An iterator over `node(index)`'s direct properties only --
@@ -532,7 +535,7 @@ public:
     auto n = try_node(index);
     if (!n)
       return reloco::unexpected(n.error());
-    return fdt_index_property_iterator(struct_region_, strings_region_, (*n)->body_offset);
+    return fdt_index_property_iterator(struct_region_, strings_region_, n->body_offset);
   }
 
   /** @brief Looks up `node(index)`'s direct child named @p name (an exact
@@ -628,8 +631,8 @@ public:
   [[nodiscard]] span<const fdt_index_node> all_nodes() const && = delete;
 
 private:
-  fdt_index(node_container nodes, phandle_container phandles, span<const std::byte> struct_region,
-            span<const std::byte> strings_region) noexcept
+  fdt_index(node_container nodes, phandle_container phandles, span<const std::byte> struct_region RELOCO_LIFETIMEBOUND,
+            span<const std::byte> strings_region RELOCO_LIFETIMEBOUND) noexcept
       : nodes_(std::move(nodes)), phandles_(std::move(phandles)), struct_region_(struct_region),
         strings_region_(strings_region) {}
 
@@ -638,6 +641,5 @@ private:
   span<const std::byte> struct_region_;
   span<const std::byte> strings_region_;
 };
-
 
 } // namespace structo::fdt

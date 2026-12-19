@@ -216,7 +216,7 @@ inline void execute_gpu_command(hw::gpu_accel_ref &target, const gpu_command &cm
  * synchronously executes a batch of queued commands against a bound `hw::gpu_accel_ref` target on a single
  * MMIO write. See the @file-level docs above. Move-only.
  */
-class RELOCO_POINTER mmio_gpu_command_buffer_device {
+class mmio_gpu_command_buffer_device {
 public:
   /** @brief Bytes per command slot: six packed 4-byte fields (opcode, x0, y0, x1, y1, color); see @ref
    * gpu_command/@ref decode_gpu_command. */
@@ -236,7 +236,8 @@ public:
 
   /** @brief Constructs an empty (`capacity() == 0`), storage-less, unbound device for a future @ref
    * try_allocate-style use. Never fails. */
-  constexpr explicit mmio_gpu_command_buffer_device(allocator_ref alloc = default_allocator()) noexcept
+  constexpr explicit mmio_gpu_command_buffer_device(
+      allocator_ref alloc RELOCO_LIFETIMEBOUND = default_allocator()) noexcept
       : alloc_(alloc) {}
 
   mmio_gpu_command_buffer_device(mmio_gpu_command_buffer_device &&other) noexcept
@@ -290,8 +291,8 @@ public:
    * `error::allocation_failed` if @p alloc could not provide the backing storage.
    */
   [[nodiscard]] static result<mmio_gpu_command_buffer_device>
-  try_allocate(allocator_ref alloc, hw::gpu_accel_ref target, std::size_t capacity,
-               std::size_t page_size = default_page_size) noexcept {
+  try_allocate(allocator_ref alloc RELOCO_LIFETIMEBOUND, hw::gpu_accel_ref target RELOCO_LIFETIMEBOUND,
+               std::size_t capacity, std::size_t page_size = default_page_size) noexcept {
     if (capacity == 0 || page_size == 0 || (page_size & (page_size - 1)) != 0) {
       return reloco::unexpected(error::invalid_argument);
     }
@@ -320,7 +321,8 @@ public:
 
   /** @brief `try_allocate()` using `reloco::default_allocator()`. */
   [[nodiscard]] static result<mmio_gpu_command_buffer_device>
-  try_create(hw::gpu_accel_ref target, std::size_t capacity, std::size_t page_size = default_page_size) noexcept {
+  try_create(hw::gpu_accel_ref target RELOCO_LIFETIMEBOUND, std::size_t capacity,
+             std::size_t page_size = default_page_size) noexcept {
     return try_allocate(default_allocator(), target, capacity, page_size);
   }
 

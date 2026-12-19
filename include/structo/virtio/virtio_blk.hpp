@@ -78,7 +78,7 @@ public:
   static constexpr std::uint32_t queue_count = 1;
   static constexpr std::uint32_t queue_max_size = 128;
 
-  explicit virtio_blk_function(Store &store) noexcept : store_(&store) {}
+  explicit virtio_blk_function(Store &store RELOCO_LIFETIMEBOUND) noexcept : store_(&store) {}
 
   [[nodiscard]] std::uint64_t device_features() const noexcept {
     std::uint64_t f = (std::uint64_t{1} << blk::feature_flush) | (std::uint64_t{1} << blk::feature_seg_max) |

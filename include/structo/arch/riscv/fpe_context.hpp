@@ -4,200 +4,150 @@
 #pragma once
 
 /** @file fpe_context.hpp
- * @brief `structo::arch::riscv::fpe_regs`: the RISC-V `F`/`D` extension
- * register file -- `F0`-`F31` (32 64-bit floating-point registers,
- * assuming the `D` extension per this repository's RV64 scope) plus
- * `FCSR` -- as a hardware-register save/restore policy usable
- * standalone or composed into a full
- * `structo::arch::lazy_context<Traits, CpuId>` `Traits` type, plus
- * `vcpu_fpe_traits`, a `structo::hypervisor::vcpu_entry_guard<Traits>`
- * (and `structo::arch::world_switch_guard<Traits>`) adapter for
- * hypervisors that switch a guest's `F`/`D`-extension state directly on
- * every VM-entry/VM-exit rather than deferring to a per-thread
- * lazy_context.
+ * @brief `structo::arch::riscv::fpe_regs`: the RISC-V `F`/`D` extension register file -- `F0`-`F31` (32 64-bit
+ * registers, the `D` extension per this repository's RV64 scope) plus `FCSR` -- as the `structo::arch::fp_regs`
+ * composition of three blocks (see `structo/arch/fp_context.hpp`), and `vcpu_fpe_traits`, its
+ * `vcpu_entry_guard` adapter.
  *
- * `fpe_regs` only implements the register-level half of the `Traits`
- * contract (`state_type`, `is_enabled()`, `enable()`, `disable()`,
- * `save_context()`, `restore_context()`); it deliberately does not pick
- * a `MaxCpus`/`CpuId` or inherit `static_per_cpu_storage` itself, since
- * how many cores to size a residency table for is a whole-system
- * decision the register file has no business making. Compose it with
- * `static_per_cpu_storage` at the call site instead:
+ * - `fpe_gate`: `sstatus.FS` (bits 13-14: `0` Off, `1` Initial, `2` Clean, `3` Dirty). While Off, every `F`/`D`
+ *   instruction traps as an illegal instruction; any other value runs them. `enable()` sets Dirty, since real
+ *   register content is about to be loaded; `disable()` sets Off.
+ * - `fpe_bank`: `F0`-`F31`, one `FSD`/`FLD` each (RISC-V has no load/store-multiple for FP registers).
+ * - `fpe_status`: `FCSR` (CSR `0x003`).
  *
+ * Compose with residency tracking for `lazy_context_switcher`; the number of cores is the system's choice:
  * @code
  * struct my_fpe_traits : structo::arch::riscv::fpe_regs,
  *                        structo::arch::static_per_cpu_storage<8, void, std::size_t> {};
  * using fpe_switcher = structo::arch::lazy_context_switcher<my_fpe_traits>;
  * @endcode
  *
- * `vcpu_fpe_traits` takes the opposite approach: it assumes
- * `sstatus.FS` is already `Dirty` for the whole lifetime of guest
- * execution (set that up once during vCPU/hypervisor initialization --
- * see `structo/arch/riscv/hyp_vm_regs.hpp`'s `vcpu_sysreg_traits` for
- * the matching CSR-level guard this is meant to run alongside) and only
- * saves/restores `F0`-`F31`/`FCSR` content directly on every
- * entry/exit, with no lazy trap-and-restore step:
+ * `vcpu_fpe_traits` assumes `sstatus.FS` is Dirty for the whole of guest execution (set once with the vCPU, see
+ * `structo/arch/riscv/hyp_vm_regs.hpp`'s `vcpu_sysreg_traits`) and switches the state on every entry/exit:
  * @code
  * using fpe_guard = structo::hypervisor::vcpu_entry_guard<structo::arch::riscv::vcpu_fpe_traits>;
  * @endcode
  *
- * `sstatus.FS` (bits 13-14, a 2-bit field: `0`=Off, `1`=Initial,
- * `2`=Clean, `3`=Dirty) is the software-visible latch gating every
- * `F`/`D`-extension instruction: while `Off`, any attempt to execute
- * one traps as an illegal instruction -- exactly the signal
- * `is_enabled()`/`enable()`/`disable()` need. `enable()` sets `Dirty`
- * since real register content is about to be loaded, not reset state;
- * `disable()` sets `Off`. Unlike ARM's `VSTMIA`/`VLDMIA` or AArch64's
- * `STP`/`LDP`, RISC-V has no load/store-multiple for floating-point
- * registers, so `F0`-`F31` are saved/restored one register at a time
- * via `FSD`/`FLD`. `FCSR` is accessed via the `CSRR`/`CSRW` encoding of
- * the `frcsr`/`fscsr` pseudo-instructions (CSR address `0x003`).
- *
- * RV64 only (matching the rest of this repository's RISC-V scope);
- * only compiled on a real RISC-V target (`__riscv`), a no-op
- * everywhere else, matching the gating convention established by
- * `structo/arch/riscv/hyp_vm_regs.hpp`.
+ * The layouts and the gate compile everywhere; the bank's `save()`/`restore()` exist only on a RISC-V target
+ * (`__riscv`), and the register accesses run only there.
  */
 
 #include <cstdint>
 
-#include <structo/arch/riscv/sysregs_generated.hpp>
+#include <reloco/array.hpp>
+#include <reloco/lifetime.hpp>
 
-#if defined(__riscv)
+#include <structo/arch/fp_context.hpp>
+#include <structo/arch/riscv/sysregs_generated.hpp>
 
 namespace structo::arch::riscv {
 
-/**
- * @brief Hardware-register save/restore policy for the RISC-V `F`/`D`
- * extension register file. Implements the register-level half of
- * `structo::arch::lazy_context<Traits, CpuId>`'s `Traits` contract; see
- * this file's `@file` doc for how to compose it with
- * `structo::arch::static_per_cpu_storage` into a complete `Traits`.
- */
-struct fpe_regs {
-  /** @brief `F0`-`F31` (raw 64-bit lanes, no numeric interpretation) plus `FCSR`. */
+/** @brief The gate block: `sstatus.FS`, Dirty when enabled, anything but Off counting as enabled. */
+using fpe_gate =
+    fp_field_gate<sysreg_raw::sstatus, sysreg_raw::sstatus::bits::fs, 0b11U, 0b00U, fp_gate_match::any_but_off>;
+
+/** @brief The bank block: `F0`-`F31` (raw 64-bit lanes, no numeric interpretation). */
+struct fpe_bank {
   struct state_type {
-    std::uint64_t f[32]{};
-    sysreg_raw::fcsr fcsr{};
+    reloco::array<std::uint64_t, 32> f{};
   };
 
-  [[nodiscard]] static bool is_enabled() noexcept { return sysreg_raw::sstatus::read().fs() != 0b00U; }
-
-  static void enable() noexcept {
-    auto sstatus = sysreg_raw::sstatus::read();
-    sstatus.set_fs(0b11U);
-    sstatus.write();
+#if defined(__riscv)
+  static void save(state_type &state) noexcept {
+    RELOCO_UNSAFE("stores 32 F registers into state.f: 32 uint64_t back to back (the layout check below)") {
+      // clang-format off
+      asm volatile("fsd f0,  0*8(%0)\n\t"
+                   "fsd f1,  1*8(%0)\n\t"
+                   "fsd f2,  2*8(%0)\n\t"
+                   "fsd f3,  3*8(%0)\n\t"
+                   "fsd f4,  4*8(%0)\n\t"
+                   "fsd f5,  5*8(%0)\n\t"
+                   "fsd f6,  6*8(%0)\n\t"
+                   "fsd f7,  7*8(%0)\n\t"
+                   "fsd f8,  8*8(%0)\n\t"
+                   "fsd f9,  9*8(%0)\n\t"
+                   "fsd f10, 10*8(%0)\n\t"
+                   "fsd f11, 11*8(%0)\n\t"
+                   "fsd f12, 12*8(%0)\n\t"
+                   "fsd f13, 13*8(%0)\n\t"
+                   "fsd f14, 14*8(%0)\n\t"
+                   "fsd f15, 15*8(%0)\n\t"
+                   "fsd f16, 16*8(%0)\n\t"
+                   "fsd f17, 17*8(%0)\n\t"
+                   "fsd f18, 18*8(%0)\n\t"
+                   "fsd f19, 19*8(%0)\n\t"
+                   "fsd f20, 20*8(%0)\n\t"
+                   "fsd f21, 21*8(%0)\n\t"
+                   "fsd f22, 22*8(%0)\n\t"
+                   "fsd f23, 23*8(%0)\n\t"
+                   "fsd f24, 24*8(%0)\n\t"
+                   "fsd f25, 25*8(%0)\n\t"
+                   "fsd f26, 26*8(%0)\n\t"
+                   "fsd f27, 27*8(%0)\n\t"
+                   "fsd f28, 28*8(%0)\n\t"
+                   "fsd f29, 29*8(%0)\n\t"
+                   "fsd f30, 30*8(%0)\n\t"
+                   "fsd f31, 31*8(%0)"
+                   :
+                   : "r"(state.f.data())
+                   : "memory");
+      // clang-format on
+    }
   }
 
-  static void disable() noexcept {
-    auto sstatus = sysreg_raw::sstatus::read();
-    sstatus.set_fs(0b00U);
-    sstatus.write();
+  static void restore(const state_type &state) noexcept {
+    RELOCO_UNSAFE("loads 32 F registers from state.f: 32 uint64_t back to back (the layout check below)") {
+      // clang-format off
+      asm volatile("fld f0,  0*8(%0)\n\t"
+                   "fld f1,  1*8(%0)\n\t"
+                   "fld f2,  2*8(%0)\n\t"
+                   "fld f3,  3*8(%0)\n\t"
+                   "fld f4,  4*8(%0)\n\t"
+                   "fld f5,  5*8(%0)\n\t"
+                   "fld f6,  6*8(%0)\n\t"
+                   "fld f7,  7*8(%0)\n\t"
+                   "fld f8,  8*8(%0)\n\t"
+                   "fld f9,  9*8(%0)\n\t"
+                   "fld f10, 10*8(%0)\n\t"
+                   "fld f11, 11*8(%0)\n\t"
+                   "fld f12, 12*8(%0)\n\t"
+                   "fld f13, 13*8(%0)\n\t"
+                   "fld f14, 14*8(%0)\n\t"
+                   "fld f15, 15*8(%0)\n\t"
+                   "fld f16, 16*8(%0)\n\t"
+                   "fld f17, 17*8(%0)\n\t"
+                   "fld f18, 18*8(%0)\n\t"
+                   "fld f19, 19*8(%0)\n\t"
+                   "fld f20, 20*8(%0)\n\t"
+                   "fld f21, 21*8(%0)\n\t"
+                   "fld f22, 22*8(%0)\n\t"
+                   "fld f23, 23*8(%0)\n\t"
+                   "fld f24, 24*8(%0)\n\t"
+                   "fld f25, 25*8(%0)\n\t"
+                   "fld f26, 26*8(%0)\n\t"
+                   "fld f27, 27*8(%0)\n\t"
+                   "fld f28, 28*8(%0)\n\t"
+                   "fld f29, 29*8(%0)\n\t"
+                   "fld f30, 30*8(%0)\n\t"
+                   "fld f31, 31*8(%0)"
+                   :
+                   : "r"(state.f.data())
+                   : "memory");
+      // clang-format on
+    }
   }
-
-  static void save_context(state_type &state) noexcept {
-    // clang-format off
-    asm volatile("fsd f0,  0*8(%0)\n\t"
-                 "fsd f1,  1*8(%0)\n\t"
-                 "fsd f2,  2*8(%0)\n\t"
-                 "fsd f3,  3*8(%0)\n\t"
-                 "fsd f4,  4*8(%0)\n\t"
-                 "fsd f5,  5*8(%0)\n\t"
-                 "fsd f6,  6*8(%0)\n\t"
-                 "fsd f7,  7*8(%0)\n\t"
-                 "fsd f8,  8*8(%0)\n\t"
-                 "fsd f9,  9*8(%0)\n\t"
-                 "fsd f10, 10*8(%0)\n\t"
-                 "fsd f11, 11*8(%0)\n\t"
-                 "fsd f12, 12*8(%0)\n\t"
-                 "fsd f13, 13*8(%0)\n\t"
-                 "fsd f14, 14*8(%0)\n\t"
-                 "fsd f15, 15*8(%0)\n\t"
-                 "fsd f16, 16*8(%0)\n\t"
-                 "fsd f17, 17*8(%0)\n\t"
-                 "fsd f18, 18*8(%0)\n\t"
-                 "fsd f19, 19*8(%0)\n\t"
-                 "fsd f20, 20*8(%0)\n\t"
-                 "fsd f21, 21*8(%0)\n\t"
-                 "fsd f22, 22*8(%0)\n\t"
-                 "fsd f23, 23*8(%0)\n\t"
-                 "fsd f24, 24*8(%0)\n\t"
-                 "fsd f25, 25*8(%0)\n\t"
-                 "fsd f26, 26*8(%0)\n\t"
-                 "fsd f27, 27*8(%0)\n\t"
-                 "fsd f28, 28*8(%0)\n\t"
-                 "fsd f29, 29*8(%0)\n\t"
-                 "fsd f30, 30*8(%0)\n\t"
-                 "fsd f31, 31*8(%0)"
-                 :
-                 : "r"(state.f)
-                 : "memory");
-    // clang-format on
-    state.fcsr = sysreg_raw::fcsr::read();
-  }
-
-  static void restore_context(const state_type &state) noexcept {
-    // clang-format off
-    asm volatile("fld f0,  0*8(%0)\n\t"
-                 "fld f1,  1*8(%0)\n\t"
-                 "fld f2,  2*8(%0)\n\t"
-                 "fld f3,  3*8(%0)\n\t"
-                 "fld f4,  4*8(%0)\n\t"
-                 "fld f5,  5*8(%0)\n\t"
-                 "fld f6,  6*8(%0)\n\t"
-                 "fld f7,  7*8(%0)\n\t"
-                 "fld f8,  8*8(%0)\n\t"
-                 "fld f9,  9*8(%0)\n\t"
-                 "fld f10, 10*8(%0)\n\t"
-                 "fld f11, 11*8(%0)\n\t"
-                 "fld f12, 12*8(%0)\n\t"
-                 "fld f13, 13*8(%0)\n\t"
-                 "fld f14, 14*8(%0)\n\t"
-                 "fld f15, 15*8(%0)\n\t"
-                 "fld f16, 16*8(%0)\n\t"
-                 "fld f17, 17*8(%0)\n\t"
-                 "fld f18, 18*8(%0)\n\t"
-                 "fld f19, 19*8(%0)\n\t"
-                 "fld f20, 20*8(%0)\n\t"
-                 "fld f21, 21*8(%0)\n\t"
-                 "fld f22, 22*8(%0)\n\t"
-                 "fld f23, 23*8(%0)\n\t"
-                 "fld f24, 24*8(%0)\n\t"
-                 "fld f25, 25*8(%0)\n\t"
-                 "fld f26, 26*8(%0)\n\t"
-                 "fld f27, 27*8(%0)\n\t"
-                 "fld f28, 28*8(%0)\n\t"
-                 "fld f29, 29*8(%0)\n\t"
-                 "fld f30, 30*8(%0)\n\t"
-                 "fld f31, 31*8(%0)"
-                 :
-                 : "r"(state.f)
-                 : "memory");
-    // clang-format on
-    state.fcsr.write();
-  }
+#endif // defined(__riscv)
 };
 
-/**
- * @brief `structo::hypervisor::vcpu_entry_guard<Traits>` (and
- * `structo::arch::world_switch_guard<Traits>`) adapter wrapping
- * `fpe_regs` as a single directly-switched register group: assumes
- * `sstatus.FS` is already `Dirty` for the duration of guest execution
- * and only saves/restores `F0`-`F31`/`FCSR` content, with no lazy
- * trap-and-restore step.
- */
-struct vcpu_fpe_traits {
-  using state_type = fpe_regs::state_type;
+static_assert(sizeof(fpe_bank::state_type) == 32 * 8, "F0-F31 back to back: the FSD/FLD offsets assume it");
 
-  [[nodiscard]] static state_type save() noexcept {
-    state_type state{};
-    fpe_regs::save_context(state);
-    return state;
-  }
+/** @brief The status block: `FCSR`. */
+using fpe_status = fp_sysreg_set<sysreg_raw::fcsr>;
 
-  static void restore(const state_type &state) noexcept { fpe_regs::restore_context(state); }
-};
+/** @brief The `F`/`D` register file: the register-level half of `lazy_context`'s `Traits`. */
+using fpe_regs = fp_regs<fpe_gate, fpe_bank, fpe_status>;
+
+/** @brief `vcpu_entry_guard` adapter: switches `fpe_regs` on every entry/exit, the gate already open. */
+using vcpu_fpe_traits = fp_vcpu_traits<fpe_regs>;
 
 } // namespace structo::arch::riscv
-
-#endif // defined(__riscv)

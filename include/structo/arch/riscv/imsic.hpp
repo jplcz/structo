@@ -98,7 +98,7 @@ public:
 
   /** @param regs The I/O space holding the harts' interrupt files (for IPIs). @param regs_bus_base The bus
    * address of offset 0 of @p regs, for `msi_address`. */
-  explicit imsic(io_space_ref<device_io_space> regs, CsrInterface csr = CsrInterface{},
+  explicit imsic(io_space_ref<device_io_space> regs RELOCO_LIFETIMEBOUND, CsrInterface csr = CsrInterface{},
                  std::uint64_t regs_bus_base = 0) noexcept
       : regs_(regs), csr_(csr), bus_base_(regs_bus_base) {}
 
@@ -137,7 +137,8 @@ public:
   }
 
   /** @brief Probes (up to @p num_ids), binds @p storage and sets the calling hart's file up. */
-  [[nodiscard]] reloco::result<void> try_init(const imsic_config &cfg, imsic_storage storage,
+  [[nodiscard]] reloco::result<void> try_init(const imsic_config &cfg,
+                                              imsic_storage storage RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                               std::uint32_t num_ids = imsic_regs::max_ids) noexcept {
     cfg_ = cfg;
     RELOCO_ASSIGN_OR_RETURN(info_, probe(num_ids));
@@ -254,7 +255,7 @@ public:
   }
 
   /** @brief Hands identities `f.first .. f.first + f.count - 1` to another driver (see `aplic::connect`). */
-  void set_forwarder(msi_forwarder f) noexcept { forwarder_ = f; }
+  void set_forwarder(msi_forwarder f RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { forwarder_ = f; }
 
   // ------------------------------------------------------------------
   // Taking interrupts

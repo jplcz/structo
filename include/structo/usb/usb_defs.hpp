@@ -155,7 +155,7 @@ struct interface_info {
 class RELOCO_POINTER config_view {
 public:
   config_view() noexcept = default;
-  explicit config_view(reloco::span<const std::uint8_t> bytes) noexcept : b_(bytes) {}
+  explicit config_view(reloco::span<const std::uint8_t> bytes RELOCO_LIFETIMEBOUND) noexcept : b_(bytes) {}
 
   [[nodiscard]] reloco::span<const std::uint8_t> bytes() const & noexcept RELOCO_LIFETIMEBOUND { return b_; }
 

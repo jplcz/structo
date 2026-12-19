@@ -55,6 +55,7 @@
 
 #include <reloco/coroutine.hpp>
 #include <reloco/detail/compat.hpp>
+#include <reloco/from_bytes.hpp>
 
 #if RELOCO_HAS_COROUTINES
 
@@ -215,7 +216,7 @@ public:
   /// `(max_qtds - 2) * 20 KiB` (control) or `max_qtds * 20 KiB` (bulk/interrupt) per transfer.
   static constexpr std::size_t max_qtds = 16;
 
-  explicit ehci_hcd(Env &env) noexcept : env_(&env) {}
+  explicit ehci_hcd(Env &env RELOCO_LIFETIMEBOUND) noexcept : env_(env) {}
   ehci_hcd(const ehci_hcd &) = delete;
   ehci_hcd &operator=(const ehci_hcd &) = delete;
   ~ehci_hcd() { stop(); }
@@ -229,11 +230,11 @@ public:
   [[nodiscard]] reloco::result<void> start() noexcept {
     if (started_)
       return reloco::unexpected(reloco::error::invalid_state);
-    const std::uint32_t cap = env_->read32(ehci::cap_caplength);
+    const std::uint32_t cap = env_.read32(ehci::cap_caplength);
     cap_length_ = cap & 0xFF;
     const std::uint32_t version = cap >> 16;
-    hcs_ = env_->read32(ehci::cap_hcsparams);
-    hcc_ = env_->read32(ehci::cap_hccparams);
+    hcs_ = env_.read32(ehci::cap_hcsparams);
+    hcc_ = env_.read32(ehci::cap_hccparams);
     n_ports_ = hcs_ & 0xF;
     if (cap_length_ < 0x10 || version == 0 || n_ports_ == 0)
       return reloco::unexpected(reloco::error::unsupported_operation);
@@ -249,7 +250,7 @@ public:
     if (!wait_op(ehci::op_usbcmd, ehci::cmd_hcreset, 0))
       return reloco::unexpected(reloco::error::timed_out);
 
-    if (!mem_.allocate(*env_, total_size, ehci::page_size))
+    if (!mem_.allocate(env_, total_size, ehci::page_size))
       return reloco::unexpected(reloco::error::allocation_failed);
     if (!below_4g(mem_.phys(), mem_.size())) {
       mem_.reset();
@@ -271,7 +272,7 @@ public:
       op_write(ehci::op_ctrldssegment, 0);
     op_write(ehci::op_periodiclistbase, phys32(frame_list_off));
     op_write(ehci::op_asynclistaddr, phys32(async_dummy_off));
-    env_->barrier();
+    env_.barrier();
     op_write(ehci::op_usbsts, ehci::sts_int_mask);
     op_write(ehci::op_usbintr, ehci::sts_usbint | ehci::sts_usberrint | ehci::sts_pcd | ehci::sts_hse | ehci::sts_iaa);
     op_write(ehci::op_usbcmd, ehci::cmd_itc_8 | ehci::cmd_ase | ehci::cmd_pse | ehci::cmd_rs);
@@ -382,13 +383,13 @@ public:
     if ((sc & ehci::port_ccs) == 0 || (sc & ehci::port_owner) != 0)
       co_await reloco::unexpected(reloco::error::not_found);
     port_update(port, ehci::port_ped, ehci::port_pr, 0);
-    (void)co_await env_->delay_ms(50);
+    (void)co_await env_.delay_ms(50);
     port_update(port, ehci::port_pr, 0, 0);
     for (unsigned i = 0; i < 6 && (port_read(port) & ehci::port_pr); ++i)
-      (void)co_await env_->delay_ms(1);
+      (void)co_await env_.delay_ms(1);
     if (port_read(port) & ehci::port_pr)
       co_await reloco::unexpected(reloco::error::timed_out);
-    (void)co_await env_->delay_ms(10);
+    (void)co_await env_.delay_ms(10);
     sc = port_read(port);
     if ((sc & ehci::port_ccs) == 0)
       co_await reloco::unexpected(reloco::error::not_found);
@@ -405,7 +406,7 @@ public:
    * `capacity_exceeded` (needs more than `max_qtds` qTDs), `try_again` (MaxTransfers in flight),
    * `busy` (another bulk/interrupt transfer is in flight on the same endpoint), `allocation_failed`.
    */
-  [[nodiscard]] reloco::result<void> submit(usb_transfer &t) noexcept {
+  [[nodiscard]] reloco::result<void> submit(usb_transfer &t RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (!started_)
       return reloco::unexpected(reloco::error::invalid_state);
     if (failed_)
@@ -437,7 +438,7 @@ public:
     job &j = jobs_[ji];
     j = job{};
     if (len > 0) {
-      if (!j.bounce.allocate(*env_, len, ehci::page_size))
+      if (!j.bounce.allocate(env_, len, ehci::page_size))
         return reloco::unexpected(reloco::error::allocation_failed);
       if (!below_4g(j.bounce.phys(), len)) {
         j.bounce.reset();
@@ -464,10 +465,10 @@ public:
     j.data_count = static_cast<std::uint8_t>(data_qtds);
     j.qtd_count = static_cast<std::uint8_t>(data_qtds + static_cast<std::size_t>((control ? 2 : 0)));
     j.toggle_start = control || toggle(p.address, p.endpoint, in);
-    j.xfer = &t;
+    j.xfer.bind(t);
     build_qtds(ji, t, base);
     build_qh(ji);
-    env_->barrier();
+    env_.barrier();
     link_job(ji);
     j.state = job_state::active;
     ++active_;
@@ -479,7 +480,7 @@ public:
     if (!started_)
       return;
     for (std::size_t i = 0; i < jobs_.size(); ++i)
-      if (jobs_[i].state == job_state::active && jobs_[i].xfer == &t) {
+      if (jobs_[i].state == job_state::active && jobs_[i].xfer.holds(t)) {
         unlink_job(i);
         return;
       }
@@ -514,7 +515,7 @@ private:
     std::uint16_t max_packet = 0;
     std::uint16_t frame_stamp = 0;
     std::size_t length = 0;
-    usb_transfer *xfer = nullptr;
+    registered_transfer xfer{};
     usb_dma_block<Env> bounce;
     reloco::array<std::uint16_t, max_qtds> qtd_len{};
   };
@@ -541,8 +542,8 @@ private:
 
   // ---- registers ----
 
-  [[nodiscard]] std::uint32_t op_read(std::size_t reg) noexcept { return env_->read32(cap_length_ + reg); }
-  void op_write(std::size_t reg, std::uint32_t v) noexcept { env_->write32(cap_length_ + reg, v); }
+  [[nodiscard]] std::uint32_t op_read(std::size_t reg) noexcept { return env_.read32(cap_length_ + reg); }
+  void op_write(std::size_t reg, std::uint32_t v) noexcept { env_.write32(cap_length_ + reg, v); }
   [[nodiscard]] bool wait_op(std::size_t reg, std::uint32_t mask, std::uint32_t value) noexcept {
     for (std::size_t i = 0; i < spin_limit; ++i)
       if ((op_read(reg) & mask) == value)
@@ -602,19 +603,19 @@ private:
     return static_cast<std::uint32_t>(mem_.phys_at(off));
   }
   [[nodiscard]] static std::size_t job_off(std::size_t ji) noexcept { return jobs_off + ji * job_stride; }
-  [[nodiscard]] ehci::qh *qh_at(std::size_t ji) const & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] ehci::qh &qh_at(std::size_t ji) const & noexcept RELOCO_LIFETIMEBOUND {
     return mem_.template at<ehci::qh>(job_off(ji));
   }
 
-  [[nodiscard]] ehci::qh *qh_at(std::size_t ji) const && = delete;
+  [[nodiscard]] ehci::qh &qh_at(std::size_t ji) const && = delete;
   [[nodiscard]] std::size_t qtd_off(std::size_t ji, std::size_t q) const noexcept {
     return job_off(ji) + qtds_in_job_off + q * sizeof(ehci::qtd);
   }
-  [[nodiscard]] ehci::qtd *qtd_at(std::size_t ji, std::size_t q) const & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] ehci::qtd &qtd_at(std::size_t ji, std::size_t q) const & noexcept RELOCO_LIFETIMEBOUND {
     return mem_.template at<ehci::qtd>(qtd_off(ji, q));
   }
 
-  [[nodiscard]] ehci::qtd *qtd_at(std::size_t ji, std::size_t q) const && = delete;
+  [[nodiscard]] ehci::qtd &qtd_at(std::size_t ji, std::size_t q) const && = delete;
 
   /// Byte offset in `mem_` of the structure a link pointer refers to, or `no_offset`.
   [[nodiscard]] std::size_t off_from_link(std::uint32_t link) const noexcept {
@@ -627,24 +628,24 @@ private:
   }
 
   void init_schedules() noexcept {
-    ehci::frame_list *fl = mem_.template at<ehci::frame_list>(frame_list_off);
-    for (auto &e : fl->entry)
+    ehci::frame_list &fl = mem_.template at<ehci::frame_list>(frame_list_off);
+    for (auto &e : fl.entry)
       e = phys32(periodic_dummy_off) | ehci::link_type_qh;
 
     // Both dummies are halted (never executed). The async one points at itself and carries the H bit; the
     // periodic one has S-mask 0 and ends the chain.
-    ehci::qh *a = mem_.template at<ehci::qh>(async_dummy_off);
-    *a = ehci::qh{};
-    a->horizontal = phys32(async_dummy_off) | ehci::link_type_qh;
-    a->ep_char = ehci::qh_h | ehci::qh_eps_high | (64u << 16);
-    a->ep_caps = ehci::qh_mult_1;
-    a->ov_token = ehci::tok_halted;
-    ehci::qh *p = mem_.template at<ehci::qh>(periodic_dummy_off);
-    *p = ehci::qh{};
-    p->horizontal = ehci::link_terminate;
-    p->ep_char = ehci::qh_eps_high | (64u << 16);
-    p->ep_caps = ehci::qh_mult_1;
-    p->ov_token = ehci::tok_halted;
+    ehci::qh &a = mem_.template at<ehci::qh>(async_dummy_off);
+    a = ehci::qh{};
+    a.horizontal = phys32(async_dummy_off) | ehci::link_type_qh;
+    a.ep_char = ehci::qh_h | ehci::qh_eps_high | (64u << 16);
+    a.ep_caps = ehci::qh_mult_1;
+    a.ov_token = ehci::tok_halted;
+    ehci::qh &p = mem_.template at<ehci::qh>(periodic_dummy_off);
+    p = ehci::qh{};
+    p.horizontal = ehci::link_terminate;
+    p.ep_char = ehci::qh_eps_high | (64u << 16);
+    p.ep_caps = ehci::qh_mult_1;
+    p.ov_token = ehci::tok_halted;
   }
 
   // ---- data toggles ----
@@ -712,14 +713,14 @@ private:
       const reloco::array<std::uint8_t, 8> setup = t.setup.to_bytes();
       const std::size_t scratch = job_off(ji) + scratch_in_job_off;
       mem_.copy_in(scratch, setup.as_span());
-      fill_qtd(*qtd_at(ji, q), ehci::pid_setup, false, 8, mem_.phys_at(scratch), false);
+      fill_qtd(qtd_at(ji, q), ehci::pid_setup, false, 8, mem_.phys_at(scratch), false);
       j.qtd_len[q++] = 8;
     }
     bool dt = j.toggle_start;
     std::size_t off = 0;
     for (std::size_t d = 0; d < j.data_count; ++d) {
       const std::size_t n = chunk_len(base + off, j.length - off, j.max_packet);
-      fill_qtd(*qtd_at(ji, q), j.in ? ehci::pid_in : ehci::pid_out, dt, n, n != 0 ? base + off : 0,
+      fill_qtd(qtd_at(ji, q), j.in ? ehci::pid_in : ehci::pid_out, dt, n, n != 0 ? base + off : 0,
                !j.control && d + 1 == j.data_count);
       j.qtd_len[q++] = static_cast<std::uint16_t>(n);
       if ((packets_of(n, j.max_packet) & 1u) != 0)
@@ -729,51 +730,51 @@ private:
     if (j.control) {
       // Status stage: opposite direction of the data stage (IN when there is none), zero length, DATA1.
       const bool status_in = j.length == 0 || !j.in;
-      fill_qtd(*qtd_at(ji, q), status_in ? ehci::pid_in : ehci::pid_out, true, 0, 0, true);
+      fill_qtd(qtd_at(ji, q), status_in ? ehci::pid_in : ehci::pid_out, true, 0, 0, true);
       j.qtd_len[q] = 0;
       ++q;
     }
     for (std::size_t i = 0; i + 1 < q; ++i)
-      qtd_at(ji, i)->next = phys32(qtd_off(ji, i + 1));
+      qtd_at(ji, i).next = phys32(qtd_off(ji, i + 1));
     if (j.control && j.in)
       for (std::size_t i = j.data_first; i < std::size_t{j.data_first} + j.data_count; ++i)
-        qtd_at(ji, i)->alt_next = phys32(qtd_off(ji, q - 1)); // short IN packet: skip to the status stage
+        qtd_at(ji, i).alt_next = phys32(qtd_off(ji, q - 1)); // short IN packet: skip to the status stage
   }
 
   void build_qh(std::size_t ji) noexcept {
     job &j = jobs_[ji];
-    ehci::qh *h = qh_at(ji);
-    *h = ehci::qh{};
-    h->ep_char = static_cast<std::uint32_t>(j.address) | (static_cast<std::uint32_t>(j.endpoint) << 8) |
-                 ehci::qh_eps_high | ehci::qh_dtc | (static_cast<std::uint32_t>(j.max_packet) << 16) |
-                 (j.periodic ? 0u : (4u << ehci::qh_rl_shift));
-    h->ep_caps = ehci::qh_mult_1 | (j.periodic ? 0x01u : 0u);
-    h->ov_next = phys32(qtd_off(ji, 0));
-    h->ov_alt_next = ehci::link_terminate;
-    h->ov_token = 0;
+    ehci::qh &h = qh_at(ji);
+    h = ehci::qh{};
+    h.ep_char = static_cast<std::uint32_t>(j.address) | (static_cast<std::uint32_t>(j.endpoint) << 8) |
+                ehci::qh_eps_high | ehci::qh_dtc | (static_cast<std::uint32_t>(j.max_packet) << 16) |
+                (j.periodic ? 0u : (4u << ehci::qh_rl_shift));
+    h.ep_caps = ehci::qh_mult_1 | (j.periodic ? 0x01u : 0u);
+    h.ov_next = phys32(qtd_off(ji, 0));
+    h.ov_alt_next = ehci::link_terminate;
+    h.ov_token = 0;
   }
 
   // ---- schedule linking ----
 
   void link_job(std::size_t ji) noexcept {
     const std::size_t head_off = jobs_[ji].periodic ? periodic_dummy_off : async_dummy_off;
-    ehci::qh *head = mem_.template at<ehci::qh>(head_off);
-    ehci::qh *h = qh_at(ji);
-    ehci::detail::store(h->horizontal, ehci::detail::load(head->horizontal));
-    env_->barrier();
-    ehci::detail::store(head->horizontal, phys32(job_off(ji)) | ehci::link_type_qh);
+    ehci::qh &head = mem_.template at<ehci::qh>(head_off);
+    ehci::qh &h = qh_at(ji);
+    ehci::detail::store(h.horizontal, ehci::detail::load(head.horizontal));
+    env_.barrier();
+    ehci::detail::store(head.horizontal, phys32(job_off(ji)) | ehci::link_type_qh);
   }
 
   void unlink_from_chain(std::size_t head_off, std::size_t target_off) noexcept {
     std::size_t off = head_off;
     for (std::size_t n = 0; n <= job_count + 1; ++n) {
-      ehci::qh *cur = mem_.template at<ehci::qh>(off);
-      const std::uint32_t next = ehci::detail::load(cur->horizontal);
+      ehci::qh &cur = mem_.template at<ehci::qh>(off);
+      const std::uint32_t next = ehci::detail::load(cur.horizontal);
       const std::size_t next_off = off_from_link(next);
       if (next_off == no_offset)
         return;
       if (next_off == target_off) {
-        ehci::detail::store(cur->horizontal, ehci::detail::load(mem_.template at<ehci::qh>(next_off)->horizontal));
+        ehci::detail::store(cur.horizontal, ehci::detail::load(mem_.template at<ehci::qh>(next_off).horizontal));
         return;
       }
       off = next_off;
@@ -795,9 +796,9 @@ private:
       unlink_from_chain(async_dummy_off, job_off(ji));
       j.state = job_state::unlinked_async;
     }
-    j.xfer = nullptr;
+    j.xfer.clear();
     --active_;
-    env_->barrier();
+    env_.barrier();
     ring_doorbell();
   }
 
@@ -817,7 +818,7 @@ private:
   }
 
   void release_job(std::size_t ji) noexcept {
-    *qh_at(ji) = ehci::qh{};
+    qh_at(ji) = ehci::qh{};
     jobs_[ji] = job{};
   }
 
@@ -856,7 +857,7 @@ private:
     outcome o;
     std::size_t q = 0;
     while (q < j.qtd_count) {
-      const std::uint32_t tok = ehci::detail::load(qtd_at(ji, q)->token);
+      const std::uint32_t tok = ehci::detail::load(qtd_at(ji, q).token);
       if ((tok & ehci::tok_halted) != 0) {
         o.done = true;
         o.status = map_error(tok);
@@ -899,18 +900,18 @@ private:
 
   void finish(std::size_t ji, const outcome &o) noexcept {
     job &j = jobs_[ji];
-    usb_transfer *t = j.xfer;
+    usb_transfer &t = j.xfer.transfer();
     const bool ok = o.status == usb_status::ok;
     if (ok) {
       if (j.in && o.actual > 0)
-        j.bounce.copy_out(0, t->buffer.subspan(0, o.actual));
+        j.bounce.copy_out(0, t.buffer.subspan(0, o.actual));
       if (j.control)
-        observe_control(j, t->setup);
+        observe_control(j, t.setup);
       else
         set_toggle(j.address, j.endpoint, j.in, j.toggle_start != ((o.packets & 1u) != 0));
     }
     unlink_job(ji); // all driver state is final before the (possibly re-entrant) completion
-    t->complete(o.status, ok ? o.actual : 0);
+    t.complete(o.status, ok ? o.actual : 0);
   }
 
   void scan_jobs() noexcept {
@@ -925,11 +926,11 @@ private:
 
   /// Completes every active transfer with `status` (controller stopped or failed).
   void fail_all(usb_status status) noexcept {
-    reloco::array<usb_transfer *, MaxTransfers> pending{};
+    reloco::array<reloco::optional<usb_transfer &>, MaxTransfers> pending{};
     std::size_t n = 0;
     for (const auto &j : jobs_)
       if (j.state == job_state::active && n < pending.size())
-        pending[n++] = j.xfer;
+        pending[n++] = j.xfer.transfer();
     if (started_) {
       for (std::size_t i = 0; i < jobs_.size(); ++i)
         if (jobs_[i].state == job_state::active)
@@ -943,7 +944,7 @@ private:
       pending[i]->complete(status, 0);
   }
 
-  Env *env_;
+  Env &env_;
   usb_dma_block<Env> mem_;
   bool started_ = false;
   bool failed_ = false;
@@ -967,12 +968,20 @@ template <typename Env, std::size_t MaxTransfers> struct usb_host_traits<ehci_hc
   static reloco::result<usb_port_status> port_status(hcd_type &h, unsigned port) noexcept {
     return h.port_status(port);
   }
-  RELOCO_CORO_WRAPPER static reloco::local_task<void> reset_port(hcd_type &h, unsigned port) noexcept { return h.reset_port(port); }
+  RELOCO_CORO_WRAPPER static reloco::local_task<void> reset_port(hcd_type &h RELOCO_LIFETIMEBOUND,
+                                                                 unsigned port) noexcept {
+    return h.reset_port(port);
+  }
   static reloco::result<void> submit(hcd_type &h, usb_transfer &t) noexcept { return h.submit(t); }
   static void cancel(hcd_type &h, usb_transfer &t) noexcept { h.cancel(t); }
   static void reset_data_toggle(hcd_type &h, const usb_pipe &p) noexcept { h.reset_data_toggle(p); }
 };
 
 } // namespace structo::hw
+
+// The controller writes these: every bit pattern is a value (checked field by field, as #[derive(FromBytes)]).
+RELOCO_FROM_BYTES(structo::hw::ehci::qh);
+RELOCO_FROM_BYTES(structo::hw::ehci::qtd);
+RELOCO_FROM_BYTES(structo::hw::ehci::frame_list);
 
 #endif // RELOCO_HAS_COROUTINES

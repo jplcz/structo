@@ -147,7 +147,8 @@ public:
 
   private:
     friend class page_table_level_range;
-    constexpr step(std::size_t index, Entry &entry, AddrInt entry_base, AddrInt range_start, AddrInt range_end) noexcept
+    constexpr step(std::size_t index, Entry &entry RELOCO_LIFETIMEBOUND, AddrInt entry_base, AddrInt range_start,
+                   AddrInt range_end) noexcept
         : index_(index), entry_(&entry), entry_base_(entry_base), range_start_(range_start), range_end_(range_end) {}
 
     std::size_t index_{0};
@@ -206,7 +207,8 @@ public:
 
   private:
     friend class page_table_level_range;
-    constexpr iterator(const page_table_level_range *owner, std::size_t idx) noexcept : owner_(owner), idx_(idx) {}
+    constexpr iterator(const page_table_level_range *owner RELOCO_LIFETIMEBOUND, std::size_t idx) noexcept
+        : owner_(owner), idx_(idx) {}
 
     /** @brief Builds the step for `idx_`; only called after the bounds assertion. */
     [[nodiscard]] constexpr step make_step() const noexcept {
@@ -234,7 +236,7 @@ public:
    * + entry_count * entry_span)` coverage -- are skipped automatically;
    * the caller does not need to pre-clip the range to this table.
    */
-  constexpr page_table_level_range(reloco::span<Entry> table, AddrInt table_base_va, AddrInt start,
+  constexpr page_table_level_range(reloco::span<Entry> table RELOCO_LIFETIMEBOUND, AddrInt table_base_va, AddrInt start,
                                    AddrInt end) noexcept
       : table_(table), table_base_(table_base_va), start_(start), end_(end) {
     RELOCO_ASSERT(table.size() == entry_count,
@@ -286,7 +288,8 @@ private:
  */
 template <typename Levels, std::size_t LevelIndex, typename Entry, typename AddrInt>
 [[nodiscard]] constexpr page_table_level_range<Levels, LevelIndex, Entry, AddrInt>
-make_level_range(reloco::span<Entry> table, AddrInt table_base_va, AddrInt start, AddrInt end) noexcept {
+make_level_range(reloco::span<Entry> table RELOCO_LIFETIMEBOUND, AddrInt table_base_va, AddrInt start,
+                 AddrInt end) noexcept {
   return page_table_level_range<Levels, LevelIndex, Entry, AddrInt>(table, table_base_va, start, end);
 }
 

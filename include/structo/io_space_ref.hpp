@@ -75,9 +75,9 @@
  *
  * @code
  * static reloco::result<void> read_rep8(my_backend &, std::uint64_t addr,
- *                                        std::uint8_t *dst, std::size_t count) noexcept;
+ *                                        reloco::span<std::uint8_t> dst) noexcept;
  * static reloco::result<void> write_rep8(my_backend &, std::uint64_t addr,
- *                                         const std::uint8_t *src, std::size_t count) noexcept;
+ *                                         reloco::span<const std::uint8_t> src) noexcept;
  * // ... and the 16/32/64-bit counterparts.
  * @endcode
  *
@@ -89,15 +89,16 @@
  * 8 mandatory functions above.
  */
 
-#include <structo/detail/erased_context.hpp>
-#include <reloco/static_ref.hpp>
-#include <reloco/value_ptr.hpp>
 #include "io_address.hpp"
 #include <reloco/detail/assert.hpp>
 #include <reloco/detail/compat.hpp>
 #include <reloco/error.hpp>
+#include <reloco/from_bytes.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
+#include <structo/detail/erased_context.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -198,14 +199,14 @@ public:
     result<void> (*write16)(void *ctx, std::uint64_t addr, std::uint16_t val) noexcept;
     result<void> (*write32)(void *ctx, std::uint64_t addr, std::uint32_t val) noexcept;
     result<void> (*write64)(void *ctx, std::uint64_t addr, std::uint64_t val) noexcept;
-    result<void> (*read_rep8)(void *ctx, std::uint64_t addr, std::uint8_t *dst, std::size_t count) noexcept;
-    result<void> (*read_rep16)(void *ctx, std::uint64_t addr, std::uint16_t *dst, std::size_t count) noexcept;
-    result<void> (*read_rep32)(void *ctx, std::uint64_t addr, std::uint32_t *dst, std::size_t count) noexcept;
-    result<void> (*read_rep64)(void *ctx, std::uint64_t addr, std::uint64_t *dst, std::size_t count) noexcept;
-    result<void> (*write_rep8)(void *ctx, std::uint64_t addr, const std::uint8_t *src, std::size_t count) noexcept;
-    result<void> (*write_rep16)(void *ctx, std::uint64_t addr, const std::uint16_t *src, std::size_t count) noexcept;
-    result<void> (*write_rep32)(void *ctx, std::uint64_t addr, const std::uint32_t *src, std::size_t count) noexcept;
-    result<void> (*write_rep64)(void *ctx, std::uint64_t addr, const std::uint64_t *src, std::size_t count) noexcept;
+    result<void> (*read_rep8)(void *ctx, std::uint64_t addr, span<std::uint8_t> dst) noexcept;
+    result<void> (*read_rep16)(void *ctx, std::uint64_t addr, span<std::uint16_t> dst) noexcept;
+    result<void> (*read_rep32)(void *ctx, std::uint64_t addr, span<std::uint32_t> dst) noexcept;
+    result<void> (*read_rep64)(void *ctx, std::uint64_t addr, span<std::uint64_t> dst) noexcept;
+    result<void> (*write_rep8)(void *ctx, std::uint64_t addr, span<const std::uint8_t> src) noexcept;
+    result<void> (*write_rep16)(void *ctx, std::uint64_t addr, span<const std::uint16_t> src) noexcept;
+    result<void> (*write_rep32)(void *ctx, std::uint64_t addr, span<const std::uint32_t> src) noexcept;
+    result<void> (*write_rep64)(void *ctx, std::uint64_t addr, span<const std::uint64_t> src) noexcept;
   };
 
   /** @brief Constructs an unbound ref. */
@@ -326,21 +327,13 @@ public:
       return reloco::unexpected(error::unsupported_operation);
     const auto raw_addr = static_cast<std::uint64_t>(addr.value);
     if constexpr (sizeof(T) == 1) {
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      return vtbl_->read_rep8(ctx_.get(), raw_addr, reinterpret_cast<std::uint8_t *>(dst.data()), dst.size());
+      return vtbl_->read_rep8(ctx_.get(), raw_addr, word_view<std::uint8_t>(dst));
     } else if constexpr (sizeof(T) == 2) {
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      return vtbl_->read_rep16(ctx_.get(), raw_addr, reinterpret_cast<std::uint16_t *>(dst.data()), dst.size());
+      return vtbl_->read_rep16(ctx_.get(), raw_addr, word_view<std::uint16_t>(dst));
     } else if constexpr (sizeof(T) == 4) {
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      return vtbl_->read_rep32(ctx_.get(), raw_addr, reinterpret_cast<std::uint32_t *>(dst.data()), dst.size());
+      return vtbl_->read_rep32(ctx_.get(), raw_addr, word_view<std::uint32_t>(dst));
     } else {
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      return vtbl_->read_rep64(ctx_.get(), raw_addr, reinterpret_cast<std::uint64_t *>(dst.data()), dst.size());
+      return vtbl_->read_rep64(ctx_.get(), raw_addr, word_view<std::uint64_t>(dst));
     }
   }
 
@@ -357,36 +350,50 @@ public:
       return reloco::unexpected(error::unsupported_operation);
     const auto raw_addr = static_cast<std::uint64_t>(addr.value);
     if constexpr (sizeof(T) == 1) {
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      return vtbl_->write_rep8(ctx_.get(), raw_addr, reinterpret_cast<const std::uint8_t *>(src.data()), src.size());
+      return vtbl_->write_rep8(ctx_.get(), raw_addr, word_view<std::uint8_t>(src));
     } else if constexpr (sizeof(T) == 2) {
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      return vtbl_->write_rep16(ctx_.get(), raw_addr, reinterpret_cast<const std::uint16_t *>(src.data()), src.size());
+      return vtbl_->write_rep16(ctx_.get(), raw_addr, word_view<std::uint16_t>(src));
     } else if constexpr (sizeof(T) == 4) {
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      return vtbl_->write_rep32(ctx_.get(), raw_addr, reinterpret_cast<const std::uint32_t *>(src.data()), src.size());
+      return vtbl_->write_rep32(ctx_.get(), raw_addr, word_view<std::uint32_t>(src));
     } else {
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      return vtbl_->write_rep64(ctx_.get(), raw_addr, reinterpret_cast<const std::uint64_t *>(src.data()), src.size());
+      return vtbl_->write_rep64(ctx_.get(), raw_addr, word_view<std::uint64_t>(src));
     }
   }
 
 private:
-  // The rep-access fallbacks index caller-provided (pointer, count) pairs
-  // that the public span-based entry points already derived from checked
-  // spans, and bit_copy's memcpy is between equally-sized objects.
+  // A span of T as a span of the W words a rep access moves (zerocopy's slice casts): T must be one W in size,
+  // aligned at least as W, and every W bit pattern a T (reads) or every T byte a value byte (writes).
+  template <typename W, typename T> [[nodiscard]] static span<W> word_view(span<T> s RELOCO_LIFETIMEBOUND) noexcept {
+    static_assert(sizeof(T) == sizeof(W) && alignof(T) >= alignof(W), "T must be laid out as one W");
+    static_assert(reloco::is_from_bytes_v<T>, "every bit pattern the device returns must be a value of T");
+    RELOCO_UNSAFE("T is one W in size and alignment, and every W is a T (static_asserts above): the same elements "
+                  "viewed as words") {
+      return span<W>(reinterpret_cast<W *>(s.data()), s.size());
+    }
+  }
+  template <typename W, typename T>
+  [[nodiscard]] static span<const W> word_view(span<const T> s RELOCO_LIFETIMEBOUND) noexcept {
+    static_assert(sizeof(T) == sizeof(W) && alignof(T) >= alignof(W), "T must be laid out as one W");
+    static_assert(std::has_unique_object_representations_v<T>,
+                  "T must have no padding: each of its bytes is written to the device");
+    RELOCO_UNSAFE("T is one W in size and alignment, with no padding (static_asserts above): the same elements "
+                  "read as words") {
+      return span<const W>(reinterpret_cast<const W *>(s.data()), s.size());
+    }
+  }
 
-  // memcpy's between a wire-format unsigned integer and T, same
-  // never-reinterpret_cast rationale as target_ptr's materialize/store.
+  // A register's raw integer read as a T, or a T's bytes as one (Rust's zerocopy FromBytes/AsBytes): never a
+  // reinterpret_cast, same rationale as target_ptr's materialize/store.
   template <typename To, typename From> static To bit_copy(const From &from) noexcept {
     static_assert(sizeof(To) == sizeof(From), "bit_copy requires equally-sized To/From");
+    static_assert(reloco::is_from_bytes_v<To>, "every bit pattern a register returns must be a value of To");
+    static_assert(std::has_unique_object_representations_v<From>,
+                  "From must have no padding: each of its bytes is written to the register");
     To out = {};
-    // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-    std::memcpy(&out, &from, sizeof(To));
+    RELOCO_UNSAFE("out and from are distinct objects of the same size; every pattern is a To and every byte of "
+                  "from is a value byte (static_asserts above)") {
+      std::memcpy(&out, &from, sizeof(To));
+    }
     return out;
   }
 
@@ -420,80 +427,79 @@ private:
   }
 
   template <typename Backend>
-  static result<void> read_rep8_entry(void *ctx, std::uint64_t addr, std::uint8_t *dst, std::size_t count) noexcept {
+  static result<void> read_rep8_entry(void *ctx, std::uint64_t addr, span<std::uint8_t> dst) noexcept {
     using traits = io_space_traits<Backend>;
     auto &backend = ::structo::detail::erased_as<Backend>(ctx);
     if constexpr (detail::io_space_has_read_rep8<traits>::value) {
-      return traits::read_rep8(backend, addr, dst, count);
+      return traits::read_rep8(backend, addr, dst);
     } else {
-      for (std::size_t i = 0; i < count; ++i) {
+      for (auto &out : dst) {
         auto r = traits::read8(backend, addr);
         if (!r)
           return reloco::unexpected(r.error());
-        dst[i] = r.value();
+        out = r.value();
       }
       return {};
     }
   }
   template <typename Backend>
-  static result<void> read_rep16_entry(void *ctx, std::uint64_t addr, std::uint16_t *dst, std::size_t count) noexcept {
+  static result<void> read_rep16_entry(void *ctx, std::uint64_t addr, span<std::uint16_t> dst) noexcept {
     using traits = io_space_traits<Backend>;
     auto &backend = ::structo::detail::erased_as<Backend>(ctx);
     if constexpr (detail::io_space_has_read_rep16<traits>::value) {
-      return traits::read_rep16(backend, addr, dst, count);
+      return traits::read_rep16(backend, addr, dst);
     } else {
-      for (std::size_t i = 0; i < count; ++i) {
+      for (auto &out : dst) {
         auto r = traits::read16(backend, addr);
         if (!r)
           return reloco::unexpected(r.error());
-        dst[i] = r.value();
+        out = r.value();
       }
       return {};
     }
   }
   template <typename Backend>
-  static result<void> read_rep32_entry(void *ctx, std::uint64_t addr, std::uint32_t *dst, std::size_t count) noexcept {
+  static result<void> read_rep32_entry(void *ctx, std::uint64_t addr, span<std::uint32_t> dst) noexcept {
     using traits = io_space_traits<Backend>;
     auto &backend = ::structo::detail::erased_as<Backend>(ctx);
     if constexpr (detail::io_space_has_read_rep32<traits>::value) {
-      return traits::read_rep32(backend, addr, dst, count);
+      return traits::read_rep32(backend, addr, dst);
     } else {
-      for (std::size_t i = 0; i < count; ++i) {
+      for (auto &out : dst) {
         auto r = traits::read32(backend, addr);
         if (!r)
           return reloco::unexpected(r.error());
-        dst[i] = r.value();
+        out = r.value();
       }
       return {};
     }
   }
   template <typename Backend>
-  static result<void> read_rep64_entry(void *ctx, std::uint64_t addr, std::uint64_t *dst, std::size_t count) noexcept {
+  static result<void> read_rep64_entry(void *ctx, std::uint64_t addr, span<std::uint64_t> dst) noexcept {
     using traits = io_space_traits<Backend>;
     auto &backend = ::structo::detail::erased_as<Backend>(ctx);
     if constexpr (detail::io_space_has_read_rep64<traits>::value) {
-      return traits::read_rep64(backend, addr, dst, count);
+      return traits::read_rep64(backend, addr, dst);
     } else {
-      for (std::size_t i = 0; i < count; ++i) {
+      for (auto &out : dst) {
         auto r = traits::read64(backend, addr);
         if (!r)
           return reloco::unexpected(r.error());
-        dst[i] = r.value();
+        out = r.value();
       }
       return {};
     }
   }
 
   template <typename Backend>
-  static result<void> write_rep8_entry(void *ctx, std::uint64_t addr, const std::uint8_t *src,
-                                       std::size_t count) noexcept {
+  static result<void> write_rep8_entry(void *ctx, std::uint64_t addr, span<const std::uint8_t> src) noexcept {
     using traits = io_space_traits<Backend>;
     auto &backend = ::structo::detail::erased_as<Backend>(ctx);
     if constexpr (detail::io_space_has_write_rep8<traits>::value) {
-      return traits::write_rep8(backend, addr, src, count);
+      return traits::write_rep8(backend, addr, src);
     } else {
-      for (std::size_t i = 0; i < count; ++i) {
-        auto r = traits::write8(backend, addr, src[i]);
+      for (const auto value : src) {
+        auto r = traits::write8(backend, addr, value);
         if (!r)
           return reloco::unexpected(r.error());
       }
@@ -501,15 +507,14 @@ private:
     }
   }
   template <typename Backend>
-  static result<void> write_rep16_entry(void *ctx, std::uint64_t addr, const std::uint16_t *src,
-                                        std::size_t count) noexcept {
+  static result<void> write_rep16_entry(void *ctx, std::uint64_t addr, span<const std::uint16_t> src) noexcept {
     using traits = io_space_traits<Backend>;
     auto &backend = ::structo::detail::erased_as<Backend>(ctx);
     if constexpr (detail::io_space_has_write_rep16<traits>::value) {
-      return traits::write_rep16(backend, addr, src, count);
+      return traits::write_rep16(backend, addr, src);
     } else {
-      for (std::size_t i = 0; i < count; ++i) {
-        auto r = traits::write16(backend, addr, src[i]);
+      for (const auto value : src) {
+        auto r = traits::write16(backend, addr, value);
         if (!r)
           return reloco::unexpected(r.error());
       }
@@ -517,15 +522,14 @@ private:
     }
   }
   template <typename Backend>
-  static result<void> write_rep32_entry(void *ctx, std::uint64_t addr, const std::uint32_t *src,
-                                        std::size_t count) noexcept {
+  static result<void> write_rep32_entry(void *ctx, std::uint64_t addr, span<const std::uint32_t> src) noexcept {
     using traits = io_space_traits<Backend>;
     auto &backend = ::structo::detail::erased_as<Backend>(ctx);
     if constexpr (detail::io_space_has_write_rep32<traits>::value) {
-      return traits::write_rep32(backend, addr, src, count);
+      return traits::write_rep32(backend, addr, src);
     } else {
-      for (std::size_t i = 0; i < count; ++i) {
-        auto r = traits::write32(backend, addr, src[i]);
+      for (const auto value : src) {
+        auto r = traits::write32(backend, addr, value);
         if (!r)
           return reloco::unexpected(r.error());
       }
@@ -533,15 +537,14 @@ private:
     }
   }
   template <typename Backend>
-  static result<void> write_rep64_entry(void *ctx, std::uint64_t addr, const std::uint64_t *src,
-                                        std::size_t count) noexcept {
+  static result<void> write_rep64_entry(void *ctx, std::uint64_t addr, span<const std::uint64_t> src) noexcept {
     using traits = io_space_traits<Backend>;
     auto &backend = ::structo::detail::erased_as<Backend>(ctx);
     if constexpr (detail::io_space_has_write_rep64<traits>::value) {
-      return traits::write_rep64(backend, addr, src, count);
+      return traits::write_rep64(backend, addr, src);
     } else {
-      for (std::size_t i = 0; i < count; ++i) {
-        auto r = traits::write64(backend, addr, src[i]);
+      for (const auto value : src) {
+        auto r = traits::write64(backend, addr, value);
         if (!r)
           return reloco::unexpected(r.error());
       }
@@ -556,7 +559,6 @@ private:
                                  &read_rep16_entry<Backend>, &read_rep32_entry<Backend>,  &read_rep64_entry<Backend>,
                                  &write_rep8_entry<Backend>, &write_rep16_entry<Backend>, &write_rep32_entry<Backend>,
                                  &write_rep64_entry<Backend>};
-
 
   reloco::value_ptr<void> ctx_{};
   reloco::static_ptr<const vtable> vtbl_{};

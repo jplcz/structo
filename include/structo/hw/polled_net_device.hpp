@@ -83,7 +83,7 @@ public:
   /** @brief Awaitable returned by `receive()`; resumes with `result<size_t>` (frame length). */
   class [[nodiscard]] RELOCO_POINTER receive_awaiter : op_base {
   public:
-    receive_awaiter(polled_net_device &d, span<std::uint8_t> buf) noexcept
+    receive_awaiter(polled_net_device &d RELOCO_LIFETIMEBOUND, span<std::uint8_t> buf RELOCO_LIFETIMEBOUND) noexcept
         : buf_(buf), res_(reloco::unexpected(error::try_again)) {
       this->dev = &d;
     }
@@ -102,7 +102,7 @@ public:
       res_ = this->dev->be_->try_receive(buf_);
       return !(!res_ && res_.error() == error::try_again);
     }
-    bool await_suspend(std::coroutine_handle<> h) noexcept {
+    bool await_suspend(std::coroutine_handle<> h RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
       if (this->dev->rx_) {
         res_ = reloco::unexpected(error::busy);
         return false;
@@ -123,7 +123,8 @@ public:
   /** @brief Awaitable returned by `send()`; resumes with `result<void>`. */
   class [[nodiscard]] RELOCO_POINTER send_awaiter : op_base {
   public:
-    send_awaiter(polled_net_device &d, span<const std::uint8_t> frame) noexcept
+    send_awaiter(polled_net_device &d RELOCO_LIFETIMEBOUND,
+                 span<const std::uint8_t> frame RELOCO_LIFETIMEBOUND) noexcept
         : frame_(frame), res_(reloco::unexpected(error::try_again)) {
       this->dev = &d;
     }
@@ -139,7 +140,7 @@ public:
       res_ = this->dev->be_->try_send(frame_);
       return !(!res_ && res_.error() == error::try_again);
     }
-    bool await_suspend(std::coroutine_handle<> h) noexcept {
+    bool await_suspend(std::coroutine_handle<> h RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
       if (this->dev->tx_) {
         res_ = reloco::unexpected(error::busy);
         return false;
@@ -157,7 +158,7 @@ public:
     result<void> res_;
   };
 
-  explicit polled_net_device(Backend &be) noexcept : be_(&be) {}
+  explicit polled_net_device(Backend &be RELOCO_LIFETIMEBOUND) noexcept : be_(&be) {}
   polled_net_device(const polled_net_device &) = delete;
   polled_net_device &operator=(const polled_net_device &) = delete;
 
@@ -166,10 +167,14 @@ public:
   [[nodiscard]] Backend &backend() const && = delete;
 
   /** @brief Awaits one received frame copied into `buf` (must stay valid until resumed). */
-  [[nodiscard]] receive_awaiter receive(span<std::uint8_t> buf) noexcept { return receive_awaiter(*this, buf); }
+  [[nodiscard]] receive_awaiter receive(span<std::uint8_t> buf RELOCO_LIFETIMEBOUND) noexcept {
+    return receive_awaiter(*this, buf);
+  }
 
   /** @brief Awaits queueing of one frame (`frame` must stay valid until resumed). */
-  [[nodiscard]] send_awaiter send(span<const std::uint8_t> frame) noexcept { return send_awaiter(*this, frame); }
+  [[nodiscard]] send_awaiter send(span<const std::uint8_t> frame RELOCO_LIFETIMEBOUND) noexcept {
+    return send_awaiter(*this, frame);
+  }
 
   /** @brief True if a coroutine is parked waiting for a frame. */
   [[nodiscard]] bool receive_pending() const noexcept { return rx_ != nullptr; }

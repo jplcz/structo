@@ -137,13 +137,13 @@ public:
 
   /** @brief Acquires `lock` (lock types without a queue node). */
   template <bool B = uses_node, std::enable_if_t<!B, int> = 0>
-  explicit basic_spin_guard(Lock &lock) noexcept : m_lock(lock) {
+  explicit basic_spin_guard(Lock &lock RELOCO_LIFETIMEBOUND) noexcept : m_lock(lock) {
     ops::acquire(m_lock);
   }
 
   /** @brief Acquires `lock` enqueuing caller-owned node `n` (queue-based locks). */
   template <bool B = uses_node, std::enable_if_t<B, int> = 0>
-  basic_spin_guard(Lock &lock, node &n) noexcept : m_lock(lock), m_slot{n} {
+  basic_spin_guard(Lock &lock RELOCO_LIFETIMEBOUND, node &n RELOCO_LIFETIMEBOUND) noexcept : m_lock(lock), m_slot{n} {
     ops::acquire(m_lock, n);
   }
 

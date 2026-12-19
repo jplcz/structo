@@ -71,7 +71,8 @@ namespace detail {
 #pragma clang diagnostic ignored "-Wreturn-stack-address"
 #endif
 
-[[nodiscard]] inline reloco::string_view fdt_cpu_topology_base_node_name(reloco::string_view name) noexcept {
+[[nodiscard]] inline reloco::string_view
+fdt_cpu_topology_base_node_name(reloco::string_view name RELOCO_LIFETIMEBOUND) noexcept {
   const std::size_t at = name.find('@');
   return (at == reloco::string_view::npos) ? name : name.substr(0, at);
 }

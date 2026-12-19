@@ -7,6 +7,7 @@
 #include <reloco/allocator.hpp>
 #include <reloco/default_allocator.hpp>
 #include <reloco/pool_allocator.hpp>
+#include <reloco/spin_lock.hpp>
 
 #include <gtest/gtest.h>
 
@@ -52,7 +53,7 @@ namespace {
 // Per-block header overhead of a normal (max_align_t-aligned) block.
 constexpr std::size_t H = alignof(std::max_align_t);
 
-using alloc_t = structo::softc_allocator<reloco::null_mutex, 32, 128, 512>;
+using alloc_t = structo::softc_allocator<reloco::spin_lock, 32, 128, 512>;
 
 structo::softc_allocator_options opts(std::size_t align, std::size_t cap, bool zero) {
   structo::softc_allocator_options o;

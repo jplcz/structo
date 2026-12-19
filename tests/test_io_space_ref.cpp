@@ -121,16 +121,12 @@ template <> struct structo::io_space_traits<fake_port> {
 
   // Native rep fast path for 8-bit only; io_space_ref must prefer this
   // over its own generic loop.
-  static reloco::result<void> read_rep8(fake_port &b, std::uint64_t addr, std::uint8_t *dst,
-                                        std::size_t count) noexcept {
-    for (std::size_t i = 0; i < count; ++i) {
-      auto r = read8(b, addr);
-      dst[i] = r.value();
-    }
+  static reloco::result<void> read_rep8(fake_port &b, std::uint64_t addr, reloco::span<std::uint8_t> dst) noexcept {
+    for (auto &out : dst)
+      out = read8(b, addr).value();
     return {};
   }
 };
-
 
 namespace {
 

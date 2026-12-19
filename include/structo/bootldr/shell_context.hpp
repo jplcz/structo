@@ -58,13 +58,13 @@ namespace structo::bootldr {
 
 /** @brief Orders names; lets the maps be searched with a `string_view`. */
 struct variable_less {
-  static reloco::string_view sv(reloco::string_view v) noexcept { return v; }
-  static reloco::string_view sv(const reloco::string &v) noexcept { return v.view(); }
+  static reloco::string_view sv(reloco::string_view v RELOCO_LIFETIMEBOUND) noexcept { return v; }
+  static reloco::string_view sv(const reloco::string &v RELOCO_LIFETIMEBOUND) noexcept { return v.view(); }
   template <typename A, typename B> bool operator()(const A &a, const B &b) const noexcept { return sv(a) < sv(b); }
 };
 
 /** @brief See the file comment. Not copyable or movable (scopes point back to it). */
-class RELOCO_POINTER shell_context {
+class shell_context {
   using string_map = reloco::flat_map<reloco::string, reloco::string, variable_less>;
 
 public:
@@ -75,9 +75,10 @@ public:
    * @brief One level of the dynamic scope chain: variables and positional parameters. Owned by the caller
    * (typically a stack object in a function call); `enter()`/leaving must nest (LIFO).
    */
-  class RELOCO_POINTER scope {
+  class scope {
   public:
-    explicit scope(shell_context &ctx) noexcept : ctx_(&ctx), vars_(ctx.alloc_), args_(ctx.alloc_) {}
+    explicit scope(shell_context &ctx RELOCO_LIFETIMEBOUND) noexcept
+        : ctx_(&ctx), vars_(ctx.alloc_), args_(ctx.alloc_) {}
     scope(const scope &) = delete;
     scope &operator=(const scope &) = delete;
     ~scope() { leave(); }
@@ -121,7 +122,7 @@ public:
     reloco::vector<reloco::string> args_;
   };
 
-  explicit shell_context(reloco::allocator_ref alloc = reloco::default_allocator()) noexcept
+  explicit shell_context(reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept
       : alloc_(alloc), natives_(alloc), functions_(alloc), global_(*this), current_(&global_) {}
   shell_context(const shell_context &) = delete;
   shell_context &operator=(const shell_context &) = delete;
@@ -168,7 +169,7 @@ public:
    * @brief The value of `name` searched from the innermost scope outwards, or `error::not_found`. A name made of
    * digits is a positional parameter of the innermost scope. Valid until the variable changes.
    */
-  [[nodiscard]] reloco::result<reloco::string_view> get(reloco::string_view name) const noexcept {
+  [[nodiscard]] reloco::result<reloco::string_view> get(reloco::string_view name RELOCO_LIFETIMEBOUND) const noexcept {
     if (!name.empty() && name[0] >= '0' && name[0] <= '9')
       return positional(name);
     for (const scope *s = current_; s != nullptr; s = s->parent_) {
@@ -209,7 +210,8 @@ public:
     return functions_.try_remove(name);
   }
   /** @brief The body of function `name`, or `error::not_found`. Valid until the function changes. */
-  [[nodiscard]] reloco::result<reloco::string_view> function_body(reloco::string_view name) const noexcept {
+  [[nodiscard]] reloco::result<reloco::string_view>
+  function_body(reloco::string_view name RELOCO_LIFETIMEBOUND) const noexcept {
     auto found = functions_.try_find(name);
     if (!found)
       return reloco::unexpected(found.error());

@@ -161,7 +161,7 @@ class RELOCO_POINTER fip_entry_iterator : public iterator_adaptor<fip_entry_iter
 public:
   using item_type = result<fip_entry>;
 
-  explicit fip_entry_iterator(span<const std::byte> fip) noexcept : fip_(fip) {}
+  explicit fip_entry_iterator(span<const std::byte> fip RELOCO_LIFETIMEBOUND) noexcept : fip_(fip) {}
 
   [[nodiscard]] optional<item_type> next_impl() noexcept {
     if (done_)
@@ -200,7 +200,7 @@ private:
 class RELOCO_POINTER fip_reader {
 public:
   /** @brief Checks the ToC header signature (`0xAA640001`) and that the blob can hold a header. */
-  [[nodiscard]] static result<fip_reader> try_create(span<const std::byte> fip) noexcept {
+  [[nodiscard]] static result<fip_reader> try_create(span<const std::byte> fip RELOCO_LIFETIMEBOUND) noexcept {
     auto name = boot_bytes::read_le_at<uint32_t>(fip, 0);
     auto serial = boot_bytes::read_le_at<uint32_t>(fip, 4);
     auto flags = boot_bytes::read_le_at<uint64_t>(fip, 8);
@@ -211,7 +211,7 @@ public:
     return fip_reader(fip, toc_header{*serial, *flags});
   }
 
-  [[nodiscard]] const toc_header &header() const noexcept { return header_; }
+  [[nodiscard]] const toc_header &header() const noexcept RELOCO_LIFETIMEBOUND { return header_; }
   /** @brief A fresh single-pass iterator over the ToC entries. */
   [[nodiscard]] fip_entry_iterator entries() const noexcept { return fip_entry_iterator(fip_); }
 
@@ -229,7 +229,7 @@ public:
   }
 
 private:
-  fip_reader(span<const std::byte> fip, toc_header h) noexcept : fip_(fip), header_(h) {}
+  fip_reader(span<const std::byte> fip RELOCO_LIFETIMEBOUND, toc_header h) noexcept : fip_(fip), header_(h) {}
   span<const std::byte> fip_;
   toc_header header_;
 };
@@ -237,7 +237,7 @@ private:
 /** @brief Writes a ToC (header, entries, terminator) into caller-owned memory. Payload placement is the caller's. */
 class RELOCO_POINTER toc_writer {
 public:
-  explicit toc_writer(span<std::byte> out, uint32_t serial_number = toc_header_serial_number,
+  explicit toc_writer(span<std::byte> out RELOCO_LIFETIMEBOUND, uint32_t serial_number = toc_header_serial_number,
                       uint64_t flags = 0) noexcept
       : out_(out) {
     if (boot_bytes::write_le_at<uint32_t>(out_, 0, toc_header_name) &&

@@ -125,7 +125,7 @@ public:
    * @brief Next outgoing UDP payload (send to `server():remote_port()` from `local_port()`) if one is
    * due at `now_ms`, else `error::try_again`. The view is valid until the next `poll()`/`handle()`/`supply()`.
    */
-  [[nodiscard]] result<span<const std::uint8_t>> poll(std::uint64_t now_ms) noexcept {
+  [[nodiscard]] result<span<const std::uint8_t>> poll(std::uint64_t now_ms) noexcept RELOCO_LIFETIMEBOUND {
     if (pending_) {
       pending_ = false;
       deadline_ms_ = now_ms + retry_timeout_ms;
@@ -266,7 +266,7 @@ private:
  */
 template <std::size_t Mtu>
 [[nodiscard]] reloco::local_task<void> tftp_send_due(ipv4_node<Mtu> &node, tftp_client &client,
-                                               std::uint64_t now_ms) noexcept {
+                                                     std::uint64_t now_ms) noexcept {
   auto msg = client.poll(now_ms);
   if (!msg)
     co_return;

@@ -92,7 +92,8 @@ public:
   using packet_fn = void (*)(void *ctx, const net::ipv4_packet &pkt) noexcept;
 
   /** @param alloc Heap of the sockets' queues and send buffers. */
-  netstack(const reactor &r RELOCO_LIFETIMEBOUND, hw::net_device_ref dev, const netstack_config &cfg = {},
+  netstack(const reactor &r RELOCO_LIFETIMEBOUND, hw::net_device_ref dev RELOCO_LIFETIMEBOUND,
+           const netstack_config &cfg = {},
            reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept
       : udp_demux(r, alloc, this, &send_udp, &local_address), cfg_(cfg), ip_(dev, cfg.static_ip),
         dhcp_(resolve_mac(dev, cfg), cfg.xid_seed), rx_(r), tick_(r) {}
@@ -133,14 +134,15 @@ public:
    * configuration is applied while `link.ip_up()`, and cleared when the link drops. The link must
    * outlive the netstack (usually `ppp_device::link()`).
    */
-  void use_ppp(net::ppp_link &link) noexcept { ppp_ = &link; }
+  void use_ppp(net::ppp_link &link RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { ppp_ = &link; }
 
   /**
    * @brief Runs over an Ethernet layer: each timer tick the current IPv4 configuration (static or DHCP) is
    * pushed into `eth` when it changed, and its ARP service (replies, announcements, retries, parked datagram)
    * is run. `eth` must be the device the netstack was constructed with (`net_device_ref{eth}`) and outlive it.
    */
-  template <std::size_t EMtu, std::size_t Slots> void use_ethernet(hw::ethernet_device<EMtu, Slots> &eth) noexcept {
+  template <std::size_t EMtu, std::size_t Slots>
+  void use_ethernet(hw::ethernet_device<EMtu, Slots> &eth RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     eth_ = &eth;
     eth_sync_ = [](void *e, const net::ipv4_config &c) noexcept {
       auto &d = *static_cast<hw::ethernet_device<EMtu, Slots> *>(e);
@@ -166,7 +168,7 @@ public:
 
   /** @brief Receives every datagram that is not DHCP, ICMP echo or UDP for a bound `udp_socket` (`nullptr` = drop
    * them). */
-  void set_packet_handler(packet_fn fn, void *ctx) noexcept {
+  void set_packet_handler(packet_fn fn, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     handler_ = fn;
     handler_ctx_ = ctx;
   }
@@ -258,7 +260,7 @@ private:
   void *eth_ = nullptr;
   void (*eth_sync_)(void *, const net::ipv4_config &) noexcept = nullptr;
   template <std::size_t EMtu, std::size_t Slots>
-  RELOCO_CORO_WRAPPER static reloco::local_task<void> service_ethernet(void *e) noexcept {
+  RELOCO_CORO_WRAPPER static reloco::local_task<void> service_ethernet(void *e RELOCO_LIFETIMEBOUND) noexcept {
     return static_cast<hw::ethernet_device<EMtu, Slots> *>(e)->service();
   }
 

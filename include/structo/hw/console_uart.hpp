@@ -93,7 +93,8 @@ public:
    * @param input Keyboard (or other key-producing device) adapter; must stay valid while the bridge is used.
    * @param console Text console adapter the VT100 interpreter draws on; same lifetime requirement.
    */
-  console_uart(input_device_ref input, console_ref console) noexcept : input_(input), term_(console) {}
+  console_uart(input_device_ref input RELOCO_LIFETIMEBOUND, console_ref console RELOCO_LIFETIMEBOUND) noexcept
+      : input_(input), term_(console) {}
 
   console_uart(const console_uart &) = delete;
   console_uart &operator=(const console_uart &) = delete;

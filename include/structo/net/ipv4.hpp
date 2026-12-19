@@ -126,7 +126,7 @@ struct RELOCO_POINTER ipv4_packet {
  * bad total length, bad header checksum) or `error::unsupported_operation`
  * (fragment). Trailing link-layer padding beyond the total length is ignored.
  */
-[[nodiscard]] inline result<ipv4_packet> parse_ipv4(span<const std::uint8_t> p) noexcept {
+[[nodiscard]] inline result<ipv4_packet> parse_ipv4(span<const std::uint8_t> p RELOCO_LIFETIMEBOUND) noexcept {
   if (p.size() < ipv4_header_size || (p[0] >> 4) != 4)
     return reloco::unexpected(error::invalid_argument);
   const std::size_t hlen = static_cast<std::size_t>(p[0] & 0x0F) * 4;

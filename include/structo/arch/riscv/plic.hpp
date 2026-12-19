@@ -98,7 +98,7 @@ struct RELOCO_POINTER plic_storage {
 /** @brief RISC-V PLIC driver (see the @file docs). */
 template <typename Sync = irq::native_sync, typename Hart = irq::single_hart> class plic {
 public:
-  plic(io_space_ref<device_io_space> regs, std::uint64_t base) noexcept : regs_(regs, base) {}
+  plic(io_space_ref<device_io_space> regs RELOCO_LIFETIMEBOUND, std::uint64_t base) noexcept : regs_(regs, base) {}
 
   plic(const plic &) = delete;
   plic &operator=(const plic &) = delete;
@@ -130,7 +130,8 @@ public:
   }
 
   /** @brief Probes, binds @p storage and sets the PLIC up (see `plic_config`), then the calling hart's context. */
-  [[nodiscard]] reloco::result<void> try_init(const plic_config &cfg, plic_storage storage,
+  [[nodiscard]] reloco::result<void> try_init(const plic_config &cfg,
+                                              plic_storage storage RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                               std::uint32_t ndev = plic_regs::max_sources) noexcept {
     if (storage.contexts.size() > plic_regs::max_contexts)
       return reloco::unexpected(reloco::error::invalid_argument);

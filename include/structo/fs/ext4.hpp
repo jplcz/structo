@@ -65,7 +65,8 @@ public:
   /** @brief Maximum number of nested symlink resolutions in one path lookup. */
   static constexpr unsigned max_symlink_depth = 8;
 
-  [[nodiscard]] static result<ext4_filesystem> try_mount(hw::block_device_ref dev, span<std::byte> scratch) noexcept {
+  [[nodiscard]] static result<ext4_filesystem> try_mount(hw::block_device_ref dev RELOCO_LIFETIMEBOUND,
+                                                         span<std::byte> scratch RELOCO_LIFETIMEBOUND) noexcept {
     ext4_filesystem fs(dev, scratch);
     if (auto r = fs.parse_superblock(); !r)
       return reloco::unexpected(r.error());
@@ -146,7 +147,8 @@ private:
     std::uint64_t dir_pos = 0;
   };
 
-  ext4_filesystem(hw::block_device_ref dev, span<std::byte> scratch) noexcept : dev_(dev), scratch_(scratch) {}
+  ext4_filesystem(hw::block_device_ref dev RELOCO_LIFETIMEBOUND, span<std::byte> scratch RELOCO_LIFETIMEBOUND) noexcept
+      : dev_(dev), scratch_(scratch) {}
 
   template <std::size_t N> [[nodiscard]] result<array<std::byte, N>> read_at(std::uint64_t offset) const noexcept {
     array<std::byte, N> buf{};

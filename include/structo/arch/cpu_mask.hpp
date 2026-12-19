@@ -123,8 +123,8 @@
  *
  * Bit-scanning operations (`count()`, `lowest_set[_from]()`,
  * `highest_set()`, and their atomic counterparts) are implemented with
- * GCC/Clang's `__builtin_popcountll`/`__builtin_ctzll`/`__builtin_clzll`
- * intrinsics rather than hand-rolled bit-by-bit loops -- these lower
+ * `reloco::count_ones`/`trailing_zeros`/`leading_zeros` (compiler
+ * intrinsics where available) rather than hand-rolled bit-by-bit loops -- these lower
  * directly to a single hardware instruction (e.g. `popcnt`/`bsf`/`bsr` or
  * `tzcnt`/`lzcnt` on x86, `rbit`+`clz` on AArch64) on every target this
  * library supports.
@@ -145,6 +145,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <reloco/array.hpp>
+#include <reloco/bit_ops.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
@@ -222,7 +224,7 @@ public:
   [[nodiscard]] RELOCO_CONSTEXPR20 static cpu_mask single(std::size_t cpu) noexcept {
     RELOCO_ASSERT(cpu < MaxCpus, "cpu_mask: single() cpu out of range");
     cpu_mask m;
-    m.unsafe_set(cpu);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { m.unsafe_set(cpu); }
     return m;
   }
 
@@ -232,7 +234,7 @@ public:
       return reloco::unexpected(error::out_of_range);
     }
     cpu_mask m;
-    m.unsafe_set(cpu);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { m.unsafe_set(cpu); }
     return m;
   }
 
@@ -243,7 +245,7 @@ public:
   /** @brief Sets `cpu`. Traps (`RELOCO_ASSERT`) if `cpu >= MaxCpus`. */
   RELOCO_CONSTEXPR20 void set(std::size_t cpu) noexcept {
     RELOCO_ASSERT(cpu < MaxCpus, "cpu_mask: set() cpu out of range");
-    unsafe_set(cpu);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { unsafe_set(cpu); }
   }
 
   /** @brief Fallible variant of `set()`. */
@@ -251,19 +253,20 @@ public:
     if (cpu >= MaxCpus) {
       return reloco::unexpected(error::out_of_range);
     }
-    unsafe_set(cpu);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { unsafe_set(cpu); }
     return {};
   }
 
   /** @brief Sets `cpu` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") constexpr void unsafe_set(std::size_t cpu) noexcept {
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked")
+  constexpr void unsafe_set(std::size_t cpu) noexcept {
     words_[cpu / bits_per_word] |= (std::uint64_t{1} << (cpu % bits_per_word));
   }
 
   /** @brief Clears `cpu`. Traps (`RELOCO_ASSERT`) if `cpu >= MaxCpus`. */
   RELOCO_CONSTEXPR20 void clear(std::size_t cpu) noexcept {
     RELOCO_ASSERT(cpu < MaxCpus, "cpu_mask: clear() cpu out of range");
-    unsafe_clear(cpu);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { unsafe_clear(cpu); }
   }
 
   /** @brief Fallible variant of `clear()`. */
@@ -271,19 +274,20 @@ public:
     if (cpu >= MaxCpus) {
       return reloco::unexpected(error::out_of_range);
     }
-    unsafe_clear(cpu);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { unsafe_clear(cpu); }
     return {};
   }
 
   /** @brief Clears `cpu` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") constexpr void unsafe_clear(std::size_t cpu) noexcept {
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked")
+  constexpr void unsafe_clear(std::size_t cpu) noexcept {
     words_[cpu / bits_per_word] &= ~(std::uint64_t{1} << (cpu % bits_per_word));
   }
 
   /** @brief Returns whether `cpu` is set. Traps (`RELOCO_ASSERT`) if `cpu >= MaxCpus`. */
   [[nodiscard]] RELOCO_CONSTEXPR20 bool test(std::size_t cpu) const noexcept {
     RELOCO_ASSERT(cpu < MaxCpus, "cpu_mask: test() cpu out of range");
-    return unsafe_test(cpu);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { return unsafe_test(cpu); }
   }
 
   /** @brief Fallible variant of `test()`. */
@@ -291,18 +295,19 @@ public:
     if (cpu >= MaxCpus) {
       return reloco::unexpected(error::out_of_range);
     }
-    return unsafe_test(cpu);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { return unsafe_test(cpu); }
   }
 
   /** @brief Returns whether `cpu` is set, without range-checking; UB if `cpu >= MaxCpus`. */
-  [[nodiscard]] RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") constexpr bool unsafe_test(std::size_t cpu) const noexcept {
+  [[nodiscard]] RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") constexpr bool unsafe_test(
+      std::size_t cpu) const noexcept {
     return (words_[cpu / bits_per_word] & (std::uint64_t{1} << (cpu % bits_per_word))) != 0;
   }
 
   /** @brief Flips `cpu`. Traps (`RELOCO_ASSERT`) if `cpu >= MaxCpus`. */
   RELOCO_CONSTEXPR20 void toggle(std::size_t cpu) noexcept {
     RELOCO_ASSERT(cpu < MaxCpus, "cpu_mask: toggle() cpu out of range");
-    unsafe_toggle(cpu);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { unsafe_toggle(cpu); }
   }
 
   /** @brief Fallible variant of `toggle()`. */
@@ -310,12 +315,13 @@ public:
     if (cpu >= MaxCpus) {
       return reloco::unexpected(error::out_of_range);
     }
-    unsafe_toggle(cpu);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { unsafe_toggle(cpu); }
     return {};
   }
 
   /** @brief Flips `cpu` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") constexpr void unsafe_toggle(std::size_t cpu) noexcept {
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked")
+  constexpr void unsafe_toggle(std::size_t cpu) noexcept {
     words_[cpu / bits_per_word] ^= (std::uint64_t{1} << (cpu % bits_per_word));
   }
 
@@ -344,7 +350,7 @@ public:
    * not be taken from a temporary.
    */
   [[nodiscard]] constexpr span<const std::uint64_t> words() const & noexcept RELOCO_LIFETIMEBOUND {
-    return span<const std::uint64_t>(words_, word_count);
+    return span<const std::uint64_t>(words_);
   }
 
   [[nodiscard]] constexpr span<const std::uint64_t> words() const && = delete;
@@ -379,13 +385,13 @@ public:
   // mirroring Linux's `find_next_bit()`) and `atomic_find_and_set[_from]()`
   // (atomic find-first-CLEAR-and-set, a lock-free "claim a free slot"
   // bitmap allocator primitive built on `__atomic_compare_exchange_n()`
-  // retry loops). Both scan word-by-word using `__builtin_ctzll()` rather
+  // retry loops). Both scan word-by-word using `reloco::trailing_zeros()` rather
   // than a bit-by-bit loop.
 
   /** @brief Atomically returns whether `cpu` is set. Traps if `cpu >= MaxCpus`. */
   [[nodiscard]] bool atomic_test(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) const noexcept {
     RELOCO_ASSERT(cpu < MaxCpus, "cpu_mask: atomic_test() cpu out of range");
-    return unsafe_atomic_test(cpu, order);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { return unsafe_atomic_test(cpu, order); }
   }
 
   /** @brief Fallible variant of `atomic_test()`. */
@@ -394,12 +400,12 @@ public:
     if (cpu >= MaxCpus) {
       return reloco::unexpected(error::out_of_range);
     }
-    return unsafe_atomic_test(cpu, order);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { return unsafe_atomic_test(cpu, order); }
   }
 
   /** @brief `atomic_test()` without range-checking; UB if `cpu >= MaxCpus`. */
-  [[nodiscard]] RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") bool
-  unsafe_atomic_test(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) const noexcept {
+  [[nodiscard]] RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") bool unsafe_atomic_test(
+      std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) const noexcept {
     std::uint64_t w = __atomic_load_n(&words_[cpu / bits_per_word], to_atomic_order(order));
     return (w & (std::uint64_t{1} << (cpu % bits_per_word))) != 0;
   }
@@ -407,7 +413,7 @@ public:
   /** @brief Atomically sets `cpu`. Traps if `cpu >= MaxCpus`. */
   void atomic_set(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     RELOCO_ASSERT(cpu < MaxCpus, "cpu_mask: atomic_set() cpu out of range");
-    unsafe_atomic_set(cpu, order);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { unsafe_atomic_set(cpu, order); }
   }
 
   /** @brief Fallible variant of `atomic_set()`. */
@@ -415,20 +421,20 @@ public:
     if (cpu >= MaxCpus) {
       return reloco::unexpected(error::out_of_range);
     }
-    unsafe_atomic_set(cpu, order);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { unsafe_atomic_set(cpu, order); }
     return {};
   }
 
   /** @brief `atomic_set()` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") void unsafe_atomic_set(std::size_t cpu,
-                                                    std::memory_order order = std::memory_order_seq_cst) noexcept {
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked")
+  void unsafe_atomic_set(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     __atomic_fetch_or(&words_[cpu / bits_per_word], std::uint64_t{1} << (cpu % bits_per_word), to_atomic_order(order));
   }
 
   /** @brief Atomically clears `cpu`. Traps if `cpu >= MaxCpus`. */
   void atomic_clear(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     RELOCO_ASSERT(cpu < MaxCpus, "cpu_mask: atomic_clear() cpu out of range");
-    unsafe_atomic_clear(cpu, order);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { unsafe_atomic_clear(cpu, order); }
   }
 
   /** @brief Fallible variant of `atomic_clear()`. */
@@ -436,13 +442,13 @@ public:
     if (cpu >= MaxCpus) {
       return reloco::unexpected(error::out_of_range);
     }
-    unsafe_atomic_clear(cpu, order);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { unsafe_atomic_clear(cpu, order); }
     return {};
   }
 
   /** @brief `atomic_clear()` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") void unsafe_atomic_clear(std::size_t cpu,
-                                                      std::memory_order order = std::memory_order_seq_cst) noexcept {
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked")
+  void unsafe_atomic_clear(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     __atomic_fetch_and(&words_[cpu / bits_per_word], ~(std::uint64_t{1} << (cpu % bits_per_word)),
                        to_atomic_order(order));
   }
@@ -450,7 +456,7 @@ public:
   /** @brief Atomically flips `cpu`. Traps if `cpu >= MaxCpus`. */
   void atomic_toggle(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     RELOCO_ASSERT(cpu < MaxCpus, "cpu_mask: atomic_toggle() cpu out of range");
-    unsafe_atomic_toggle(cpu, order);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { unsafe_atomic_toggle(cpu, order); }
   }
 
   /** @brief Fallible variant of `atomic_toggle()`. */
@@ -458,13 +464,13 @@ public:
     if (cpu >= MaxCpus) {
       return reloco::unexpected(error::out_of_range);
     }
-    unsafe_atomic_toggle(cpu, order);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { unsafe_atomic_toggle(cpu, order); }
     return {};
   }
 
   /** @brief `atomic_toggle()` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") void unsafe_atomic_toggle(std::size_t cpu,
-                                                       std::memory_order order = std::memory_order_seq_cst) noexcept {
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked")
+  void unsafe_atomic_toggle(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     __atomic_fetch_xor(&words_[cpu / bits_per_word], std::uint64_t{1} << (cpu % bits_per_word), to_atomic_order(order));
   }
 
@@ -476,7 +482,7 @@ public:
    */
   bool atomic_test_and_set(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     RELOCO_ASSERT(cpu < MaxCpus, "cpu_mask: atomic_test_and_set() cpu out of range");
-    return unsafe_atomic_test_and_set(cpu, order);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { return unsafe_atomic_test_and_set(cpu, order); }
   }
 
   /** @brief Fallible variant of `atomic_test_and_set()`. */
@@ -484,12 +490,12 @@ public:
     if (cpu >= MaxCpus) {
       return reloco::unexpected(error::out_of_range);
     }
-    return unsafe_atomic_test_and_set(cpu, order);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { return unsafe_atomic_test_and_set(cpu, order); }
   }
 
   /** @brief `atomic_test_and_set()` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") bool
-  unsafe_atomic_test_and_set(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked")
+  bool unsafe_atomic_test_and_set(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     std::uint64_t bit = std::uint64_t{1} << (cpu % bits_per_word);
     std::uint64_t prev = __atomic_fetch_or(&words_[cpu / bits_per_word], bit, to_atomic_order(order));
     return (prev & bit) != 0;
@@ -502,7 +508,7 @@ public:
    */
   bool atomic_test_and_clear(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     RELOCO_ASSERT(cpu < MaxCpus, "cpu_mask: atomic_test_and_clear() cpu out of range");
-    return unsafe_atomic_test_and_clear(cpu, order);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { return unsafe_atomic_test_and_clear(cpu, order); }
   }
 
   /** @brief Fallible variant of `atomic_test_and_clear()`. */
@@ -511,12 +517,12 @@ public:
     if (cpu >= MaxCpus) {
       return reloco::unexpected(error::out_of_range);
     }
-    return unsafe_atomic_test_and_clear(cpu, order);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { return unsafe_atomic_test_and_clear(cpu, order); }
   }
 
   /** @brief `atomic_test_and_clear()` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") bool
-  unsafe_atomic_test_and_clear(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked")
+  bool unsafe_atomic_test_and_clear(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     std::uint64_t bit = std::uint64_t{1} << (cpu % bits_per_word);
     std::uint64_t prev = __atomic_fetch_and(&words_[cpu / bits_per_word], ~bit, to_atomic_order(order));
     return (prev & bit) != 0;
@@ -529,7 +535,7 @@ public:
    */
   bool atomic_test_and_toggle(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     RELOCO_ASSERT(cpu < MaxCpus, "cpu_mask: atomic_test_and_toggle() cpu out of range");
-    return unsafe_atomic_test_and_toggle(cpu, order);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { return unsafe_atomic_test_and_toggle(cpu, order); }
   }
 
   /** @brief Fallible variant of `atomic_test_and_toggle()`. */
@@ -538,12 +544,12 @@ public:
     if (cpu >= MaxCpus) {
       return reloco::unexpected(error::out_of_range);
     }
-    return unsafe_atomic_test_and_toggle(cpu, order);
+    RELOCO_UNSAFE("cpu < MaxCpus: checked above") { return unsafe_atomic_test_and_toggle(cpu, order); }
   }
 
   /** @brief `atomic_test_and_toggle()` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") bool
-  unsafe_atomic_test_and_toggle(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked")
+  bool unsafe_atomic_test_and_toggle(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     std::uint64_t bit = std::uint64_t{1} << (cpu % bits_per_word);
     std::uint64_t prev = __atomic_fetch_xor(&words_[cpu / bits_per_word], bit, to_atomic_order(order));
     return (prev & bit) != 0;
@@ -569,7 +575,7 @@ public:
    * @brief Atomically finds the lowest set CPU index at or after `start`.
    *
    * Mirrors Linux's `find_next_bit()`. Each backing word is loaded with
-   * a single atomic `__atomic_load_n()`, and `__builtin_ctzll()` locates
+   * a single atomic `__atomic_load_n()`, and `reloco::trailing_zeros()` locates
    * the lowest set bit within it -- no hand-rolled bit-by-bit scan. As
    * with the rest of the atomic API, this is only atomic per-word: a
    * concurrent writer can set a bit in an already-scanned word after this
@@ -584,13 +590,13 @@ public:
     std::size_t word_idx = start / bits_per_word;
     std::uint64_t remaining = atomic_word(word_idx, order) >> (start % bits_per_word);
     if (remaining != 0) {
-      std::size_t bit = start + static_cast<std::size_t>(__builtin_ctzll(remaining));
+      std::size_t bit = start + static_cast<std::size_t>(reloco::trailing_zeros(remaining));
       return bit < MaxCpus ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
     }
     for (std::size_t i = word_idx + 1; i < word_count; ++i) {
       std::uint64_t w = atomic_word(i, order);
       if (w != 0) {
-        std::size_t bit = i * bits_per_word + static_cast<std::size_t>(__builtin_ctzll(w));
+        std::size_t bit = i * bits_per_word + static_cast<std::size_t>(reloco::trailing_zeros(w));
         return bit < MaxCpus ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
       }
     }
@@ -626,7 +632,7 @@ public:
         if (available == 0) {
           break; // this word is exhausted (from low_bound onward); move to the next word
         }
-        std::size_t bit_in_word = low_bound + static_cast<std::size_t>(__builtin_ctzll(available));
+        std::size_t bit_in_word = low_bound + static_cast<std::size_t>(reloco::trailing_zeros(available));
         std::size_t cpu = word_base + bit_in_word;
         if (cpu >= MaxCpus) {
           break;
@@ -686,7 +692,7 @@ public:
   [[nodiscard]] constexpr std::size_t count() const noexcept {
     std::size_t total = 0;
     for (std::size_t i = 0; i < word_count; ++i) {
-      total += static_cast<std::size_t>(__builtin_popcountll(words_[i]));
+      total += static_cast<std::size_t>(reloco::count_ones(words_[i]));
     }
     return total;
   }
@@ -715,12 +721,12 @@ public:
     std::size_t word_idx = start / bits_per_word;
     std::uint64_t remaining = words_[word_idx] >> (start % bits_per_word);
     if (remaining != 0) {
-      std::size_t bit = start + static_cast<std::size_t>(__builtin_ctzll(remaining));
+      std::size_t bit = start + static_cast<std::size_t>(reloco::trailing_zeros(remaining));
       return bit < MaxCpus ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
     }
     for (std::size_t i = word_idx + 1; i < word_count; ++i) {
       if (words_[i] != 0) {
-        std::size_t bit = i * bits_per_word + static_cast<std::size_t>(__builtin_ctzll(words_[i]));
+        std::size_t bit = i * bits_per_word + static_cast<std::size_t>(reloco::trailing_zeros(words_[i]));
         return bit < MaxCpus ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
       }
     }
@@ -739,7 +745,7 @@ public:
       if (w == 0) {
         continue;
       }
-      std::size_t bit = (bits_per_word - 1) - static_cast<std::size_t>(__builtin_clzll(w));
+      std::size_t bit = (bits_per_word - 1) - static_cast<std::size_t>(reloco::leading_zeros(w));
       return word_idx * bits_per_word + bit;
     }
     return reloco::nullopt;
@@ -876,20 +882,23 @@ public:
 
   private:
     friend class cpu_mask;
-    constexpr const_iterator(const cpu_mask *mask, std::size_t pos) noexcept : mask_(mask), pos_(pos) {}
+    constexpr const_iterator(const cpu_mask &mask RELOCO_LIFETIMEBOUND, std::size_t pos) noexcept
+        : mask_(mask), pos_(pos) {}
 
-    const cpu_mask *mask_{nullptr};
+    reloco::optional<const cpu_mask &> mask_{};
     std::size_t pos_{MaxCpus};
   };
 
   using iterator = const_iterator;
 
-  [[nodiscard]] constexpr const_iterator begin() const noexcept {
+  [[nodiscard]] constexpr const_iterator begin() const noexcept RELOCO_LIFETIMEBOUND {
     auto first = lowest_set_from(0);
-    return const_iterator(this, first.has_value() ? first.value() : MaxCpus);
+    return const_iterator(*this, first.has_value() ? first.value() : MaxCpus);
   }
 
-  [[nodiscard]] constexpr const_iterator end() const noexcept { return const_iterator(this, MaxCpus); }
+  [[nodiscard]] constexpr const_iterator end() const noexcept RELOCO_LIFETIMEBOUND {
+    return const_iterator(*this, MaxCpus);
+  }
 
 private:
   // Clears any unused high bits in the last word (when MaxCpus isn't a
@@ -913,8 +922,7 @@ private:
     return static_cast<int>(order);
   }
 
-  std::uint64_t words_[word_count]{};
+  reloco::array<std::uint64_t, word_count> words_{};
 };
-
 
 } // namespace structo::arch

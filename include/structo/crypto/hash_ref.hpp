@@ -41,18 +41,19 @@
  * `STRUCTO_CRYPTO_OPERATION_STORAGE` bytes (checked at compile time).
  */
 
-#include <structo/detail/erased_context.hpp>
-#include <reloco/static_ref.hpp>
-#include <reloco/value_ptr.hpp>
 #include <cstddef>
 #include <memory>
 #include <new>
+#include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include <reloco/value_ref.hpp>
 #include <structo/crypto/crypto_types.hpp>
+#include <structo/detail/erased_context.hpp>
 #include <type_traits>
 
 namespace structo::crypto {
@@ -66,7 +67,7 @@ class hash_ref;
 /** @brief A hash computation in progress. Owns the backend's state; movable, not copyable. A default-constructed,
  * moved-from, finished, or failed-to-start operation is inactive and every call fails with
  * `error::invalid_state`. Dropping an active operation releases the backend state. */
-class RELOCO_POINTER hash_operation {
+class hash_operation {
 public:
   hash_operation() noexcept = default;
   hash_operation(const hash_operation &) = delete;
@@ -90,7 +91,7 @@ public:
   [[nodiscard]] result<void> try_update(span<const std::byte> data) noexcept {
     if (!vtbl_)
       return reloco::unexpected(error::invalid_state);
-    return vtbl_->update(storage_, data);
+    return vtbl_->update(storage_.data(), data);
   }
 
   /** @brief Completes the computation: writes the digest to the front of @p out and yields its length. The
@@ -101,7 +102,7 @@ public:
       return reloco::unexpected(error::invalid_state);
     if (out.size() < digest_size())
       return reloco::unexpected(error::capacity_exceeded);
-    auto r = vtbl_->finish(storage_, out);
+    auto r = vtbl_->finish(storage_.data(), out);
     reset();
     return r;
   }
@@ -109,7 +110,7 @@ public:
   /** @brief Abandons the computation and releases the backend state. */
   void reset() noexcept {
     if (static_cast<bool>(vtbl_)) {
-      vtbl_->destroy(storage_);
+      vtbl_->destroy(storage_.data());
       vtbl_ = {};
     }
   }
@@ -133,15 +134,28 @@ private:
     static_assert(std::is_nothrow_move_constructible_v<state_type> && std::is_nothrow_destructible_v<state_type>,
                   "backend state must be nothrow movable and destructible");
 
+    // The operation stores this table only while its storage holds a live state_type, which move_to placed
+    // there; destroy ends that state, and the operation drops the table with it.
     static result<void> update(void *s, span<const std::byte> d) noexcept {
-      return traits::try_update(*static_cast<state_type *>(s), d);
+      RELOCO_UNSAFE("s is the storage of an operation holding this table: a live state_type") {
+        return traits::try_update(*static_cast<state_type *>(s), d);
+      }
     }
     static result<std::size_t> finish(void *s, span<std::byte> out) noexcept {
-      return traits::try_finish(*static_cast<state_type *>(s), out);
+      RELOCO_UNSAFE("s is the storage of an operation holding this table: a live state_type") {
+        return traits::try_finish(*static_cast<state_type *>(s), out);
+      }
     }
-    static void destroy(void *s) noexcept { static_cast<state_type *>(s)->~state_type(); }
+    static void destroy(void *s) noexcept {
+      RELOCO_UNSAFE("s is the storage of an operation holding this table: a live state_type, ended here once") {
+        static_cast<state_type *>(s)->~state_type();
+      }
+    }
     static void move_to(void *dst, void *src) noexcept {
-      ::new (dst) state_type(static_cast<state_type &&>(*static_cast<state_type *>(src)));
+      RELOCO_UNSAFE("dst is an operation's empty storage, sized and aligned for state_type (checked above); src "
+                    "is a live state_type, left moved-from for its owner to end") {
+        ::new (dst) state_type(static_cast<state_type &&>(*static_cast<state_type *>(src)));
+      }
     }
     static constexpr vtable table{&update, &finish, &destroy, &move_to};
   };
@@ -149,15 +163,15 @@ private:
   void take(hash_operation &other) noexcept {
     if (!other.vtbl_)
       return;
-    other.vtbl_->move_to(storage_, other.storage_);
-    other.vtbl_->destroy(other.storage_);
+    other.vtbl_->move_to(storage_.data(), other.storage_.data());
+    other.vtbl_->destroy(other.storage_.data());
     vtbl_ = other.vtbl_;
     alg_ = other.alg_;
     other.vtbl_ = {};
   }
 
-  // NOLINTNEXTLINE(reloco-no-c-array): raw aligned storage for the type-erased backend state (placement-new target)
-  alignas(operation_storage_align) std::byte storage_[operation_storage_size]{};
+  // Raw aligned storage for the type-erased backend state (placement-new target).
+  alignas(operation_storage_align) reloco::array<std::byte, operation_storage_size> storage_{};
   reloco::static_ptr<const vtable> vtbl_{};
   hash_algorithm alg_ = hash_algorithm::sha256;
 };
@@ -230,13 +244,14 @@ private:
         return traits::try_start(alg);
       } else {
         return traits::try_start(
-            value_ref<typename traits::context_type>(::structo::detail::erased_as<typename traits::context_type>(ctx)), alg);
+            value_ref<typename traits::context_type>(::structo::detail::erased_as<typename traits::context_type>(ctx)),
+            alg);
       }
     }();
     if (!state)
       return reloco::unexpected(state.error());
     hash_operation op;
-    entry::move_to(op.storage_, std::addressof(*state));
+    entry::move_to(op.storage_.data(), std::addressof(*state));
     op.vtbl_ = decltype(op.vtbl_)::template of<entry::table>();
     op.alg_ = alg;
     return op;
@@ -250,7 +265,8 @@ private:
         return traits::is_supported(alg);
       } else {
         return traits::is_supported(
-            value_ref<typename traits::context_type>(::structo::detail::erased_as<typename traits::context_type>(ctx)), alg);
+            value_ref<typename traits::context_type>(::structo::detail::erased_as<typename traits::context_type>(ctx)),
+            alg);
       }
     } else {
       (void)ctx;

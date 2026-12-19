@@ -108,10 +108,9 @@ public:
    * @param slots Caller-owned bookkeeping, at least @p queue_size entries.
    * `error::invalid_argument` on a bad queue size/addresses/slot count.
    */
-  [[nodiscard]] static reloco::result<split_virtq_driver> try_create(Mem &mem, const ring_addrs &addrs,
-                                                                     std::uint32_t queue_size,
-                                                                     reloco::span<split_driver_slot> slots,
-                                                                     bool event_idx = false) noexcept {
+  [[nodiscard]] static reloco::result<split_virtq_driver>
+  try_create(Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
+             reloco::span<split_driver_slot> slots RELOCO_LIFETIMEBOUND, bool event_idx = false) noexcept {
     auto layout = try_split_layout(queue_size, event_idx);
     if (!layout)
       return reloco::unexpected(layout.error());
@@ -409,8 +408,8 @@ public:
 private:
   using traits = virtq_memory_traits<Mem, RingSpace>;
 
-  split_virtq_driver(Mem &mem, const ring_addrs &addrs, std::uint32_t queue_size, reloco::span<split_driver_slot> slots,
-                     bool event_idx) noexcept
+  split_virtq_driver(Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
+                     reloco::span<split_driver_slot> slots RELOCO_LIFETIMEBOUND, bool event_idx) noexcept
       : mem_(&mem), addrs_(addrs), slots_(slots), queue_size_(queue_size), num_free_(queue_size),
         event_idx_(event_idx) {}
 
@@ -463,8 +462,9 @@ public:
   using chain = avail_chain<BufSpace>;
 
   /** @brief Binds a device to a ring and initialises the used ring header. */
-  [[nodiscard]] static reloco::result<split_virtq_device>
-  try_create(Mem &mem, const ring_addrs &addrs, std::uint32_t queue_size, bool event_idx = false) noexcept {
+  [[nodiscard]] static reloco::result<split_virtq_device> try_create(Mem &mem RELOCO_LIFETIMEBOUND,
+                                                                     const ring_addrs &addrs, std::uint32_t queue_size,
+                                                                     bool event_idx = false) noexcept {
     auto layout = try_split_layout(queue_size, event_idx);
     if (!layout)
       return reloco::unexpected(layout.error());
@@ -504,7 +504,8 @@ public:
    * device-writable ones. Violations latch broken and report
    * `error::security_violation`.
    */
-  [[nodiscard]] reloco::result<reloco::optional<chain>> try_pop(reloco::span<segment> storage) noexcept {
+  [[nodiscard]] reloco::result<reloco::optional<chain>>
+  try_pop(reloco::span<segment> storage RELOCO_LIFETIMEBOUND) noexcept {
     return pop_impl<no_buf_mem>(storage, nullptr);
   }
 
@@ -519,14 +520,14 @@ public:
    * flattened into one chain (readable before writable).
    */
   template <typename BufMem>
-  [[nodiscard]] reloco::result<reloco::optional<chain>> try_pop(reloco::span<segment> storage,
+  [[nodiscard]] reloco::result<reloco::optional<chain>> try_pop(reloco::span<segment> storage RELOCO_LIFETIMEBOUND,
                                                                 BufMem &buf_mem) noexcept {
     return pop_impl<BufMem>(storage, &buf_mem);
   }
 
 private:
   template <typename BufMem>
-  [[nodiscard]] reloco::result<reloco::optional<chain>> pop_impl(reloco::span<segment> storage,
+  [[nodiscard]] reloco::result<reloco::optional<chain>> pop_impl(reloco::span<segment> storage RELOCO_LIFETIMEBOUND,
                                                                  BufMem *buf_mem) noexcept {
     if (broken_)
       return reloco::unexpected(reloco::error::invalid_state);
@@ -735,7 +736,8 @@ private:
 
   struct no_buf_mem {};
 
-  split_virtq_device(Mem &mem, const ring_addrs &addrs, std::uint32_t queue_size, bool event_idx) noexcept
+  split_virtq_device(Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
+                     bool event_idx) noexcept
       : mem_(&mem), addrs_(addrs), queue_size_(queue_size), event_idx_(event_idx) {}
 
   [[nodiscard]] reloco::unexpected<reloco::error> fail(reloco::error e) noexcept {

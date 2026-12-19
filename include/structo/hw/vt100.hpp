@@ -156,7 +156,7 @@ public:
 
   /** @brief Constructs a terminal driving @p console (copied by value;
    * `console_ref` is itself just a lightweight non-owning handle). */
-  constexpr explicit vt100_terminal(console_ref console) noexcept : console_(console) {}
+  constexpr explicit vt100_terminal(console_ref console RELOCO_LIFETIMEBOUND) noexcept : console_(console) {}
 
   /** @brief The underlying console this terminal drives. */
   [[nodiscard]] constexpr console_ref &console() & noexcept RELOCO_LIFETIMEBOUND { return console_; }
@@ -171,9 +171,13 @@ public:
    * @brief Gives the terminal caller-owned storage for the alternate screen (at least `columns() * rows()`
    * cells), enabling `CSI ? 1049 h/l` (and 47/1047). Must outlive the terminal's use of it.
    */
-  void set_alternate_screen_storage(reloco::span<console_cell> storage) noexcept { alt_storage_ = storage; }
+  void set_alternate_screen_storage(reloco::span<console_cell> storage RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
+    alt_storage_ = storage;
+  }
   /** @brief The same with rich cells, used instead of 8-bit storage on a console with rich cells. */
-  void set_alternate_screen_storage(reloco::span<console_rich_cell> storage) noexcept { alt_rich_storage_ = storage; }
+  void set_alternate_screen_storage(reloco::span<console_rich_cell> storage RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
+    alt_rich_storage_ = storage;
+  }
 
   /** @brief True while the program has enabled application cursor keys (`CSI ? 1 h`): the keyboard side
    * should then send arrows/Home/End as `ESC O x` instead of `ESC [ x`. */

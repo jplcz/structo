@@ -417,6 +417,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_softc_allocator.cpp
         tests/test_ipc_buffer.cpp
         tests/test_lazy_context.cpp
+        tests/test_fp_context.cpp
         tests/test_cpu_index.cpp
         tests/test_hw_id_map.cpp
         tests/test_fdt_cpu_map.cpp

@@ -69,7 +69,7 @@ struct RELOCO_POINTER fdt_property_view {
   [[nodiscard]] result<uint32_t> try_as_u32() const noexcept {
     if (value.size() != 4)
       return reloco::unexpected(error::invalid_argument);
-    return detail::load_be32(value.data());
+    return detail::load_be32(value);
   }
 
   /** @brief Interprets `value` as a single big-endian `uint64_t`
@@ -78,7 +78,7 @@ struct RELOCO_POINTER fdt_property_view {
   [[nodiscard]] result<uint64_t> try_as_u64() const noexcept {
     if (value.size() != 8)
       return reloco::unexpected(error::invalid_argument);
-    return detail::load_be64(value.data());
+    return detail::load_be64(value);
   }
 
   /** @brief Interprets `value` as a single NUL-terminated string
@@ -87,9 +87,7 @@ struct RELOCO_POINTER fdt_property_view {
   [[nodiscard]] result<string_view> try_as_string() const noexcept {
     if (value.empty() || value[value.size() - 1] != std::byte{0})
       return reloco::unexpected(error::invalid_argument);
-    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-    // the surrounding contract.
-    return string_view(reinterpret_cast<const char *>(value.data()), value.size() - 1);
+    return string_view::from_bytes(value.first(value.size() - 1));
   }
 };
 
@@ -113,7 +111,7 @@ class RELOCO_POINTER mem_reserve_iterator : public iterator_adaptor<mem_reserve_
 public:
   using item_type = result<mem_reserve_entry>;
 
-  explicit mem_reserve_iterator(span<const std::byte> region) noexcept : region_(region) {}
+  explicit mem_reserve_iterator(span<const std::byte> region RELOCO_LIFETIMEBOUND) noexcept : region_(region) {}
 
   [[nodiscard]] optional<item_type> next_impl() noexcept {
     if (done_)
@@ -126,8 +124,8 @@ public:
       done_ = true;
       return optional<item_type>(item_type(reloco::unexpected(error::invalid_argument)));
     }
-    const uint64_t address = detail::load_be64(entry->data());
-    const uint64_t size = detail::load_be64(entry->data() + 8);
+    const uint64_t address = detail::load_be64(*entry);
+    const uint64_t size = detail::load_be64(*entry, 8);
     cursor_ += 16;
     if (address == 0 && size == 0) {
       done_ = true;
@@ -194,7 +192,7 @@ public:
    * token is ever parsed. `blob` must outlive the returned reader and
    * every `fdt_event`/`mem_reserve_entry` it yields.
    */
-  [[nodiscard]] static result<fdt_reader> try_create(span<const std::byte> blob) noexcept;
+  [[nodiscard]] static result<fdt_reader> try_create(span<const std::byte> blob RELOCO_LIFETIMEBOUND) noexcept;
 
   /**
    * @brief Peeks at just the header's magic/version/`totalsize` fields to
@@ -250,8 +248,10 @@ public:
   [[nodiscard]] optional<item_type> next_impl() noexcept;
 
 private:
-  fdt_reader(span<const std::byte> blob, span<const std::byte> mem_rsvmap_region, span<const std::byte> struct_region,
-             span<const std::byte> strings_region, uint32_t version, uint32_t last_comp_version,
+  fdt_reader(span<const std::byte> blob RELOCO_LIFETIMEBOUND,
+             span<const std::byte> mem_rsvmap_region RELOCO_LIFETIMEBOUND,
+             span<const std::byte> struct_region RELOCO_LIFETIMEBOUND,
+             span<const std::byte> strings_region RELOCO_LIFETIMEBOUND, uint32_t version, uint32_t last_comp_version,
              uint32_t boot_cpuid_phys) noexcept
       : blob_(blob), mem_rsvmap_region_(mem_rsvmap_region), struct_region_(struct_region),
         strings_region_(strings_region), version_(version), last_comp_version_(last_comp_version),
@@ -422,6 +422,5 @@ private:
     return fail(error::invalid_argument); // Unknown token.
   }
 }
-
 
 } // namespace structo::fdt

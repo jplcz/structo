@@ -71,8 +71,8 @@ public:
    * `error::out_of_range` if @p buffer is smaller than
    * `columns * rows * 2` bytes.
    */
-  [[nodiscard]] static result<vga_text_console> try_create(reloco::span<std::byte> buffer, std::size_t columns,
-                                                           std::size_t rows,
+  [[nodiscard]] static result<vga_text_console> try_create(reloco::span<std::byte> buffer RELOCO_LIFETIMEBOUND,
+                                                           std::size_t columns, std::size_t rows,
                                                            reloco::optional<cursor_sink> on_move_cursor = {}) noexcept {
     if (columns == 0 || rows == 0) {
       return reloco::unexpected(error::invalid_argument);
@@ -117,7 +117,7 @@ public:
   }
 
 private:
-  vga_text_console(reloco::span<std::byte> buffer, std::size_t columns, std::size_t rows,
+  vga_text_console(reloco::span<std::byte> buffer RELOCO_LIFETIMEBOUND, std::size_t columns, std::size_t rows,
                    reloco::optional<cursor_sink> on_move_cursor) noexcept
       : buffer_(buffer), columns_(columns), rows_(rows), on_move_cursor_(on_move_cursor) {}
 

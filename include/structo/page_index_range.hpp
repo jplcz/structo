@@ -186,7 +186,8 @@ public:
    * Returns nullopt when the range is not fully inside `[base, base + s.size())`.
    */
   template <typename T>
-  [[nodiscard]] constexpr reloco::optional<reloco::span<T>> slice(reloco::span<T> s, Index base) const noexcept {
+  [[nodiscard]] constexpr reloco::optional<reloco::span<T>> slice(reloco::span<T> s RELOCO_LIFETIMEBOUND,
+                                                                  Index base) const noexcept {
     if (empty()) {
       return reloco::span<T>{};
     }

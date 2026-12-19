@@ -92,13 +92,11 @@ public:
 
     [[nodiscard]] const T &get() const && = delete;
     [[nodiscard]] const T &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return get(); }
-    [[nodiscard]] const T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
-      return &dom_.slots_[slot_];
-    }
+    [[nodiscard]] const T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return &dom_.slots_[slot_]; }
 
   private:
     friend class snapshot_domain;
-    read_guard(snapshot_domain &d, std::size_t slot, std::size_t shard) noexcept
+    read_guard(snapshot_domain &d RELOCO_LIFETIMEBOUND, std::size_t slot, std::size_t shard) noexcept
         : dom_(d), slot_(slot), shard_(shard) {}
     snapshot_domain &dom_;
     std::size_t slot_;
@@ -112,7 +110,7 @@ public:
   snapshot_domain &operator=(const snapshot_domain &) = delete;
 
   /** Pins and returns the current value. Wait-free apart from the (rare) retry racing a publish. */
-  [[nodiscard]] read_guard read() noexcept {
+  [[nodiscard]] read_guard read() noexcept RELOCO_LIFETIMEBOUND {
     const std::size_t shard = Traits::current_shard() & (shards - 1);
     for (;;) {
       const std::size_t s = active_.load(std::memory_order_acquire);
@@ -159,7 +157,7 @@ private:
   };
 
   struct RELOCO_POINTER writer_lock {
-    explicit writer_lock(typename Traits::mutex_type &m) noexcept : m_(m) { m_.lock(); }
+    explicit writer_lock(typename Traits::mutex_type &m RELOCO_LIFETIMEBOUND) noexcept : m_(m) { m_.lock(); }
     ~writer_lock() { m_.unlock(); }
     writer_lock(const writer_lock &) = delete;
     writer_lock &operator=(const writer_lock &) = delete;

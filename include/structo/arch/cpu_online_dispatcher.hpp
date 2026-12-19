@@ -114,7 +114,7 @@ public:
   /** @brief Begins a manual, low-level reader transaction -- see
    * `read_tx`'s own docs (`seqlock.hpp`) for the `verify()`/`extract()`
    * contract this hands out unchanged. */
-  [[nodiscard]] read_tx begin_read() const noexcept { return read_tx(lock_); }
+  [[nodiscard]] read_tx begin_read() const noexcept RELOCO_LIFETIMEBOUND { return read_tx(lock_); }
 
   /**
    * @brief Convenience wrapper: hands a guaranteed-consistent `const

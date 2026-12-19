@@ -354,7 +354,7 @@ public:
   /** @brief Events dropped because `current_cpu()` was out of range. */
   [[nodiscard]] std::uint64_t dropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
 
-  [[nodiscard]] const ring_type &ring(std::size_t cpu) const noexcept { return rings_[cpu]; }
+  [[nodiscard]] const ring_type &ring(std::size_t cpu) const noexcept RELOCO_LIFETIMEBOUND { return rings_[cpu]; }
 
 private:
   reloco::array<ring_type, max_cpus> rings_{};
@@ -366,9 +366,10 @@ private:
  * @brief Reads all CPUs of a `trace_buffer` in timestamp order (a k-way merge: one staged record per CPU). Starts at
  * the oldest records still held, or with `from_now` only at records written after construction.
  */
-template <typename Buffer> class trace_merge_reader {
+template <typename Buffer> class RELOCO_POINTER trace_merge_reader {
 public:
-  explicit trace_merge_reader(const Buffer &buffer, bool from_now = false) noexcept : buffer_(buffer) {
+  explicit trace_merge_reader(const Buffer &buffer RELOCO_LIFETIMEBOUND, bool from_now = false) noexcept
+      : buffer_(buffer) {
     for (std::size_t cpu = 0; cpu < Buffer::max_cpus; ++cpu) {
       cursors_[cpu] = from_now ? buffer.ring(cpu).newest() : buffer.ring(cpu).oldest();
     }
@@ -544,7 +545,8 @@ std::uint64_t write_trace_file(const microfmt::sink &out, Reader &reader, std::u
 class trace_file {
 public:
   /** @brief Validates the header: `invalid_argument` for a wrong magic, version or record size. */
-  [[nodiscard]] static reloco::result<trace_file> parse(reloco::span<const std::byte> bytes) noexcept {
+  [[nodiscard]] static reloco::result<trace_file>
+  parse(reloco::span<const std::byte> bytes RELOCO_LIFETIMEBOUND) noexcept {
     namespace bb = structo::boot::detail;
     auto magic = bb::read_le_at<std::uint64_t>(bytes, 0);
     auto version = bb::read_le_at<std::uint32_t>(bytes, 8);

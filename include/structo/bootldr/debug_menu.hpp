@@ -73,7 +73,8 @@ public:
 
   /** @param label text shown in the list. @param help one-line description shown after it. @param ctx returned by
    * `menu_context::ctx()`. */
-  menu_item(reloco::string_view label, reloco::string_view help, handler_fn handler, void *ctx = nullptr) noexcept
+  menu_item(reloco::string_view label RELOCO_LIFETIMEBOUND, reloco::string_view help RELOCO_LIFETIMEBOUND,
+            handler_fn handler, void *ctx RELOCO_LIFETIMEBOUND = nullptr) noexcept
       : label_(label), help_(help), handler_(handler), ctx_(ctx) {}
   menu_item(const menu_item &) = delete;
   menu_item &operator=(const menu_item &) = delete;
@@ -136,8 +137,8 @@ private:
 class debug_menu {
 public:
   /** @param title shown on the first line; must outlive the menu. */
-  debug_menu(const reactor &r RELOCO_LIFETIMEBOUND, hw::uart_ref uart,
-             reloco::string_view title = "Debug menu") noexcept
+  debug_menu(const reactor &r RELOCO_LIFETIMEBOUND, hw::uart_ref uart RELOCO_LIFETIMEBOUND,
+             reloco::string_view title RELOCO_LIFETIMEBOUND = "Debug menu") noexcept
       : io_(&r), uart_(uart), title_(title), task_(r) {}
   debug_menu(const debug_menu &) = delete;
   debug_menu &operator=(const debug_menu &) = delete;
@@ -370,9 +371,11 @@ inline menu_item::~menu_item() {
 }
 
 /** @brief What an item handler receives: console output, key input and its registration context. */
-class menu_context {
+class RELOCO_POINTER menu_context {
 public:
-  menu_context(debug_menu &m, key_decoder &dec, void *ctx) noexcept : menu_(&m), dec_(&dec), ctx_(ctx) {}
+  menu_context(debug_menu &m RELOCO_LIFETIMEBOUND, key_decoder &dec RELOCO_LIFETIMEBOUND,
+               void *ctx RELOCO_LIFETIMEBOUND) noexcept
+      : menu_(&m), dec_(&dec), ctx_(ctx) {}
 
   [[nodiscard]] debug_menu &menu() const & noexcept RELOCO_LIFETIMEBOUND { return *menu_; }
 

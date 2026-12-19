@@ -31,12 +31,12 @@ namespace structo::virtio {
 
 template <typename PixelFormat> class RELOCO_POINTER framebuffer_display {
 public:
-  explicit framebuffer_display(hw::framebuffer<PixelFormat> &fb) noexcept : fb_(&fb) {}
+  explicit framebuffer_display(hw::framebuffer<PixelFormat> &fb RELOCO_LIFETIMEBOUND) noexcept : fb_(fb) {}
 
   [[nodiscard]] reloco::result<gpu::extent> try_display_size(std::uint32_t scanout) noexcept {
     if (scanout != 0)
       return reloco::unexpected(reloco::error::not_found);
-    return gpu::extent{static_cast<std::uint32_t>(fb_->width()), static_cast<std::uint32_t>(fb_->height())};
+    return gpu::extent{static_cast<std::uint32_t>(fb_.width()), static_cast<std::uint32_t>(fb_.height())};
   }
 
   [[nodiscard]] reloco::result<void> try_present(std::uint32_t scanout, const gpu::surface &src,
@@ -52,7 +52,7 @@ public:
         const std::size_t o = base + std::size_t{col} * 4;
         const hw::rgb_color px{static_cast<std::uint8_t>(src.pixels[o + 2]),
                                static_cast<std::uint8_t>(src.pixels[o + 1]), static_cast<std::uint8_t>(src.pixels[o])};
-        (void)fb_->put_pixel(dst_x + col, dst_y + row, px); // off-framebuffer pixels are clipped
+        (void)fb_.put_pixel(dst_x + col, dst_y + row, px); // off-framebuffer pixels are clipped
       }
     }
     return {};
@@ -60,11 +60,11 @@ public:
 
   void scanout_disabled(std::uint32_t scanout) noexcept {
     if (scanout == 0)
-      fb_->clear(hw::rgb_color{0, 0, 0});
+      fb_.clear(hw::rgb_color{0, 0, 0});
   }
 
 private:
-  hw::framebuffer<PixelFormat> *fb_;
+  hw::framebuffer<PixelFormat> &fb_;
 };
 
 } // namespace structo::virtio

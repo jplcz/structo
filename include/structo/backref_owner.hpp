@@ -47,17 +47,17 @@
  *   leaves the holder's `backref_ptr` untouched in that case.
  * - `void remove(Holder &holder) & noexcept;` -- unlinks `holder`,
  *   already known (by the caller) to be currently linked.
- * - `template <typename F> void clear_and_dispose(F &&fn) & noexcept;`
- *   -- calls `fn(holder)` once for every currently-linked holder (in
- *   unspecified order), leaving the container empty once it returns.
+ * - `reloco::optional<Holder &> pop_any() & noexcept;` -- unlinks one
+ *   currently-linked holder (any one) and returns it, or returns an
+ *   empty optional if the container is empty.
  * - `template <typename F> void for_each(F &&fn) & noexcept;` -- calls
  *   `fn(holder)` once for every currently-linked holder (in unspecified
  *   order) without unlinking anything.
- * - `template <typename Pred, typename Disposer> void remove_if(Pred
- *   &&pred, Disposer &&disposer) & noexcept;` -- for every
- *   currently-linked holder for which `pred(holder)` returns `true`,
- *   unlinks it and calls `disposer(holder)`; holders for which `pred`
- *   returns `false` stay linked and untouched.
+ * - `template <typename Pred> reloco::optional<Holder &>
+ *   remove_first_if(Pred &&pred) & noexcept;` -- unlinks and returns
+ *   the first currently-linked holder (in the container's own order) for
+ *   which `pred(holder)` returns `true`, or returns an empty optional if
+ *   none does; every other holder stays linked and untouched.
  * - `[[nodiscard]] bool empty() const & noexcept;`
  *
  * A `Container` may optionally also provide `template <typename K>
@@ -83,23 +83,24 @@
  *     return {};
  *   }
  *   void remove(Holder &holder) & noexcept { list.remove(holder); }
- *   template <typename F> void clear_and_dispose(F &&fn) & noexcept {
- *     while (Holder *h = list.pop_front())
- *       fn(*h);
+ *   reloco::optional<Holder &> pop_any() & noexcept {
+ *     if (list.empty())
+ *       return reloco::nullopt;
+ *     Holder &h = *list.begin();
+ *     list.remove(h);
+ *     return h;
  *   }
  *   template <typename F> void for_each(F &&fn) & noexcept {
  *     for (Holder &holder : list)
  *       fn(holder);
  *   }
- *   template <typename Pred, typename Disposer> void remove_if(Pred &&pred, Disposer &&disposer) & noexcept {
- *     for (auto it = list.begin(); it != list.end();) {
- *       Holder &holder = *it;
- *       ++it; // advance past `holder` before possibly unlinking it
+ *   template <typename Pred> reloco::optional<Holder &> remove_first_if(Pred &&pred) & noexcept {
+ *     for (Holder &holder : list)
  *       if (pred(holder)) {
- *         list.remove(holder);
- *         disposer(holder);
+ *         list.remove(holder); // the walk stops here, so unlinking does not disturb it
+ *         return holder;
  *       }
- *     }
+ *     return reloco::nullopt;
  *   }
  *   [[nodiscard]] bool empty() const & noexcept { return list.empty(); }
  * };
@@ -111,23 +112,23 @@
  *
  *   reloco::result<void> insert(Holder &holder) & noexcept { return tree.try_insert(holder); }
  *   void remove(Holder &holder) & noexcept { tree.remove(holder); }
- *   template <typename F> void clear_and_dispose(F &&fn) & noexcept {
- *     tree.clear_and_dispose(std::forward<F>(fn));
+ *   reloco::optional<Holder &> pop_any() & noexcept {
+ *     if (auto h = tree.try_pop_first())
+ *       return *h;
+ *     return reloco::nullopt;
  *   }
  *   template <typename F> void for_each(F &&fn) & noexcept {
  *     for (Holder &holder : tree)
  *       fn(holder);
  *   }
- *   template <typename Pred, typename Disposer> void remove_if(Pred &&pred, Disposer &&disposer) & noexcept {
- *     for (auto it = tree.begin(); it != tree.end();) {
+ *   template <typename Pred> reloco::optional<Holder &> remove_first_if(Pred &&pred) & noexcept {
+ *     for (auto it = tree.begin(); it != tree.end(); ++it)
  *       if (pred(*it)) {
  *         Holder &holder = *it;
- *         it = tree.erase(it);
- *         disposer(holder);
- *       } else {
- *         ++it;
+ *         (void)tree.erase(it);
+ *         return holder;
  *       }
- *     }
+ *     return reloco::nullopt;
  *   }
  *   [[nodiscard]] bool empty() const & noexcept { return tree.empty(); }
  *
@@ -204,8 +205,9 @@
  *
  * `backref_owner` holds exactly one lock of its own (@p LockT, default
  * `reloco::spin_lock`), guarding `Container` membership only -- it is
- * taken and released around `insert`/`remove`/`clear_and_dispose` calls.
- * In `attach()`/`detach()` (and their `try_` counterparts) it is never
+ * taken and released around each `insert`/`remove`/`pop_any`/`remove_first_if` call.
+ * In `attach()`/`detach()`/`detach_if()`/`detach_all()` (and the `try_`
+ * counterparts) it is never
  * held nested with a holder's own `Cell` lock (that lock is always
  * acquired strictly after this one has already been released). There is
  * therefore no lock-ordering hazard to reason about between the two for
@@ -250,6 +252,8 @@
 #include <reloco/detail/assert.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/guarded_mutex.hpp>
+#include <reloco/optional.hpp>
 #include <reloco/spin_lock.hpp>
 
 #include <functional>
@@ -298,8 +302,8 @@ public:
   /** @brief Traps (via `RELOCO_ASSERT`) if destroyed while any holder
    * is still attached -- call `detach_all()` first. */
   ~backref_owner() noexcept {
-    RELOCO_ASSERT(container_.empty(), "structo::backref_owner: destroyed with holders still attached; call "
-                                      "detach_all() first");
+    RELOCO_ASSERT(container_.lock()->empty(), "structo::backref_owner: destroyed with holders still attached; call "
+                                              "detach_all() first");
   }
 
   /**
@@ -308,10 +312,8 @@ public:
    * (without touching @p holder's backref) if `Container::insert` does;
    * `RELOCO_ASSERT`s @p holder was not already attached elsewhere.
    */
-  reloco::result<void> attach(owner_type &self, holder_type &holder) & noexcept {
-    lock_.lock();
-    auto r = container_.insert(holder);
-    lock_.unlock();
+  reloco::result<void> attach(owner_type &self, holder_type &holder RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
+    auto r = container_.lock()->insert(holder); // the registry guard is released at the end of this statement
     if (!r.has_value())
       return r;
     auto g = (holder.*BackrefField).lock();
@@ -325,10 +327,7 @@ public:
    * elsewhere (`Container::insert`'s own failure modes still apply
    * otherwise). */
   reloco::result<void> try_attach(owner_type &self, holder_type &holder) & noexcept {
-    if (!lock_.try_lock())
-      return reloco::unexpected(reloco::error::busy);
-    auto r = container_.insert(holder);
-    lock_.unlock();
+    auto r = try_with([&](Container &c) noexcept { return c.insert(holder); });
     if (!r.has_value())
       return r;
     auto g = (holder.*BackrefField).lock();
@@ -342,10 +341,8 @@ public:
    * back to `nullptr`. Blocks until this registry's own lock is
    * acquired. @p holder must currently be linked (see `Container::remove`).
    */
-  void detach(holder_type &holder) & noexcept {
-    lock_.lock();
-    container_.remove(holder);
-    lock_.unlock();
+  void detach(holder_type &holder RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
+    container_.lock()->remove(holder);
     (holder.*BackrefField).lock().reset(nullptr);
   }
 
@@ -353,10 +350,12 @@ public:
    * `error::busy` if this registry's own lock is currently held
    * elsewhere. */
   reloco::result<void> try_detach(holder_type &holder) & noexcept {
-    if (!lock_.try_lock())
-      return reloco::unexpected(reloco::error::busy);
-    container_.remove(holder);
-    lock_.unlock();
+    if (auto r = try_with([&](Container &c) noexcept {
+          c.remove(holder);
+          return reloco::result<void>{};
+        });
+        !r)
+      return r;
     (holder.*BackrefField).lock().reset(nullptr);
     return {};
   }
@@ -368,9 +367,14 @@ public:
    * registry -- see this file's "Locking" doc section.
    */
   void detach_all() & noexcept {
-    lock_.lock();
-    container_.clear_and_dispose([](holder_type &holder) noexcept { (holder.*BackrefField).lock().reset(nullptr); });
-    lock_.unlock();
+    // One holder at a time: unlink under the registry lock, clear the backref after releasing it, so no Cell lock
+    // (which may sleep) is ever taken under the registry lock, and migrate_to()'s Cell-then-registry order is safe.
+    for (;;) {
+      reloco::optional<holder_type &> holder = container_.lock()->pop_any();
+      if (!holder)
+        return;
+      (*holder.*BackrefField).lock().reset(nullptr);
+    }
   }
 
   /**
@@ -383,11 +387,7 @@ public:
    * `migrate_to`/`for_each`/`detach_if`/`try_find`/`empty`/`~backref_owner`
    * from within @p fn (`LockT` is not required to be reentrant).
    */
-  template <typename F> void for_each(F &&fn) & noexcept {
-    lock_.lock();
-    container_.for_each(std::forward<F>(fn));
-    lock_.unlock();
-  }
+  template <typename F> void for_each(F &&fn) & noexcept { container_.lock()->for_each(std::forward<F>(fn)); }
 
   /**
    * @brief Conditionally detaches holders: for every currently-attached
@@ -395,15 +395,21 @@ public:
    * `Container` and clears its backref back to `nullptr`; holders for
    * which `pred` returns `false` stay attached and untouched (e.g.
    * FreeBSD's `vm_object_page_remove(object, start, end)` evicting only
-   * the pages whose offset falls within a given range). Blocks until
-   * this registry's own lock is acquired, and holds it for the *entire*
-   * walk -- same reentrancy caveat as `for_each()` applies to @p pred.
+   * the pages whose offset falls within a given range). Takes this
+   * registry's own lock once per detached holder (plus once to find no
+   * more), holding it while @p pred is evaluated -- same reentrancy caveat
+   * as `for_each()` applies to @p pred -- and clears each backref only
+   * after releasing it. Each search restarts from the container's front,
+   * so detaching k of n holders costs O(k * n) predicate calls.
    */
   template <typename Pred> void detach_if(Pred &&pred) & noexcept {
-    lock_.lock();
-    container_.remove_if(std::forward<Pred>(pred),
-                         [](holder_type &holder) noexcept { (holder.*BackrefField).lock().reset(nullptr); });
-    lock_.unlock();
+    // As detach_all(): unlink one match under the registry lock, clear its backref after releasing it.
+    for (;;) {
+      reloco::optional<holder_type &> holder = container_.lock()->remove_first_if(pred);
+      if (!holder)
+        return;
+      (*holder.*BackrefField).lock().reset(nullptr);
+    }
   }
 
   /**
@@ -419,12 +425,8 @@ public:
    * `migrate_to` of the same holder racing the use of the returned
    * reference (see this file's "Locking" doc section).
    */
-  template <typename K>
-  [[nodiscard]] reloco::result<holder_type &> try_find(const K &key) & noexcept {
-    lock_.lock();
-    auto r = container_.try_find(key);
-    lock_.unlock();
-    return r;
+  template <typename K> [[nodiscard]] reloco::result<holder_type &> try_find(const K &key) & noexcept {
+    return container_.lock()->try_find(key);
   }
 
   /**
@@ -468,16 +470,12 @@ public:
    * `try_migrate_to` call affecting the same @p holder, nor with
    * `detach_all()` on either registry.
    */
-  reloco::result<void> migrate_to(backref_owner &target, owner_type &new_owner, holder_type &holder) & noexcept {
+  reloco::result<void> migrate_to(backref_owner &target, owner_type &new_owner,
+                                  holder_type &holder RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
     auto guard = (holder.*BackrefField).lock();
 
-    lock_.lock();
-    container_.remove(holder);
-    lock_.unlock();
-
-    target.lock_.lock();
-    auto r = target.container_.insert(holder);
-    target.lock_.unlock();
+    container_.lock()->remove(holder);
+    auto r = target.container_.lock()->insert(holder);
 
     if (!r.has_value()) {
       rollback_insert(holder);
@@ -497,17 +495,14 @@ public:
       return reloco::unexpected(guard_result.error());
     auto &guard = guard_result.value();
 
-    if (!lock_.try_lock())
-      return reloco::unexpected(reloco::error::busy);
-    container_.remove(holder);
-    lock_.unlock();
+    if (auto removed = try_with([&](Container &c) noexcept {
+          c.remove(holder);
+          return reloco::result<void>{};
+        });
+        !removed)
+      return removed;
 
-    if (!target.lock_.try_lock()) {
-      rollback_insert(holder);
-      return reloco::unexpected(reloco::error::busy);
-    }
-    auto r = target.container_.insert(holder);
-    target.lock_.unlock();
+    auto r = target.try_with([&](Container &c) noexcept { return c.insert(holder); }); // busy or insert failure
 
     if (!r.has_value()) {
       rollback_insert(holder);
@@ -520,12 +515,7 @@ public:
 
   /** @brief Whether any holder is currently attached. Blocks until this
    * registry's own lock is acquired. */
-  [[nodiscard]] bool empty() & noexcept {
-    lock_.lock();
-    bool e = container_.empty();
-    lock_.unlock();
-    return e;
-  }
+  [[nodiscard]] bool empty() & noexcept { return container_.lock()->empty(); }
 
 private:
   // Restores `holder` into this registry's `Container` after a failed
@@ -534,27 +524,26 @@ private:
   // always succeed; a `Container` for which that does not hold would
   // leave `holder` orphaned (removed from both registries, backref
   // untouched), which is why this traps rather than silently continuing.
-  void rollback_insert(holder_type &holder) & noexcept {
-    lock_.lock();
-    auto rollback = container_.insert(holder);
-    lock_.unlock();
+  void rollback_insert(holder_type &holder RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
+    auto rollback = container_.lock()->insert(holder);
     RELOCO_ASSERT(rollback.has_value(),
                   "structo::backref_owner::migrate_to: rollback insert into the source registry failed");
   }
 
-  // Deliberately plain default-member-declarations, not `{}`
-  // value-initializers: a `Container` (or `LockT`) whose default
-  // constructor is implicitly defined on top of a *protected* base
-  // constructor (e.g. `reloco::intrusive_splay_tree`, built on
-  // `detail::intrusive_bst_base`'s protected default constructor) hits a
-  // real GCC access-control bug under `-std=c++17` when value-initialized
-  // via a brace NSDMI written outside that type's own definition --
-  // `T member{};` fails to compile where `T member;` (default-
-  // initialization, calling the exact same constructor) does not. Both
-  // forms are otherwise equivalent for a type with a user-declared (even
-  // if defaulted) default constructor, so this costs nothing.
-  LockT lock_;
-  Container container_;
+  // Runs @p fn on the container under a non-blocking lock attempt; fails with `error::busy` if the registry's lock
+  // is held elsewhere. The guard is released before this returns.
+  template <typename F> reloco::result<void> try_with(F &&fn) & noexcept {
+    auto g = container_.try_lock();
+    if (!g)
+      return reloco::unexpected(reloco::error::busy);
+    return fn(**g);
+  }
+
+  // Container membership, behind this registry's own lock (Rust's Mutex<Container>). Deliberately a plain
+  // default-member-declaration, not a `{}` value-initializer: a `Container` whose default constructor is
+  // implicitly defined on top of a *protected* base constructor (e.g. `reloco::intrusive_splay_tree`) hits a GCC
+  // access-control bug under `-std=c++17` when value-initialized via a brace NSDMI.
+  reloco::guarded_mutex<Container, LockT> container_;
 };
 
 } // namespace structo

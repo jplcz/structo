@@ -52,7 +52,7 @@ using pfn_range = page_index_range<std::uint64_t>;
  */
 class RELOCO_POINTER pfn_range_log {
 public:
-  explicit pfn_range_log(reloco::span<pfn_range> storage) noexcept : storage_(storage) {}
+  explicit pfn_range_log(reloco::span<pfn_range> storage RELOCO_LIFETIMEBOUND) noexcept : storage_(storage) {}
 
   bool add(pfn_range r) noexcept {
     if (r.empty()) {
@@ -102,7 +102,7 @@ class RELOCO_POINTER pending_pfn_iterator : public reloco::iterator_adaptor<pend
 public:
   using item_type = pfn_range;
 
-  pending_pfn_iterator(pfn_range window, reloco::span<const pfn_range> done) noexcept
+  pending_pfn_iterator(pfn_range window, reloco::span<const pfn_range> done RELOCO_LIFETIMEBOUND) noexcept
       : cursor_(window.first()), end_(window.end()), done_(done) {}
 
   [[nodiscard]] reloco::optional<pfn_range> next_impl() noexcept {
@@ -152,7 +152,7 @@ class window_page_iterator : public reloco::iterator_adaptor<window_page_iterato
 public:
   using item_type = window_page<Page>;
 
-  window_page_iterator(std::uint64_t first_pfn, reloco::span<Page> pages) noexcept
+  window_page_iterator(std::uint64_t first_pfn, reloco::span<Page> pages RELOCO_LIFETIMEBOUND) noexcept
       : first_pfn_(first_pfn), pages_(pages) {}
 
   [[nodiscard]] reloco::optional<item_type> next_impl() noexcept {
@@ -173,7 +173,8 @@ private:
 template <typename Page> class page_window {
 public:
   page_window() noexcept = default;
-  page_window(std::uint64_t first_pfn, reloco::span<Page> pages) noexcept : first_pfn_(first_pfn), pages_(pages) {}
+  page_window(std::uint64_t first_pfn, reloco::span<Page> pages RELOCO_LIFETIMEBOUND) noexcept
+      : first_pfn_(first_pfn), pages_(pages) {}
 
   [[nodiscard]] std::uint64_t first_pfn() const noexcept { return first_pfn_; }
   [[nodiscard]] std::uint64_t end_pfn() const noexcept { return first_pfn_ + pages_.size(); }
@@ -215,7 +216,8 @@ public:
   }
 
   /** PFN sub-ranges of this window that are not in `done`; feed each to `walk(range)`. */
-  [[nodiscard]] pending_pfn_iterator pending(reloco::span<const pfn_range> done) const & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] pending_pfn_iterator
+  pending(reloco::span<const pfn_range> done RELOCO_LIFETIMEBOUND) const & noexcept RELOCO_LIFETIMEBOUND {
     return {range(), done};
   }
   [[nodiscard]] pending_pfn_iterator pending(reloco::span<const pfn_range> done) const && noexcept = delete;
@@ -236,7 +238,8 @@ public:
    * @param pages       Descriptor array of the segment.
    * @param window_pages Window size in pages (0 = a single window covering everything).
    */
-  page_window_walker(std::uint64_t first_pfn, reloco::span<Page> pages, std::uint64_t window_pages) noexcept
+  page_window_walker(std::uint64_t first_pfn, reloco::span<Page> pages RELOCO_LIFETIMEBOUND,
+                     std::uint64_t window_pages) noexcept
       : first_pfn_(first_pfn), pages_(pages), window_(window_pages) {}
 
   /** From anything segment-shaped: `first.value` and `pages` (a `memory_segment_map` segment). */

@@ -189,7 +189,7 @@ enum class image_format { legacy, fit, unknown };
 }
 
 /** @brief Parses and fully verifies a legacy image: magic, header CRC, payload bounds and payload CRC. */
-[[nodiscard]] inline result<image_view> try_parse_image(span<const std::byte> blob) noexcept {
+[[nodiscard]] inline result<image_view> try_parse_image(span<const std::byte> blob RELOCO_LIFETIMEBOUND) noexcept {
   auto h = try_parse_header(blob);
   if (!h)
     return reloco::unexpected(h.error());
@@ -243,7 +243,8 @@ class RELOCO_POINTER env_reader {
 public:
   /** @brief Verifies the CRC-32 (covering everything after the CRC and, if @p redundant, the flags byte).
    * @param redundant `true` for the redundant-environment layout that has a 1-byte flags field. */
-  [[nodiscard]] static result<env_reader> try_create(span<const std::byte> blob, bool redundant) noexcept {
+  [[nodiscard]] static result<env_reader> try_create(span<const std::byte> blob RELOCO_LIFETIMEBOUND,
+                                                     bool redundant) noexcept {
     const std::size_t head = static_cast<std::size_t>(redundant ? 5 : 4);
     auto crc = boot_bytes::read_le_at<uint32_t>(blob, 0);
     if (!crc || blob.size() < head)
@@ -274,7 +275,7 @@ public:
   }
 
 private:
-  explicit env_reader(span<const std::byte> data) noexcept : data_(data) {}
+  explicit env_reader(span<const std::byte> data RELOCO_LIFETIMEBOUND) noexcept : data_(data) {}
   span<const std::byte> data_;
 };
 

@@ -68,7 +68,8 @@ public:
    * view requires for at least as long as this `bitmap_view` is used.
    * @param nbits Logical bit count; must be `<= words.size() * bitmap_utils::bits_per_word`.
    */
-  constexpr bitmap_view(span<unsigned long> words, std::size_t nbits) noexcept : words_(words), nbits_(nbits) {}
+  constexpr bitmap_view(span<unsigned long> words RELOCO_LIFETIMEBOUND, std::size_t nbits) noexcept
+      : words_(words), nbits_(nbits) {}
 
   // Non-copyable, non-movable: see the @file-level docs.
   bitmap_view(const bitmap_view &) = delete;

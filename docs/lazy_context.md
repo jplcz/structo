@@ -39,4 +39,32 @@ individually SFINAE-detected, so a `Traits` implementing only the
 required subset still compiles. See the header's `@file` block for a
 complete `toy_fpu_traits` example.
 
+## FP register files
+
+`include/structo/arch/fp_context.hpp`
+
+The FP/SIMD units (`arm64::fpsimd_regs`, `arm::vfp_regs`,
+`riscv::fpe_regs`) supply the register-level half of `Traits`. Each is
+`fp_regs<Gate, Bank, Status>`, built from three blocks you can test alone:
+
+- **gate** (`fp_field_gate<Reg, Field, On, Off, Match>`): the control
+  register field that lets FP instructions run (`CPACR_EL1.FPEN`,
+  `FPEXC.EN`, `sstatus.FS`). `enabled_in()`, `with_enabled()` and
+  `with_disabled()` are pure functions of a register value.
+  `is_enabled()`, `enable()` and `disable()` read the register, apply one
+  of them and write the result back.
+- **bank** (`fpsimd_bank`, `vfp_bank`, `fpe_bank`): the data registers
+  as an array, saved and restored by the architecture's store and load
+  instructions. This is the only block with assembly. Its layout is
+  checked on every host.
+- **status** (`fp_sysreg_set<Regs...>`): `FPSR`/`FPCR`, `FPSCR`, `FCSR`.
+
+`save_context()` stores the bank and then reads the status registers.
+`restore_context()` loads the bank and then writes them.
+`fp_vcpu_traits<Regs>` adapts any composition to `vcpu_entry_guard`
+(`vcpu_fpsimd_traits`, `vcpu_vfp_traits`, `vcpu_fpe_traits`). A block's
+hardware functions are only instantiated when called. A host build can
+therefore compile every composition, and tests can swap fakes in for
+any block (`tests/test_fp_context.cpp`).
+
 See also: [`cpu_index.md`](cpu_index.md), [`irq_guard.md`](irq_guard.md).

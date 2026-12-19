@@ -23,7 +23,7 @@
  * immediately as an absolute byte position and patched into its final,
  * header-relative form during `finish()`, without a side table of patch
  * locations. `finish()` then compacts the string table down against the
- * end of the structure block (a single `std::memmove`) and returns the
+ * end of the structure block (a single `copy_within`) and returns the
  * tight, header-relative subspan actually used.
  *
  * All multi-byte fields are written big-endian, matching the DTB spec.
@@ -31,7 +31,6 @@
  */
 
 #include <cstdint>
-#include <cstring>
 #include <reloco/array.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/error.hpp>
@@ -98,7 +97,7 @@ public:
    * `finish()` result; it is written into directly, in place, and never
    * copied or reallocated.
    */
-  [[nodiscard]] static result<fdt_writer> try_create(span<std::byte> out) noexcept {
+  [[nodiscard]] static result<fdt_writer> try_create(span<std::byte> out RELOCO_LIFETIMEBOUND) noexcept {
     if (out.size() < detail::header_size + 16 + 4)
       return reloco::unexpected(error::allocation_failed);
     return fdt_writer(out);
@@ -134,8 +133,8 @@ public:
       return fail(error::invalid_argument);
     if (mem_rsvmap_cursor_ + 16 > out_.size())
       return fail(error::allocation_failed);
-    detail::store_be64(out_.data() + mem_rsvmap_cursor_, address);
-    detail::store_be64(out_.data() + mem_rsvmap_cursor_ + 8, size);
+    detail::store_be64(out_, mem_rsvmap_cursor_, address);
+    detail::store_be64(out_, mem_rsvmap_cursor_ + 8, size);
     mem_rsvmap_cursor_ += 16;
     return {};
   }
@@ -148,15 +147,8 @@ public:
     const std::size_t padded = detail::align4(name_len);
     if (const auto r = reserve(4 + padded); !r)
       return r;
-    std::byte *p = out_.data() + struct_cursor_;
-    detail::store_be32(p, detail::token_begin_node);
-    p += 4;
-    if (!name.empty()) {
-      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      std::memcpy(p, name.data(), name.size());
-    }
-    for (std::size_t i = name.size(); i < padded; ++i)
-      p[i] = std::byte{0};
+    detail::store_be32(out_, struct_cursor_, detail::token_begin_node);
+    put_padded(struct_cursor_ + 4, name.as_bytes(), padded);
     struct_cursor_ += 4 + padded;
     ++depth_;
     return {};
@@ -170,7 +162,7 @@ public:
       return fail(error::invalid_argument);
     if (const auto r = reserve(4); !r)
       return r;
-    detail::store_be32(out_.data() + struct_cursor_, detail::token_end_node);
+    detail::store_be32(out_, struct_cursor_, detail::token_end_node);
     struct_cursor_ += 4;
     --depth_;
     return {};
@@ -187,17 +179,8 @@ public:
     const std::size_t padded = detail::align4(value.size());
     if (const auto r = reserve(12 + padded); !r)
       return r;
-    std::byte *p = out_.data() + struct_cursor_;
-    detail::store_be32(p, detail::token_prop);
-    detail::store_be32(p + 4, static_cast<uint32_t>(value.size()));
-    detail::store_be32(p + 8, static_cast<uint32_t>(*nameoff)); // Absolute; patched by finish().
-    p += 12;
-    if (!value.empty()) {
-      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      std::memcpy(p, value.data(), value.size());
-    }
-    for (std::size_t i = value.size(); i < padded; ++i)
-      p[i] = std::byte{0};
+    put_prop_header(value.size(), *nameoff); // nameoff is absolute; patched by finish().
+    put_padded(struct_cursor_ + 12, value, padded);
     struct_cursor_ += 12 + padded;
     return {};
   }
@@ -211,7 +194,7 @@ public:
   [[nodiscard]] result<void> property_u32(string_view name, uint32_t value) & noexcept
       RELOCO_CALLABLE_WHEN("unconsumed") {
     reloco::array<std::byte, 4> buf{};
-    detail::store_be32(buf.data(), value);
+    detail::store_be32(buf, 0, value);
     return property(name, span<const std::byte>(buf));
   }
 
@@ -219,7 +202,7 @@ public:
   [[nodiscard]] result<void> property_u64(string_view name, uint64_t value) & noexcept
       RELOCO_CALLABLE_WHEN("unconsumed") {
     reloco::array<std::byte, 8> buf{};
-    detail::store_be64(buf.data(), value);
+    detail::store_be64(buf, 0, value);
     return property(name, span<const std::byte>(buf));
   }
 
@@ -234,13 +217,9 @@ public:
     const std::size_t value_size = cells.size() * 4;
     if (const auto r = reserve(12 + value_size); !r) // Already 4-byte aligned.
       return r;
-    std::byte *p = out_.data() + struct_cursor_;
-    detail::store_be32(p, detail::token_prop);
-    detail::store_be32(p + 4, static_cast<uint32_t>(value_size));
-    detail::store_be32(p + 8, static_cast<uint32_t>(*nameoff));
-    p += 12;
-    for (std::size_t i = 0; i < cells.size(); ++i, p += 4)
-      detail::store_be32(p, cells[i]);
+    put_prop_header(value_size, *nameoff);
+    for (std::size_t i = 0; i < cells.size(); ++i)
+      detail::store_be32(out_, struct_cursor_ + 12 + i * 4, cells[i]);
     struct_cursor_ += 12 + value_size;
     return {};
   }
@@ -258,17 +237,8 @@ public:
     const std::size_t padded = detail::align4(value_len);
     if (const auto r = reserve(12 + padded); !r)
       return r;
-    std::byte *p = out_.data() + struct_cursor_;
-    detail::store_be32(p, detail::token_prop);
-    detail::store_be32(p + 4, static_cast<uint32_t>(value_len));
-    detail::store_be32(p + 8, static_cast<uint32_t>(*nameoff));
-    p += 12;
-    if (!value.empty()) {
-      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      std::memcpy(p, value.data(), value.size());
-    }
-    for (std::size_t i = value.size(); i < padded; ++i)
-      p[i] = std::byte{0};
+    put_prop_header(value_len, *nameoff);
+    put_padded(struct_cursor_ + 12, value.as_bytes(), padded);
     struct_cursor_ += 12 + padded;
     return {};
   }
@@ -295,7 +265,7 @@ public:
       return reloco::unexpected(fail(error::invalid_argument).error()); // Unbalanced begin_node()/end_node().
     if (auto r = reserve(4); !r)
       return reloco::unexpected(r.error());
-    detail::store_be32(out_.data() + struct_cursor_, detail::token_end);
+    detail::store_be32(out_, struct_cursor_, detail::token_end);
     struct_cursor_ += 4;
 
     const std::size_t struct_end = struct_cursor_;
@@ -304,25 +274,21 @@ public:
 
     patch_nameoffs(strings_region_start);
 
-    if (strings_size > 0 && strings_cursor_ != struct_end) {
-      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      std::memmove(out_.data() + struct_end, out_.data() + strings_cursor_, strings_size);
-    }
+    out_.copy_within(strings_cursor_, strings_size, struct_end);
 
     const std::size_t off_dt_strings = struct_end;
     const std::size_t total_size = struct_end + strings_size;
 
-    std::byte *h = out_.data();
-    detail::store_be32(h + 0, magic);
-    detail::store_be32(h + 4, static_cast<uint32_t>(total_size));
-    detail::store_be32(h + 8, static_cast<uint32_t>(struct_start_));
-    detail::store_be32(h + 12, static_cast<uint32_t>(off_dt_strings));
-    detail::store_be32(h + 16, static_cast<uint32_t>(detail::header_size));
-    detail::store_be32(h + 20, version);
-    detail::store_be32(h + 24, last_comp_version);
-    detail::store_be32(h + 28, 0); // boot_cpuid_phys
-    detail::store_be32(h + 32, static_cast<uint32_t>(strings_size));
-    detail::store_be32(h + 36, static_cast<uint32_t>(struct_end - struct_start_));
+    detail::store_be32(out_, 0, magic);
+    detail::store_be32(out_, 4, static_cast<uint32_t>(total_size));
+    detail::store_be32(out_, 8, static_cast<uint32_t>(struct_start_));
+    detail::store_be32(out_, 12, static_cast<uint32_t>(off_dt_strings));
+    detail::store_be32(out_, 16, static_cast<uint32_t>(detail::header_size));
+    detail::store_be32(out_, 20, version);
+    detail::store_be32(out_, 24, last_comp_version);
+    detail::store_be32(out_, 28, 0); // boot_cpuid_phys
+    detail::store_be32(out_, 32, static_cast<uint32_t>(strings_size));
+    detail::store_be32(out_, 36, static_cast<uint32_t>(struct_end - struct_start_));
 
     finished_ = true;
     final_total_size_ = total_size;
@@ -333,7 +299,7 @@ private:
   // Only reachable through `try_create()`, once the span has already been
   // validated as large enough to hold the fixed header, the mem_rsvmap
   // terminator, and a trailing `FDT_END` marker.
-  explicit fdt_writer(span<std::byte> out) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
+  explicit fdt_writer(span<std::byte> out RELOCO_LIFETIMEBOUND) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
       : out_(out), mem_rsvmap_cursor_(detail::header_size), struct_start_(detail::header_size),
         struct_cursor_(detail::header_size), strings_cursor_(out.size()) {}
 
@@ -365,13 +331,27 @@ private:
       return {};
     if (mem_rsvmap_cursor_ + 16 > out_.size())
       return fail(error::allocation_failed);
-    detail::store_be64(out_.data() + mem_rsvmap_cursor_, 0);
-    detail::store_be64(out_.data() + mem_rsvmap_cursor_ + 8, 0);
+    detail::store_be64(out_, mem_rsvmap_cursor_, 0);
+    detail::store_be64(out_, mem_rsvmap_cursor_ + 8, 0);
     mem_rsvmap_cursor_ += 16;
     struct_start_ = mem_rsvmap_cursor_;
     struct_cursor_ = struct_start_;
     mem_rsvmap_open_ = false;
     return {};
+  }
+
+  // Writes the FDT_PROP token, value length and name offset at struct_cursor_ (space already reserved).
+  void put_prop_header(std::size_t value_len, std::size_t nameoff) & noexcept {
+    detail::store_be32(out_, struct_cursor_, detail::token_prop);
+    detail::store_be32(out_, struct_cursor_ + 4, static_cast<uint32_t>(value_len));
+    detail::store_be32(out_, struct_cursor_ + 8, static_cast<uint32_t>(nameoff));
+  }
+
+  // Copies `bytes` to `at` and zero-fills up to `padded` bytes (space already reserved).
+  void put_padded(std::size_t at, span<const std::byte> bytes, std::size_t padded) & noexcept {
+    const span<std::byte> dst = out_.subspan(at, padded);
+    dst.first(bytes.size()).copy_from(bytes);
+    dst.subspan(bytes.size()).fill(std::byte{0});
   }
 
   // Ensures `n` more bytes are available in the structure block without
@@ -388,23 +368,18 @@ private:
   // string's absolute byte position within `out_`.
   [[nodiscard]] result<std::size_t> intern_string(string_view name) & noexcept {
     for (std::size_t pos = strings_cursor_; pos < out_.size();) {
-      const std::byte *start = out_.data() + pos;
       std::size_t len = 0;
-      while (pos + len < out_.size() && start[len] != std::byte{0})
+      while (pos + len < out_.size() && out_[pos + len] != std::byte{0})
         ++len;
-      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      if (len == name.size() && (len == 0 || std::memcmp(start, name.data(), len) == 0))
-      return pos;
+      if (len == name.size() && out_.subspan(pos, len).equals(name.as_bytes()))
+        return pos;
       pos += len + 1; // Skip the NUL terminator.
     }
     const std::size_t needed = name.size() + 1;
     if (needed > strings_cursor_ || strings_cursor_ - needed < struct_cursor_)
       return reloco::unexpected(fail(error::allocation_failed).error());
     const std::size_t new_pos = strings_cursor_ - needed;
-    if (!name.empty()) {
-      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      std::memcpy(out_.data() + new_pos, name.data(), name.size());
-    }
+    out_.subspan(new_pos, name.size()).copy_from(name.as_bytes());
     out_[new_pos + name.size()] = std::byte{0};
     strings_cursor_ = new_pos;
     return new_pos;
@@ -416,7 +391,7 @@ private:
   void patch_nameoffs(std::size_t strings_region_start) & noexcept {
     std::size_t pos = struct_start_;
     while (pos < struct_cursor_) {
-      const uint32_t tok = detail::load_be32(out_.data() + pos);
+      const uint32_t tok = detail::load_be32(out_, pos);
       pos += 4;
       if (tok == detail::token_begin_node) {
         std::size_t name_len = 0;
@@ -424,9 +399,9 @@ private:
           ++name_len;
         pos += detail::align4(name_len + 1);
       } else if (tok == detail::token_prop) {
-        const uint32_t len = detail::load_be32(out_.data() + pos);
-        const uint32_t nameoff = detail::load_be32(out_.data() + pos + 4);
-        detail::store_be32(out_.data() + pos + 4, nameoff - static_cast<uint32_t>(strings_region_start));
+        const uint32_t len = detail::load_be32(out_, pos);
+        const uint32_t nameoff = detail::load_be32(out_, pos + 4);
+        detail::store_be32(out_, pos + 4, nameoff - static_cast<uint32_t>(strings_region_start));
         pos += 8 + detail::align4(len);
       } else if (tok == detail::token_end_node || tok == detail::token_nop) {
         // No payload.
@@ -448,6 +423,5 @@ private:
   error failed_error_ = error::invalid_argument;
   std::size_t final_total_size_ = 0;
 };
-
 
 } // namespace structo::fdt

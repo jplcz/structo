@@ -94,7 +94,7 @@ namespace structo::hypervisor {
  * buffer ("framebuffer") plus a small trapped "virtual CRTC" register
  * window. Move-only (owns the allocation). See the @file-level docs.
  */
-class RELOCO_POINTER mmio_text_console {
+class mmio_text_console {
 public:
   /** @brief Virtual control-register offsets, each a 4-byte register. */
   static constexpr std::uint64_t control_off_columns = 0;
@@ -115,7 +115,8 @@ public:
 
   /** @brief Constructs an empty (`columns() == rows() == 0`), storage-less console bound to `alloc`. Never
    * fails. */
-  constexpr explicit mmio_text_console(allocator_ref alloc = default_allocator()) noexcept : alloc_(alloc) {}
+  constexpr explicit mmio_text_console(allocator_ref alloc RELOCO_LIFETIMEBOUND = default_allocator()) noexcept
+      : alloc_(alloc) {}
 
   mmio_text_console(mmio_text_console &&other) noexcept
       : alloc_(other.alloc_), owned_base_(other.owned_base_), owned_size_(other.owned_size_),
@@ -167,8 +168,8 @@ public:
    * `page_size` is not a power of two, or `error::allocation_failed` if `alloc` could not provide the
    * backing storage.
    */
-  [[nodiscard]] static result<mmio_text_console> try_allocate(allocator_ref alloc, std::size_t columns,
-                                                              std::size_t rows,
+  [[nodiscard]] static result<mmio_text_console> try_allocate(allocator_ref alloc RELOCO_LIFETIMEBOUND,
+                                                              std::size_t columns, std::size_t rows,
                                                               std::size_t page_size = default_page_size) noexcept {
     if (columns == 0 || rows == 0 || page_size == 0 || (page_size & (page_size - 1)) != 0) {
       return reloco::unexpected(error::invalid_argument);

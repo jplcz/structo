@@ -54,7 +54,7 @@ public:
   static constexpr std::uint32_t queue_count = 1;
   static constexpr std::uint32_t queue_max_size = 128;
 
-  explicit virtio_rng_function(Source &source) noexcept : source_(&source) {}
+  explicit virtio_rng_function(Source &source RELOCO_LIFETIMEBOUND) noexcept : source_(&source) {}
 
   [[nodiscard]] std::uint64_t device_features() const noexcept { return 0; }
   [[nodiscard]] std::size_t config_size() const noexcept { return 0; }

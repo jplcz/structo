@@ -73,7 +73,7 @@ void free_block(void *payload) noexcept {
 }
 
 
-holder from_ref(reloco::allocator_ref a) noexcept { return holder{false, 0, a, {}}; }
+holder from_ref(reloco::allocator_ref a RELOCO_LIFETIMEBOUND) noexcept { return holder{false, 0, a, {}}; }
 holder from_c(const structo_allocator *a) noexcept {
     if (!a)
         return from_ref(reloco::default_allocator());

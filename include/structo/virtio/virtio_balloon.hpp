@@ -81,7 +81,8 @@ public:
   static constexpr std::uint32_t queue_max_size = 128;
 
   /** @param guest_pages Guest RAM size in 4 KiB pages; frame numbers at or beyond it are refused. */
-  virtio_balloon_function(Host &host, std::uint64_t guest_pages) noexcept : host_(&host), guest_pages_(guest_pages) {}
+  virtio_balloon_function(Host &host RELOCO_LIFETIMEBOUND, std::uint64_t guest_pages) noexcept
+      : host_(&host), guest_pages_(guest_pages) {}
 
   [[nodiscard]] std::uint64_t device_features() const noexcept { return 0; }
   [[nodiscard]] std::size_t config_size() const noexcept { return balloon::config_size; }

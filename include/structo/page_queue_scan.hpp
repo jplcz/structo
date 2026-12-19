@@ -87,7 +87,8 @@ public:
    * @param max_visits Stop after this many pages (0 = until the tail).
    * @param skip       `bool(handle_type)`, called with the queue lock held; true = step over the page.
    */
-  page_queue_scan(Ops &ops, Lockable &lock, handle_type marker, std::size_t max_visits = 0, Skip skip = Skip{}) noexcept
+  page_queue_scan(Ops &ops RELOCO_LIFETIMEBOUND, Lockable &lock RELOCO_LIFETIMEBOUND, handle_type marker,
+                  std::size_t max_visits = 0, Skip skip = Skip{}) noexcept
       : ops_(ops), lock_(lock), marker_(marker), max_visits_(max_visits), skip_(skip) {}
 
   page_queue_scan(const page_queue_scan &) = delete;
@@ -191,7 +192,7 @@ private:
  * @endcode
  */
 template <typename Ops, typename Lockable, typename Skip = page_queue_no_skip>
-class page_queue_chunked_scan
+class RELOCO_POINTER page_queue_chunked_scan
     : public reloco::iterator_adaptor<page_queue_chunked_scan<Ops, Lockable, Skip>, typename Ops::handle_type> {
 public:
   using handle_type = typename Ops::handle_type;
@@ -199,7 +200,8 @@ public:
 
   /** @param chunks Number of slices the whole queue is split into (0 is treated as 1). Other args as `page_queue_scan`.
    */
-  page_queue_chunked_scan(Ops &ops, Lockable &lock, handle_type marker, std::size_t chunks, Skip skip = Skip{}) noexcept
+  page_queue_chunked_scan(Ops &ops RELOCO_LIFETIMEBOUND, Lockable &lock RELOCO_LIFETIMEBOUND, handle_type marker,
+                          std::size_t chunks, Skip skip = Skip{}) noexcept
       : chunks_(chunks == 0 ? 1 : chunks), scan_(ops, lock, marker, 0, skip) {}
 
   page_queue_chunked_scan(const page_queue_chunked_scan &) = delete;
@@ -281,7 +283,8 @@ public:
    * @param max_visits   Stop after this many pages that were not requeued/skipped (0 = no limit).
    * @param max_examined Hard cap on pages returned including requeued ones (0 = no limit).
    */
-  page_queue_requeue_scan(Ops &ops, Queue &queue, Lockable &lock, handle_type marker, std::size_t max_visits = 0,
+  page_queue_requeue_scan(Ops &ops RELOCO_LIFETIMEBOUND, Queue &queue RELOCO_LIFETIMEBOUND,
+                          Lockable &lock RELOCO_LIFETIMEBOUND, handle_type marker, std::size_t max_visits = 0,
                           std::size_t max_examined = 0, Skip skip = Skip{}) noexcept
       : queue_(queue), lock_(lock), max_examined_(max_examined), scan_(ops, lock, marker, max_visits, skip) {}
 

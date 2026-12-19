@@ -147,10 +147,9 @@ public:
    * @param slots Caller-owned bookkeeping, at least @p queue_size entries.
    * @param event_idx `VIRTIO_F_EVENT_IDX` was negotiated.
    */
-  [[nodiscard]] static reloco::result<packed_virtq_driver> try_create(Mem &mem, const ring_addrs &addrs,
-                                                                      std::uint32_t queue_size,
-                                                                      reloco::span<packed_driver_slot> slots,
-                                                                      bool event_idx = false) noexcept {
+  [[nodiscard]] static reloco::result<packed_virtq_driver>
+  try_create(Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
+             reloco::span<packed_driver_slot> slots RELOCO_LIFETIMEBOUND, bool event_idx = false) noexcept {
     auto layout = try_packed_layout(queue_size);
     if (!layout)
       return reloco::unexpected(layout.error());
@@ -339,8 +338,8 @@ private:
   using traits = virtq_memory_traits<Mem, RingSpace>;
   using addr_type = phys_addr<void, RingSpace>;
 
-  packed_virtq_driver(Mem &mem, const ring_addrs &addrs, std::uint32_t queue_size,
-                      reloco::span<packed_driver_slot> slots, bool event_idx) noexcept
+  packed_virtq_driver(Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
+                      reloco::span<packed_driver_slot> slots RELOCO_LIFETIMEBOUND, bool event_idx) noexcept
       : mem_(&mem), addrs_(addrs), slots_(slots), queue_size_(queue_size), num_free_(queue_size),
         event_idx_(event_idx) {}
 
@@ -419,8 +418,9 @@ public:
   using chain = avail_chain<BufSpace>;
 
   /** @brief Binds a device to a packed ring; @p event_idx: `VIRTIO_F_EVENT_IDX` was negotiated. */
-  [[nodiscard]] static reloco::result<packed_virtq_device>
-  try_create(Mem &mem, const ring_addrs &addrs, std::uint32_t queue_size, bool event_idx = false) noexcept {
+  [[nodiscard]] static reloco::result<packed_virtq_device> try_create(Mem &mem RELOCO_LIFETIMEBOUND,
+                                                                      const ring_addrs &addrs, std::uint32_t queue_size,
+                                                                      bool event_idx = false) noexcept {
     auto layout = try_packed_layout(queue_size);
     if (!layout)
       return reloco::unexpected(layout.error());
@@ -450,7 +450,8 @@ public:
    * report `error::security_violation`. `chain::head` is the buffer id taken
    * from the chain's last descriptor.
    */
-  [[nodiscard]] reloco::result<reloco::optional<chain>> try_pop(reloco::span<segment> storage) noexcept {
+  [[nodiscard]] reloco::result<reloco::optional<chain>>
+  try_pop(reloco::span<segment> storage RELOCO_LIFETIMEBOUND) noexcept {
     if (broken_)
       return reloco::unexpected(reloco::error::invalid_state);
 
@@ -612,7 +613,8 @@ private:
   using traits = virtq_memory_traits<Mem, RingSpace>;
   using addr_type = phys_addr<void, RingSpace>;
 
-  packed_virtq_device(Mem &mem, const ring_addrs &addrs, std::uint32_t queue_size, bool event_idx) noexcept
+  packed_virtq_device(Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
+                      bool event_idx) noexcept
       : mem_(&mem), addrs_(addrs), queue_size_(queue_size), event_idx_(event_idx) {}
 
   [[nodiscard]] static addr_type flags_addr_of(addr_type event) noexcept {

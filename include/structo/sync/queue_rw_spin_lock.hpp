@@ -245,7 +245,8 @@ public:
   }
 
   /** @brief RAII guard of the exclusive (write) lock; `n` must outlive the returned guard. */
-  [[nodiscard]] spin_write_guard<queue_rw_spin_lock> scoped_write_lock(node &n) & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] spin_write_guard<queue_rw_spin_lock>
+  scoped_write_lock(node &n RELOCO_LIFETIMEBOUND) & noexcept RELOCO_LIFETIMEBOUND {
     return spin_write_guard<queue_rw_spin_lock>(*this, n);
   }
 

@@ -45,18 +45,18 @@
 
 namespace structo::arch::arm::tzpc_regs {
 
-inline constexpr std::uint32_t reg_r0size = 0x000;        ///< Secure RAM size in 4 KiB units, bits [9:0].
-inline constexpr std::uint32_t reg_decprot_base = 0x800;  ///< Bank n status at `reg_decprot_base + n * decprot_stride`.
-inline constexpr std::uint32_t decprot_stride = 0x0c;     ///< Bank stride: status, set (+4), clear (+8).
+inline constexpr std::uint32_t reg_r0size = 0x000;       ///< Secure RAM size in 4 KiB units, bits [9:0].
+inline constexpr std::uint32_t reg_decprot_base = 0x800; ///< Bank n status at `reg_decprot_base + n * decprot_stride`.
+inline constexpr std::uint32_t decprot_stride = 0x0c;    ///< Bank stride: status, set (+4), clear (+8).
 inline constexpr std::uint32_t decprot_set_offset = 0x4;
 inline constexpr std::uint32_t decprot_clr_offset = 0x8;
-inline constexpr std::uint32_t reg_periph_id0 = 0xfe0;    ///< PERIPHID0..3 then PCELLID0..3, 4 bytes apart.
+inline constexpr std::uint32_t reg_periph_id0 = 0xfe0; ///< PERIPHID0..3 then PCELLID0..3, 4 bytes apart.
 inline constexpr std::uint32_t reg_cell_id0 = 0xff0;
 
-inline constexpr unsigned decprot_banks = 3;               ///< Banks implemented: 96 peripherals.
+inline constexpr unsigned decprot_banks = 3; ///< Banks implemented: 96 peripherals.
 inline constexpr unsigned max_peripherals = decprot_banks * 32;
 inline constexpr std::uint32_t r0size_mask = 0x3ff;
-inline constexpr unsigned r0size_shift = 12;               ///< R0SIZE unit: 4 KiB.
+inline constexpr unsigned r0size_shift = 12; ///< R0SIZE unit: 4 KiB.
 
 [[nodiscard]] constexpr std::uint32_t decprot_status_offset(unsigned bank) noexcept {
   return reg_decprot_base + bank * decprot_stride;
@@ -76,7 +76,8 @@ namespace structo::arch::arm {
 class RELOCO_POINTER tzpc {
 public:
   /** @brief Binds to @p regs; @p base is the byte offset of the TZPC page in @p regs's address space. */
-  explicit tzpc(structo::io_space_ref<structo::device_io_space> regs, std::uint64_t base = 0) noexcept
+  explicit tzpc(structo::io_space_ref<structo::device_io_space> regs RELOCO_LIFETIMEBOUND,
+                std::uint64_t base = 0) noexcept
       : regs_(regs), base_(base) {}
 
   /** @brief Sets the secure on-chip RAM size to @p bytes. `invalid_argument` unless a multiple of 4 KiB and at

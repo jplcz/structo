@@ -108,8 +108,8 @@ public:
    * header/out-of-bounds offsets) / `error::security_violation` (CRC
    * mismatch).
    */
-  [[nodiscard]] static reloco::result<debug_symtab_view> try_create(reloco::span<const std::byte> blob,
-                                                                    bool verify_crc = true) noexcept {
+  [[nodiscard]] static reloco::result<debug_symtab_view>
+  try_create(reloco::span<const std::byte> blob RELOCO_LIFETIMEBOUND, bool verify_crc = true) noexcept {
     namespace fmt = debug_symtab::detail;
 
     if (blob.size() < fmt::header_size)
@@ -255,7 +255,8 @@ public:
    * entry stream is malformed past the point a partial match could
    * already be recovered.
    */
-  [[nodiscard]] reloco::optional<resolved> try_resolve(std::uint64_t addr, reloco::span<char> scratch) const noexcept {
+  [[nodiscard]] reloco::optional<resolved> try_resolve(std::uint64_t addr,
+                                                       reloco::span<char> scratch RELOCO_LIFETIMEBOUND) const noexcept {
     if (!valid() || symbol_count_ == 0)
       return reloco::nullopt;
 
@@ -372,7 +373,7 @@ private:
    * in raw-fallback mode, where a name aliases `stream`/the blob
    * directly instead). */
   [[nodiscard]] reloco::optional<name_record>
-  read_name_record(reloco::span<const std::byte> stream, std::size_t &pos,
+  read_name_record(reloco::span<const std::byte> stream RELOCO_LIFETIMEBOUND, std::size_t &pos,
                    reloco::array<std::byte, debug_symtab::detail::max_name_len_limit> &name_buffer,
                    reloco::span<const std::byte> &last_name, bool &last_name_truncated,
                    bool &last_name_valid) const noexcept {
@@ -447,4 +448,3 @@ private:
 };
 
 } // namespace structo
-

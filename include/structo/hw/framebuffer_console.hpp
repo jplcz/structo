@@ -234,9 +234,9 @@ public:
    * one glyph; `error::out_of_range` if @p cell_storage (or a non-empty
    * @p rich_storage) is smaller than `columns() * rows()`.
    */
-  [[nodiscard]] static result<framebuffer_console> try_create(framebuffer<PixelFormat> fb,
-                                                              span<console_cell> cell_storage,
-                                                              span<console_rich_cell> rich_storage = {}) noexcept {
+  [[nodiscard]] static result<framebuffer_console>
+  try_create(framebuffer<PixelFormat> fb RELOCO_LIFETIMEBOUND, span<console_cell> cell_storage RELOCO_LIFETIMEBOUND,
+             span<console_rich_cell> rich_storage RELOCO_LIFETIMEBOUND = {}) noexcept {
     std::size_t cols = fb.width() / Font::glyph_width;
     std::size_t r = fb.height() / Font::glyph_height;
     if (cols == 0 || r == 0) {
@@ -325,8 +325,9 @@ public:
   }
 
 private:
-  framebuffer_console(framebuffer<PixelFormat> fb, std::size_t cols, std::size_t rows, span<console_cell> cell_storage,
-                      span<console_rich_cell> rich_storage) noexcept
+  framebuffer_console(framebuffer<PixelFormat> fb RELOCO_LIFETIMEBOUND, std::size_t cols, std::size_t rows,
+                      span<console_cell> cell_storage RELOCO_LIFETIMEBOUND,
+                      span<console_rich_cell> rich_storage RELOCO_LIFETIMEBOUND) noexcept
       : fb_(fb), columns_(cols), rows_(rows), cell_storage_(cell_storage), rich_storage_(rich_storage) {}
 
   void clear() noexcept {

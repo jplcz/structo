@@ -67,7 +67,7 @@ struct RELOCO_POINTER ethernet_frame {
 }
 
 /** @brief Decodes a frame; `error::invalid_argument` if shorter than the header. */
-[[nodiscard]] inline result<ethernet_frame> parse_ethernet(span<const std::uint8_t> d) noexcept {
+[[nodiscard]] inline result<ethernet_frame> parse_ethernet(span<const std::uint8_t> d RELOCO_LIFETIMEBOUND) noexcept {
   if (d.size() < ethernet_header_size)
     return reloco::unexpected(error::invalid_argument);
   ethernet_frame f;

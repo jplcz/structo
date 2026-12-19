@@ -58,15 +58,15 @@ inline constexpr std::size_t tzpc_reg_count = tzpc_idx_id + 8;
   for (std::size_t b = 0; b < tzp::decprot_banks; ++b) {
     const std::uint32_t off = tzp::decprot_status_offset(static_cast<unsigned>(b));
     const std::size_t i = tzpc_idx_decprot + 3 * b;
-    d[i + 0] = reg_def{off, 0, 0xffff'ffffu, 0, 0, 0, nullptr, nullptr};                      // status: read-only
+    d[i + 0] = reg_def{off, 0, 0xffff'ffffu, 0, 0, 0, nullptr, nullptr};           // status: read-only
     d[i + 1] = reg_def{off + tzp::decprot_set_offset, 0, 0, 0, 0, 0, nullptr, wr}; // set: write-only trigger
     d[i + 2] = reg_def{off + tzp::decprot_clr_offset, 0, 0, 0, 0, 0, nullptr, wr}; // clear: write-only trigger
   }
   // PERIPHID0..3 (model values) then the standard PrimeCell PCELLID0..3 = 0xB105F00D.
   const reloco::array<std::uint32_t, 8> ids{{0x70, 0x10, 0x04, 0x00, 0x0d, 0xf0, 0x05, 0xb1}};
   for (std::size_t k = 0; k < 8; ++k)
-    d[tzpc_idx_id + k] = reg_def{static_cast<std::uint32_t>(tzp::reg_periph_id0 + 4 * k), ids[k], 0xffff'ffffu, 0, 0,
-                                 0, nullptr, nullptr};
+    d[tzpc_idx_id + k] = reg_def{
+        static_cast<std::uint32_t>(tzp::reg_periph_id0 + 4 * k), ids[k], 0xffff'ffffu, 0, 0, 0, nullptr, nullptr};
   return d;
 }
 
@@ -98,7 +98,7 @@ public:
   }
 
   /** @brief Installs the DECPROT change notification (`nullptr` clears it). */
-  void set_change_hook(tzpc_change_fn fn, void *ctx) noexcept {
+  void set_change_hook(tzpc_change_fn fn, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     hook_ = fn;
     hook_ctx_ = ctx;
   }
@@ -159,7 +159,7 @@ public:
 
   /** @brief Adds the protection filter to @p b (all of its mappings). Fails with the bus's own error. */
   template <std::size_t M, std::size_t F> [[nodiscard]] reloco::result<void> attach(bus<M, F> &b) noexcept {
-    return b.try_add_filter(&bus_filter, this); // NOLINT(reloco-no-raw-pointer): filter ctx
+    return b.try_add_filter(&bus_filter, this);
   }
 
   /** @brief The register bank (hardware side: bypasses masks), for tests and tooling. */
@@ -167,20 +167,19 @@ public:
   [[nodiscard]] reg_bank<detail::tzpc_reg_count> &bank() && = delete;
 
 private:
-  struct RELOCO_POINTER range {
+  struct range {
     std::uint64_t base = 0;
     std::uint64_t size = 0;
     unsigned peripheral = 0;
   };
 
-  // NOLINTBEGIN(reloco-no-raw-pointer): raw function-pointer hooks and contexts are the framework's ABI
   void notify(unsigned bank) noexcept {
     if (hook_ != nullptr)
       hook_(hook_ctx_, bank, bank_.value(detail::tzpc_idx_decprot + 3 * bank));
   }
 
-  static std::uint32_t hook_write(void *ctx, std::size_t index, std::uint32_t /*old_value*/, std::uint32_t /*new_value*/,
-                                  std::uint32_t raw) noexcept {
+  static std::uint32_t hook_write(void *ctx, std::size_t index, std::uint32_t /*old_value*/,
+                                  std::uint32_t /*new_value*/, std::uint32_t raw) noexcept {
     auto &s = *static_cast<tzpc *>(ctx);
     const std::size_t rel = index - detail::tzpc_idx_decprot;
     const auto bank = static_cast<unsigned>((rel / 3) & 0xffu);
@@ -216,7 +215,6 @@ private:
 
   tzpc_change_fn hook_ = nullptr;
   void *hook_ctx_ = nullptr;
-  // NOLINTEND(reloco-no-raw-pointer)
 
   reloco::array<reg_def, detail::tzpc_reg_count> defs_;
   reg_bank<detail::tzpc_reg_count> bank_;

@@ -250,7 +250,8 @@ public:
     return {};
   }
 
-  [[nodiscard]] reloco::result<void> set_callback(reloco::function_ref<void()> cb) noexcept {
+  [[nodiscard]] reloco::result<void>
+  set_callback(reloco::function_ref<void()> cb RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     callback_ = cb;
     return {};
   }
@@ -389,7 +390,7 @@ private:
  * bool accessible() const; std::uint64_t frequency() const; std::uint64_t count() const;
  * @endcode
  */
-template <typename Regs> class RELOCO_POINTER generic_counter {
+template <typename Regs> class generic_counter {
 public:
   explicit generic_counter(Regs regs = {}) noexcept : regs_(regs) {}
 
@@ -443,7 +444,7 @@ struct generic_timer_el1_access {
  *
  * A control of a higher level than the caller's (when the policy knows the level) is `error::permission_denied`.
  */
-template <typename Regs> class RELOCO_POINTER generic_timer_control {
+template <typename Regs> class generic_timer_control {
 public:
   explicit generic_timer_control(Regs regs = {}) noexcept : regs_(regs) {}
 

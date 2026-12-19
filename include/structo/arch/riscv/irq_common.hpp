@@ -172,7 +172,7 @@ class RELOCO_POINTER regs32 {
 public:
   using space = io_space_ref<device_io_space>;
 
-  constexpr regs32(space regs, std::uint64_t base) noexcept : regs_(regs), base_(base) {}
+  constexpr regs32(space regs RELOCO_LIFETIMEBOUND, std::uint64_t base) noexcept : regs_(regs), base_(base) {}
 
   [[nodiscard]] reloco::result<std::uint32_t> read(std::uint64_t offset) const noexcept {
     return regs_.read(io_address<std::uint32_t, device_io_space>{base_ + offset});
@@ -212,7 +212,7 @@ public:
   line_table &operator=(const line_table &) = delete;
 
   /** Constructs a fresh source in every slot of @p storage; identities 1 .. @p highest are the hardware's. */
-  void bind(reloco::span<line> storage, std::uint32_t highest) noexcept {
+  void bind(reloco::span<line> storage RELOCO_LIFETIME_CAPTURE_BY_THIS, std::uint32_t highest) noexcept {
     lines_ = storage;
     highest_ = highest;
     for (std::uint32_t id = 0; id < lines_.size(); ++id) {
@@ -265,7 +265,7 @@ private:
 /** A bounds-checked cursor over caller storage holding a saved context: `error::capacity_exceeded` past its end. */
 template <typename Word> class RELOCO_POINTER context_cursor {
 public:
-  explicit context_cursor(reloco::span<Word> words) noexcept : words_(words) {}
+  explicit context_cursor(reloco::span<Word> words RELOCO_LIFETIMEBOUND) noexcept : words_(words) {}
 
   [[nodiscard]] reloco::result<void> put(std::uint32_t value) noexcept {
     if (at_ >= words_.size())

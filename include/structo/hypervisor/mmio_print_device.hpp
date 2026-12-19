@@ -81,7 +81,7 @@ public:
    * @param sink May itself be unbound -- `console_ref::put()` silently no-ops, so an unbound sink simply
    * discards every byte written, rather than this device failing outright.
    */
-  constexpr explicit mmio_print_device(hw::console_ref sink) noexcept : sink_(sink) {}
+  constexpr explicit mmio_print_device(hw::console_ref sink RELOCO_LIFETIMEBOUND) noexcept : sink_(sink) {}
 
   /** @brief The bound sink every write is forwarded to. */
   [[nodiscard]] constexpr hw::console_ref sink() const & noexcept RELOCO_LIFETIMEBOUND { return sink_; }

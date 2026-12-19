@@ -53,7 +53,8 @@ public:
    * @param clock Monotonic millisecond clock, called with `clock_ctx`.
    * @param cfg PPP settings; `mru` is set to `Mtu` so the peer never sends more than we can hold.
    */
-  ppp_device(uart_ref uart, clock_fn clock, void *clock_ctx, net::ppp_config cfg = {}) noexcept
+  ppp_device(uart_ref uart RELOCO_LIFETIMEBOUND, clock_fn clock, void *clock_ctx RELOCO_LIFETIMEBOUND,
+             net::ppp_config cfg = {}) noexcept
       : uart_(uart), clock_(clock), clock_ctx_(clock_ctx), link_(with_mru(cfg)), dec_(reloco::span<std::uint8_t>(rx_)) {
     link_.open();
   }

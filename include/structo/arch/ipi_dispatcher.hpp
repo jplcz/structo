@@ -246,7 +246,7 @@ public:
    * calls this internally; callers driving `push_message()`/`enqueue()`
    * directly (fire-and-forget, no blocking `wait()`) must call this
    * themselves first. */
-  void bind(reloco::function_ref<void(std::size_t)> fn) noexcept { fn_ = fn; }
+  void bind(reloco::function_ref<void(std::size_t)> fn RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { fn_ = fn; }
 
 private:
   template <typename, typename, typename, typename, std::size_t> friend class ipi_dispatcher;
@@ -630,6 +630,5 @@ private:
   static inline reloco::c_list<message_type, &message_type::link_> multicast_queue_{};
   static inline std::atomic<std::uint64_t> multicast_generation_{0};
 };
-
 
 } // namespace structo::arch

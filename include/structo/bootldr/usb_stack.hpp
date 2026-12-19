@@ -52,12 +52,14 @@
 
 #include "reactor.hpp"
 
+#include "../hw/usb_hcd_env.hpp"
 #include "../usb/usb_host.hpp"
 
 #if RELOCO_HAS_COROUTINES
 
 #include <reloco/allocator.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
 #include <reloco/shared_ptr.hpp>
 #include <reloco/unique_ptr.hpp>
 #include <reloco/value_ptr.hpp>
@@ -71,9 +73,10 @@ namespace structo::bootldr {
  * @brief Per-device pass-through controller: remembers the transfers in flight so that, on unplug, they can be
  * completed with `disconnected` even if the controller driver does not do it, and rejects new ones.
  */
-class RELOCO_POINTER usb_device_gate {
+class usb_device_gate {
 public:
-  usb_device_gate(hw::usb_host_controller_ref real, reloco::allocator_ref alloc) noexcept
+  usb_device_gate(hw::usb_host_controller_ref real RELOCO_LIFETIMEBOUND,
+                  reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND) noexcept
       : real_(real), pending_(alloc) {}
   usb_device_gate(const usb_device_gate &) = delete;
   usb_device_gate &operator=(const usb_device_gate &) = delete;
@@ -90,19 +93,21 @@ public:
   reloco::result<void> submit(hw::usb_transfer &t) noexcept {
     if (gone_)
       return reloco::unexpected(reloco::error::not_found);
-    if (const auto r = pending_.try_push_back(&t); !r)
+    hw::registered_transfer reg;
+    reg.bind(t);
+    if (const auto r = pending_.try_push_back(reg); !r)
       return r;
     t.done_hook = reloco::function_ref<void(hw::usb_transfer &)>(reloco::nontype<&usb_device_gate::on_done>, *this);
     const auto r = real_.submit(t);
     if (!r) {
-      forget(&t);
+      forget(t);
       t.done_hook = reloco::nullopt;
     }
     return r;
   }
 
   void cancel(hw::usb_transfer &t) noexcept {
-    forget(&t);
+    forget(t);
     real_.cancel(t);
   }
 
@@ -110,28 +115,28 @@ public:
   void disconnect() noexcept {
     gone_ = true;
     while (pending_.size() != 0) {
-      hw::usb_transfer *t = pending_[pending_.size() - 1];
+      hw::usb_transfer &t = pending_[pending_.size() - 1].transfer();
       forget(t);
-      real_.cancel(*t);
-      t->complete(hw::usb_status::disconnected, 0);
+      real_.cancel(t);
+      t.complete(hw::usb_status::disconnected, 0);
     }
   }
 
   [[nodiscard]] bool gone() const noexcept { return gone_; }
 
 private:
-  void on_done(hw::usb_transfer &t) noexcept { forget(&t); }
+  void on_done(hw::usb_transfer &t) noexcept { forget(t); }
 
-  void forget(hw::usb_transfer *t) noexcept {
+  void forget(const hw::usb_transfer &t) noexcept {
     for (std::size_t i = 0; i < pending_.size(); ++i)
-      if (pending_[i] == t) {
+      if (pending_[i].holds(t)) {
         (void)pending_.try_erase_at(i);
         return;
       }
   }
 
   hw::usb_host_controller_ref real_;
-  reloco::vector<hw::usb_transfer *> pending_;
+  reloco::vector<hw::registered_transfer> pending_; ///< Transfers in flight through the real controller.
   bool gone_ = false;
 };
 
@@ -156,9 +161,9 @@ class usb_stack;
 /** @brief A device the stack enumerated. Shared between the stack and the coroutine(s) managing it. */
 class RELOCO_OWNER usb_attached_device {
 public:
-  usb_attached_device(const reactor &r RELOCO_LIFETIMEBOUND, hw::usb_host_controller_ref real,
-                      reloco::allocator_ref alloc, unsigned port) noexcept
-      : gate_(real, alloc), dev_(hw::usb_host_controller_ref{gate_}, {}), cfg_(alloc), gone_event_(r), port_(port) {}
+  usb_attached_device(const reactor &r RELOCO_LIFETIMEBOUND, hw::usb_host_controller_ref real RELOCO_LIFETIMEBOUND,
+                      reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND, unsigned port) noexcept
+      : gate_(real, alloc), cfg_(alloc), dev_(hw::usb_host_controller_ref{gate_}, {}), gone_event_(r), port_(port) {}
   usb_attached_device(const usb_attached_device &) = delete;
   usb_attached_device &operator=(const usb_attached_device &) = delete;
 
@@ -181,8 +186,8 @@ private:
   }
 
   usb_device_gate gate_;
+  reloco::vector<std::uint8_t> cfg_; // dev_ reads its configuration from here: declared first, destroyed last
   usb::usb_device dev_;
-  reloco::vector<std::uint8_t> cfg_;
   reactor::event gone_event_;
   unsigned port_{};
 };
@@ -218,13 +223,14 @@ struct usb_stack_config {
   std::size_t max_config_bytes = 1024; ///< Configuration descriptor buffer per device (larger ones fail to enumerate).
 };
 
-class usb_stack {
+class RELOCO_OWNER usb_stack {
 public:
   /** @brief Observer of plug/unplug events. `dev` is null for `enumeration_failed`; `status` is the error then. */
   using event_fn = void (*)(void *ctx, usb_event_kind kind, unsigned port, usb_attached_device *dev,
                             const reloco::result<void> &status) noexcept;
 
-  usb_stack(const reactor &r RELOCO_LIFETIMEBOUND, hw::usb_host_controller_ref hcd, const usb_stack_config &cfg = {},
+  usb_stack(const reactor &r RELOCO_LIFETIMEBOUND, hw::usb_host_controller_ref hcd RELOCO_LIFETIMEBOUND,
+            const usb_stack_config &cfg = {},
             reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept
       : io_(&r), hcd_(hcd), cfg_(cfg), alloc_(alloc), host_(hcd, &sleep_ms, this), drivers_(alloc), ports_(alloc),
         change_(r), tasks_(alloc), driver_tasks_(alloc) {}
@@ -245,7 +251,7 @@ public:
     return drivers_.try_push_back(d);
   }
 
-  void set_event_handler(event_fn fn, void *ctx) noexcept {
+  void set_event_handler(event_fn fn, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     event_ = fn;
     event_ctx_ = ctx;
   }
@@ -298,9 +304,9 @@ public:
   }
 
 private:
-  struct RELOCO_POINTER port_state {
+  struct port_state {
     usb_device_ptr dev;
-    const usb_driver *driver = nullptr;
+    reloco::optional<std::size_t> driver{}; ///< Index into drivers_ (which may grow), not a pointer into it.
     bool failed = false;
   };
 
@@ -322,12 +328,14 @@ private:
     if (!ps.dev)
       return;
     const usb_device_ptr dev = std::move(ps.dev);
-    const usb_driver *drv = ps.driver;
+    const reloco::optional<std::size_t> drv = ps.driver.take();
     ps.dev = usb_device_ptr{};
-    ps.driver = nullptr;
     host_.release(dev->device()); // the address is free for the next device right away
-    if (drv != nullptr && drv->detached != nullptr)
-      drv->detached(drv->ctx, *dev);
+    if (drv) {
+      const usb_driver &d = drivers_[*drv];
+      if (d.detached != nullptr)
+        d.detached(d.ctx, *dev);
+    }
     emit(usb_event_kind::detached, port, dev.get(), {});
     dev->gate_.disconnect(); // fails transfers in flight: driver coroutines resume with errors
     dev->gone_event_.set();
@@ -335,7 +343,7 @@ private:
 
   // Runs a driver coroutine on a handle of the stack's (one that has finished, or a new one), so the coroutines
   // that are still running end with the stack.
-  reloco::result<void> spawn_driver(reloco::local_task<void> t) noexcept {
+  reloco::result<void> spawn_driver(reloco::local_task<void> t RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     for (std::size_t i = 0; i < driver_tasks_.size(); ++i)
       if (!driver_tasks_[i]->running())
         return driver_tasks_[i]->spawn(std::move(t));
@@ -387,7 +395,7 @@ private:
         emit(usb_event_kind::enumeration_failed, port, nullptr, reloco::unexpected(id.error()));
         co_return;
       }
-      ps.driver = &d;
+      ps.driver = i;
       emit(usb_event_kind::attached, port, dev.get(), {});
       co_return;
     }

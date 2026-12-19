@@ -90,14 +90,14 @@
  * bound.
  */
 
-#include <structo/detail/erased_context.hpp>
-#include <reloco/static_ref.hpp>
-#include <reloco/value_ptr.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/detail/compat.hpp>
 #include <reloco/error.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
+#include <structo/detail/erased_context.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -217,10 +217,14 @@ public:
   [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   /** @brief Fixed block ("sector") size, in bytes. `0` if unbound. */
-  [[nodiscard]] std::size_t block_size() const noexcept { return static_cast<bool>(vtbl_) ? vtbl_->block_size(ctx_.get()) : 0; }
+  [[nodiscard]] std::size_t block_size() const noexcept {
+    return static_cast<bool>(vtbl_) ? vtbl_->block_size(ctx_.get()) : 0;
+  }
 
   /** @brief Total addressable size of the bound device, in blocks. `0` if unbound. */
-  [[nodiscard]] std::uint64_t block_count() const noexcept { return static_cast<bool>(vtbl_) ? vtbl_->block_count(ctx_.get()) : 0; }
+  [[nodiscard]] std::uint64_t block_count() const noexcept {
+    return static_cast<bool>(vtbl_) ? vtbl_->block_count(ctx_.get()) : 0;
+  }
 
   /**
    * @brief Total addressable size of the bound device, in bytes
@@ -363,13 +367,11 @@ public:
           return read;
         done += whole_blocks_bytes;
       } else {
-        const auto read = try_read_blocks(lba, span<std::byte>(scratch.data(), bs));
+        const auto read = try_read_blocks(lba, scratch.subspan(0, bs));
         if (!read)
           return read;
         const std::size_t take = std::min(bs - in_block_off, remaining);
-        // take <= bs - in_block_off and <= remaining, so both ranges stay inside scratch (bs bytes) and dst.
-        // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-        std::memcpy(dst.data() + done, scratch.data() + in_block_off, take);
+        dst.subspan(done, take).copy_from(span<const std::byte>(scratch).subspan(in_block_off, take));
         done += take;
       }
     }

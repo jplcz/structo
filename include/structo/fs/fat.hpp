@@ -63,7 +63,8 @@ public:
   /** @brief Validates the BPB on @p dev and returns a mounted, read-only filesystem. @p scratch must hold at least
    * one device block and stay valid for the lifetime of the object.
    * Fails with `error::invalid_argument` if the volume is not a valid FAT volume. */
-  [[nodiscard]] static result<fat_filesystem> try_mount(hw::block_device_ref dev, span<std::byte> scratch) noexcept {
+  [[nodiscard]] static result<fat_filesystem> try_mount(hw::block_device_ref dev RELOCO_LIFETIMEBOUND,
+                                                        span<std::byte> scratch RELOCO_LIFETIMEBOUND) noexcept {
     fat_filesystem fs(dev, scratch);
     if (auto r = fs.parse_boot_sector(); !r)
       return reloco::unexpected(r.error());
@@ -123,7 +124,8 @@ private:
     std::uint32_t hint_cluster = 0;
   };
 
-  fat_filesystem(hw::block_device_ref dev, span<std::byte> scratch) noexcept : dev_(dev), scratch_(scratch) {}
+  fat_filesystem(hw::block_device_ref dev RELOCO_LIFETIMEBOUND, span<std::byte> scratch RELOCO_LIFETIMEBOUND) noexcept
+      : dev_(dev), scratch_(scratch) {}
 
   template <std::size_t N> [[nodiscard]] result<array<std::byte, N>> read_at(std::uint64_t offset) const noexcept {
     array<std::byte, N> buf{};

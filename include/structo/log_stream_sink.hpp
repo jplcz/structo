@@ -60,7 +60,7 @@ namespace structo {
 /** @brief Append-only view of the stream handed to a format policy. Writes beyond the reserved size are cut. */
 class RELOCO_POINTER log_stream_writer {
 public:
-  log_stream_writer(reloco::detail::unowned_ring_base<char> &ring, std::size_t budget) noexcept
+  log_stream_writer(reloco::detail::unowned_ring_base<char> &ring RELOCO_LIFETIMEBOUND, std::size_t budget) noexcept
       : ring_(ring), budget_(budget) {}
 
   /** @brief Appends @p text; returns the bytes actually appended (less than requested only past the reservation). */
@@ -187,7 +187,7 @@ public:
   }
 
   /** @brief Installs the per-record sync hook (see @ref log_ring_sync); empty removes it. */
-  void set_sync(log_ring_sync hook) & noexcept { sync_ = std::move(hook); }
+  void set_sync(log_ring_sync hook RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept { sync_ = std::move(hook); }
 
   /** @brief Registers the callback used by @ref notify_space. */
   void set_space_notifier(microfmt::log::space_notifier n) & noexcept { notifier_ = n; }
@@ -197,7 +197,7 @@ public:
 
 private:
   struct RELOCO_POINTER guard {
-    explicit guard(Lock &l) noexcept : l_(l) { l_.lock(); }
+    explicit guard(Lock &l RELOCO_LIFETIMEBOUND) noexcept : l_(l) { l_.lock(); }
     ~guard() noexcept { l_.unlock(); }
     guard(const guard &) = delete;
     guard &operator=(const guard &) = delete;
@@ -207,7 +207,8 @@ private:
   ring_type &ring_;
   mutable Lock lock_{};
   Format format_;
-  RELOCO_UNSAFE("guarded by lock_: only code holding it reads or writes the counters") mutable log_stream_stats stats_{};
+  RELOCO_UNSAFE("guarded by lock_: only code holding it reads or writes the counters")
+  mutable log_stream_stats stats_ {};
   microfmt::log::space_notifier notifier_{};
   log_ring_sync sync_{};
 };

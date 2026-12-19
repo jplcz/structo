@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include <reloco/from_bytes.hpp>
 #include <structo/target_ptr.hpp>
 
 #include <array>
@@ -135,6 +137,13 @@ struct large_payload {
     return std::memcmp(data, other.data, sizeof(data)) == 0;
   }
 };
+
+} // namespace
+
+RELOCO_FROM_BYTES(small_payload);
+RELOCO_FROM_BYTES(large_payload);
+
+namespace {
 
 static_assert(sizeof(large_payload) > 32,
               "large_payload must exceed the stack-inline threshold for this test to be meaningful");

@@ -66,12 +66,13 @@ struct udp_received {
   bool truncated = false;        ///< The datagram was longer than the buffer; the rest was discarded.
 };
 
-class RELOCO_POINTER udp_socket {
+class RELOCO_OWNER udp_socket {
 public:
   /** @brief Creates an unbound socket on `stack` (a `netstack`); its heap memory comes from the stack's allocator. */
-  explicit udp_socket(udp_demux &stack, std::size_t max_queue = 8) noexcept;
+  explicit udp_socket(udp_demux &stack RELOCO_LIFETIMEBOUND, std::size_t max_queue = 8) noexcept;
   /** @brief As above, with an explicit allocator for the receive queue and send buffers. */
-  udp_socket(udp_demux &stack, reloco::allocator_ref alloc, std::size_t max_queue = 8) noexcept;
+  udp_socket(udp_demux &stack RELOCO_LIFETIMEBOUND, reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND,
+             std::size_t max_queue = 8) noexcept;
   udp_socket(const udp_socket &) = delete;
   udp_socket &operator=(const udp_socket &) = delete;
   ~udp_socket() { close(); }
@@ -152,8 +153,8 @@ public:
   using local_fn = net::ipv4_address (*)(void *ctx) noexcept;
 
   /** @param send Transmits one UDP datagram (header included) as IPv4 to `dst`. @param local Our current address. */
-  udp_demux(const reactor &r RELOCO_LIFETIMEBOUND, reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND, void *ctx,
-            send_fn send, local_fn local) noexcept
+  udp_demux(const reactor &r RELOCO_LIFETIMEBOUND, reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND,
+            void *ctx RELOCO_LIFETIMEBOUND, send_fn send, local_fn local) noexcept
       : io_(&r), alloc_(alloc), ctx_(ctx), send_(send), local_(local) {}
   udp_demux(const udp_demux &) = delete;
   udp_demux &operator=(const udp_demux &) = delete;

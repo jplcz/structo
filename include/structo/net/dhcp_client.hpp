@@ -89,7 +89,7 @@ public:
    * from port 68) if something is due at `now_ms`, else `error::try_again`.
    * The view is valid until the next `poll()`.
    */
-  [[nodiscard]] result<span<const std::uint8_t>> poll(std::uint64_t now_ms) noexcept {
+  [[nodiscard]] result<span<const std::uint8_t>> poll(std::uint64_t now_ms) noexcept RELOCO_LIFETIMEBOUND {
     switch (state_) {
     case dhcp_state::init:
       xid_ = xid_ * 1664525u + 1013904223u;
@@ -203,7 +203,7 @@ private:
   }
 
   result<span<const std::uint8_t>> emit(std::uint8_t type, ipv4_address ciaddr, ipv4_address requested,
-                                        ipv4_address server) noexcept {
+                                        ipv4_address server) noexcept RELOCO_LIFETIMEBOUND {
     dhcp_request_fields f;
     f.type = type;
     f.xid = xid_;
@@ -258,7 +258,7 @@ private:
  */
 template <std::size_t Mtu>
 [[nodiscard]] reloco::local_task<void> dhcp_send_due(ipv4_node<Mtu> &node, dhcp_client &client,
-                                               std::uint64_t now_ms) noexcept {
+                                                     std::uint64_t now_ms) noexcept {
   client.apply(node);
   auto msg = client.poll(now_ms);
   if (!msg)

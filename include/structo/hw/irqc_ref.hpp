@@ -180,9 +180,6 @@
  * `error::unsupported_operation`.
  */
 
-#include <structo/detail/erased_context.hpp>
-#include <reloco/static_ref.hpp>
-#include <reloco/value_ptr.hpp>
 #include <reloco/array.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/detail/compat.hpp>
@@ -191,6 +188,9 @@
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
+#include <structo/detail/erased_context.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -462,7 +462,9 @@ public:
    * not merely until the end of the calling statement -- exactly
    * `timer_ref::set_callback`'s own lifetime caveat.
    */
-  void set_handler(function_ref<void(irq_source &)> handler RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { handler_ = handler; }
+  void set_handler(function_ref<void(irq_source &)> handler RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
+    handler_ = handler;
+  }
 
   /** @brief Unregisters whatever handler is currently set, if any. Idempotent. */
   void clear_handler() noexcept { handler_.reset(); }
@@ -620,7 +622,7 @@ public:
     result<void> (*setup_intr)(void *ctx, irq_source &src, irq_config cfg,
                                function_ref<void(irq_source &)> handler) noexcept {};
     result<void> (*teardown_intr)(void *ctx, irq_source &src) noexcept {};
-    result<std::reference_wrapper<irq_source>> (*map_intr)(void *ctx, const irq_map_data &data) noexcept {};
+    result<std::reference_wrapper<irq_source>> (*map_intr)(void *ctx, irq_map_data data) noexcept {};
     result<void> (*assign_cpu)(void *ctx, irq_source &src, std::size_t cpu) noexcept {};
     result<void> (*assign_security_domain)(void *ctx, irq_source &src, irq_security_domain domain) noexcept {};
     result<void> (*send_ipi)(void *ctx, span<const std::uint64_t> target_mask, irq_security_domain domain,
@@ -699,13 +701,11 @@ public:
    * Fails with `error::not_found` (or whatever the backend reports) if
    * @p data does not name any source this controller manages.
    */
-  [[nodiscard]] result<std::reference_wrapper<irq_source>> map_intr(const irq_map_data &data) const noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] result<std::reference_wrapper<irq_source>>
+  map_intr(const irq_map_data &data) const noexcept RELOCO_LIFETIMEBOUND {
     if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    RELOCO_UNSAFE("the entry hands out one of the bound controller's own sources, which lives as long as the "
-                  "controller this handle borrows; data is only read") {
-      return vtbl_->map_intr(ctx_.get(), data);
-    }
+    return vtbl_->map_intr(ctx_.get(), data);
   }
 
   // --------------------------------------------------------------------
@@ -836,8 +836,8 @@ public:
     // Stores `ctx_`/`vtbl_` directly (rather than a full `irqc_ref` member)
     // since `irqc_ref` is still an incomplete type at this nested class's
     // own point of definition.
-    scoped_mask(reloco::value_ptr<void> ctx RELOCO_LIFETIMEBOUND, reloco::static_ptr<const vtable> vtbl, irq_source &src RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
-                bool was_enabled) noexcept
+    scoped_mask(reloco::value_ptr<void> ctx RELOCO_LIFETIMEBOUND, reloco::static_ptr<const vtable> vtbl,
+                irq_source &src RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS, bool was_enabled) noexcept
         : ctx_(ctx), vtbl_(vtbl), src_(src), was_enabled_(was_enabled), armed_(true) {}
 
     void restore() noexcept {
@@ -887,7 +887,8 @@ private:
   }
 
   template <typename Backend>
-  static result<std::reference_wrapper<irq_source>> map_intr_entry(void *ctx, const irq_map_data &data) noexcept {
+  RELOCO_UNSAFE("callers pass the context bound with s_vtbl<Backend>: a live Backend")
+  static result<std::reference_wrapper<irq_source>> map_intr_entry(void *ctx, irq_map_data data) noexcept {
     return irqc_traits<Backend>::map_intr(::structo::detail::erased_as<Backend>(ctx), data);
   }
 

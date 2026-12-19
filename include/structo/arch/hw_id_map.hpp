@@ -259,7 +259,7 @@ private:
   }
 
   // --- Data Members (Aligned for L1 D-Cache) ---
-  alignas(64) uint8_t m_l1[l1_capacity]; // Cache line 0: 64 bytes L1 filter
+  alignas(64) uint8_t m_l1[l1_capacity]{}; // Cache line 0: 64 bytes L1 filter
   uint64_t m_l1_claimed{0};              // Track first occupant
   uint64_t m_l1_collided{0};             // Track multi-occupant collision
   l2_entry m_l2[max_cpus]{};             // Sorted backup array

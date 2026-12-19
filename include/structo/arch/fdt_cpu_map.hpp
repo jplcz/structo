@@ -68,7 +68,8 @@ namespace detail {
  * shared, to keep this header's only dependencies `fdt_reader.hpp` and
  * `hw_id_map.hpp` -- not `fdt_memory.hpp`/`region_set.hpp`, which this
  * CPU-only scan has no use for). */
-[[nodiscard]] inline reloco::string_view fdt_cpu_base_node_name(reloco::string_view name) noexcept {
+[[nodiscard]] inline reloco::string_view
+fdt_cpu_base_node_name(reloco::string_view name RELOCO_LIFETIMEBOUND) noexcept {
   const std::size_t at = name.find('@');
   if (at == reloco::string_view::npos)
     return name;

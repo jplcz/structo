@@ -248,7 +248,7 @@ public:
     cols_ = cols == 0 ? 1 : cols;
   }
   /** @brief Text shown in the status bar (not copied; pass a literal or an empty view). */
-  void set_message(reloco::string_view msg) noexcept { message_ = msg; }
+  void set_message(reloco::string_view msg RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { message_ = msg; }
 
   // ---- editing ----------------------------------------------------------------------------------
 

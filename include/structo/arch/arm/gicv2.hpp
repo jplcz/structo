@@ -91,7 +91,8 @@ public:
 
   /** @param regs The register space. @param gicd_base, gicc_base Offsets of the distributor and CPU interface (or,
    * for a guest, the virtual CPU interface) in it. Touches no register; `probe`/`try_init` do. */
-  gicv2(io_space_ref<device_io_space> regs, std::uint64_t gicd_base, std::uint64_t gicc_base) noexcept
+  gicv2(io_space_ref<device_io_space> regs RELOCO_LIFETIMEBOUND, std::uint64_t gicd_base,
+        std::uint64_t gicc_base) noexcept
       : regs_(regs), dist_(regs, gicd_base), gicc_base_(gicc_base) {}
 
   gicv2(const gicv2 &) = delete;
@@ -119,7 +120,8 @@ public:
    * a source), initializes the distributor (if `cfg.init_distributor`), then this CPU's banked interrupts and CPU
    * interface as logical CPU @p cpu. Fails with `error::not_found` if the distributor is not a GICv1/v2.
    */
-  [[nodiscard]] reloco::result<void> try_init(const gic::config &cfg, reloco::span<gic::line> lines,
+  [[nodiscard]] reloco::result<void> try_init(const gic::config &cfg,
+                                              reloco::span<gic::line> lines RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                               std::size_t cpu = 0) noexcept {
     cfg_ = cfg;
     RELOCO_ASSIGN_OR_RETURN(const gicv2_info info, probe());

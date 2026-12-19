@@ -101,7 +101,7 @@ inline constexpr std::uint8_t slip_esc_esc = 0xDD;
  */
 class RELOCO_POINTER slip_decoder {
 public:
-  explicit slip_decoder(span<std::uint8_t> buf) noexcept : buf_(buf) {}
+  explicit slip_decoder(span<std::uint8_t> buf RELOCO_LIFETIMEBOUND) noexcept : buf_(buf) {}
 
   /** @brief Consumes one byte; true if it completed a frame. */
   [[nodiscard]] bool push(std::uint8_t b) noexcept {
@@ -184,7 +184,7 @@ private:
  */
 template <std::size_t Mtu = 1006> class RELOCO_POINTER slip_device {
 public:
-  explicit slip_device(uart_ref uart) noexcept : uart_(uart), dec_(span<std::uint8_t>(rx_)) {}
+  explicit slip_device(uart_ref uart RELOCO_LIFETIMEBOUND) noexcept : uart_(uart), dec_(span<std::uint8_t>(rx_)) {}
   slip_device(const slip_device &) = delete;
   slip_device &operator=(const slip_device &) = delete;
 

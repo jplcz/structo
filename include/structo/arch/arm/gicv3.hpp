@@ -197,14 +197,15 @@ public:
 
   /** @param regs The register space. @param gicd_base, gicr_base Offsets of the distributor and of the (single
    * region of) redistributors in it. @param cpu The CPU interface policy. Touches no register. */
-  gicv3(io_space_ref<device_io_space> regs, std::uint64_t gicd_base, std::uint64_t gicr_base,
+  gicv3(io_space_ref<device_io_space> regs RELOCO_LIFETIMEBOUND, std::uint64_t gicd_base, std::uint64_t gicr_base,
         CpuInterface cpu = CpuInterface()) noexcept
       : regs_(regs), dist_(regs, gicd_base), dist_ext_(regs, gicd_base, gic::detail::extended_offsets),
         own_region_{{gic::redistributor_region{gicr_base, 0, 0}}}, regions_(own_region_.data(), own_region_.size()),
         cpu_(cpu) {}
   /** @param regions The redistributor regions (caller storage, outliving the driver). */
-  gicv3(io_space_ref<device_io_space> regs, std::uint64_t gicd_base,
-        reloco::span<const gic::redistributor_region> regions, CpuInterface cpu = CpuInterface()) noexcept
+  gicv3(io_space_ref<device_io_space> regs RELOCO_LIFETIMEBOUND, std::uint64_t gicd_base,
+        reloco::span<const gic::redistributor_region> regions RELOCO_LIFETIMEBOUND,
+        CpuInterface cpu = CpuInterface()) noexcept
       : regs_(regs), dist_(regs, gicd_base), dist_ext_(regs, gicd_base, gic::detail::extended_offsets),
         regions_(regions), cpu_(cpu) {}
 
@@ -250,7 +251,8 @@ public:
    * is not a GICv3/v4 or no redistributor matches this CPU, `error::unsupported_operation` without system-register
    * access, `error::out_of_range` if @p cpu is past `storage.cpus`, `error::timed_out` if the GIC never settles.
    */
-  [[nodiscard]] reloco::result<void> try_init(const gic::config &cfg, gicv3_storage storage,
+  [[nodiscard]] reloco::result<void> try_init(const gic::config &cfg,
+                                              gicv3_storage storage RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                               std::size_t cpu = 0) noexcept {
     cfg_ = cfg;
     RELOCO_ASSIGN_OR_RETURN(const gicv3_info info, probe());
@@ -349,7 +351,8 @@ public:
    * a table too small or misaligned, `error::busy` if the redistributor's LPIs are already enabled (they cannot be
    * reprogrammed until a reset).
    */
-  [[nodiscard]] reloco::result<void> try_init_lpis(gicv3_lpi_storage storage, gic::dma_buffer pending) noexcept {
+  [[nodiscard]] reloco::result<void> try_init_lpis(gicv3_lpi_storage storage RELOCO_LIFETIME_CAPTURE_BY_THIS,
+                                                   gic::dma_buffer pending) noexcept {
     if (!initialized_)
       return reloco::unexpected(reloco::error::invalid_argument);
     if (mode_ == gic::detail::mode::secure)
@@ -394,7 +397,7 @@ public:
 
   /** @brief Installs how LPI configuration changes reach the GIC when the redistributors lack `DirectLPI` (the ITS
    * driver does this). */
-  void set_lpi_invalidator(gic::lpi_invalidator inv) noexcept { invalidator_ = inv; }
+  void set_lpi_invalidator(gic::lpi_invalidator inv RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { invalidator_ = inv; }
   /** @brief Whether `try_init_lpis` succeeded. */
   [[nodiscard]] bool lpis_enabled() const noexcept { return lpis_ready_; }
   /** @brief The INTID bits the LPI tables cover (after `try_init_lpis`). */

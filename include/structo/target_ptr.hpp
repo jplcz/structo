@@ -99,6 +99,7 @@
 #include <reloco/error.hpp>
 #include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/from_bytes.hpp>
 #include <reloco/span.hpp>
 #include <reloco/unique_ptr.hpp>
 #include <type_traits>
@@ -206,7 +207,7 @@ template <> struct target_ptr_element_size<void> {
 // ever returns a read-only span<const std::byte>, regardless of T's own
 // constness). Single checked boundary, matching phys_addr.hpp's own
 // reinterpret_cast call sites.
-template <typename T> [[nodiscard]] span<std::byte> as_writable_byte_span(span<T> s) noexcept {
+template <typename T> [[nodiscard]] span<std::byte> as_writable_byte_span(span<T> s RELOCO_LIFETIMEBOUND) noexcept {
   // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
   // the surrounding contract.
   return span<std::byte>(reinterpret_cast<std::byte *>(s.data()), s.size() * sizeof(T));
@@ -453,11 +454,7 @@ public:
     return with_scratch_buffer(sizeof(U), [this](span<std::byte> storage) -> result<U> {
       if (auto res = materialize_bytes<false>(storage); !res)
         return reloco::unexpected(res.error());
-      U out;
-      // sizeof(U) bytes were just materialized into storage, which is exactly sizeof(U) long.
-      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      std::memcpy(&out, storage.data(), sizeof(U));
-      return out;
+      return from_storage<U>(storage);
     });
   }
 
@@ -467,17 +464,14 @@ public:
     return with_scratch_buffer(sizeof(U), [this](span<std::byte> storage) -> result<U> {
       if (auto res = materialize_bytes<true>(storage); !res)
         return reloco::unexpected(res.error());
-      U out;
-      // sizeof(U) bytes were just materialized into storage, which is exactly sizeof(U) long.
-      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      std::memcpy(&out, storage.data(), sizeof(U));
-      return out;
+      return from_storage<U>(storage);
     });
   }
 
   /** @brief Allocates a `U` on the heap and reads into it, may fault in missing pages. */
   template <typename U = T, typename = std::enable_if_t<!std::is_void_v<U>>>
-  result<unique_ptr<U>> try_materialize_ptr(allocator_ref alloc = default_allocator()) const noexcept {
+  result<unique_ptr<U>>
+  try_materialize_ptr(allocator_ref alloc RELOCO_LIFETIMEBOUND = default_allocator()) const noexcept {
     static_assert(std::is_default_constructible_v<U>, "try_materialize_ptr requires a default-constructible T");
     auto box = unique_ptr<U>::try_allocate(alloc);
     if (!box)
@@ -527,7 +521,7 @@ public:
 
   /** @brief Copies `sizeof(T)` bytes into a fresh, mutable `bytes_mut` snapshot. */
   template <typename U = T, typename = std::enable_if_t<!std::is_void_v<U>>>
-  result<bytes_mut> try_as_bytes_mut(allocator_ref alloc = default_allocator()) const noexcept {
+  result<bytes_mut> try_as_bytes_mut(allocator_ref alloc RELOCO_LIFETIMEBOUND = default_allocator()) const noexcept {
     return as_bytes_mut_impl<U, false>(alloc);
   }
 
@@ -538,6 +532,16 @@ public:
   }
 
 private:
+  // A U out of bytes read from the target (Rust's zerocopy FromBytes::read_from): they need not have come from a U.
+  template <typename U> [[nodiscard]] static U from_storage(span<const std::byte> storage) noexcept {
+    static_assert(reloco::is_from_bytes_v<U>, "every bit pattern read from the target must be a value of U");
+    RELOCO_ASSERT(storage.size() == sizeof(U), "from_storage: storage is not one U");
+    U out{};
+    RELOCO_UNSAFE("storage holds exactly sizeof(U) bytes (asserted), every pattern of which is a U") {
+      std::memcpy(&out, storage.data(), sizeof(U));
+    }
+    return out;
+  }
   template <bool NoFault> result<void> materialize_bytes(span<std::byte> dst) const noexcept {
     if (is_null())
       return reloco::unexpected(error::invalid_argument);
@@ -562,7 +566,8 @@ private:
     }
   }
 
-  template <typename U, bool NoFault> result<bytes_mut> as_bytes_mut_impl(allocator_ref alloc) const noexcept {
+  template <typename U, bool NoFault>
+  result<bytes_mut> as_bytes_mut_impl(allocator_ref alloc RELOCO_LIFETIMEBOUND) const noexcept {
     auto buf_res = bytes_mut::try_allocate(alloc, sizeof(U));
     if (!buf_res)
       return reloco::unexpected(buf_res.error());

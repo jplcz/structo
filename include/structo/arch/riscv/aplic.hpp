@@ -158,7 +158,7 @@ struct RELOCO_POINTER aplic_storage {
 /** @brief RISC-V APLIC interrupt-domain driver (see the @file docs). */
 template <typename Sync = irq::native_sync, typename Hart = irq::single_hart> class aplic {
 public:
-  aplic(io_space_ref<device_io_space> regs, std::uint64_t base) noexcept : regs_(regs, base) {}
+  aplic(io_space_ref<device_io_space> regs RELOCO_LIFETIMEBOUND, std::uint64_t base) noexcept : regs_(regs, base) {}
 
   aplic(const aplic &) = delete;
   aplic &operator=(const aplic &) = delete;
@@ -213,7 +213,8 @@ public:
   }
 
   /** @brief Probes, binds @p storage, sets the domain up (see `aplic_config`), then the calling hart's IDC. */
-  [[nodiscard]] reloco::result<void> try_init(const aplic_config &cfg, aplic_storage storage,
+  [[nodiscard]] reloco::result<void> try_init(const aplic_config &cfg,
+                                              aplic_storage storage RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                               std::uint32_t ndev = aplic_regs::max_sources) noexcept {
     namespace a = aplic_regs;
     RELOCO_ASSIGN_OR_RETURN(info_, probe(ndev));
@@ -276,7 +277,9 @@ public:
    * domain's level: its `dispatch()` hands identities `eiid_base + 1 .. eiid_base + sources` to this domain's
    * handlers, and enabling a source enables its identity in the calling hart's file.
    */
-  template <typename Imsic> [[nodiscard]] reloco::result<void> connect(Imsic &imsic RELOCO_LIFETIMEBOUND) noexcept {
+  template <typename Imsic>
+  [[nodiscard]] reloco::result<void>
+  connect(Imsic &imsic RELOCO_LIFETIME_CAPTURE_BY_THIS RELOCO_LIFETIMEBOUND) noexcept {
     RELOCO_RETURN_IF_ERROR(ready());
     if (!msi_mode())
       return reloco::unexpected(reloco::error::invalid_state);

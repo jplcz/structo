@@ -44,7 +44,8 @@ namespace structo::arch::arm {
 template <typename Sync = gic::native_sync> class RELOCO_OWNER gicv2_hyp {
 public:
   /** @param regs The register space. @param gich_base Offset of the `GICH` frame in it. */
-  gicv2_hyp(io_space_ref<device_io_space> regs, std::uint64_t gich_base) noexcept : regs_(regs, gich_base) {}
+  gicv2_hyp(io_space_ref<device_io_space> regs RELOCO_LIFETIMEBOUND, std::uint64_t gich_base) noexcept
+      : regs_(regs, gich_base) {}
 
   gicv2_hyp(const gicv2_hyp &) = delete;
   gicv2_hyp &operator=(const gicv2_hyp &) = delete;

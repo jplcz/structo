@@ -180,7 +180,8 @@ namespace detail {
 
 template <typename Lookup, typename Call> class RELOCO_POINTER expression_parser {
 public:
-  expression_parser(reloco::string_view text, const Lookup &lookup, const Call &call) noexcept
+  expression_parser(reloco::string_view text RELOCO_LIFETIMEBOUND, const Lookup &lookup RELOCO_LIFETIMEBOUND,
+                    const Call &call RELOCO_LIFETIMEBOUND) noexcept
       : s_(text), lookup_(lookup), call_(call) {}
 
   reloco::result<std::uint64_t> parse() noexcept {
@@ -366,6 +367,5 @@ template <typename Lookup, typename Call>
                                                                 const Call &call) noexcept {
   return detail::expression_parser<Lookup, Call>(text, lookup, call).parse();
 }
-
 
 } // namespace structo::bootldr

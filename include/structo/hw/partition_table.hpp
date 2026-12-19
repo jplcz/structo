@@ -204,8 +204,9 @@ public:
 
   /** @brief Maps blocks [first_lba, first_lba + block_count) of @p parent. Fails with `error::out_of_range` if that
    * does not fit the parent, `error::unsupported_operation` if @p parent is unbound. */
-  [[nodiscard]] static result<partition_device> try_create(block_device_ref parent, std::uint64_t first_lba,
-                                                           std::uint64_t block_count, bool read_only = false) noexcept {
+  [[nodiscard]] static result<partition_device> try_create(block_device_ref parent RELOCO_LIFETIMEBOUND,
+                                                           std::uint64_t first_lba, std::uint64_t block_count,
+                                                           bool read_only = false) noexcept {
     if (!parent)
       return reloco::unexpected(error::unsupported_operation);
     const std::uint64_t total = parent.block_count();
@@ -309,7 +310,7 @@ public:
    * without a protective MBR is tried. `error::not_found` if there is no table, `error::invalid_argument` if a
    * GPT is present but corrupt (both headers), `error::unsupported_operation` for an unbound device or a block
    * size outside [512, 4096]. */
-  [[nodiscard]] static result<partition_table> try_open(block_device_ref dev) noexcept {
+  [[nodiscard]] static result<partition_table> try_open(block_device_ref dev RELOCO_LIFETIMEBOUND) noexcept {
     auto mbr = try_open_mbr(dev);
     if (mbr) {
       if (!mbr->has_protective_entry())
@@ -325,7 +326,7 @@ public:
   }
 
   /** @brief Opens an MBR (a protective-MBR disk opens as MBR, with its single 0xEE slot). */
-  [[nodiscard]] static result<partition_table> try_open_mbr(block_device_ref dev) noexcept {
+  [[nodiscard]] static result<partition_table> try_open_mbr(block_device_ref dev RELOCO_LIFETIMEBOUND) noexcept {
     if (auto r = check_device(dev); !r)
       return reloco::unexpected(r.error());
     array<std::byte, 512> sector = {};
@@ -350,7 +351,7 @@ public:
 
   /** @brief Opens a GPT: the primary header at LBA 1, else the backup at the last LBA. Both headers and the
    * entry array are CRC-checked. */
-  [[nodiscard]] static result<partition_table> try_open_gpt(block_device_ref dev) noexcept {
+  [[nodiscard]] static result<partition_table> try_open_gpt(block_device_ref dev RELOCO_LIFETIMEBOUND) noexcept {
     if (auto r = check_device(dev); !r)
       return reloco::unexpected(r.error());
     const std::uint64_t total = dev.block_count();

@@ -34,8 +34,9 @@ namespace structo::virtio {
 template <typename PixelFormat>
 class RELOCO_POINTER framebuffer_accel_display : public framebuffer_display<PixelFormat> {
 public:
-  framebuffer_accel_display(hw::framebuffer<PixelFormat> &fb, hw::gpu_accel_ref accel) noexcept
-      : framebuffer_display<PixelFormat>(fb), fb_(&fb), accel_(accel) {}
+  framebuffer_accel_display(hw::framebuffer<PixelFormat> &fb RELOCO_LIFETIMEBOUND,
+                            hw::gpu_accel_ref accel RELOCO_LIFETIMEBOUND) noexcept
+      : framebuffer_display<PixelFormat>(fb), fb_(fb), accel_(accel) {}
 
   void scanout_disabled(std::uint32_t scanout) noexcept {
     if (scanout != 0)
@@ -43,11 +44,11 @@ public:
     if (accel_)
       accel_.clear(hw::rgb_color{0, 0, 0});
     else
-      fb_->clear(hw::rgb_color{0, 0, 0});
+      fb_.clear(hw::rgb_color{0, 0, 0});
   }
 
 private:
-  hw::framebuffer<PixelFormat> *fb_;
+  hw::framebuffer<PixelFormat> &fb_;
   hw::gpu_accel_ref accel_;
 };
 

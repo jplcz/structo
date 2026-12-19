@@ -221,7 +221,7 @@ public:
   }
 
   /** @brief RAII guard of the exclusive lock; `n` must outlive the returned guard. */
-  [[nodiscard]] spin_guard<queue_spin_lock> scoped_lock(node &n) & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] spin_guard<queue_spin_lock> scoped_lock(node &n RELOCO_LIFETIMEBOUND) & noexcept RELOCO_LIFETIMEBOUND {
     return spin_guard<queue_spin_lock>(*this, n);
   }
 

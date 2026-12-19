@@ -183,7 +183,8 @@ public:
   static constexpr unsigned any_address = 0xFF; ///< `probe()` scans all 32 addresses.
 
   /** @param bus MDIO controller (must outlive this object). @param address PHY address, or `any_address`. */
-  explicit mii_phy(mdio_bus_ref bus, unsigned address = any_address) noexcept : bus_(bus), addr_(address) {}
+  explicit mii_phy(mdio_bus_ref bus RELOCO_LIFETIMEBOUND, unsigned address = any_address) noexcept
+      : bus_(bus), addr_(address) {}
 
   /**
    * @brief Finds the PHY (scans 0..31 unless an address was given), reads its identifier and abilities.

@@ -126,7 +126,7 @@ public:
   }
 
   /** @brief Next message due at `now_ms` (reply, announcement or request), else `error::try_again`. */
-  [[nodiscard]] result<arp_tx> poll(std::uint64_t now_ms) noexcept {
+  [[nodiscard]] result<arp_tx> poll(std::uint64_t now_ms) noexcept RELOCO_LIFETIMEBOUND {
     arp_packet p;
     arp_tx tx{};
     if (reply_pending_) {

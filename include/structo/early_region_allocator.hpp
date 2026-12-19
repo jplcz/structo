@@ -71,7 +71,7 @@ using namespace reloco;
  * `try_create` (enforced at compile time, not merely by convention).
  * @tparam PhysInt Physical-address integer type (default: `uint64_t`).
  */
-template <size_t Capacity, typename PhysInt = uint64_t> class early_region_allocator {
+template <size_t Capacity, typename PhysInt = uint64_t> class RELOCO_OWNER early_region_allocator {
 public:
   using region_set_type = region_set<Capacity, PhysInt>;
 

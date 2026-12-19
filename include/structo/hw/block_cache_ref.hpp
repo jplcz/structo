@@ -71,7 +71,8 @@ public:
   /** @brief Builds a cache over @p dev using @p storage. Fails with `error::unsupported_operation` if @p dev is
    * unbound or reports a zero block size, and `error::invalid_argument` if @p storage cannot hold one slot.
    * Any previous contents of @p storage are discarded. */
-  [[nodiscard]] static result<block_cache_ref> try_create(block_device_ref dev RELOCO_LIFETIMEBOUND, span<std::byte> storage RELOCO_LIFETIMEBOUND) noexcept {
+  [[nodiscard]] static result<block_cache_ref> try_create(block_device_ref dev RELOCO_LIFETIMEBOUND,
+                                                          span<std::byte> storage RELOCO_LIFETIMEBOUND) noexcept {
     const std::size_t bs = dev.block_size();
     if (!dev || bs == 0)
       return reloco::unexpected(error::unsupported_operation);
@@ -226,11 +227,8 @@ private:
     }
   }
 
-  static void copy(bytes_t dst, span<const std::byte> src) noexcept {
-    // Callers always pass equally sized, in-bounds spans (one block or one in-block range).
-    // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-    std::memcpy(dst.data(), src.data(), dst.size());
-  }
+  // Callers pass equally sized spans (one block or one in-block range); copy_from checks it.
+  static void copy(bytes_t dst, span<const std::byte> src) noexcept { dst.copy_from(src); }
 
   // Validates the request and returns its length in blocks.
   [[nodiscard]] result<std::uint64_t> check_range(std::uint64_t lba, std::size_t bytes) const noexcept {

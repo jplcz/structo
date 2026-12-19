@@ -68,7 +68,7 @@ public:
   explicit memory_hotplug(Map initial) noexcept : domain_(std::move(initial)) {}
 
   /** Pins the current map (see `snapshot_domain::read`). */
-  [[nodiscard]] read_guard read() noexcept { return domain_.read(); }
+  [[nodiscard]] read_guard read() noexcept RELOCO_LIFETIMEBOUND { return domain_.read(); }
 
   /** Publishes `seg`. Descriptors must already be initialized. Does not wait for readers. */
   [[nodiscard]] reloco::result<void> add(const segment &seg) noexcept {

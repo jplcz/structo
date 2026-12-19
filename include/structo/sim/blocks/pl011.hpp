@@ -87,7 +87,7 @@ inline constexpr std::size_t pl011_reg_count = pl011_idx_id + 8;
 inline constexpr std::size_t pl011_fifo_depth = 16;
 
 [[nodiscard]] constexpr reloco::array<reg_def, pl011_reg_count> make_pl011_defs(reg_read_fn rd,
-                                                                                 reg_write_fn wr) noexcept {
+                                                                                reg_write_fn wr) noexcept {
   reloco::array<reg_def, pl011_reg_count> d{};
   constexpr std::uint32_t all = 0xffff'ffffu;
   d[pl011_idx_dr] = reg_def{pl::dr, 0, 0, 0, 0, 0, rd, wr};
@@ -107,7 +107,8 @@ inline constexpr std::size_t pl011_fifo_depth = 16;
   // PeriphID0..3 (part 0x011, rev 1) then the standard PrimeCell PCellID0..3.
   const reloco::array<std::uint32_t, 8> ids{{0x11, 0x10, 0x14, 0x00, 0x0d, 0xf0, 0x05, 0xb1}};
   for (std::size_t k = 0; k < 8; ++k)
-    d[pl011_idx_id + k] = reg_def{static_cast<std::uint32_t>(pl::periph_id0 + 4 * k), ids[k], all, 0, 0, 0, nullptr, nullptr};
+    d[pl011_idx_id + k] =
+        reg_def{static_cast<std::uint32_t>(pl::periph_id0 + 4 * k), ids[k], all, 0, 0, 0, nullptr, nullptr};
   return d;
 }
 
@@ -138,7 +139,7 @@ public:
   [[nodiscard]] irq_out &irq() && = delete;
 
   /** @brief Installs the transmit sink (`nullptr` discards transmitted bytes). */
-  void set_tx_sink(uart_tx_fn fn, void *ctx) noexcept {
+  void set_tx_sink(uart_tx_fn fn, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     tx_fn_ = fn;
     tx_ctx_ = ctx;
   }
@@ -251,7 +252,6 @@ public:
   [[nodiscard]] reg_bank<detail::pl011_reg_count> &bank() && = delete;
 
 private:
-  // NOLINTBEGIN(reloco-no-raw-pointer): raw function-pointer hooks and contexts are the framework's ABI
   [[nodiscard]] std::uint32_t cr() const noexcept { return bank_.value(detail::pl011_idx_cr); }
   [[nodiscard]] bool fifo_on() const noexcept {
     return (bank_.value(detail::pl011_idx_lcr_h) & detail::pl::lcr_h_fen) != 0;
@@ -300,9 +300,7 @@ private:
     update_irq();
   }
 
-  void update_irq() noexcept {
-    irq_.set((sticky_ & bank_.value(detail::pl011_idx_imsc) & detail::pl::int_all) != 0);
-  }
+  void update_irq() noexcept { irq_.set((sticky_ & bank_.value(detail::pl011_idx_imsc) & detail::pl::int_all) != 0); }
 
   bool receive(std::uint8_t byte, std::uint32_t errors) noexcept {
     namespace pl = detail::pl;
@@ -440,7 +438,6 @@ private:
 
   uart_tx_fn tx_fn_ = nullptr;
   void *tx_ctx_ = nullptr;
-  // NOLINTEND(reloco-no-raw-pointer)
 
   pl011_config cfg_;
   reloco::array<reg_def, detail::pl011_reg_count> defs_;

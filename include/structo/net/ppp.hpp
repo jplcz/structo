@@ -150,7 +150,7 @@ public:
   }
 
   /** @brief Next control frame to transmit, or `error::try_again`. Also runs the retransmission timers. */
-  [[nodiscard]] reloco::result<ppp_packet> next_packet(std::uint64_t now_ms) noexcept {
+  [[nodiscard]] reloco::result<ppp_packet> next_packet(std::uint64_t now_ms) noexcept RELOCO_LIFETIMEBOUND {
     now_ = now_ms;
     ensure_started();
     run_timer(lcp_);

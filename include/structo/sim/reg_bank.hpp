@@ -96,7 +96,7 @@ public:
   }
 
   /** @brief Context passed to every read/write/reset hook. */
-  constexpr void set_context(void *ctx) noexcept { ctx_ = ctx; }
+  constexpr void set_context(void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { ctx_ = ctx; }
 
   /** @brief Hook run at the end of `reset()` (e.g. to drop interrupt lines). */
   constexpr void set_reset_hook(void (*hook)(void *ctx) noexcept) noexcept { reset_hook_ = hook; }
@@ -178,7 +178,8 @@ public:
         return bus_status::bad_access;
       std::uint64_t lo = 0;
       std::uint64_t hi = 0;
-      auto st = word_access(static_cast<std::uint32_t>(offset & 0xffff'ffffu), 4, t->write, t->data & 0xffff'ffffu, &lo);
+      auto st =
+          word_access(static_cast<std::uint32_t>(offset & 0xffff'ffffu), 4, t->write, t->data & 0xffff'ffffu, &lo);
       if (st != bus_status::ok)
         return st;
       st = word_access(static_cast<std::uint32_t>(offset & 0xffff'ffffu) + 4, 4, t->write, t->data >> 32, &hi);
@@ -250,11 +251,9 @@ private:
 
 namespace detail {
 template <std::size_t N> struct reg_bank_device_ops {
-  // NOLINTNEXTLINE(reloco-no-raw-pointer): signature fixed by the device_ops function-pointer table
   static bus_status access(void *ctx, std::uint64_t offset, txn *t) noexcept {
     return static_cast<reg_bank<N> *>(ctx)->access(offset, t);
   }
-  // NOLINTNEXTLINE(reloco-no-raw-pointer): signature fixed by the device_ops function-pointer table
   static void reset(void *ctx) noexcept { static_cast<reg_bank<N> *>(ctx)->reset(); }
   static constexpr device_ops ops{&access, &reset};
 };

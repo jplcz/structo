@@ -43,23 +43,24 @@ template <typename Holder, auto Hook> struct tailq_container {
     return {};
   }
   void remove(Holder &h) & noexcept { list.remove(h); }
-  template <typename F> void clear_and_dispose(F &&fn) & noexcept {
-    while (Holder *h = list.pop_front())
-      fn(*h);
+  reloco::optional<Holder &> pop_any() & noexcept {
+    if (list.empty())
+      return reloco::nullopt;
+    Holder &h = *list.begin();
+    list.remove(h);
+    return h;
   }
   template <typename F> void for_each(F &&fn) & noexcept {
     for (Holder &h : list)
       fn(h);
   }
-  template <typename Pred, typename Disposer> void remove_if(Pred &&pred, Disposer &&disposer) & noexcept {
-    for (auto it = list.begin(); it != list.end();) {
-      Holder &h = *it;
-      ++it; // advance past `h` before possibly unlinking it
+  template <typename Pred> reloco::optional<Holder &> remove_first_if(Pred &&pred) & noexcept {
+    for (Holder &h : list)
       if (pred(h)) {
-        list.remove(h);
-        disposer(h);
+        list.remove(h); // the walk stops here, so unlinking does not disturb it
+        return h;
       }
-    }
+    return reloco::nullopt;
   }
   [[nodiscard]] bool empty() const & noexcept { return list.empty(); }
 };
@@ -75,27 +76,27 @@ struct splay_container {
 
   reloco::result<void> insert(Holder &h) & noexcept { return tree.try_insert(h); }
   void remove(Holder &h) & noexcept { tree.remove(h); }
-  template <typename F> void clear_and_dispose(F &&fn) & noexcept { tree.clear_and_dispose(std::forward<F>(fn)); }
+  reloco::optional<Holder &> pop_any() & noexcept {
+    if (auto h = tree.try_pop_first())
+      return *h;
+    return reloco::nullopt;
+  }
   template <typename F> void for_each(F &&fn) & noexcept {
     for (Holder &h : tree)
       fn(h);
   }
-  template <typename Pred, typename Disposer> void remove_if(Pred &&pred, Disposer &&disposer) & noexcept {
-    for (auto it = tree.begin(); it != tree.end();) {
+  template <typename Pred> reloco::optional<Holder &> remove_first_if(Pred &&pred) & noexcept {
+    for (auto it = tree.begin(); it != tree.end(); ++it)
       if (pred(*it)) {
         Holder &h = *it;
-        it = tree.erase(it);
-        disposer(h);
-      } else {
-        ++it;
+        (void)tree.erase(it);
+        return h;
       }
-    }
+    return reloco::nullopt;
   }
   [[nodiscard]] bool empty() const & noexcept { return tree.empty(); }
 
-  template <typename K> reloco::result<Holder &> try_find(const K &key) & noexcept {
-    return tree.try_find(key);
-  }
+  template <typename K> reloco::result<Holder &> try_find(const K &key) & noexcept { return tree.try_find(key); }
 };
 
 using tailq_registry = structo::backref_owner<&holder::parent, tailq_container<holder, &holder::memq_link>>;

@@ -109,7 +109,7 @@ inline void tftp_put16(span<std::uint8_t> out, std::size_t at, std::uint16_t v) 
 
 /** @brief Decodes DATA/ACK/ERROR; `error::invalid_argument` if malformed, `error::unsupported_operation`
  * for other opcodes (requests, OACK). */
-[[nodiscard]] inline result<tftp_packet> parse_tftp(span<const std::uint8_t> d) noexcept {
+[[nodiscard]] inline result<tftp_packet> parse_tftp(span<const std::uint8_t> d RELOCO_LIFETIMEBOUND) noexcept {
   if (d.size() < 4)
     return reloco::unexpected(error::invalid_argument);
   tftp_packet p;

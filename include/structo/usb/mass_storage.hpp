@@ -70,14 +70,17 @@ public:
   [[nodiscard]] std::uint64_t block_count() const noexcept { return block_count_; }
   void detach() noexcept { ready_ = false; }
 
-  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::local_task<void> read_blocks(std::uint64_t lba, reloco::span<std::uint8_t> dst) noexcept {
+  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::local_task<void>
+  read_blocks(std::uint64_t lba, reloco::span<std::uint8_t> dst RELOCO_LIFETIMEBOUND) noexcept RELOCO_LIFETIMEBOUND {
     return transfer_blocks(0x28, lba, dst, true);
   }
 
-  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::local_task<void> write_blocks(std::uint64_t lba, reloco::span<const std::uint8_t> src) noexcept {
+  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::local_task<void>
+  write_blocks(std::uint64_t lba,
+               reloco::span<const std::uint8_t> src RELOCO_LIFETIMEBOUND) noexcept RELOCO_LIFETIMEBOUND {
     // const_cast to feed a read-only span into a shared transfer path that never writes through it.
     return transfer_blocks(0x2A, lba, reloco::span<std::uint8_t>(const_cast<std::uint8_t *>(src.data()), src.size()),
-                            false);
+                           false);
   }
 
   /** @brief SYNCHRONIZE CACHE(10): flush the device's write cache. */
@@ -124,7 +127,7 @@ private:
   }
 
   [[nodiscard]] reloco::local_task<void> transfer_blocks(std::uint8_t opcode, std::uint64_t lba,
-                                                   reloco::span<std::uint8_t> buf, bool in) noexcept {
+                                                         reloco::span<std::uint8_t> buf, bool in) noexcept {
     const std::size_t len = buf.size();
     if (!ready_)
       co_await reloco::unexpected(reloco::error::not_initialized);
@@ -162,7 +165,7 @@ private:
 
   /** @brief One BOT command: CBW, optional data stage (`data`, may be empty), CSW. `cdb` (<= 16 bytes) is copied. */
   [[nodiscard]] reloco::local_task<void> command(reloco::span<const std::uint8_t> cdb, reloco::span<std::uint8_t> data,
-                                           bool in) noexcept {
+                                                 bool in) noexcept {
     const std::size_t len = data.size();
     const auto &hc = dev_->controller();
     const std::uint32_t tag = ++tag_;
@@ -264,7 +267,8 @@ class RELOCO_POINTER usb_msc_block_device {
 public:
   using pump_fn = void (*)(void *ctx) noexcept;
 
-  usb_msc_block_device(mass_storage &msc, pump_fn pump, void *ctx, std::size_t max_pumps) noexcept
+  usb_msc_block_device(mass_storage &msc RELOCO_LIFETIMEBOUND, pump_fn pump, void *ctx RELOCO_LIFETIMEBOUND,
+                       std::size_t max_pumps) noexcept
       : msc_(&msc), pump_(pump), ctx_(ctx), max_pumps_(max_pumps) {}
 
   [[nodiscard]] mass_storage &storage() const & noexcept RELOCO_LIFETIMEBOUND { return *msc_; }
@@ -300,15 +304,13 @@ template <> struct block_device_traits<usb::usb_msc_block_device> {
     return d.run(d.storage().read_blocks(
         // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
         // by the surrounding contract.
-         lba,
-        reloco::span<std::uint8_t>(reinterpret_cast<std::uint8_t *>(dst.data()), dst.size())));
+        lba, reloco::span<std::uint8_t>(reinterpret_cast<std::uint8_t *>(dst.data()), dst.size())));
   }
   static reloco::result<void> try_write_blocks(dev &d, std::uint64_t lba, reloco::span<const std::byte> src) noexcept {
     return d.run(d.storage().write_blocks(
         // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
         // by the surrounding contract.
-         lba,
-        reloco::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(src.data()), src.size())));
+        lba, reloco::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(src.data()), src.size())));
   }
   static reloco::result<void> try_flush(dev &d) noexcept { return d.run(d.storage().flush()); }
 };
