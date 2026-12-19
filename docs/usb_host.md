@@ -46,7 +46,7 @@ template <> struct structo::hw::usb_host_traits<my_hcd> {
   static reloco::local_task<void> reset_port(my_hcd &, unsigned port) noexcept;
 
   // Put `t` on the hardware schedule. The request is in t.pipe (address, endpoint, type, max packet,
-  // speed), t.setup (control transfers), t.data/t.length (buffer). Later -- from the IRQ handler, or right
+  // speed), t.setup (control transfers), t.buffer (a span). Later -- from the IRQ handler, or right
   // here for an immediate completion -- call t.complete(status, actual_bytes) exactly once.
   // Return an error (error::not_found for "device gone") if it cannot be queued.
   static reloco::result<void> submit(my_hcd &, structo::hw::usb_transfer &t) noexcept;

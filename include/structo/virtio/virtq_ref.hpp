@@ -50,6 +50,9 @@
  * @endcode
  */
 
+#include <structo/detail/erased_context.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include "packed_ring.hpp"
 #include "split_ring.hpp"
 #include "virtq_chain.hpp"
@@ -103,7 +106,7 @@ template <typename Device> struct virtq_device_traits {
   using segment = typename Device::segment;
   using chain = typename Device::chain;
 
-  static reloco::result<reloco::optional<chain>> try_pop(Device &d, reloco::span<segment> storage) noexcept {
+  static reloco::result<reloco::optional<chain>> try_pop(Device &d, reloco::span<segment> storage RELOCO_LIFETIMEBOUND) noexcept {
     return d.try_pop(storage);
   }
   static reloco::result<void> try_push_used(Device &d, const chain &c, std::uint32_t written) noexcept {
@@ -161,68 +164,68 @@ public:
                                  std::is_same_v<typename virtq_driver_traits<Driver>::sg_type, sg_type>,
                              int> = 0>
   constexpr explicit virtq_driver_ref(Driver &d RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(d)), vtbl_(&s_vtbl<Driver>) {}
+      : ctx_(std::addressof(d)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Driver>>()) {}
 
   template <typename Driver, std::enable_if_t<!std::is_lvalue_reference_v<Driver>, int> = 0>
   virtq_driver_ref(Driver &&) = delete;
 
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   [[nodiscard]] reloco::result<void> try_add(reloco::span<const sg_type> out, reloco::span<const sg_type> in,
                                              std::uintptr_t token) const noexcept {
     if (!vtbl_)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    return vtbl_->add(ctx_, out, in, token);
+    return vtbl_->add(ctx_.get(), out, in, token);
   }
   /** @brief Makes staged requests visible (split ring); a no-op for rings that publish in `try_add`. */
   [[nodiscard]] reloco::result<void> try_publish() const noexcept {
     if (!vtbl_)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    return vtbl_->publish(ctx_);
+    return vtbl_->publish(ctx_.get());
   }
   [[nodiscard]] reloco::result<bool> needs_notify() const noexcept {
     if (!vtbl_)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    return vtbl_->needs_notify(ctx_);
+    return vtbl_->needs_notify(ctx_.get());
   }
   [[nodiscard]] reloco::result<reloco::optional<completion>> try_get_used() const noexcept {
     if (!vtbl_)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    return vtbl_->get_used(ctx_);
+    return vtbl_->get_used(ctx_.get());
   }
   [[nodiscard]] reloco::result<void> try_set_interrupts_enabled(bool enabled) const noexcept {
     if (!vtbl_)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    return vtbl_->set_interrupts(ctx_, enabled);
+    return vtbl_->set_interrupts(ctx_.get(), enabled);
   }
   /** @brief `0` if unbound. */
-  [[nodiscard]] std::uint32_t free_descriptors() const noexcept { return vtbl_ ? vtbl_->free_descriptors(ctx_) : 0; }
+  [[nodiscard]] std::uint32_t free_descriptors() const noexcept { return vtbl_ ? vtbl_->free_descriptors(ctx_.get()) : 0; }
   /** @brief `0` if unbound. */
-  [[nodiscard]] std::uint32_t queue_size() const noexcept { return vtbl_ ? vtbl_->queue_size(ctx_) : 0; }
+  [[nodiscard]] std::uint32_t queue_size() const noexcept { return vtbl_ ? vtbl_->queue_size(ctx_.get()) : 0; }
   /** @brief `true` if unbound. */
-  [[nodiscard]] bool is_broken() const noexcept { return vtbl_ ? vtbl_->is_broken(ctx_) : true; }
+  [[nodiscard]] bool is_broken() const noexcept { return vtbl_ ? vtbl_->is_broken(ctx_.get()) : true; }
 
 private:
   template <typename Driver>
   static constexpr vtable s_vtbl = {
       [](void *c, reloco::span<const sg_type> o, reloco::span<const sg_type> i, std::uintptr_t t) noexcept {
-        return virtq_driver_traits<Driver>::try_add(*static_cast<Driver *>(c), o, i, t);
+        return virtq_driver_traits<Driver>::try_add(::structo::detail::erased_as<Driver>(c), o, i, t);
       },
-      [](void *c) noexcept { return virtq_driver_traits<Driver>::try_publish(*static_cast<Driver *>(c)); },
-      [](void *c) noexcept { return virtq_driver_traits<Driver>::needs_notify(*static_cast<Driver *>(c)); },
-      [](void *c) noexcept { return virtq_driver_traits<Driver>::try_get_used(*static_cast<Driver *>(c)); },
+      [](void *c) noexcept { return virtq_driver_traits<Driver>::try_publish(::structo::detail::erased_as<Driver>(c)); },
+      [](void *c) noexcept { return virtq_driver_traits<Driver>::needs_notify(::structo::detail::erased_as<Driver>(c)); },
+      [](void *c) noexcept { return virtq_driver_traits<Driver>::try_get_used(::structo::detail::erased_as<Driver>(c)); },
       [](void *c, bool on) noexcept {
-        return virtq_driver_traits<Driver>::try_set_interrupts_enabled(*static_cast<Driver *>(c), on);
+        return virtq_driver_traits<Driver>::try_set_interrupts_enabled(::structo::detail::erased_as<Driver>(c), on);
       },
       [](const void *c) noexcept {
-        return virtq_driver_traits<Driver>::free_descriptors(*static_cast<const Driver *>(c));
+        return virtq_driver_traits<Driver>::free_descriptors(::structo::detail::erased_as<const Driver>(c));
       },
-      [](const void *c) noexcept { return virtq_driver_traits<Driver>::queue_size(*static_cast<const Driver *>(c)); },
-      [](const void *c) noexcept { return virtq_driver_traits<Driver>::is_broken(*static_cast<const Driver *>(c)); },
+      [](const void *c) noexcept { return virtq_driver_traits<Driver>::queue_size(::structo::detail::erased_as<const Driver>(c)); },
+      [](const void *c) noexcept { return virtq_driver_traits<Driver>::is_broken(::structo::detail::erased_as<const Driver>(c)); },
   };
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 // ============================================================================
@@ -251,57 +254,57 @@ public:
                                                   std::is_same_v<typename virtq_device_traits<Device>::chain, chain>,
                                               int> = 0>
   constexpr explicit virtq_device_ref(Device &d RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(d)), vtbl_(&s_vtbl<Device>) {}
+      : ctx_(std::addressof(d)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Device>>()) {}
 
   template <typename Device, std::enable_if_t<!std::is_lvalue_reference_v<Device>, int> = 0>
   virtq_device_ref(Device &&) = delete;
 
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
-  [[nodiscard]] reloco::result<reloco::optional<chain>> try_pop(reloco::span<segment> storage) const noexcept {
+  [[nodiscard]] reloco::result<reloco::optional<chain>> try_pop(reloco::span<segment> storage RELOCO_LIFETIMEBOUND) const noexcept {
     if (!vtbl_)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    return vtbl_->pop(ctx_, storage);
+    return vtbl_->pop(ctx_.get(), storage);
   }
   [[nodiscard]] reloco::result<void> try_push_used(const chain &c, std::uint32_t written) const noexcept {
     if (!vtbl_)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    return vtbl_->push_used(ctx_, c, written);
+    return vtbl_->push_used(ctx_.get(), c, written);
   }
   [[nodiscard]] reloco::result<bool> should_interrupt() const noexcept {
     if (!vtbl_)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    return vtbl_->should_interrupt(ctx_);
+    return vtbl_->should_interrupt(ctx_.get());
   }
   [[nodiscard]] reloco::result<void> try_set_notify_enabled(bool enabled) const noexcept {
     if (!vtbl_)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    return vtbl_->set_notify(ctx_, enabled);
+    return vtbl_->set_notify(ctx_.get(), enabled);
   }
   /** @brief `0` if unbound. */
-  [[nodiscard]] std::uint32_t queue_size() const noexcept { return vtbl_ ? vtbl_->queue_size(ctx_) : 0; }
+  [[nodiscard]] std::uint32_t queue_size() const noexcept { return vtbl_ ? vtbl_->queue_size(ctx_.get()) : 0; }
   /** @brief `true` if unbound. */
-  [[nodiscard]] bool is_broken() const noexcept { return vtbl_ ? vtbl_->is_broken(ctx_) : true; }
+  [[nodiscard]] bool is_broken() const noexcept { return vtbl_ ? vtbl_->is_broken(ctx_.get()) : true; }
 
 private:
   template <typename Device>
   static constexpr vtable s_vtbl = {
       [](void *c, reloco::span<segment> s) noexcept {
-        return virtq_device_traits<Device>::try_pop(*static_cast<Device *>(c), s);
+        return virtq_device_traits<Device>::try_pop(::structo::detail::erased_as<Device>(c), s);
       },
       [](void *c, const chain &ch, std::uint32_t w) noexcept {
-        return virtq_device_traits<Device>::try_push_used(*static_cast<Device *>(c), ch, w);
+        return virtq_device_traits<Device>::try_push_used(::structo::detail::erased_as<Device>(c), ch, w);
       },
-      [](void *c) noexcept { return virtq_device_traits<Device>::should_interrupt(*static_cast<Device *>(c)); },
+      [](void *c) noexcept { return virtq_device_traits<Device>::should_interrupt(::structo::detail::erased_as<Device>(c)); },
       [](void *c, bool on) noexcept {
-        return virtq_device_traits<Device>::try_set_notify_enabled(*static_cast<Device *>(c), on);
+        return virtq_device_traits<Device>::try_set_notify_enabled(::structo::detail::erased_as<Device>(c), on);
       },
-      [](const void *c) noexcept { return virtq_device_traits<Device>::queue_size(*static_cast<const Device *>(c)); },
-      [](const void *c) noexcept { return virtq_device_traits<Device>::is_broken(*static_cast<const Device *>(c)); },
+      [](const void *c) noexcept { return virtq_device_traits<Device>::queue_size(::structo::detail::erased_as<const Device>(c)); },
+      [](const void *c) noexcept { return virtq_device_traits<Device>::is_broken(::structo::detail::erased_as<const Device>(c)); },
   };
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 } // namespace structo::virtio

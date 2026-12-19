@@ -410,8 +410,7 @@ public:
     const usb_pipe &p = t.pipe;
     if (p.type == usb_transfer_type::isochronous)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    if (p.address > 127 || p.endpoint > 15 || p.max_packet == 0 || p.max_packet > 1023 ||
-        (t.length != 0 && t.data == nullptr))
+    if (p.address > 127 || p.endpoint > 15 || p.max_packet == 0 || p.max_packet > 1023)
       return reloco::unexpected(reloco::error::invalid_argument);
 
     const bool ctl = p.type == usb_transfer_type::control;
@@ -420,11 +419,11 @@ public:
     const std::size_t chunk = (4096 / mps) * mps;
     std::size_t n_data = 0;
     if (ctl) {
-      if (t.length > max_control_data)
+      if (t.buffer.size() > max_control_data)
         return reloco::unexpected(reloco::error::out_of_range);
-      n_data = static_cast<std::size_t>(t.length != 0 ? 1 : 0);
+      n_data = static_cast<std::size_t>(t.buffer.size() != 0 ? 1 : 0);
     } else {
-      n_data = t.length == 0 ? 1 : (t.length + chunk - 1) / chunk;
+      n_data = t.buffer.size() == 0 ? 1 : (t.buffer.size() + chunk - 1) / chunk;
       if (n_data > max_data_tds)
         return reloco::unexpected(reloco::error::out_of_range);
     }
@@ -444,15 +443,15 @@ public:
       return reloco::unexpected(reloco::error::try_again);
 
     resource &r = res_[ri];
-    if (t.length != 0) {
-      const std::size_t align = t.length > 4096 ? 4096 : std::bit_ceil(t.length < 16 ? std::size_t{16} : t.length);
-      if (!r.bounce.allocate(*env_, t.length, align) || r.bounce.phys_at(t.length - 1) >= 0x1'0000'0000ull) {
+    if (t.buffer.size() != 0) {
+      const std::size_t align = t.buffer.size() > 4096 ? 4096 : std::bit_ceil(t.buffer.size() < 16 ? std::size_t{16} : t.buffer.size());
+      if (!r.bounce.allocate(*env_, t.buffer.size(), align) || r.bounce.phys_at(t.buffer.size() - 1) >= 0x1'0000'0000ull) {
         r.bounce.reset();
         table_.release(*slot);
         return reloco::unexpected(reloco::error::allocation_failed);
       }
       if (!in)
-        r.bounce.copy_in(0, reloco::span<const std::uint8_t>(static_cast<const std::uint8_t *>(t.data), t.length));
+        r.bounce.copy_in(0, reloco::span<const std::uint8_t>(t.buffer));
     }
 
     r.stage = removal::active;
@@ -694,13 +693,13 @@ private:
       sched_.copy_in(setup_off + ri * 8, setup_bytes.as_span());
       put_td(ri, n++, ohci::td::dp_setup, false, false, sched_.phys_at(setup_off + ri * 8), 8);
       if (n_data != 0)
-        put_td(ri, n++, r.in ? ohci::td::dp_in : ohci::td::dp_out, r.in, true, r.bounce.phys(), t.length);
-      put_td(ri, n++, r.in && t.length != 0 ? ohci::td::dp_out : ohci::td::dp_in, false, true, 0, 0);
+        put_td(ri, n++, r.in ? ohci::td::dp_in : ohci::td::dp_out, r.in, true, r.bounce.phys(), t.buffer.size());
+      put_td(ri, n++, r.in && t.buffer.size() != 0 ? ohci::td::dp_out : ohci::td::dp_in, false, true, 0, 0);
     } else {
       bool tog = r.toggle0;
       std::size_t off = 0;
       for (std::size_t k = 0; k < n_data; ++k) {
-        const std::size_t len = t.length - off < chunk ? t.length - off : chunk;
+        const std::size_t len = t.buffer.size() - off < chunk ? t.buffer.size() - off : chunk;
         put_td(ri, n++, r.in ? ohci::td::dp_in : ohci::td::dp_out, r.in, tog, len != 0 ? r.bounce.phys_at(off) : 0,
                len);
         tog = tog != ((packets(len, len, r.in, r.mps) & 1u) != 0);
@@ -830,7 +829,7 @@ private:
   void retire(resource &r, std::size_t ri, const outcome &o) noexcept {
     usb_transfer *t = r.slot->xfer;
     if (r.in && r.bounce && o.actual != 0)
-      r.bounce.copy_out(0, reloco::span<std::uint8_t>(static_cast<std::uint8_t *>(t->data), o.actual));
+      r.bounce.copy_out(0, t->buffer.subspan(0, o.actual));
     if (!r.ctl) {
       set_toggle(r.key, r.toggle0 != ((o.flips & 1u) != 0));
     } else if (o.status == usb_status::ok) {

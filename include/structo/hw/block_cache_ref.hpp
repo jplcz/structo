@@ -71,7 +71,7 @@ public:
   /** @brief Builds a cache over @p dev using @p storage. Fails with `error::unsupported_operation` if @p dev is
    * unbound or reports a zero block size, and `error::invalid_argument` if @p storage cannot hold one slot.
    * Any previous contents of @p storage are discarded. */
-  [[nodiscard]] static result<block_cache_ref> try_create(block_device_ref dev, span<std::byte> storage) noexcept {
+  [[nodiscard]] static result<block_cache_ref> try_create(block_device_ref dev RELOCO_LIFETIMEBOUND, span<std::byte> storage RELOCO_LIFETIMEBOUND) noexcept {
     const std::size_t bs = dev.block_size();
     if (!dev || bs == 0)
       return reloco::unexpected(error::unsupported_operation);

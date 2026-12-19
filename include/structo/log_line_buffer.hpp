@@ -145,9 +145,7 @@ public:
 
   /** @brief `microfmt::sink` adapter writing into this buffer; must not outlive it. */
   [[nodiscard]] microfmt::sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return microfmt::sink{this, [](void *ctx, microfmt::string_view sv) noexcept {
-                            static_cast<log_line_buffer_base *>(ctx)->write(sv);
-                          }};
+    return reloco::sink::to<&log_line_buffer_base::write>(*this);
   }
 
   /** @brief Sends a pending partial line upstream, then flushes the upstream sink. */

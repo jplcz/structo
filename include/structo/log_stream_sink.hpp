@@ -86,8 +86,7 @@ public:
    * cut at the reservation like every other write). The writer must outlive it.
    */
   [[nodiscard]] microfmt::sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
-    return microfmt::sink{
-        this, [](void *ctx, microfmt::string_view sv) noexcept { static_cast<log_stream_writer *>(ctx)->append(sv); }};
+    return reloco::sink::to<&log_stream_writer::append>(*this);
   }
 
   /** @brief Bytes appended so far. */

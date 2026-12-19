@@ -86,6 +86,9 @@
  * the largest that still distinguishes a backstep from a forward step.
  */
 
+#include <structo/detail/erased_context.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include <structo/hw/clock_cycles.hpp>
 
 #include <reloco/atomic_ops.hpp>
@@ -145,29 +148,29 @@ public:
   /** @brief Binds to an existing, adapted backend, which must outlive this handle and its copies. */
   template <typename Backend, std::enable_if_t<detail::has_clock_traits<Backend>::value, int> = 0>
   constexpr explicit clock_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(&s_vtbl<Backend>) {}
+      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   /** @brief Rejects rvalue/temporary backend bindings. */
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   clock_ref(Backend &&) = delete;
 
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   /** @brief Reads the raw counter, masked to `counter_bits()` significant bits. */
   [[nodiscard]] result<cycles> read() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    auto raw = vtbl_->read_counter(ctx_);
+    auto raw = vtbl_->read_counter(ctx_.get());
     if (!raw)
       return reloco::unexpected(raw.error());
-    return cycles{raw.value() & mask_of(clamp_bits(vtbl_->counter_bits(ctx_)))};
+    return cycles{raw.value() & mask_of(clamp_bits(vtbl_->counter_bits(ctx_.get())))};
   }
 
   /** @brief Counting frequency in Hz; `error::invalid_argument` if the backend reports 0. */
   [[nodiscard]] result<std::uint64_t> frequency_hz() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    std::uint64_t hz = vtbl_->frequency_hz(ctx_);
+    std::uint64_t hz = vtbl_->frequency_hz(ctx_.get());
     if (hz == 0)
       return reloco::unexpected(error::invalid_argument);
     return hz;
@@ -175,16 +178,16 @@ public:
 
   /** @brief Counter width in bits, 1..64. */
   [[nodiscard]] result<unsigned> counter_bits() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return clamp_bits(vtbl_->counter_bits(ctx_));
+    return clamp_bits(vtbl_->counter_bits(ctx_.get()));
   }
 
   /** @brief Largest raw value the counter reaches before wrapping to 0. */
   [[nodiscard]] result<cycles> max_value() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return cycles{mask_of(clamp_bits(vtbl_->counter_bits(ctx_)))};
+    return cycles{mask_of(clamp_bits(vtbl_->counter_bits(ctx_.get())))};
   }
 
   /**
@@ -213,14 +216,14 @@ private:
   }
 
   template <typename Backend> static result<std::uint64_t> read_entry(void *ctx) noexcept {
-    return clock_traits<Backend>::read_counter(*static_cast<Backend *>(ctx));
+    return clock_traits<Backend>::read_counter(::structo::detail::erased_as<Backend>(ctx));
   }
   template <typename Backend> static std::uint64_t frequency_entry(void *ctx) noexcept {
-    return clock_traits<Backend>::frequency_hz(*static_cast<Backend *>(ctx));
+    return clock_traits<Backend>::frequency_hz(::structo::detail::erased_as<Backend>(ctx));
   }
   template <typename Backend> static unsigned bits_entry(void *ctx) noexcept {
     if constexpr (detail::clock_has_counter_bits<clock_traits<Backend>>::value)
-      return clock_traits<Backend>::counter_bits(*static_cast<Backend *>(ctx));
+      return clock_traits<Backend>::counter_bits(::structo::detail::erased_as<Backend>(ctx));
     else
       return 64;
   }
@@ -228,8 +231,8 @@ private:
   template <typename Backend>
   static constexpr vtable s_vtbl{&read_entry<Backend>, &frequency_entry<Backend>, &bits_entry<Backend>};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 /** @brief Result of one `clock_reader::step()`. */
@@ -256,11 +259,11 @@ public:
    * (default) selects half the counter range; larger values are clamped
    * to that.
    */
-  explicit clock_reader(clock_ref clk, cycles max_step = cycles{0}) noexcept : clk_(clk), max_step_(max_step) {}
+  explicit clock_reader(clock_ref clk RELOCO_LIFETIMEBOUND, cycles max_step = cycles{0}) noexcept : clk_(clk), max_step_(max_step) {}
 
   /** @brief As above, with the step limit given as a `duration` (converted at the clock's frequency;
    * a limit that does not convert falls back to the default half-range limit). */
-  clock_reader(clock_ref clk, duration max_step) noexcept : clk_(clk) {
+  clock_reader(clock_ref clk RELOCO_LIFETIMEBOUND, duration max_step) noexcept : clk_(clk) {
     auto hz = clk.frequency_hz();
     if (hz) {
       auto c = checked_duration_to_cycles(max_step, hz.value());
@@ -314,12 +317,17 @@ public:
   }
 
   /** @brief Like `step()`, but converts a non-glitch step's `elapsed` to a duration (zero on glitch). */
-  [[nodiscard]] result<duration> step_duration(bool *glitch = nullptr) noexcept {
+  [[nodiscard]] result<duration> step_duration() noexcept {
+    bool glitch = false;
+    return step_duration(glitch);
+  }
+
+  /** @brief `step_duration()`, also reporting through @p glitch whether the step was a glitch. */
+  [[nodiscard]] result<duration> step_duration(bool &glitch) noexcept {
     auto s = step();
     if (!s)
       return reloco::unexpected(s.error());
-    if (glitch != nullptr)
-      *glitch = s.value().glitch;
+    glitch = s.value().glitch;
     return clk_.to_duration(s.value().elapsed);
   }
 
@@ -368,11 +376,11 @@ class RELOCO_POINTER atomic_clock_reader {
 public:
   /** @param clk Clock to read; must outlive the reader.
    * @param max_step Largest legitimate forward step; `cycles{0}` selects half the counter range. */
-  explicit atomic_clock_reader(clock_ref clk, cycles max_step = cycles{0}) noexcept
+  explicit atomic_clock_reader(clock_ref clk RELOCO_LIFETIMEBOUND, cycles max_step = cycles{0}) noexcept
       : clk_(clk), max_step_(max_step.raw()) {}
 
   /** @brief As above, with the limit given as a `duration` (falls back to the default if it can't convert). */
-  atomic_clock_reader(clock_ref clk, duration max_step) noexcept : clk_(clk) {
+  atomic_clock_reader(clock_ref clk RELOCO_LIFETIMEBOUND, duration max_step) noexcept : clk_(clk) {
     auto hz = clk.frequency_hz();
     if (hz) {
       auto c = checked_duration_to_cycles(max_step, hz.value());
@@ -523,7 +531,7 @@ private:
 template <typename Reader> [[nodiscard]] inline std::uint64_t reader_now_ms(void *ctx) noexcept {
   static_assert(std::is_same_v<Reader, clock_reader> || std::is_same_v<Reader, atomic_clock_reader>,
                 "reader_now_ms needs a clock_reader or atomic_clock_reader");
-  auto &r = *static_cast<Reader *>(ctx);
+  auto &r = ::structo::detail::erased_as<Reader>(ctx);
   auto t = r.now();
   if (!t)
     t = r.last_instant();

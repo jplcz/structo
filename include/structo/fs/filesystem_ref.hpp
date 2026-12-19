@@ -93,6 +93,9 @@
  * @endcode
  */
 
+#include <structo/detail/erased_context.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
@@ -241,15 +244,15 @@ public:
 
   template <typename Backend, std::enable_if_t<detail::has_filesystem_traits<Backend>::value, int> = 0>
   constexpr explicit filesystem_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(&s_vtbl<Backend>) {}
+      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   filesystem_ref(Backend &&) = delete;
 
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   /** @brief True if nothing can be written: unbound, no write support, or mounted read-only. */
-  [[nodiscard]] bool is_read_only() const noexcept { return vtbl_ == nullptr || vtbl_->is_read_only(ctx_); }
+  [[nodiscard]] bool is_read_only() const noexcept { return !vtbl_ || vtbl_->is_read_only(ctx_.get()); }
 
   /** @brief Opens a file. Fails with `error::invalid_argument` for a bad path or inconsistent @p flags (neither
    * read nor write; create/truncate/append/exclusive without write), and `error::permission_denied` if write
@@ -262,7 +265,7 @@ public:
   [[nodiscard]] result<file_info> try_stat(string_view path) const noexcept {
     if (auto r = check_path(path); !r)
       return reloco::unexpected(r.error());
-    return vtbl_->stat(ctx_, path);
+    return vtbl_->stat(ctx_.get(), path);
   }
 
   /** @brief True if @p path exists. */
@@ -271,14 +274,14 @@ public:
   [[nodiscard]] result<void> try_mkdir(string_view path) const noexcept {
     if (const auto r = check_mutation(path); !r)
       return r;
-    return vtbl_->mkdir(ctx_, path);
+    return vtbl_->mkdir(ctx_.get(), path);
   }
 
   /** @brief Removes a file or an empty directory. */
   [[nodiscard]] result<void> try_remove(string_view path) const noexcept {
     if (const auto r = check_mutation(path); !r)
       return r;
-    return vtbl_->remove(ctx_, path);
+    return vtbl_->remove(ctx_.get(), path);
   }
 
   [[nodiscard]] result<void> try_rename(string_view from, string_view to) const noexcept {
@@ -286,20 +289,20 @@ public:
       return r;
     if (const auto r = check_path(to); !r)
       return r;
-    return vtbl_->rename(ctx_, from, to);
+    return vtbl_->rename(ctx_.get(), from, to);
   }
 
   /** @brief Flushes all pending writes of the whole filesystem. */
   [[nodiscard]] result<void> try_sync_all() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->sync_all(ctx_);
+    return vtbl_->sync_all(ctx_.get());
   }
 
   [[nodiscard]] result<filesystem_info> try_statfs() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->statfs(ctx_);
+    return vtbl_->statfs(ctx_.get());
   }
 
   /** @brief Reads the whole file at @p path into @p dst and returns its size. `error::capacity_exceeded` if the
@@ -315,7 +318,7 @@ private:
   friend class directory_iterator;
 
   [[nodiscard]] result<void> check_path(string_view path) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     if (path.empty() || path.size() > max_path_length)
       return reloco::unexpected(error::invalid_argument);
@@ -330,26 +333,26 @@ private:
   }
 
   template <typename Backend> static result<fs_handle> open_entry(void *c, string_view p, open_flags f) noexcept {
-    return filesystem_traits<Backend>::try_open(*static_cast<Backend *>(c), p, f);
+    return filesystem_traits<Backend>::try_open(::structo::detail::erased_as<Backend>(c), p, f);
   }
   template <typename Backend> static result<fs_handle> open_dir_entry(void *c, string_view p) noexcept {
-    return filesystem_traits<Backend>::try_open_dir(*static_cast<Backend *>(c), p);
+    return filesystem_traits<Backend>::try_open_dir(::structo::detail::erased_as<Backend>(c), p);
   }
   template <typename Backend> static result<void> close_entry(void *c, fs_handle h) noexcept {
-    return filesystem_traits<Backend>::try_close(*static_cast<Backend *>(c), h);
+    return filesystem_traits<Backend>::try_close(::structo::detail::erased_as<Backend>(c), h);
   }
   template <typename Backend>
   static result<std::size_t> read_entry(void *c, fs_handle h, std::uint64_t off, span<std::byte> dst) noexcept {
-    return filesystem_traits<Backend>::try_read(*static_cast<Backend *>(c), h, off, dst);
+    return filesystem_traits<Backend>::try_read(::structo::detail::erased_as<Backend>(c), h, off, dst);
   }
   template <typename Backend> static result<bool> read_dir_entry(void *c, fs_handle h, dir_entry &out) noexcept {
-    return filesystem_traits<Backend>::try_read_dir(*static_cast<Backend *>(c), h, out);
+    return filesystem_traits<Backend>::try_read_dir(::structo::detail::erased_as<Backend>(c), h, out);
   }
   template <typename Backend> static result<file_info> stat_entry(void *c, string_view p) noexcept {
-    return filesystem_traits<Backend>::try_stat(*static_cast<Backend *>(c), p);
+    return filesystem_traits<Backend>::try_stat(::structo::detail::erased_as<Backend>(c), p);
   }
   template <typename Backend> static result<file_info> fstat_entry(void *c, fs_handle h) noexcept {
-    return filesystem_traits<Backend>::try_fstat(*static_cast<Backend *>(c), h);
+    return filesystem_traits<Backend>::try_fstat(::structo::detail::erased_as<Backend>(c), h);
   }
 
   // Optional operations: forward when the traits provide them, else fail with unsupported_operation.
@@ -357,7 +360,7 @@ private:
   static result<std::size_t> write_entry(void *c, fs_handle h, std::uint64_t off, span<const std::byte> src) noexcept {
     using traits = filesystem_traits<Backend>;
     if constexpr (detail::has_try_write<traits>::value) {
-      return traits::try_write(*static_cast<Backend *>(c), h, off, src);
+      return traits::try_write(::structo::detail::erased_as<Backend>(c), h, off, src);
     } else {
       (void)c, (void)h, (void)off, (void)src;
       return reloco::unexpected(error::unsupported_operation);
@@ -366,7 +369,7 @@ private:
   template <typename Backend> static result<void> truncate_entry(void *c, fs_handle h, std::uint64_t size) noexcept {
     using traits = filesystem_traits<Backend>;
     if constexpr (detail::has_try_truncate<traits>::value) {
-      return traits::try_truncate(*static_cast<Backend *>(c), h, size);
+      return traits::try_truncate(::structo::detail::erased_as<Backend>(c), h, size);
     } else {
       (void)c, (void)h, (void)size;
       return reloco::unexpected(error::unsupported_operation);
@@ -376,7 +379,7 @@ private:
   template <typename Backend> static result<void> sync_entry(void *c, fs_handle h) noexcept {
     using traits = filesystem_traits<Backend>;
     if constexpr (detail::has_try_sync<traits>::value) {
-      return traits::try_sync(*static_cast<Backend *>(c), h);
+      return traits::try_sync(::structo::detail::erased_as<Backend>(c), h);
     } else {
       (void)c, (void)h;
       return {};
@@ -385,7 +388,7 @@ private:
   template <typename Backend> static result<void> sync_all_entry(void *c) noexcept {
     using traits = filesystem_traits<Backend>;
     if constexpr (detail::has_try_sync_all<traits>::value) {
-      return traits::try_sync_all(*static_cast<Backend *>(c));
+      return traits::try_sync_all(::structo::detail::erased_as<Backend>(c));
     } else {
       (void)c;
       return {};
@@ -394,7 +397,7 @@ private:
   template <typename Backend> static result<void> mkdir_entry(void *c, string_view p) noexcept {
     using traits = filesystem_traits<Backend>;
     if constexpr (detail::has_try_mkdir<traits>::value) {
-      return traits::try_mkdir(*static_cast<Backend *>(c), p);
+      return traits::try_mkdir(::structo::detail::erased_as<Backend>(c), p);
     } else {
       (void)c, (void)p;
       return reloco::unexpected(error::unsupported_operation);
@@ -403,7 +406,7 @@ private:
   template <typename Backend> static result<void> remove_entry(void *c, string_view p) noexcept {
     using traits = filesystem_traits<Backend>;
     if constexpr (detail::has_try_remove<traits>::value) {
-      return traits::try_remove(*static_cast<Backend *>(c), p);
+      return traits::try_remove(::structo::detail::erased_as<Backend>(c), p);
     } else {
       (void)c, (void)p;
       return reloco::unexpected(error::unsupported_operation);
@@ -412,7 +415,7 @@ private:
   template <typename Backend> static result<void> rename_entry(void *c, string_view a, string_view b) noexcept {
     using traits = filesystem_traits<Backend>;
     if constexpr (detail::has_try_rename<traits>::value) {
-      return traits::try_rename(*static_cast<Backend *>(c), a, b);
+      return traits::try_rename(::structo::detail::erased_as<Backend>(c), a, b);
     } else {
       (void)c, (void)a, (void)b;
       return reloco::unexpected(error::unsupported_operation);
@@ -421,7 +424,7 @@ private:
   template <typename Backend> static result<filesystem_info> statfs_entry(void *c) noexcept {
     using traits = filesystem_traits<Backend>;
     if constexpr (detail::has_try_statfs<traits>::value) {
-      return traits::try_statfs(*static_cast<Backend *>(c));
+      return traits::try_statfs(::structo::detail::erased_as<Backend>(c));
     } else {
       (void)c;
       return reloco::unexpected(error::unsupported_operation);
@@ -433,7 +436,7 @@ private:
       (void)c;
       return true;
     } else if constexpr (detail::has_is_read_only<traits>::value) {
-      return traits::is_read_only(*static_cast<Backend *>(c));
+      return traits::is_read_only(::structo::detail::erased_as<Backend>(c));
     } else {
       (void)c;
       return false;
@@ -447,8 +450,8 @@ private:
       &truncate_entry<Backend>, &sync_entry<Backend>,     &sync_all_entry<Backend>, &mkdir_entry<Backend>,
       &remove_entry<Backend>,   &rename_entry<Backend>,   &statfs_entry<Backend>,   &is_read_only_entry<Backend>};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 /** @brief An open file. Owns its backend handle (closed on destruction); movable, not copyable. A
@@ -476,7 +479,7 @@ public:
       return reloco::unexpected(error::invalid_state);
     if (!has_flag(flags_, open_flags::read))
       return reloco::unexpected(error::permission_denied);
-    return fs_.vtbl_->read(fs_.ctx_, handle_, offset, dst);
+    return fs_.vtbl_->read(fs_.ctx_.get(), handle_, offset, dst);
   }
 
   /** @brief Reads at the cursor and advances it by the bytes read. */
@@ -494,7 +497,7 @@ public:
       return reloco::unexpected(error::invalid_state);
     if (!has_flag(flags_, open_flags::write))
       return reloco::unexpected(error::permission_denied);
-    return fs_.vtbl_->write(fs_.ctx_, handle_, offset, src);
+    return fs_.vtbl_->write(fs_.ctx_.get(), handle_, offset, src);
   }
 
   /** @brief Writes at the cursor and advances it. */
@@ -508,7 +511,7 @@ public:
   [[nodiscard]] result<file_info> try_stat() const noexcept {
     if (!active_)
       return reloco::unexpected(error::invalid_state);
-    return fs_.vtbl_->fstat(fs_.ctx_, handle_);
+    return fs_.vtbl_->fstat(fs_.ctx_.get(), handle_);
   }
 
   [[nodiscard]] result<void> try_truncate(std::uint64_t size) const noexcept {
@@ -516,14 +519,14 @@ public:
       return reloco::unexpected(error::invalid_state);
     if (!has_flag(flags_, open_flags::write))
       return reloco::unexpected(error::permission_denied);
-    return fs_.vtbl_->truncate(fs_.ctx_, handle_, size);
+    return fs_.vtbl_->truncate(fs_.ctx_.get(), handle_, size);
   }
 
   /** @brief Flushes this file's pending writes. */
   [[nodiscard]] result<void> try_sync() const noexcept {
     if (!active_)
       return reloco::unexpected(error::invalid_state);
-    return fs_.vtbl_->sync(fs_.ctx_, handle_);
+    return fs_.vtbl_->sync(fs_.ctx_.get(), handle_);
   }
 
   void seek(std::uint64_t pos) noexcept { pos_ = pos; }
@@ -535,13 +538,13 @@ public:
     if (!active_)
       return reloco::unexpected(error::invalid_state);
     active_ = false;
-    return fs_.vtbl_->close(fs_.ctx_, handle_);
+    return fs_.vtbl_->close(fs_.ctx_.get(), handle_);
   }
 
 private:
   friend class filesystem_ref;
 
-  file(filesystem_ref fs, fs_handle h, open_flags flags) noexcept : fs_(fs), handle_(h), flags_(flags), active_(true) {}
+  file(filesystem_ref fs RELOCO_LIFETIMEBOUND, fs_handle h, open_flags flags) noexcept : fs_(fs), handle_(h), flags_(flags), active_(true) {}
 
   void reset() noexcept {
     if (active_)
@@ -570,12 +573,12 @@ public:
   using item_type = result<dir_entry>;
 
   directory_iterator() noexcept = default;
-  directory_iterator(filesystem_ref fs, fs_handle h) noexcept : fs_(fs), handle_(h) {}
+  directory_iterator(filesystem_ref fs RELOCO_LIFETIMEBOUND, fs_handle h) noexcept : fs_(fs), handle_(h) {}
 
   [[nodiscard]] optional<item_type> next_impl() noexcept {
     while (!done_) {
       dir_entry e;
-      auto more = fs_.vtbl_->read_dir(fs_.ctx_, handle_, e);
+      auto more = fs_.vtbl_->read_dir(fs_.ctx_.get(), handle_, e);
       if (!more) {
         done_ = true;
         return optional<item_type>(item_type(reloco::unexpected(more.error())));
@@ -629,13 +632,13 @@ public:
     if (!active_)
       return reloco::unexpected(error::invalid_state);
     active_ = false;
-    return fs_.vtbl_->close(fs_.ctx_, handle_);
+    return fs_.vtbl_->close(fs_.ctx_.get(), handle_);
   }
 
 private:
   friend class filesystem_ref;
 
-  directory(filesystem_ref fs, fs_handle h) noexcept : fs_(fs), handle_(h), active_(true) {}
+  directory(filesystem_ref fs RELOCO_LIFETIMEBOUND, fs_handle h) noexcept : fs_(fs), handle_(h), active_(true) {}
 
   void reset() noexcept {
     if (active_)
@@ -666,7 +669,7 @@ inline result<file> filesystem_ref::try_open(string_view path, open_flags flags)
     return reloco::unexpected(error::invalid_argument);
   if (wants_write && is_read_only())
     return reloco::unexpected(error::permission_denied);
-  auto h = vtbl_->open(ctx_, path, flags);
+  auto h = vtbl_->open(ctx_.get(), path, flags);
   if (!h)
     return reloco::unexpected(h.error());
   return file(*this, *h, flags);
@@ -675,7 +678,7 @@ inline result<file> filesystem_ref::try_open(string_view path, open_flags flags)
 inline result<directory> filesystem_ref::try_open_dir(string_view path) const noexcept {
   if (auto r = check_path(path); !r)
     return reloco::unexpected(r.error());
-  auto h = vtbl_->open_dir(ctx_, path);
+  auto h = vtbl_->open_dir(ctx_.get(), path);
   if (!h)
     return reloco::unexpected(h.error());
   return directory(*this, *h);

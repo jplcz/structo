@@ -81,6 +81,9 @@
  * @endcode
  */
 
+#include <structo/detail/erased_context.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include <structo/hw/clock_cycles.hpp>
 
 #include <reloco/detail/compat.hpp>
@@ -194,14 +197,14 @@ public:
    */
   template <typename Backend, std::enable_if_t<detail::has_time_source_traits<Backend>::value, int> = 0>
   constexpr explicit time_source_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(&s_vtbl<Backend>) {}
+      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   /** @brief Rejects rvalue/temporary backend bindings. */
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   time_source_ref(Backend &&) = delete;
 
   /** @brief Whether this ref is bound to a backend. */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   /**
    * @brief Samples the counter's current raw value.
@@ -210,9 +213,9 @@ public:
    * docs -- expected to be rare in practice).
    */
   [[nodiscard]] result<cycles> try_now() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->now(ctx_);
+    return vtbl_->now(ctx_.get());
   }
 
   /**
@@ -221,24 +224,24 @@ public:
    * Fails with `error::unsupported_operation` if this ref is unbound.
    */
   [[nodiscard]] result<time_source_capabilities> capabilities() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->capabilities(ctx_);
+    return vtbl_->capabilities(ctx_.get());
   }
 
 private:
   template <typename Backend> static result<cycles> now_entry(void *ctx) noexcept {
-    return time_source_traits<Backend>::try_now(*static_cast<Backend *>(ctx));
+    return time_source_traits<Backend>::try_now(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend> static time_source_capabilities capabilities_entry(void *ctx) noexcept {
-    return time_source_traits<Backend>::capabilities(*static_cast<Backend *>(ctx));
+    return time_source_traits<Backend>::capabilities(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend> static constexpr vtable s_vtbl{&now_entry<Backend>, &capabilities_entry<Backend>};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 } // namespace hw

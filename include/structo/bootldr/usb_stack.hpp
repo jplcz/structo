@@ -92,12 +92,11 @@ public:
       return reloco::unexpected(reloco::error::not_found);
     if (const auto r = pending_.try_push_back(&t); !r)
       return r;
-    t.done_hook = &on_done;
-    t.done_ctx = this;
+    t.done_hook = reloco::function_ref<void(hw::usb_transfer &)>(reloco::nontype<&usb_device_gate::on_done>, *this);
     const auto r = real_.submit(t);
     if (!r) {
       forget(&t);
-      t.done_hook = nullptr;
+      t.done_hook = reloco::nullopt;
     }
     return r;
   }
@@ -121,7 +120,7 @@ public:
   [[nodiscard]] bool gone() const noexcept { return gone_; }
 
 private:
-  static void on_done(void *self, hw::usb_transfer &t) noexcept { static_cast<usb_device_gate *>(self)->forget(&t); }
+  void on_done(hw::usb_transfer &t) noexcept { forget(&t); }
 
   void forget(hw::usb_transfer *t) noexcept {
     for (std::size_t i = 0; i < pending_.size(); ++i)

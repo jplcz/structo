@@ -29,7 +29,7 @@
  * - **Memory**: one 4 KiB aligned DMA block holds the 1024-entry periodic frame list (the default size,
  *   valid for fixed and programmable controllers), the async/periodic dummy queue heads and a pool of
  *   `2 * MaxTransfers` jobs (queue head + 16 qTDs + a setup-packet scratch area each). Every payload goes
- *   through a per-transfer bounce DMA buffer, so `usb_transfer::data` need not be DMA-capable. All DMA
+ *   through a per-transfer bounce DMA buffer, so `usb_transfer::buffer` need not be DMA-capable. All DMA
  *   memory must lie below 4 GiB (the structures use 32-bit pointers; `CTRLDSSEGMENT` is programmed to 0
  *   on 64-bit capable controllers); `start()`/`submit()` fail with `unsupported_operation` otherwise.
  *   The qTD/QH layouts include the 64-bit extension dwords (always zero), which is why a qTD is 64 bytes
@@ -414,11 +414,11 @@ public:
     if (p.type == usb_transfer_type::isochronous || p.speed != usb_speed::high)
       return reloco::unexpected(reloco::error::unsupported_operation);
     const std::size_t mps = p.max_packet & 0x7FFu;
-    if (p.address > 127 || p.endpoint > 15 || mps == 0 || (t.length > 0 && t.data == nullptr))
+    if (p.address > 127 || p.endpoint > 15 || mps == 0)
       return reloco::unexpected(reloco::error::invalid_argument);
     const bool control = p.type == usb_transfer_type::control;
     const bool in = t.is_in();
-    std::size_t len = t.length;
+    std::size_t len = t.buffer.size();
     if (control)
       len = t.setup.length == 0 ? 0 : (len < t.setup.length ? len : std::size_t{t.setup.length});
     if (active_ >= MaxTransfers)
@@ -444,7 +444,7 @@ public:
         return reloco::unexpected(reloco::error::unsupported_operation);
       }
       if (!in)
-        j.bounce.copy_in(0, reloco::span<const std::uint8_t>(static_cast<const std::uint8_t *>(t.data), len));
+        j.bounce.copy_in(0, reloco::span<const std::uint8_t>(t.buffer.subspan(0, len)));
     }
     const std::uint64_t base = len > 0 ? j.bounce.phys() : 0;
     const std::size_t data_qtds = count_chunks(base, len, mps, !control);
@@ -903,7 +903,7 @@ private:
     const bool ok = o.status == usb_status::ok;
     if (ok) {
       if (j.in && o.actual > 0)
-        j.bounce.copy_out(0, reloco::span<std::uint8_t>(static_cast<std::uint8_t *>(t->data), o.actual));
+        j.bounce.copy_out(0, t->buffer.subspan(0, o.actual));
       if (j.control)
         observe_control(j, t->setup);
       else

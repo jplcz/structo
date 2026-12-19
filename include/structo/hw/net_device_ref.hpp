@@ -43,6 +43,9 @@
  * tasks complete immediately with it).
  */
 
+#include <structo/detail/erased_context.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include <reloco/coroutine.hpp>
 #include <reloco/detail/compat.hpp>
 
@@ -109,64 +112,64 @@ public:
   /** @brief Binds to `b`, which must outlive this handle and its copies. */
   template <typename Backend, std::enable_if_t<detail::has_net_device_traits<Backend>::value, int> = 0>
   constexpr explicit net_device_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(&s_vtbl<Backend>) {}
+      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   /** @brief Rejects rvalue/temporary backend bindings. */
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   net_device_ref(Backend &&) = delete;
 
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   /** @brief Maximum frame size; `0` for an unbound ref. */
-  [[nodiscard]] std::size_t mtu() const noexcept { return vtbl_ != nullptr ? vtbl_->mtu(ctx_) : 0; }
+  [[nodiscard]] std::size_t mtu() const noexcept { return static_cast<bool>(vtbl_) ? vtbl_->mtu(ctx_.get()) : 0; }
 
   [[nodiscard]] result<bool> link_up() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->link_up(ctx_);
+    return vtbl_->link_up(ctx_.get());
   }
 
   [[nodiscard]] result<net_mac_address> mac_address() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->mac_address(ctx_);
+    return vtbl_->mac_address(ctx_.get());
   }
 
   /** @brief Task completing once `frame` is queued (must stay valid until then). */
-  RELOCO_CORO_WRAPPER [[nodiscard]] local_task<void> send(span<const std::uint8_t> frame) const noexcept {
-    if (vtbl_ == nullptr)
+  RELOCO_CORO_WRAPPER [[nodiscard]] local_task<void> send(span<const std::uint8_t> frame RELOCO_LIFETIMEBOUND) const noexcept {
+    if (!vtbl_)
       return fail_void();
-    return vtbl_->send(ctx_, frame);
+    return vtbl_->send(ctx_.get(), frame);
   }
 
   /** @brief Task completing with the length of one frame received into `dst` (must stay valid until then). */
-  RELOCO_CORO_WRAPPER [[nodiscard]] local_task<std::size_t> receive(span<std::uint8_t> dst) const noexcept {
-    if (vtbl_ == nullptr)
+  RELOCO_CORO_WRAPPER [[nodiscard]] local_task<std::size_t> receive(span<std::uint8_t> dst RELOCO_LIFETIMEBOUND) const noexcept {
+    if (!vtbl_)
       return fail_size();
-    return vtbl_->receive(ctx_, dst);
+    return vtbl_->receive(ctx_.get(), dst);
   }
 
 private:
   template <typename Backend> static std::size_t mtu_entry(const void *ctx) noexcept {
-    return net_device_traits<Backend>::mtu(*static_cast<const Backend *>(ctx));
+    return net_device_traits<Backend>::mtu(::structo::detail::erased_as<const Backend>(ctx));
   }
   template <typename Backend> static result<bool> link_up_entry(void *ctx) noexcept {
-    return net_device_traits<Backend>::link_up(*static_cast<Backend *>(ctx));
+    return net_device_traits<Backend>::link_up(::structo::detail::erased_as<Backend>(ctx));
   }
   template <typename Backend> static result<net_mac_address> mac_address_entry(void *ctx) noexcept {
     using traits = net_device_traits<Backend>;
     if constexpr (detail::net_has_mac_address<traits, Backend>::value) {
-      return traits::mac_address(*static_cast<Backend *>(ctx));
+      return traits::mac_address(::structo::detail::erased_as<Backend>(ctx));
     } else {
       (void)ctx;
       return reloco::unexpected(error::unsupported_operation);
     }
   }
-  template <typename Backend> RELOCO_CORO_WRAPPER static local_task<void> send_entry(void *ctx, span<const std::uint8_t> frame) noexcept {
-    return net_device_traits<Backend>::send(*static_cast<Backend *>(ctx), frame);
+  template <typename Backend> RELOCO_CORO_WRAPPER static local_task<void> send_entry(void *ctx RELOCO_LIFETIMEBOUND, span<const std::uint8_t> frame RELOCO_LIFETIMEBOUND) noexcept {
+    return net_device_traits<Backend>::send(::structo::detail::erased_as<Backend>(ctx), frame);
   }
-  template <typename Backend> RELOCO_CORO_WRAPPER static local_task<std::size_t> receive_entry(void *ctx, span<std::uint8_t> dst) noexcept {
-    return net_device_traits<Backend>::receive(*static_cast<Backend *>(ctx), dst);
+  template <typename Backend> RELOCO_CORO_WRAPPER static local_task<std::size_t> receive_entry(void *ctx RELOCO_LIFETIMEBOUND, span<std::uint8_t> dst RELOCO_LIFETIMEBOUND) noexcept {
+    return net_device_traits<Backend>::receive(::structo::detail::erased_as<Backend>(ctx), dst);
   }
 
   static local_task<void> fail_void() noexcept {
@@ -179,8 +182,8 @@ private:
   static constexpr vtable s_vtbl{&mtu_entry<Backend>, &link_up_entry<Backend>, &mac_address_entry<Backend>,
                                  &send_entry<Backend>, &receive_entry<Backend>};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 } // namespace hw

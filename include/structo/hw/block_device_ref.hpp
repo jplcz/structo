@@ -90,6 +90,9 @@
  * bound.
  */
 
+#include <structo/detail/erased_context.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/detail/compat.hpp>
 #include <reloco/error.hpp>
@@ -204,20 +207,20 @@ public:
    */
   template <typename Backend, std::enable_if_t<detail::has_block_device_traits<Backend>::value, int> = 0>
   constexpr explicit block_device_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(&s_vtbl<Backend>) {}
+      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   /** @brief Rejects rvalue/temporary backend bindings. */
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   block_device_ref(Backend &&) = delete;
 
   /** @brief Whether this ref is bound to a backend. */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   /** @brief Fixed block ("sector") size, in bytes. `0` if unbound. */
-  [[nodiscard]] std::size_t block_size() const noexcept { return vtbl_ != nullptr ? vtbl_->block_size(ctx_) : 0; }
+  [[nodiscard]] std::size_t block_size() const noexcept { return static_cast<bool>(vtbl_) ? vtbl_->block_size(ctx_.get()) : 0; }
 
   /** @brief Total addressable size of the bound device, in blocks. `0` if unbound. */
-  [[nodiscard]] std::uint64_t block_count() const noexcept { return vtbl_ != nullptr ? vtbl_->block_count(ctx_) : 0; }
+  [[nodiscard]] std::uint64_t block_count() const noexcept { return static_cast<bool>(vtbl_) ? vtbl_->block_count(ctx_.get()) : 0; }
 
   /**
    * @brief Total addressable size of the bound device, in bytes
@@ -236,9 +239,9 @@ public:
    * `true` whenever bound.
    */
   [[nodiscard]] bool is_available() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return false;
-    return vtbl_->is_available(ctx_);
+    return vtbl_->is_available(ctx_.get());
   }
 
   /**
@@ -249,9 +252,9 @@ public:
    * `is_read_only` probe, assumed `false` (writable) whenever bound.
    */
   [[nodiscard]] bool is_read_only() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return true;
-    return vtbl_->is_read_only(ctx_);
+    return vtbl_->is_read_only(ctx_.get());
   }
 
   // --------------------------------------------------------------------
@@ -270,7 +273,7 @@ public:
    * whatever other error the backend itself reports.
    */
   [[nodiscard]] result<void> try_read_blocks(std::uint64_t lba, span<std::byte> dst) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     const std::size_t bs = block_size();
     if (bs == 0 || dst.size() % bs != 0)
@@ -278,7 +281,7 @@ public:
     const std::uint64_t nblocks = dst.size() / bs;
     if (lba > block_count() || nblocks > block_count() - lba)
       return reloco::unexpected(error::out_of_range);
-    return vtbl_->read_blocks(ctx_, lba, dst);
+    return vtbl_->read_blocks(ctx_.get(), lba, dst);
   }
 
   /**
@@ -293,7 +296,7 @@ public:
    * whatever other error the backend itself reports.
    */
   [[nodiscard]] result<void> try_write_blocks(std::uint64_t lba, span<const std::byte> src) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     const std::size_t bs = block_size();
     if (bs == 0 || src.size() % bs != 0)
@@ -301,7 +304,7 @@ public:
     const std::uint64_t nblocks = src.size() / bs;
     if (lba > block_count() || nblocks > block_count() - lba)
       return reloco::unexpected(error::out_of_range);
-    return vtbl_->write_blocks(ctx_, lba, src);
+    return vtbl_->write_blocks(ctx_.get(), lba, src);
   }
 
   /**
@@ -312,9 +315,9 @@ public:
    * cache to flush).
    */
   [[nodiscard]] result<void> try_flush() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->flush(ctx_);
+    return vtbl_->flush(ctx_.get());
   }
 
   // --------------------------------------------------------------------
@@ -375,16 +378,16 @@ public:
 
 private:
   template <typename Backend> static std::size_t block_size_entry(void *ctx) noexcept {
-    return block_device_traits<Backend>::block_size(*static_cast<Backend *>(ctx));
+    return block_device_traits<Backend>::block_size(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend> static std::uint64_t block_count_entry(void *ctx) noexcept {
-    return block_device_traits<Backend>::block_count(*static_cast<Backend *>(ctx));
+    return block_device_traits<Backend>::block_count(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend>
   static result<void> read_blocks_entry(void *ctx, std::uint64_t lba, span<std::byte> dst) noexcept {
-    return block_device_traits<Backend>::try_read_blocks(*static_cast<Backend *>(ctx), lba, dst);
+    return block_device_traits<Backend>::try_read_blocks(::structo::detail::erased_as<Backend>(ctx), lba, dst);
   }
 
   template <typename Backend>
@@ -396,7 +399,7 @@ private:
       (void)src;
       return reloco::unexpected(error::unsupported_operation);
     } else {
-      auto &backend = *static_cast<Backend *>(ctx);
+      auto &backend = ::structo::detail::erased_as<Backend>(ctx);
       if constexpr (detail::block_device_has_is_read_only<traits>::value) {
         if (traits::is_read_only(backend))
           return reloco::unexpected(error::permission_denied);
@@ -408,7 +411,7 @@ private:
   template <typename Backend> static result<void> flush_entry(void *ctx) noexcept {
     using traits = block_device_traits<Backend>;
     if constexpr (detail::block_device_has_flush<traits>::value) {
-      return traits::try_flush(*static_cast<Backend *>(ctx));
+      return traits::try_flush(::structo::detail::erased_as<Backend>(ctx));
     } else {
       (void)ctx;
       return {};
@@ -421,7 +424,7 @@ private:
       (void)ctx;
       return true;
     } else if constexpr (detail::block_device_has_is_read_only<traits>::value) {
-      return traits::is_read_only(*static_cast<Backend *>(ctx));
+      return traits::is_read_only(::structo::detail::erased_as<Backend>(ctx));
     } else {
       (void)ctx;
       return false;
@@ -431,7 +434,7 @@ private:
   template <typename Backend> static bool is_available_entry(void *ctx) noexcept {
     using traits = block_device_traits<Backend>;
     if constexpr (detail::block_device_has_is_available<traits>::value) {
-      return traits::is_available(*static_cast<Backend *>(ctx));
+      return traits::is_available(::structo::detail::erased_as<Backend>(ctx));
     } else {
       (void)ctx;
       return true;
@@ -444,8 +447,8 @@ private:
                                  &flush_entry<Backend>,       &is_read_only_entry<Backend>,
                                  &is_available_entry<Backend>};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 } // namespace hw

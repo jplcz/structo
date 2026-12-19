@@ -144,6 +144,9 @@
  * the TSC, RISC-V `mtime`) that isn't a `timer_ref` backend at all.
  */
 
+#include <structo/detail/erased_context.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/detail/compat.hpp>
 #include <reloco/duration.hpp>
@@ -325,14 +328,14 @@ public:
    */
   template <typename Backend, std::enable_if_t<detail::has_timer_traits<Backend>::value, int> = 0>
   constexpr explicit timer_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(&s_vtbl<Backend>) {}
+      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   /** @brief Rejects rvalue/temporary backend bindings. */
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   timer_ref(Backend &&) = delete;
 
   /** @brief Whether this ref is bound to a backend. */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   // --------------------------------------------------------------------
   // Mandatory backend operations (directly forwarded).
@@ -344,9 +347,9 @@ public:
    * backend need not require an explicit `cancel()` first).
    */
   [[nodiscard]] result<void> try_start(timer_mode mode, duration period) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->try_start(ctx_, mode, period);
+    return vtbl_->try_start(ctx_.get(), mode, period);
   }
 
   /**
@@ -354,9 +357,9 @@ public:
    * timer is not an error.
    */
   [[nodiscard]] result<void> cancel() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->cancel(ctx_);
+    return vtbl_->cancel(ctx_.get());
   }
 
   /**
@@ -365,9 +368,9 @@ public:
    * was never started/was `cancel`ed, reports `false`.
    */
   [[nodiscard]] result<bool> is_active() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->is_active(ctx_);
+    return vtbl_->is_active(ctx_.get());
   }
 
   /**
@@ -381,9 +384,9 @@ public:
    * expiry).
    */
   [[nodiscard]] result<void> try_wait() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->try_wait(ctx_);
+    return vtbl_->try_wait(ctx_.get());
   }
 
   // --------------------------------------------------------------------
@@ -399,9 +402,9 @@ public:
    * `timer_traits::remaining`, or if the timer is not currently active.
    */
   [[nodiscard]] result<duration> remaining() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->remaining(ctx_);
+    return vtbl_->remaining(ctx_.get());
   }
 
   /**
@@ -412,9 +415,9 @@ public:
    * `timer_traits::capabilities`.
    */
   [[nodiscard]] result<timer_capabilities> capabilities() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->capabilities(ctx_);
+    return vtbl_->capabilities(ctx_.get());
   }
 
   /**
@@ -439,9 +442,9 @@ public:
    * `timer_traits::set_callback`/`clear_callback` pair.
    */
   [[nodiscard]] result<void> set_callback(function_ref<void()> cb) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->set_callback(ctx_, cb);
+    return vtbl_->set_callback(ctx_.get(), cb);
   }
 
   /**
@@ -452,9 +455,9 @@ public:
    * `timer_traits::set_callback`/`clear_callback` pair.
    */
   [[nodiscard]] result<void> clear_callback() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->clear_callback(ctx_);
+    return vtbl_->clear_callback(ctx_.get());
   }
 
   // --------------------------------------------------------------------
@@ -496,10 +499,10 @@ public:
    * whatever the backend itself reports.
    */
   [[nodiscard]] result<void> wait(std::uint32_t max_spins = default_max_spins) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     for (std::uint32_t i = 0; i < max_spins; ++i) {
-      auto r = vtbl_->try_wait(ctx_);
+      auto r = vtbl_->try_wait(ctx_.get());
       if (r || r.error() != error::try_again)
         return r;
     }
@@ -509,25 +512,25 @@ public:
 private:
   template <typename Backend>
   static result<void> try_start_entry(void *ctx, timer_mode mode, duration period) noexcept {
-    return timer_traits<Backend>::try_start(*static_cast<Backend *>(ctx), mode, period);
+    return timer_traits<Backend>::try_start(::structo::detail::erased_as<Backend>(ctx), mode, period);
   }
 
   template <typename Backend> static result<void> cancel_entry(void *ctx) noexcept {
-    return timer_traits<Backend>::cancel(*static_cast<Backend *>(ctx));
+    return timer_traits<Backend>::cancel(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend> static result<bool> is_active_entry(void *ctx) noexcept {
-    return timer_traits<Backend>::is_active(*static_cast<Backend *>(ctx));
+    return timer_traits<Backend>::is_active(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend> static result<void> try_wait_entry(void *ctx) noexcept {
-    return timer_traits<Backend>::try_wait(*static_cast<Backend *>(ctx));
+    return timer_traits<Backend>::try_wait(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend> static result<duration> remaining_entry(void *ctx) noexcept {
     using traits = timer_traits<Backend>;
     if constexpr (detail::timer_has_remaining<traits>::value) {
-      return traits::remaining(*static_cast<Backend *>(ctx));
+      return traits::remaining(::structo::detail::erased_as<Backend>(ctx));
     } else {
       (void)ctx;
       return reloco::unexpected(error::unsupported_operation);
@@ -537,7 +540,7 @@ private:
   template <typename Backend> static result<timer_capabilities> capabilities_entry(void *ctx) noexcept {
     using traits = timer_traits<Backend>;
     if constexpr (detail::timer_has_capabilities<traits>::value) {
-      return traits::capabilities(*static_cast<Backend *>(ctx));
+      return traits::capabilities(::structo::detail::erased_as<Backend>(ctx));
     } else {
       (void)ctx;
       return reloco::unexpected(error::unsupported_operation);
@@ -547,7 +550,7 @@ private:
   template <typename Backend> static result<void> set_callback_entry(void *ctx, function_ref<void()> cb) noexcept {
     using traits = timer_traits<Backend>;
     if constexpr (detail::timer_has_callback<traits>::value) {
-      return traits::set_callback(*static_cast<Backend *>(ctx), cb);
+      return traits::set_callback(::structo::detail::erased_as<Backend>(ctx), cb);
     } else {
       (void)ctx;
       (void)cb;
@@ -558,7 +561,7 @@ private:
   template <typename Backend> static result<void> clear_callback_entry(void *ctx) noexcept {
     using traits = timer_traits<Backend>;
     if constexpr (detail::timer_has_callback<traits>::value) {
-      return traits::clear_callback(*static_cast<Backend *>(ctx));
+      return traits::clear_callback(::structo::detail::erased_as<Backend>(ctx));
     } else {
       (void)ctx;
       return reloco::unexpected(error::unsupported_operation);
@@ -571,8 +574,8 @@ private:
                                  &remaining_entry<Backend>,    &capabilities_entry<Backend>,
                                  &set_callback_entry<Backend>, &clear_callback_entry<Backend>};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 } // namespace hw

@@ -32,7 +32,7 @@ namespace {
 
 // The data stage buffer of a transfer as a span.
 reloco::span<std::uint8_t> xfer_buf(const usb_transfer &t) noexcept {
-  return {static_cast<std::uint8_t *>(t.data), t.length};
+  return t.buffer;
 }
 
 struct reply {
@@ -87,7 +87,7 @@ struct sim_device {
     const auto buf = xfer_buf(t);
     auto send = [&](const bytes &src) {
       const std::size_t n = src.size() < s.length ? src.size() : s.length;
-      const std::size_t m = n < t.length ? n : t.length;
+      const std::size_t m = n < t.buffer.size() ? n : t.buffer.size();
       for (std::size_t i = 0; i < m; ++i)
         buf[i] = src[i];
       return reply{false, usb_status::ok, m};
@@ -257,7 +257,7 @@ struct acm_device : sim_device {
     const auto buf = xfer_buf(t);
     if (t.setup.request == 0x20) {
       line_coding = make_bytes(buf);
-      return {false, usb_status::ok, t.length};
+      return {false, usb_status::ok, t.buffer.size()};
     }
     if (t.setup.request == 0x22) {
       control_line_state = t.setup.value;
@@ -270,14 +270,14 @@ struct acm_device : sim_device {
     const auto buf = xfer_buf(t);
     if (t.pipe.endpoint == 1 && !t.is_in()) {
       append(received, buf);
-      return {false, usb_status::ok, t.length};
+      return {false, usb_status::ok, t.buffer.size()};
     }
     if (t.pipe.endpoint == 2 && t.is_in()) {
       if (to_host.empty())
         return {true, usb_status::ok, 0};
       const bytes p = std::move(to_host[0]);
       (void)to_host.try_pop_front();
-      const std::size_t n = p.size() < t.length ? p.size() : t.length;
+      const std::size_t n = p.size() < t.buffer.size() ? p.size() : t.buffer.size();
       for (std::size_t i = 0; i < n; ++i)
         buf[i] = p[i];
       return {false, usb_status::ok, n};
@@ -574,14 +574,14 @@ struct ecm_device : sim_device {
     const auto buf = xfer_buf(t);
     if (t.pipe.endpoint == 2 && !t.is_in()) {
       (void)sent.try_push_back(make_bytes(buf));
-      return {false, usb_status::ok, t.length};
+      return {false, usb_status::ok, t.buffer.size()};
     }
     if (t.pipe.endpoint == 3 && t.is_in()) {
       if (to_host.empty())
         return {true, usb_status::ok, 0};
       const bytes p = std::move(to_host[0]);
       (void)to_host.try_pop_front();
-      const std::size_t n = p.size() < t.length ? p.size() : t.length;
+      const std::size_t n = p.size() < t.buffer.size() ? p.size() : t.buffer.size();
       for (std::size_t i = 0; i < n; ++i)
         buf[i] = p[i];
       return {false, usb_status::ok, n};
@@ -786,22 +786,22 @@ struct msc_device : sim_device {
   reply bulk(usb_transfer &t) override {
     const auto buf = xfer_buf(t);
     if (t.pipe.endpoint == 2 && !t.is_in()) {
-      if (state == st::idle && t.length == 31 && buf[0] == 'U' && buf[1] == 'S' && buf[2] == 'B' && buf[3] == 'C') {
+      if (state == st::idle && t.buffer.size() == 31 && buf[0] == 'U' && buf[1] == 'S' && buf[2] == 'B' && buf[3] == 'C') {
         tag = static_cast<std::uint32_t>(buf[4] | buf[5] << 8 | buf[6] << 16 | buf[7] << 24);
         execute(buf.subspan(15), 0, (buf[12] & 0x80) != 0);
-        return {false, usb_status::ok, t.length};
+        return {false, usb_status::ok, t.buffer.size()};
       }
-      if (state == st::data_out && t.length == out_len) {
-        for (std::size_t i = 0; i < t.length; ++i)
+      if (state == st::data_out && t.buffer.size() == out_len) {
+        for (std::size_t i = 0; i < t.buffer.size(); ++i)
           disk[out_lba * block + i] = buf[i];
         state = st::status;
-        return {false, usb_status::ok, t.length};
+        return {false, usb_status::ok, t.buffer.size()};
       }
       return {false, usb_status::stall, 0};
     }
     if (t.pipe.endpoint == 1 && t.is_in()) {
       if (state == st::data_in) {
-        const std::size_t n = in_data.size() < t.length ? in_data.size() : t.length;
+        const std::size_t n = in_data.size() < t.buffer.size() ? in_data.size() : t.buffer.size();
         for (std::size_t i = 0; i < n; ++i)
           buf[i] = in_data[i];
         state = st::status;

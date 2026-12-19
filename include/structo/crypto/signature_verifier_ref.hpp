@@ -42,6 +42,9 @@
  * @endcode
  */
 
+#include <structo/detail/erased_context.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include <memory>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
@@ -70,7 +73,7 @@ public:
   /** @brief Binds a stateless backend (`context_type` is `void`). */
   template <typename Tag, typename Traits = signature_verifier_traits<Tag>,
             std::enable_if_t<std::is_void_v<typename Traits::context_type>, int> = 0>
-  constexpr explicit signature_verifier_ref(Tag) noexcept : vtbl_(&s_vtbl<Tag>) {}
+  constexpr explicit signature_verifier_ref(Tag) noexcept : vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   /** @brief Binds a stateful backend to @p ctx. */
   template <typename Tag, typename Context, typename Traits = signature_verifier_traits<Tag>,
@@ -78,15 +81,15 @@ public:
                                  std::is_convertible_v<Context *, typename Traits::context_type *>,
                              int> = 0>
   constexpr signature_verifier_ref(Tag, Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(ctx)), vtbl_(&s_vtbl<Tag>) {}
+      : ctx_(std::addressof(ctx)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   template <typename Tag, typename Context, std::enable_if_t<!std::is_lvalue_reference_v<Context>, int> = 0>
   signature_verifier_ref(Tag, Context &&) = delete;
 
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   [[nodiscard]] bool is_supported(signature_scheme scheme) const noexcept {
-    return vtbl_ != nullptr && vtbl_->is_supported(ctx_, scheme);
+    return static_cast<bool>(vtbl_) && vtbl_->is_supported(ctx_.get(), scheme);
   }
 
   /** @brief Verifies @p signature over @p digest. `error::unsupported_operation` if unbound or the scheme is not
@@ -94,11 +97,11 @@ public:
    * (`error::security_violation` means "signature does not match"). */
   [[nodiscard]] result<void> try_verify(signature_scheme scheme, hash_algorithm alg, span<const std::byte> public_key,
                                         span<const std::byte> digest, span<const std::byte> signature) const noexcept {
-    if (vtbl_ == nullptr || !vtbl_->is_supported(ctx_, scheme))
+    if (!vtbl_ || !vtbl_->is_supported(ctx_.get(), scheme))
       return reloco::unexpected(error::unsupported_operation);
     if (digest.size() != digest_size(alg))
       return reloco::unexpected(error::invalid_argument);
-    return vtbl_->verify(ctx_, scheme, alg, public_key, digest, signature);
+    return vtbl_->verify(ctx_.get(), scheme, alg, public_key, digest, signature);
   }
 
 private:
@@ -117,7 +120,7 @@ private:
       return traits::try_verify(scheme, alg, key, digest, signature);
     } else {
       return traits::try_verify(
-          value_ref<typename traits::context_type>(*static_cast<typename traits::context_type *>(ctx)), scheme, alg,
+          value_ref<typename traits::context_type>(::structo::detail::erased_as<typename traits::context_type>(ctx)), scheme, alg,
           key, digest, signature);
     }
   }
@@ -130,7 +133,7 @@ private:
         return traits::is_supported(scheme);
       } else {
         return traits::is_supported(
-            value_ref<typename traits::context_type>(*static_cast<typename traits::context_type *>(ctx)), scheme);
+            value_ref<typename traits::context_type>(::structo::detail::erased_as<typename traits::context_type>(ctx)), scheme);
       }
     } else {
       (void)ctx;
@@ -141,8 +144,8 @@ private:
 
   template <typename Tag> static constexpr vtable s_vtbl{&verify_entry<Tag>, &is_supported_entry<Tag>};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 } // namespace structo::crypto

@@ -65,7 +65,7 @@ inline void fd_write(int fd, reloco::span<const std::uint8_t> buf) noexcept {
 
 // The data stage buffer of a transfer as a span.
 inline reloco::span<std::uint8_t> transfer_buf(const hw::usb_transfer &t) noexcept {
-  return {static_cast<std::uint8_t *>(t.data), t.length};
+  return t.buffer;
 }
 
 // Copies `src` into `dst` as a NUL-terminated string, truncating if needed.
@@ -180,7 +180,7 @@ private:
     const auto buf = transfer_buf(t);
     auto send = [&](reloco::span<const std::uint8_t> src) {
       std::size_t n = src.size() < s.length ? src.size() : s.length;
-      n = n < t.length ? n : t.length;
+      n = n < t.buffer.size() ? n : t.buffer.size();
       std::copy_n(src.begin(), n, buf.begin());
       return reply{false, hw::usb_status::ok, n};
     };
@@ -250,7 +250,7 @@ private:
       if (log_)
         log_("tx", buf);
       fd_write(fd_, buf);
-      return {false, hw::usb_status::ok, t.length};
+      return {false, hw::usb_status::ok, t.buffer.size()};
     }
     if (t.pipe.endpoint == 3 && t.is_in()) {
       const ssize_t n = fd_read(fd_, buf);
@@ -284,7 +284,7 @@ public:
 private:
   reply class_request(hw::usb_transfer &t) override {
     if (t.setup.request == 0x20) // SET_LINE_CODING: data stage already carries the 7 bytes
-      return {false, hw::usb_status::ok, t.length};
+      return {false, hw::usb_status::ok, t.buffer.size()};
     if (t.setup.request == 0x22) // SET_CONTROL_LINE_STATE (DTR/RTS)
       return {};
     return {false, hw::usb_status::stall, 0};
@@ -296,7 +296,7 @@ private:
     const auto buf = transfer_buf(t);
     if (t.pipe.endpoint == 1 && !t.is_in()) {
       fd_write(fd_, buf);
-      return {false, hw::usb_status::ok, t.length};
+      return {false, hw::usb_status::ok, t.buffer.size()};
     }
     if (t.pipe.endpoint == 2 && t.is_in()) {
       const ssize_t n = fd_read(fd_, buf);

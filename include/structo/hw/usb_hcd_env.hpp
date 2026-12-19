@@ -50,7 +50,7 @@
  * - `reloco::result<void> start() noexcept`: resets and starts the controller; call once before use.
  * - Register waits are bounded spin loops, never unbounded.
  * - The driver allocates its schedule memory with `dma_alloc` once in `start()` and each transfer's bounce
- *   buffer at `submit()`; the caller's `usb_transfer::data` need not be DMA-capable.
+ *   buffer at `submit()`; the caller's `usb_transfer::buffer` need not be DMA-capable.
  */
 
 #include <reloco/coroutine.hpp>

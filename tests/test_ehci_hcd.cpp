@@ -696,9 +696,9 @@ private:
 // A transfer whose result the tests can look at.
 struct test_xfer : usb_transfer {
   test_xfer() noexcept {
-    done_hook = [](void *ctx, usb_transfer &) noexcept { ++*static_cast<unsigned *>(ctx); };
-    done_ctx = &completions;
+    done_hook = reloco::function_ref<void(usb_transfer &)>(&on_done);
   }
+  static void on_done(usb_transfer &t) noexcept { ++static_cast<test_xfer &>(t).completions; }
   [[nodiscard]] bool finished() const noexcept { return state_.load() == done; }
   [[nodiscard]] usb_completion result() const noexcept { return result_; }
   unsigned completions = 0;
@@ -718,8 +718,7 @@ usb_pipe make_pipe(std::uint8_t addr, std::uint8_t ep, usb_direction dir, usb_tr
 
 void fill(test_xfer &x, const usb_pipe &p, void *data, std::size_t len) noexcept {
   x.pipe = p;
-  x.data = data;
-  x.length = len;
+  x.buffer = reloco::span<std::uint8_t>(static_cast<std::uint8_t *>(data), len);
 }
 
 template <std::size_t N> class rig {

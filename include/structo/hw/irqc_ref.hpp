@@ -180,6 +180,9 @@
  * `error::unsupported_operation`.
  */
 
+#include <structo/detail/erased_context.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include <reloco/array.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/detail/compat.hpp>
@@ -459,7 +462,7 @@ public:
    * not merely until the end of the calling statement -- exactly
    * `timer_ref::set_callback`'s own lifetime caveat.
    */
-  void set_handler(function_ref<void(irq_source &)> handler) noexcept { handler_ = handler; }
+  void set_handler(function_ref<void(irq_source &)> handler RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { handler_ = handler; }
 
   /** @brief Unregisters whatever handler is currently set, if any. Idempotent. */
   void clear_handler() noexcept { handler_.reset(); }
@@ -641,14 +644,14 @@ public:
    */
   template <typename Backend, std::enable_if_t<detail::has_irqc_traits<Backend>::value, int> = 0>
   constexpr explicit irqc_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(&s_vtbl<Backend>) {}
+      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   /** @brief Rejects rvalue/temporary backend bindings. */
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   irqc_ref(Backend &&) = delete;
 
   /** @brief Whether this ref is bound to a backend. */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   // --------------------------------------------------------------------
   // Mandatory backend operations (directly forwarded).
@@ -656,16 +659,16 @@ public:
 
   /** @brief Unmasks @p src at the controller, so it can fire; records `src.is_enabled() == true`. */
   [[nodiscard]] result<void> enable_intr(irq_source &src) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->enable_intr(ctx_, src);
+    return vtbl_->enable_intr(ctx_.get(), src);
   }
 
   /** @brief Masks @p src at the controller; records `src.is_enabled() == false`. Idempotent. */
   [[nodiscard]] result<void> disable_intr(irq_source &src) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->disable_intr(ctx_, src);
+    return vtbl_->disable_intr(ctx_.get(), src);
   }
 
   /**
@@ -677,16 +680,16 @@ public:
    */
   [[nodiscard]] result<void> setup_intr(irq_source &src, irq_config cfg,
                                         function_ref<void(irq_source &)> handler) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->setup_intr(ctx_, src, cfg, handler);
+    return vtbl_->setup_intr(ctx_.get(), src, cfg, handler);
   }
 
   /** @brief Disables @p src and unregisters its handler -- FreeBSD's `PIC_TEARDOWN_INTR`. */
   [[nodiscard]] result<void> teardown_intr(irq_source &src) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->teardown_intr(ctx_, src);
+    return vtbl_->teardown_intr(ctx_.get(), src);
   }
 
   /**
@@ -696,10 +699,13 @@ public:
    * Fails with `error::not_found` (or whatever the backend reports) if
    * @p data does not name any source this controller manages.
    */
-  [[nodiscard]] result<std::reference_wrapper<irq_source>> map_intr(const irq_map_data &data) const noexcept {
-    if (vtbl_ == nullptr)
+  [[nodiscard]] result<std::reference_wrapper<irq_source>> map_intr(const irq_map_data &data) const noexcept RELOCO_LIFETIMEBOUND {
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->map_intr(ctx_, data);
+    RELOCO_UNSAFE("the entry hands out one of the bound controller's own sources, which lives as long as the "
+                  "controller this handle borrows; data is only read") {
+      return vtbl_->map_intr(ctx_.get(), data);
+    }
   }
 
   // --------------------------------------------------------------------
@@ -712,9 +718,9 @@ public:
    * Fails with `error::unsupported_operation` if this ref is unbound, or if the bound
    * backend does not implement the optional `irqc_traits::assign_cpu`. */
   [[nodiscard]] result<void> assign_cpu(irq_source &src, std::size_t cpu) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->assign_cpu(ctx_, src, cpu);
+    return vtbl_->assign_cpu(ctx_.get(), src, cpu);
   }
 
   /** @brief Reassigns @p src's security domain (e.g. ARM TrustZone secure/non-secure
@@ -722,9 +728,9 @@ public:
    * Fails with `error::unsupported_operation` if this ref is unbound, or if the bound
    * backend does not implement the optional `irqc_traits::assign_security_domain`. */
   [[nodiscard]] result<void> assign_security_domain(irq_source &src, irq_security_domain domain) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->assign_security_domain(ctx_, src, domain);
+    return vtbl_->assign_security_domain(ctx_.get(), src, domain);
   }
 
   /** @brief Sends an inter-processor interrupt (e.g. a GIC SGI) identified by @p ipi_id
@@ -741,27 +747,27 @@ public:
    * or if the bound backend does not implement the optional `irqc_traits::send_ipi`. */
   [[nodiscard]] result<void> send_ipi(span<const std::uint64_t> target_mask, irq_security_domain domain,
                                       std::uint32_t ipi_id) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->send_ipi(ctx_, target_mask, domain, ipi_id);
+    return vtbl_->send_ipi(ctx_.get(), target_mask, domain, ipi_id);
   }
 
   /** @brief Called before a level-triggered @p src's handler runs, typically to mask it
    * until acknowledged -- FreeBSD's `PIC_PRE_ITHREAD`. Fails with
    * `error::unsupported_operation` if unbound/unimplemented. */
   [[nodiscard]] result<void> pre_ithread(irq_source &src) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->pre_ithread(ctx_, src);
+    return vtbl_->pre_ithread(ctx_.get(), src);
   }
 
   /** @brief Called after a level-triggered @p src's handler has finished, typically to
    * unmask it and/or EOI -- FreeBSD's `PIC_POST_ITHREAD`. Fails with
    * `error::unsupported_operation` if unbound/unimplemented. */
   [[nodiscard]] result<void> post_ithread(irq_source &src) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->post_ithread(ctx_, src);
+    return vtbl_->post_ithread(ctx_.get(), src);
   }
 
   /** @brief Called once an edge-triggered (or otherwise self-contained) @p src's handler
@@ -769,18 +775,18 @@ public:
    * typically just to EOI -- FreeBSD's `PIC_POST_FILTER`. Fails with
    * `error::unsupported_operation` if unbound/unimplemented. */
   [[nodiscard]] result<void> post_filter(irq_source &src) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->post_filter(ctx_, src);
+    return vtbl_->post_filter(ctx_.get(), src);
   }
 
   /** @brief The bound backend's static capabilities. Fails with
    * `error::unsupported_operation` if this ref is unbound, or if the bound backend does
    * not implement the optional `irqc_traits::capabilities`. */
   [[nodiscard]] result<irqc_capabilities> capabilities() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->capabilities(ctx_);
+    return vtbl_->capabilities(ctx_.get());
   }
 
   // --------------------------------------------------------------------
@@ -830,21 +836,21 @@ public:
     // Stores `ctx_`/`vtbl_` directly (rather than a full `irqc_ref` member)
     // since `irqc_ref` is still an incomplete type at this nested class's
     // own point of definition.
-    scoped_mask(void *ctx, const vtable *vtbl, irq_source &src RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
+    scoped_mask(reloco::value_ptr<void> ctx RELOCO_LIFETIMEBOUND, reloco::static_ptr<const vtable> vtbl, irq_source &src RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                 bool was_enabled) noexcept
-        : ctx_(ctx), vtbl_(vtbl), src_(&src), was_enabled_(was_enabled), armed_(true) {}
+        : ctx_(ctx), vtbl_(vtbl), src_(src), was_enabled_(was_enabled), armed_(true) {}
 
     void restore() noexcept {
       if (armed_) {
-        if (was_enabled_ && vtbl_ != nullptr)
-          (void)vtbl_->enable_intr(ctx_, *src_);
+        if (was_enabled_ && static_cast<bool>(vtbl_))
+          (void)vtbl_->enable_intr(ctx_.get(), *src_);
         armed_ = false;
       }
     }
 
-    void *ctx_ = nullptr;
-    const vtable *vtbl_ = nullptr;
-    irq_source *src_ = nullptr;
+    reloco::value_ptr<void> ctx_{};
+    reloco::static_ptr<const vtable> vtbl_{};
+    reloco::optional<irq_source &> src_{};
     bool was_enabled_ = false;
     bool armed_ = false;
   };
@@ -855,7 +861,7 @@ public:
    * destroyed/`unlock()`ed -- see `scoped_mask`/the @file-level
    * "Rust-inspired API shape" docs above.
    */
-  [[nodiscard]] scoped_mask mask_scoped(irq_source &src) const noexcept {
+  [[nodiscard]] scoped_mask mask_scoped(irq_source &src RELOCO_LIFETIMEBOUND) const noexcept {
     const bool was_enabled = src.is_enabled();
     (void)disable_intr(src);
     return scoped_mask(ctx_, vtbl_, src, was_enabled);
@@ -863,33 +869,33 @@ public:
 
 private:
   template <typename Backend> static result<void> enable_intr_entry(void *ctx, irq_source &src) noexcept {
-    return irqc_traits<Backend>::enable_intr(*static_cast<Backend *>(ctx), src);
+    return irqc_traits<Backend>::enable_intr(::structo::detail::erased_as<Backend>(ctx), src);
   }
 
   template <typename Backend> static result<void> disable_intr_entry(void *ctx, irq_source &src) noexcept {
-    return irqc_traits<Backend>::disable_intr(*static_cast<Backend *>(ctx), src);
+    return irqc_traits<Backend>::disable_intr(::structo::detail::erased_as<Backend>(ctx), src);
   }
 
   template <typename Backend>
   static result<void> setup_intr_entry(void *ctx, irq_source &src, irq_config cfg,
                                        function_ref<void(irq_source &)> handler) noexcept {
-    return irqc_traits<Backend>::setup_intr(*static_cast<Backend *>(ctx), src, cfg, handler);
+    return irqc_traits<Backend>::setup_intr(::structo::detail::erased_as<Backend>(ctx), src, cfg, handler);
   }
 
   template <typename Backend> static result<void> teardown_intr_entry(void *ctx, irq_source &src) noexcept {
-    return irqc_traits<Backend>::teardown_intr(*static_cast<Backend *>(ctx), src);
+    return irqc_traits<Backend>::teardown_intr(::structo::detail::erased_as<Backend>(ctx), src);
   }
 
   template <typename Backend>
   static result<std::reference_wrapper<irq_source>> map_intr_entry(void *ctx, const irq_map_data &data) noexcept {
-    return irqc_traits<Backend>::map_intr(*static_cast<Backend *>(ctx), data);
+    return irqc_traits<Backend>::map_intr(::structo::detail::erased_as<Backend>(ctx), data);
   }
 
   template <typename Backend>
   static result<void> assign_cpu_entry(void *ctx, irq_source &src, std::size_t cpu) noexcept {
     using traits = irqc_traits<Backend>;
     if constexpr (detail::irqc_has_assign_cpu<traits>::value) {
-      return traits::assign_cpu(*static_cast<Backend *>(ctx), src, cpu);
+      return traits::assign_cpu(::structo::detail::erased_as<Backend>(ctx), src, cpu);
     } else {
       (void)ctx;
       (void)src;
@@ -902,7 +908,7 @@ private:
   static result<void> assign_security_domain_entry(void *ctx, irq_source &src, irq_security_domain domain) noexcept {
     using traits = irqc_traits<Backend>;
     if constexpr (detail::irqc_has_assign_security_domain<traits>::value) {
-      return traits::assign_security_domain(*static_cast<Backend *>(ctx), src, domain);
+      return traits::assign_security_domain(::structo::detail::erased_as<Backend>(ctx), src, domain);
     } else {
       (void)ctx;
       (void)src;
@@ -916,7 +922,7 @@ private:
                                      std::uint32_t ipi_id) noexcept {
     using traits = irqc_traits<Backend>;
     if constexpr (detail::irqc_has_send_ipi<traits>::value) {
-      return traits::send_ipi(*static_cast<Backend *>(ctx), target_mask, domain, ipi_id);
+      return traits::send_ipi(::structo::detail::erased_as<Backend>(ctx), target_mask, domain, ipi_id);
     } else {
       (void)ctx;
       (void)target_mask;
@@ -929,7 +935,7 @@ private:
   template <typename Backend> static result<void> pre_ithread_entry(void *ctx, irq_source &src) noexcept {
     using traits = irqc_traits<Backend>;
     if constexpr (detail::irqc_has_pre_ithread<traits>::value) {
-      return traits::pre_ithread(*static_cast<Backend *>(ctx), src);
+      return traits::pre_ithread(::structo::detail::erased_as<Backend>(ctx), src);
     } else {
       (void)ctx;
       (void)src;
@@ -940,7 +946,7 @@ private:
   template <typename Backend> static result<void> post_ithread_entry(void *ctx, irq_source &src) noexcept {
     using traits = irqc_traits<Backend>;
     if constexpr (detail::irqc_has_post_ithread<traits>::value) {
-      return traits::post_ithread(*static_cast<Backend *>(ctx), src);
+      return traits::post_ithread(::structo::detail::erased_as<Backend>(ctx), src);
     } else {
       (void)ctx;
       (void)src;
@@ -951,7 +957,7 @@ private:
   template <typename Backend> static result<void> post_filter_entry(void *ctx, irq_source &src) noexcept {
     using traits = irqc_traits<Backend>;
     if constexpr (detail::irqc_has_post_filter<traits>::value) {
-      return traits::post_filter(*static_cast<Backend *>(ctx), src);
+      return traits::post_filter(::structo::detail::erased_as<Backend>(ctx), src);
     } else {
       (void)ctx;
       (void)src;
@@ -962,7 +968,7 @@ private:
   template <typename Backend> static result<irqc_capabilities> capabilities_entry(void *ctx) noexcept {
     using traits = irqc_traits<Backend>;
     if constexpr (detail::irqc_has_capabilities<traits>::value) {
-      return traits::capabilities(*static_cast<Backend *>(ctx));
+      return traits::capabilities(::structo::detail::erased_as<Backend>(ctx));
     } else {
       (void)ctx;
       return reloco::unexpected(error::unsupported_operation);
@@ -983,8 +989,8 @@ private:
                                  &post_filter_entry<Backend>,
                                  &capabilities_entry<Backend>};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 } // namespace hw

@@ -81,6 +81,9 @@
  * should blank the other half.
  */
 
+#include <structo/detail/erased_context.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include "console_width.hpp"
 
 #include <reloco/array.hpp>
@@ -541,20 +544,20 @@ public:
    */
   template <typename Backend, std::enable_if_t<detail::has_console_traits<Backend>::value, int> = 0>
   constexpr explicit console_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(&s_vtbl<Backend>) {}
+      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   /** @brief Rejects rvalue/temporary backend bindings. */
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   console_ref(Backend &&) = delete;
 
   /** @brief Whether this ref is bound to a backend. */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   /** @brief Number of character columns, `0` if unbound. */
-  [[nodiscard]] std::size_t columns() const noexcept { return vtbl_ != nullptr ? vtbl_->columns(ctx_) : 0; }
+  [[nodiscard]] std::size_t columns() const noexcept { return static_cast<bool>(vtbl_) ? vtbl_->columns(ctx_.get()) : 0; }
 
   /** @brief Number of character rows, `0` if unbound. */
-  [[nodiscard]] std::size_t rows() const noexcept { return vtbl_ != nullptr ? vtbl_->rows(ctx_) : 0; }
+  [[nodiscard]] std::size_t rows() const noexcept { return static_cast<bool>(vtbl_) ? vtbl_->rows(ctx_.get()) : 0; }
 
   // --------------------------------------------------------------------
   // Current colors (used by write_char/put/write; does not touch any
@@ -586,16 +589,16 @@ public:
     const std::size_t r = rows();
     cursor_x_ = (cols == 0) ? 0 : (x >= cols ? cols - 1 : x);
     cursor_y_ = (r == 0) ? 0 : (y >= r ? r - 1 : y);
-    if (vtbl_ != nullptr) {
-      vtbl_->move_cursor(ctx_, cursor_x_, cursor_y_);
+    if (static_cast<bool>(vtbl_)) {
+      vtbl_->move_cursor(ctx_.get(), cursor_x_, cursor_y_);
     }
   }
 
   /** @brief Shows/hides the hardware cursor, if the backend implements
    * the optional `set_cursor_visible`; otherwise a no-op. */
   void set_cursor_visible(bool visible) noexcept {
-    if (vtbl_ != nullptr) {
-      vtbl_->set_cursor_visible(ctx_, visible);
+    if (static_cast<bool>(vtbl_)) {
+      vtbl_->set_cursor_visible(ctx_.get(), visible);
     }
   }
 
@@ -608,13 +611,13 @@ public:
    * @return `error::out_of_bounds` if `(x, y)` falls outside
    * `[0, columns()) x [0, rows())`; `error::unsupported_operation` if unbound. */
   result<void> put_char(std::size_t x, std::size_t y, char ch, console_color fg, console_color bg) noexcept {
-    if (vtbl_ == nullptr) {
+    if (!vtbl_) {
       return reloco::unexpected(error::unsupported_operation);
     }
     if (x >= columns() || y >= rows()) {
       return reloco::unexpected(error::out_of_bounds);
     }
-    vtbl_->put_cell(ctx_, x, y, ch, fg, bg);
+    vtbl_->put_cell(ctx_.get(), x, y, ch, fg, bg);
     return {};
   }
 
@@ -623,29 +626,29 @@ public:
    * `error::unsupported_operation` if unbound, or if the backend does
    * not implement the optional `console_traits::get_cell`. */
   [[nodiscard]] result<console_cell> get_char(std::size_t x, std::size_t y) const noexcept {
-    if (vtbl_ == nullptr) {
+    if (!vtbl_) {
       return reloco::unexpected(error::unsupported_operation);
     }
     if (x >= columns() || y >= rows()) {
       return reloco::unexpected(error::out_of_bounds);
     }
-    return vtbl_->get_cell(ctx_, x, y);
+    return vtbl_->get_cell(ctx_.get(), x, y);
   }
 
   /** @brief Whether the backend shows rich cells itself (`console_traits::put_rich_cell`); `put_rich` works
    * either way, approximating them when it does not. */
-  [[nodiscard]] bool supports_rich_cells() const noexcept { return vtbl_ != nullptr && vtbl_->rich; }
+  [[nodiscard]] bool supports_rich_cells() const noexcept { return static_cast<bool>(vtbl_) && vtbl_->rich; }
 
   /** @brief Writes one rich cell at `(x, y)`, approximated on a backend without rich cells (see the file docs).
    * @return `error::out_of_bounds` outside the console; `error::unsupported_operation` if unbound. */
   result<void> put_rich(std::size_t x, std::size_t y, const console_rich_cell &cell) noexcept {
-    if (vtbl_ == nullptr) {
+    if (!vtbl_) {
       return reloco::unexpected(error::unsupported_operation);
     }
     if (x >= columns() || y >= rows()) {
       return reloco::unexpected(error::out_of_bounds);
     }
-    vtbl_->put_rich_cell(ctx_, x, y, cell);
+    vtbl_->put_rich_cell(ctx_.get(), x, y, cell);
     return {};
   }
 
@@ -653,18 +656,18 @@ public:
    * @return `error::out_of_bounds` outside the console; `error::unsupported_operation` if unbound or the
    * backend can read back neither. */
   [[nodiscard]] result<console_rich_cell> get_rich(std::size_t x, std::size_t y) const noexcept {
-    if (vtbl_ == nullptr) {
+    if (!vtbl_) {
       return reloco::unexpected(error::unsupported_operation);
     }
     if (x >= columns() || y >= rows()) {
       return reloco::unexpected(error::out_of_bounds);
     }
-    return vtbl_->get_rich_cell(ctx_, x, y);
+    return vtbl_->get_rich_cell(ctx_.get(), x, y);
   }
 
   /** @brief Fills the `w x h` rectangle at `(x, y)` with @p cell, clipped to the console's bounds. */
   void fill_rich(std::size_t x, std::size_t y, std::size_t w, std::size_t h, const console_rich_cell &cell) noexcept {
-    if (vtbl_ == nullptr) {
+    if (!vtbl_) {
       return;
     }
     const std::size_t cols = columns();
@@ -673,7 +676,7 @@ public:
     const std::size_t y1 = (y + h > r) ? r : y + h;
     for (std::size_t py = y; py < y1; ++py) {
       for (std::size_t px = x; px < x1; ++px) {
-        vtbl_->put_rich_cell(ctx_, px, py, cell);
+        vtbl_->put_rich_cell(ctx_.get(), px, py, cell);
       }
     }
   }
@@ -686,7 +689,7 @@ public:
    * clipped to the console's bounds. */
   void fill_rect(std::size_t x, std::size_t y, std::size_t w, std::size_t h, char ch, console_color fg,
                  console_color bg) noexcept {
-    if (vtbl_ == nullptr) {
+    if (!vtbl_) {
       return;
     }
     const std::size_t cols = columns();
@@ -698,7 +701,7 @@ public:
     }
     for (std::size_t py = y; py < y1; ++py) {
       for (std::size_t px = x; px < x1; ++px) {
-        vtbl_->put_cell(ctx_, px, py, ch, fg, bg);
+        vtbl_->put_cell(ctx_.get(), px, py, ch, fg, bg);
       }
     }
   }
@@ -719,7 +722,7 @@ public:
    * implement `get_cell`.
    */
   void scroll_up(std::size_t lines, console_color fg, console_color bg) noexcept {
-    if (vtbl_ == nullptr || lines == 0) {
+    if (!vtbl_ || lines == 0) {
       return;
     }
     const std::size_t cols = columns();
@@ -731,12 +734,12 @@ public:
     for (std::size_t y = 0; y + lines < r; ++y) {
       for (std::size_t x = 0; x < cols; ++x) {
         if (vtbl_->rich) { // keep what an 8-bit cell cannot hold
-          auto cell = vtbl_->get_rich_cell(ctx_, x, y + lines);
+          auto cell = vtbl_->get_rich_cell(ctx_.get(), x, y + lines);
           if (cell) {
-            vtbl_->put_rich_cell(ctx_, x, y, *cell);
+            vtbl_->put_rich_cell(ctx_.get(), x, y, *cell);
           }
-        } else if (auto cell = vtbl_->get_cell(ctx_, x, y + lines)) {
-          vtbl_->put_cell(ctx_, x, y, cell->ch, cell->fg, cell->bg);
+        } else if (auto cell = vtbl_->get_cell(ctx_.get(), x, y + lines)) {
+          vtbl_->put_cell(ctx_.get(), x, y, cell->ch, cell->fg, cell->bg);
         }
       }
     }
@@ -758,10 +761,10 @@ public:
    * on top of.
    */
   void write_char(char ch) noexcept {
-    if (vtbl_ == nullptr) {
+    if (!vtbl_) {
       return;
     }
-    vtbl_->put_cell(ctx_, cursor_x_, cursor_y_, ch, fg_, bg_);
+    vtbl_->put_cell(ctx_.get(), cursor_x_, cursor_y_, ch, fg_, bg_);
     advance_cursor();
   }
 
@@ -774,7 +777,7 @@ public:
    * `write_char`.
    */
   void put(char ch) noexcept {
-    if (vtbl_ == nullptr) {
+    if (!vtbl_) {
       return;
     }
     switch (ch) {
@@ -819,11 +822,9 @@ public:
    * The returned `sink` stores a pointer back to *this* `console_ref`
    * (not to the bound backend) -- it must not outlive it.
    */
-  [[nodiscard]] constexpr sink as_sink() noexcept RELOCO_LIFETIMEBOUND { return sink{this, &sink_write_thunk}; }
+  [[nodiscard]] sink as_sink() noexcept RELOCO_LIFETIMEBOUND { return sink::to<&console_ref::write>(*this); }
 
 private:
-  static void sink_write_thunk(void *ctx, string_view sv) noexcept { static_cast<console_ref *>(ctx)->write(sv); }
-
   void advance_cursor() noexcept {
     const std::size_t cols = columns();
     const std::size_t r = rows();
@@ -842,8 +843,8 @@ private:
     }
     cursor_x_ = x;
     cursor_y_ = y;
-    if (vtbl_ != nullptr) {
-      vtbl_->move_cursor(ctx_, cursor_x_, cursor_y_);
+    if (static_cast<bool>(vtbl_)) {
+      vtbl_->move_cursor(ctx_.get(), cursor_x_, cursor_y_);
     }
   }
 
@@ -858,22 +859,22 @@ private:
       y = r - 1;
     }
     cursor_y_ = y;
-    if (vtbl_ != nullptr) {
-      vtbl_->move_cursor(ctx_, cursor_x_, cursor_y_);
+    if (static_cast<bool>(vtbl_)) {
+      vtbl_->move_cursor(ctx_.get(), cursor_x_, cursor_y_);
     }
   }
 
   template <typename Backend>
   static void put_cell_entry(void *ctx, std::size_t x, std::size_t y, char ch, console_color fg,
                              console_color bg) noexcept {
-    console_traits<Backend>::put_cell(*static_cast<Backend *>(ctx), x, y, ch, fg, bg);
+    console_traits<Backend>::put_cell(::structo::detail::erased_as<Backend>(ctx), x, y, ch, fg, bg);
   }
 
   template <typename Backend>
   static result<console_cell> get_cell_entry(void *ctx, std::size_t x, std::size_t y) noexcept {
     using traits = console_traits<Backend>;
     if constexpr (detail::console_has_get_cell<traits>::value) {
-      return traits::get_cell(*static_cast<Backend *>(ctx), x, y);
+      return traits::get_cell(::structo::detail::erased_as<Backend>(ctx), x, y);
     } else {
       (void)ctx;
       (void)x;
@@ -886,10 +887,10 @@ private:
   static void put_rich_cell_entry(void *ctx, std::size_t x, std::size_t y, const console_rich_cell &cell) noexcept {
     using traits = console_traits<Backend>;
     if constexpr (detail::console_has_put_rich_cell<traits>::value) {
-      traits::put_rich_cell(*static_cast<Backend *>(ctx), x, y, cell);
+      traits::put_rich_cell(::structo::detail::erased_as<Backend>(ctx), x, y, cell);
     } else {
       const console_cell c = console_legacy_cell(cell);
-      traits::put_cell(*static_cast<Backend *>(ctx), x, y, c.ch, c.fg, c.bg);
+      traits::put_cell(::structo::detail::erased_as<Backend>(ctx), x, y, c.ch, c.fg, c.bg);
     }
   }
 
@@ -897,7 +898,7 @@ private:
   static result<console_rich_cell> get_rich_cell_entry(void *ctx, std::size_t x, std::size_t y) noexcept {
     using traits = console_traits<Backend>;
     if constexpr (detail::console_has_get_rich_cell<traits>::value) {
-      return traits::get_rich_cell(*static_cast<Backend *>(ctx), x, y);
+      return traits::get_rich_cell(::structo::detail::erased_as<Backend>(ctx), x, y);
     } else {
       const result<console_cell> c = get_cell_entry<Backend>(ctx, x, y);
       if (!c) {
@@ -908,17 +909,17 @@ private:
   }
 
   template <typename Backend> static std::size_t columns_entry(void *ctx) noexcept {
-    return console_traits<Backend>::columns(*static_cast<Backend *>(ctx));
+    return console_traits<Backend>::columns(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend> static std::size_t rows_entry(void *ctx) noexcept {
-    return console_traits<Backend>::rows(*static_cast<Backend *>(ctx));
+    return console_traits<Backend>::rows(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend> static void move_cursor_entry(void *ctx, std::size_t x, std::size_t y) noexcept {
     using traits = console_traits<Backend>;
     if constexpr (detail::console_has_move_cursor<traits>::value) {
-      traits::move_cursor(*static_cast<Backend *>(ctx), x, y);
+      traits::move_cursor(::structo::detail::erased_as<Backend>(ctx), x, y);
     } else {
       (void)ctx;
       (void)x;
@@ -929,7 +930,7 @@ private:
   template <typename Backend> static void set_cursor_visible_entry(void *ctx, bool visible) noexcept {
     using traits = console_traits<Backend>;
     if constexpr (detail::console_has_set_cursor_visible<traits>::value) {
-      traits::set_cursor_visible(*static_cast<Backend *>(ctx), visible);
+      traits::set_cursor_visible(::structo::detail::erased_as<Backend>(ctx), visible);
     } else {
       (void)ctx;
       (void)visible;
@@ -947,8 +948,8 @@ private:
                                  &get_rich_cell_entry<Backend>,
                                  detail::console_has_put_rich_cell<console_traits<Backend>>::value};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
   std::size_t cursor_x_ = 0;
   std::size_t cursor_y_ = 0;
   console_color fg_ = console_color::light_gray;

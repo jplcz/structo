@@ -84,6 +84,9 @@
  * pair, `set_callback`/`clear_callback` fail with `error::unsupported_operation` and the device is polled only.
  */
 
+#include <structo/detail/erased_context.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/detail/compat.hpp>
 #include <reloco/error.hpp>
@@ -446,46 +449,46 @@ public:
    */
   template <typename Backend, std::enable_if_t<detail::has_input_traits<Backend>::value, int> = 0>
   constexpr explicit input_device_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(&s_vtbl<Backend>) {}
+      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   /** @brief Rejects rvalue/temporary backend bindings. */
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   input_device_ref(Backend &&) = delete;
 
   /** @brief Whether this ref is bound to a backend. */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   /** @brief What the device is; all-zero when unbound. */
   [[nodiscard]] input_capabilities capabilities() const noexcept {
-    return vtbl_ != nullptr ? vtbl_->capabilities(ctx_) : input_capabilities{};
+    return static_cast<bool>(vtbl_) ? vtbl_->capabilities(ctx_.get()) : input_capabilities{};
   }
 
   /** @brief Whether an event can be read without blocking. */
   [[nodiscard]] result<bool> event_ready() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->event_ready(ctx_);
+    return vtbl_->event_ready(ctx_.get());
   }
 
   /** @brief Removes and returns the oldest pending event; fails with `error::try_again` if there is none. */
   [[nodiscard]] result<input_event> try_read_event() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->try_read_event(ctx_);
+    return vtbl_->try_read_event(ctx_.get());
   }
 
   /** @brief Sets the keyboard LEDs (`input_led` bits); `error::unsupported_operation` if the backend cannot. */
   [[nodiscard]] result<void> set_leds(std::uint8_t mask) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->set_leds(ctx_, mask);
+    return vtbl_->set_leds(ctx_.get(), mask);
   }
 
   /** @brief Range of an absolute axis; `error::unsupported_operation` if the backend does not report it. */
   [[nodiscard]] result<input_abs_info> abs_info(input_axis axis) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->abs_info(ctx_, axis);
+    return vtbl_->abs_info(ctx_.get(), axis);
   }
 
   /**
@@ -494,16 +497,16 @@ public:
    * backend has no raw reports.
    */
   [[nodiscard]] result<std::size_t> try_read_report(span<std::uint8_t> dst) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->try_read_report(ctx_, dst);
+    return vtbl_->try_read_report(ctx_.get(), dst);
   }
 
   /** @brief Discards everything pending (e.g. before a "press any key" prompt). */
   [[nodiscard]] result<void> flush() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->flush(ctx_);
+    return vtbl_->flush(ctx_.get());
   }
 
   /**
@@ -513,16 +516,16 @@ public:
    * (`capabilities().supports_callback`); polling remains available either way.
    */
   [[nodiscard]] result<void> set_callback(function_ref<void()> cb) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->set_callback(ctx_, cb);
+    return vtbl_->set_callback(ctx_.get(), cb);
   }
 
   /** @brief Unregisters the callback set by `set_callback()`; a no-op if none is set. */
   [[nodiscard]] result<void> clear_callback() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->clear_callback(ctx_);
+    return vtbl_->clear_callback(ctx_.get());
   }
 
   // --------------------------------------------------------------------
@@ -534,14 +537,14 @@ public:
    * Fails with `error::timed_out` if none arrives, or whatever the backend reports.
    */
   [[nodiscard]] result<input_event> read_event(std::uint32_t max_spins = default_max_spins) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     for (std::uint32_t i = 0; i < max_spins; ++i) {
-      auto ready = vtbl_->event_ready(ctx_);
+      auto ready = vtbl_->event_ready(ctx_.get());
       if (!ready)
         return reloco::unexpected(ready.error());
       if (ready.value())
-        return vtbl_->try_read_event(ctx_);
+        return vtbl_->try_read_event(ctx_.get());
     }
     return reloco::unexpected(error::timed_out);
   }
@@ -551,16 +554,16 @@ public:
    * @return The number of events read (may be `0`).
    */
   [[nodiscard]] result<std::size_t> read_available(span<input_event> dst) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     std::size_t n = 0;
     while (n < dst.size()) {
-      auto ready = vtbl_->event_ready(ctx_);
+      auto ready = vtbl_->event_ready(ctx_.get());
       if (!ready)
         return reloco::unexpected(ready.error());
       if (!ready.value())
         break;
-      auto ev = vtbl_->try_read_event(ctx_);
+      auto ev = vtbl_->try_read_event(ctx_.get());
       if (!ev)
         return reloco::unexpected(ev.error());
       dst[n++] = ev.value();
@@ -585,20 +588,20 @@ public:
 
 private:
   template <typename Backend> static input_capabilities capabilities_entry(void *ctx) noexcept {
-    return input_traits<Backend>::capabilities(*static_cast<const Backend *>(ctx));
+    return input_traits<Backend>::capabilities(::structo::detail::erased_as<const Backend>(ctx));
   }
 
   template <typename Backend> static result<bool> event_ready_entry(void *ctx) noexcept {
-    return input_traits<Backend>::event_ready(*static_cast<Backend *>(ctx));
+    return input_traits<Backend>::event_ready(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend> static result<input_event> try_read_event_entry(void *ctx) noexcept {
-    return input_traits<Backend>::try_read_event(*static_cast<Backend *>(ctx));
+    return input_traits<Backend>::try_read_event(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend> static result<void> set_leds_entry(void *ctx, std::uint8_t mask) noexcept {
     if constexpr (detail::input_has_set_leds<input_traits<Backend>>::value) {
-      return input_traits<Backend>::set_leds(*static_cast<Backend *>(ctx), mask);
+      return input_traits<Backend>::set_leds(::structo::detail::erased_as<Backend>(ctx), mask);
     } else {
       (void)ctx;
       (void)mask;
@@ -608,7 +611,7 @@ private:
 
   template <typename Backend> static result<input_abs_info> abs_info_entry(void *ctx, input_axis axis) noexcept {
     if constexpr (detail::input_has_abs_info<input_traits<Backend>>::value) {
-      return input_traits<Backend>::abs_info(*static_cast<Backend *>(ctx), axis);
+      return input_traits<Backend>::abs_info(::structo::detail::erased_as<Backend>(ctx), axis);
     } else {
       (void)ctx;
       (void)axis;
@@ -619,7 +622,7 @@ private:
   template <typename Backend>
   static result<std::size_t> try_read_report_entry(void *ctx, span<std::uint8_t> dst) noexcept {
     if constexpr (detail::input_has_report<input_traits<Backend>>::value) {
-      return input_traits<Backend>::try_read_report(*static_cast<Backend *>(ctx), dst);
+      return input_traits<Backend>::try_read_report(::structo::detail::erased_as<Backend>(ctx), dst);
     } else {
       (void)ctx;
       (void)dst;
@@ -629,16 +632,16 @@ private:
 
   template <typename Backend> static result<void> flush_entry(void *ctx) noexcept {
     if constexpr (detail::input_has_flush<input_traits<Backend>>::value) {
-      return input_traits<Backend>::flush(*static_cast<Backend *>(ctx));
+      return input_traits<Backend>::flush(::structo::detail::erased_as<Backend>(ctx));
     } else {
       // Fallback: drain through the mandatory operations.
       for (;;) {
-        auto ready = input_traits<Backend>::event_ready(*static_cast<Backend *>(ctx));
+        auto ready = input_traits<Backend>::event_ready(::structo::detail::erased_as<Backend>(ctx));
         if (!ready)
           return reloco::unexpected(ready.error());
         if (!ready.value())
           return {};
-        auto ev = input_traits<Backend>::try_read_event(*static_cast<Backend *>(ctx));
+        auto ev = input_traits<Backend>::try_read_event(::structo::detail::erased_as<Backend>(ctx));
         if (!ev)
           return reloco::unexpected(ev.error());
       }
@@ -647,7 +650,7 @@ private:
 
   template <typename Backend> static result<void> set_callback_entry(void *ctx, function_ref<void()> cb) noexcept {
     if constexpr (detail::input_has_callback<input_traits<Backend>>::value) {
-      return input_traits<Backend>::set_callback(*static_cast<Backend *>(ctx), cb);
+      return input_traits<Backend>::set_callback(::structo::detail::erased_as<Backend>(ctx), cb);
     } else {
       (void)ctx;
       (void)cb;
@@ -657,7 +660,7 @@ private:
 
   template <typename Backend> static result<void> clear_callback_entry(void *ctx) noexcept {
     if constexpr (detail::input_has_callback<input_traits<Backend>>::value) {
-      return input_traits<Backend>::clear_callback(*static_cast<Backend *>(ctx));
+      return input_traits<Backend>::clear_callback(::structo::detail::erased_as<Backend>(ctx));
     } else {
       (void)ctx;
       return reloco::unexpected(error::unsupported_operation);
@@ -670,8 +673,8 @@ private:
       &set_leds_entry<Backend>,     &abs_info_entry<Backend>,     &try_read_report_entry<Backend>,
       &flush_entry<Backend>,        &set_callback_entry<Backend>, &clear_callback_entry<Backend>};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 } // namespace hw

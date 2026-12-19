@@ -42,6 +42,9 @@
  * ends on a short packet; `actual` is the number of bytes moved.
  */
 
+#include <structo/detail/erased_context.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include <reloco/coroutine.hpp>
 #include <reloco/detail/compat.hpp>
 
@@ -49,7 +52,9 @@
 
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
+#include <reloco/function_ref.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
 #include <reloco/span.hpp>
 
 #include <atomic>
@@ -151,8 +156,9 @@ class RELOCO_POINTER usb_transfer {
 public:
   usb_pipe pipe;
   usb_setup_packet setup; ///< Control transfers only.
-  void *data = nullptr;   ///< Buffer: source for OUT, destination for IN (or the data stage of a control transfer).
-  std::size_t length = 0; ///< Buffer size / bytes to send. May be 0.
+  /** @brief Source for OUT, destination for IN (or the data stage of a control transfer); its size is the bytes to
+   * send or the most to receive. May be empty. The driver writes it only when `is_in()`. */
+  reloco::span<std::uint8_t> buffer{};
 
   usb_transfer() noexcept = default;
   usb_transfer(const usb_transfer &) = delete;
@@ -163,15 +169,15 @@ public:
     return pipe.type == usb_transfer_type::control ? setup.device_to_host() : pipe.direction == usb_direction::in;
   }
 
-  /** @brief Optional observer, called from `complete()` before the waiter resumes (used by `bootldr::usb_stack`). */
-  void (*done_hook)(void *ctx, usb_transfer &t) noexcept = nullptr;
-  void *done_ctx = nullptr;
+  /** @brief Optional observer, called from `complete()` before the waiter resumes (used by `bootldr::usb_stack`).
+   * Borrows its callable, which must outlive the transfer in flight. */
+  reloco::optional<reloco::function_ref<void(usb_transfer &)>> done_hook{};
 
   /** @brief Called by the controller driver (IRQ or inline) to finish the transfer; resumes the waiter. */
   void complete(usb_status status, std::size_t actual) noexcept {
     result_ = usb_completion{status, actual};
-    if (done_hook != nullptr)
-      done_hook(done_ctx, *this);
+    if (done_hook)
+      (*done_hook)(*this);
     if (state_.exchange(done, std::memory_order_acq_rel) == waiting)
       waiter_.resume();
   }
@@ -226,13 +232,12 @@ public:
   /** @brief Awaitable transfer: `usb_completion c = co_await ref.in(pipe, buf);`. */
   class [[nodiscard]] RELOCO_POINTER transfer_awaiter : public usb_transfer {
   public:
-    transfer_awaiter(const usb_host_controller_ref &ref, const usb_pipe &p, const usb_setup_packet &s,
-                     reloco::span<std::uint8_t> buf) noexcept
+    transfer_awaiter(const usb_host_controller_ref &ref RELOCO_LIFETIMEBOUND, const usb_pipe &p, const usb_setup_packet &s,
+                     reloco::span<std::uint8_t> buf RELOCO_LIFETIMEBOUND) noexcept
         : ref_(&ref) {
       pipe = p;
       setup = s;
-      data = buf.data();
-      length = buf.size();
+      buffer = buf;
     }
     transfer_awaiter(const transfer_awaiter &) = delete;
     transfer_awaiter &operator=(const transfer_awaiter &) = delete;
@@ -244,7 +249,7 @@ public:
     }
 
     bool await_ready() const noexcept { return false; }
-    bool await_suspend(std::coroutine_handle<> h) noexcept {
+    bool await_suspend(std::coroutine_handle<> h RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
       waiter_ = h;
       auto r = ref_->submit(*this);
       if (!r) {
@@ -262,7 +267,7 @@ public:
     }
 
   private:
-    const usb_host_controller_ref *ref_{};
+    reloco::value_ptr<const usb_host_controller_ref> ref_{};
     bool submitted_ = false;
   };
 
@@ -270,31 +275,31 @@ public:
 
   template <typename Backend, std::enable_if_t<detail::has_usb_host_traits<Backend>::value, int> = 0>
   constexpr explicit usb_host_controller_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(&s_vtbl<Backend>) {}
+      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   usb_host_controller_ref(Backend &&) = delete;
 
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
-  [[nodiscard]] unsigned port_count() const noexcept { return vtbl_ != nullptr ? vtbl_->port_count(ctx_) : 0; }
+  [[nodiscard]] unsigned port_count() const noexcept { return static_cast<bool>(vtbl_) ? vtbl_->port_count(ctx_.get()) : 0; }
 
   [[nodiscard]] reloco::result<usb_port_status> port_status(unsigned port) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    return vtbl_->port_status(ctx_, port);
+    return vtbl_->port_status(ctx_.get(), port);
   }
 
   /** @brief Resets a root port; completes once it is enabled and `port_status()` reports its speed. */
   RELOCO_CORO_WRAPPER [[nodiscard]] reloco::local_task<void> reset_port(unsigned port) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return fail_void();
-    return vtbl_->reset_port(ctx_, port);
+    return vtbl_->reset_port(ctx_.get(), port);
   }
 
   /** @brief Control transfer; the data stage direction comes from `setup`, `data` is its buffer (may be empty). */
   [[nodiscard]] transfer_awaiter control(const usb_pipe &pipe, const usb_setup_packet &setup,
-                                         reloco::span<std::uint8_t> data = {}) const noexcept {
+                                         reloco::span<std::uint8_t> data RELOCO_LIFETIMEBOUND = {}) const noexcept {
     usb_pipe p = pipe;
     p.type = usb_transfer_type::control;
     p.endpoint = 0;
@@ -302,61 +307,68 @@ public:
   }
 
   /** @brief Bulk/interrupt IN transfer into `buf`; ends on a short packet or when `buf` is full. */
-  [[nodiscard]] transfer_awaiter in(const usb_pipe &pipe, reloco::span<std::uint8_t> buf) const noexcept {
+  [[nodiscard]] transfer_awaiter in(const usb_pipe &pipe, reloco::span<std::uint8_t> buf RELOCO_LIFETIMEBOUND) const noexcept {
     usb_pipe p = pipe;
     p.direction = usb_direction::in;
     return transfer_awaiter{*this, p, usb_setup_packet{}, buf};
   }
 
   /** @brief Bulk/interrupt OUT transfer of `buf` (may be empty: a zero-length packet). */
-  [[nodiscard]] transfer_awaiter out(const usb_pipe &pipe, reloco::span<const std::uint8_t> buf) const noexcept {
+  [[nodiscard]] transfer_awaiter out(const usb_pipe &pipe, reloco::span<const std::uint8_t> buf RELOCO_LIFETIMEBOUND) const noexcept {
     usb_pipe p = pipe;
     p.direction = usb_direction::out;
     return transfer_awaiter{
         *this, p, usb_setup_packet{},
-        // const_cast to feed a read-only span into a shared transfer path that never writes through it.
-         reloco::span<std::uint8_t>(const_cast<std::uint8_t *>(buf.data()), buf.size())};
+        writable_view(buf)};
   }
 
   /** @brief Resets an endpoint's data toggle (no-op if the controller does not need it). */
   void reset_data_toggle(const usb_pipe &pipe) const noexcept {
-    if (vtbl_ != nullptr)
-      vtbl_->reset_data_toggle(ctx_, pipe);
+    if (static_cast<bool>(vtbl_))
+      vtbl_->reset_data_toggle(ctx_.get(), pipe);
   }
 
   /** @brief Raw submit/cancel for code that wraps a controller (e.g. `bootldr::usb_stack`); awaiters use these too. */
   reloco::result<void> submit(usb_transfer &t) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    return vtbl_->submit(ctx_, t);
+    return vtbl_->submit(ctx_.get(), t);
   }
   void cancel(usb_transfer &t) const noexcept {
-    if (vtbl_ != nullptr)
-      vtbl_->cancel(ctx_, t);
+    if (static_cast<bool>(vtbl_))
+      vtbl_->cancel(ctx_.get(), t);
   }
 
 private:
+  // An OUT transfer's source in the transfer's one buffer field: drivers write that buffer only for an IN transfer.
+  [[nodiscard]] static reloco::span<std::uint8_t> writable_view(reloco::span<const std::uint8_t> buf
+                                                                    RELOCO_LIFETIMEBOUND) noexcept {
+    RELOCO_UNSAFE("only out() passes a buffer here, for a transfer whose is_in() is false: a driver writes a "
+                  "transfer's buffer only when is_in(), so nothing writes through this view") {
+      return reloco::span<std::uint8_t>(const_cast<std::uint8_t *>(buf.data()), buf.size());
+    }
+  }
   static reloco::local_task<void> fail_void() noexcept { co_await reloco::unexpected(reloco::error::unsupported_operation); }
 
   template <typename Backend> static unsigned port_count_entry(void *c) noexcept {
-    return usb_host_traits<Backend>::port_count(*static_cast<Backend *>(c));
+    return usb_host_traits<Backend>::port_count(::structo::detail::erased_as<Backend>(c));
   }
   template <typename Backend> static reloco::result<usb_port_status> port_status_entry(void *c, unsigned p) noexcept {
-    return usb_host_traits<Backend>::port_status(*static_cast<Backend *>(c), p);
+    return usb_host_traits<Backend>::port_status(::structo::detail::erased_as<Backend>(c), p);
   }
-  template <typename Backend> RELOCO_CORO_WRAPPER static reloco::local_task<void> reset_port_entry(void *c, unsigned p) noexcept {
-    return usb_host_traits<Backend>::reset_port(*static_cast<Backend *>(c), p);
+  template <typename Backend> RELOCO_CORO_WRAPPER static reloco::local_task<void> reset_port_entry(void *c RELOCO_LIFETIMEBOUND, unsigned p) noexcept {
+    return usb_host_traits<Backend>::reset_port(::structo::detail::erased_as<Backend>(c), p);
   }
   template <typename Backend> static reloco::result<void> submit_entry(void *c, usb_transfer &t) noexcept {
-    return usb_host_traits<Backend>::submit(*static_cast<Backend *>(c), t);
+    return usb_host_traits<Backend>::submit(::structo::detail::erased_as<Backend>(c), t);
   }
   template <typename Backend> static void cancel_entry(void *c, usb_transfer &t) noexcept {
-    usb_host_traits<Backend>::cancel(*static_cast<Backend *>(c), t);
+    usb_host_traits<Backend>::cancel(::structo::detail::erased_as<Backend>(c), t);
   }
   template <typename Backend> static void reset_toggle_entry(void *c, const usb_pipe &p) noexcept {
     using traits = usb_host_traits<Backend>;
     if constexpr (detail::usb_has_reset_toggle<traits, Backend>::value)
-      traits::reset_data_toggle(*static_cast<Backend *>(c), p);
+      traits::reset_data_toggle(::structo::detail::erased_as<Backend>(c), p);
     else {
       (void)c;
       (void)p;
@@ -367,8 +379,8 @@ private:
   static constexpr vtable s_vtbl{&port_count_entry<Backend>, &port_status_entry<Backend>, &reset_port_entry<Backend>,
                                  &submit_entry<Backend>,     &cancel_entry<Backend>,      &reset_toggle_entry<Backend>};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 } // namespace structo::hw

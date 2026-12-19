@@ -439,9 +439,9 @@ public:
     if (p.type == usb_transfer_type::isochronous)
       return reloco::unexpected(reloco::error::unsupported_operation);
     if (p.address > 127 || p.endpoint > 15 || p.max_packet == 0 || p.max_packet > 1024 ||
-        (t.length != 0 && t.data == nullptr) || (t.length > p.max_packet && (p.max_packet & 3u) != 0))
+        (t.buffer.size() > p.max_packet && (p.max_packet & 3u) != 0))
       return reloco::unexpected(reloco::error::invalid_argument);
-    if (t.length > max_transfer_length)
+    if (t.buffer.size() > max_transfer_length)
       return reloco::unexpected(reloco::error::out_of_range);
 
     const bool ctl = p.type == usb_transfer_type::control;
@@ -464,7 +464,7 @@ public:
 
     resource &r = res_[c];
     const std::size_t hdr = (mps + 63u) & ~std::size_t{63};
-    const std::size_t data_bytes = in ? ((t.length + mps - 1) / mps) * mps : t.length;
+    const std::size_t data_bytes = in ? ((t.buffer.size() + mps - 1) / mps) * mps : t.buffer.size();
     const std::size_t total = hdr + data_bytes;
     if (!r.bounce.allocate(*env_, total, 64) || r.bounce.phys_at(total - 1) >= 0x1'0000'0000ull) {
       r.bounce.reset();
@@ -475,15 +475,15 @@ public:
       const auto setup_bytes = t.setup.to_bytes();
       r.bounce.copy_in(0, setup_bytes.as_span());
     }
-    if (!in && t.length != 0)
-      r.bounce.copy_in(hdr, reloco::span<const std::uint8_t>(static_cast<const std::uint8_t *>(t.data), t.length));
+    if (!in && t.buffer.size() != 0)
+      r.bounce.copy_in(hdr, reloco::span<const std::uint8_t>(t.buffer));
 
     slot->st.chan = static_cast<std::uint8_t>(c);
     r.stage = chan_stage::active;
     r.slot = slot;
     r.ctl = ctl;
     r.in = in;
-    r.status_in = !(in && t.length != 0);
+    r.status_in = !(in && t.buffer.size() != 0);
     r.hs = p.speed == usb_speed::high;
     r.ls = p.speed == usb_speed::low;
     r.type = p.type;
@@ -492,7 +492,7 @@ public:
     r.mps = static_cast<std::uint16_t>(mps);
     r.hdr = hdr;
     r.key = key;
-    r.length = t.length;
+    r.length = t.buffer.size();
     r.moved = 0;
     r.tog = ctl ? true : get_toggle(key);
     begin_phase(r, ctl ? phase::setup : phase::data);
@@ -912,7 +912,7 @@ private:
     usb_transfer *t = r.slot->xfer;
     const std::size_t actual = r.moved;
     if (r.in && r.bounce && actual != 0)
-      r.bounce.copy_out(r.hdr, reloco::span<std::uint8_t>(static_cast<std::uint8_t *>(t->data), actual));
+      r.bounce.copy_out(r.hdr, t->buffer.subspan(0, actual));
     if (!r.ctl)
       set_toggle(r.key, r.tog);
     else if (status == usb_status::ok)

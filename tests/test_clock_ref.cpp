@@ -124,7 +124,7 @@ TEST(ClockReaderTest, StepDuration) {
   ASSERT_TRUE(r.reset());
   f.value = 250;
   bool glitch = true;
-  EXPECT_EQ(r.step_duration(&glitch).value(), reloco::duration::from_millis(250));
+  EXPECT_EQ(r.step_duration(glitch).value(), reloco::duration::from_millis(250));
   EXPECT_FALSE(glitch);
 }
 

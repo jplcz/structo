@@ -439,7 +439,7 @@ public:
       return reloco::unexpected(reloco::error::unsupported_operation);
     if (pp.endpoint > 15 || (pp.type != usb_transfer_type::control && pp.endpoint == 0) || pp.address > 127)
       return reloco::unexpected(reloco::error::invalid_argument);
-    if (t.length > max_td_bytes || (t.length != 0 && t.data == nullptr))
+    if (t.buffer.size() > max_td_bytes)
       return reloco::unexpected(reloco::error::out_of_range);
 
     const bool control = pp.type == usb_transfer_type::control;
@@ -1207,7 +1207,7 @@ private:
   }
 
   [[nodiscard]] static reloco::span<std::uint8_t> xfer_span(const usb_transfer &t, std::size_t n) noexcept {
-    return reloco::span<std::uint8_t>(static_cast<std::uint8_t *>(t.data), n);
+    return t.buffer.subspan(0, n);
   }
 
   [[nodiscard]] bool start_td(entry &e, slot_state &, endpoint_state &ep) noexcept {
@@ -1216,7 +1216,7 @@ private:
     xfer_state &st = e.st;
     const bool in = t.is_in();
     const bool control = t.pipe.type == usb_transfer_type::control;
-    const std::size_t len = t.length;
+    const std::size_t len = t.buffer.size();
     if (len != 0) {
       std::size_t align = 64;
       while (align < len && align < 4096)
@@ -1418,7 +1418,7 @@ private:
     std::uint32_t actual = 0;
     if (cc == cc_success || cc == cc_short_packet) {
       actual = control ? (k == last_k ? st.ctl_actual : bytes_through())
-                       : (cc == cc_success ? narrow32(t.length) - residual : bytes_through());
+                       : (cc == cc_success ? narrow32(t.buffer.size()) - residual : bytes_through());
     } else {
       actual = control && k == last_k ? 0u : bytes_through();
     }
@@ -1430,7 +1430,7 @@ private:
   void finish_transfer(entry &e, endpoint_state &ep, usb_status status, std::size_t actual) noexcept {
     usb_transfer *t = e.xfer;
     if (status == usb_status::ok && t->is_in() && actual != 0 && ep.bounce)
-      ep.bounce.copy_out(0, xfer_span(*t, actual < t->length ? actual : t->length));
+      ep.bounce.copy_out(0, xfer_span(*t, actual < t->buffer.size() ? actual : t->buffer.size()));
     ep.bounce.reset();
     ep.active = nullptr;
     table_.release(e);

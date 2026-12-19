@@ -41,6 +41,9 @@
  * `STRUCTO_CRYPTO_OPERATION_STORAGE` bytes (checked at compile time).
  */
 
+#include <structo/detail/erased_context.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include <cstddef>
 #include <memory>
 #include <new>
@@ -79,13 +82,13 @@ public:
   }
   ~hash_operation() { reset(); }
 
-  [[nodiscard]] explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
   [[nodiscard]] hash_algorithm algorithm() const noexcept { return alg_; }
   [[nodiscard]] std::size_t digest_size() const noexcept { return crypto::digest_size(alg_); }
 
   /** @brief Feeds @p data into the computation. */
   [[nodiscard]] result<void> try_update(span<const std::byte> data) noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::invalid_state);
     return vtbl_->update(storage_, data);
   }
@@ -94,7 +97,7 @@ public:
    * operation is consumed (inactive) on success or backend failure; if @p out is smaller than `digest_size()`
    * it fails with `error::capacity_exceeded` and the operation stays usable. */
   [[nodiscard]] result<std::size_t> try_finish(span<std::byte> out) noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::invalid_state);
     if (out.size() < digest_size())
       return reloco::unexpected(error::capacity_exceeded);
@@ -105,9 +108,9 @@ public:
 
   /** @brief Abandons the computation and releases the backend state. */
   void reset() noexcept {
-    if (vtbl_ != nullptr) {
+    if (static_cast<bool>(vtbl_)) {
       vtbl_->destroy(storage_);
-      vtbl_ = nullptr;
+      vtbl_ = {};
     }
   }
 
@@ -144,18 +147,18 @@ private:
   };
 
   void take(hash_operation &other) noexcept {
-    if (other.vtbl_ == nullptr)
+    if (!other.vtbl_)
       return;
     other.vtbl_->move_to(storage_, other.storage_);
     other.vtbl_->destroy(other.storage_);
     vtbl_ = other.vtbl_;
     alg_ = other.alg_;
-    other.vtbl_ = nullptr;
+    other.vtbl_ = {};
   }
 
   // NOLINTNEXTLINE(reloco-no-c-array): raw aligned storage for the type-erased backend state (placement-new target)
   alignas(operation_storage_align) std::byte storage_[operation_storage_size]{};
-  const vtable *vtbl_ = nullptr;
+  reloco::static_ptr<const vtable> vtbl_{};
   hash_algorithm alg_ = hash_algorithm::sha256;
 };
 
@@ -173,7 +176,7 @@ public:
   /** @brief Binds a stateless backend (`context_type` is `void`). */
   template <typename Tag, typename Traits = hash_traits<Tag>,
             std::enable_if_t<std::is_void_v<typename Traits::context_type>, int> = 0>
-  constexpr explicit hash_ref(Tag) noexcept : vtbl_(&s_vtbl<Tag>) {}
+  constexpr explicit hash_ref(Tag) noexcept : vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   /** @brief Binds a stateful backend to @p ctx. */
   template <typename Tag, typename Context, typename Traits = hash_traits<Tag>,
@@ -181,23 +184,23 @@ public:
                                  std::is_convertible_v<Context *, typename Traits::context_type *>,
                              int> = 0>
   constexpr hash_ref(Tag, Context &ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(ctx)), vtbl_(&s_vtbl<Tag>) {}
+      : ctx_(std::addressof(ctx)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Tag>>()) {}
 
   template <typename Tag, typename Context, std::enable_if_t<!std::is_lvalue_reference_v<Context>, int> = 0>
   hash_ref(Tag, Context &&) = delete;
 
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   /** @brief Whether the backend implements @p alg. `false` if unbound. */
   [[nodiscard]] bool is_supported(hash_algorithm alg) const noexcept {
-    return vtbl_ != nullptr && vtbl_->is_supported(ctx_, alg);
+    return static_cast<bool>(vtbl_) && vtbl_->is_supported(ctx_.get(), alg);
   }
 
   /** @brief Starts a computation; the returned operation owns the backend state. */
   [[nodiscard]] result<hash_operation> try_start(hash_algorithm alg) const noexcept {
-    if (vtbl_ == nullptr || !vtbl_->is_supported(ctx_, alg))
+    if (!vtbl_ || !vtbl_->is_supported(ctx_.get(), alg))
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->start(ctx_, alg);
+    return vtbl_->start(ctx_.get(), alg);
   }
 
   /** @brief One-shot digest of @p data into the front of @p out; yields the digest length. */
@@ -227,14 +230,14 @@ private:
         return traits::try_start(alg);
       } else {
         return traits::try_start(
-            value_ref<typename traits::context_type>(*static_cast<typename traits::context_type *>(ctx)), alg);
+            value_ref<typename traits::context_type>(::structo::detail::erased_as<typename traits::context_type>(ctx)), alg);
       }
     }();
     if (!state)
       return reloco::unexpected(state.error());
     hash_operation op;
     entry::move_to(op.storage_, std::addressof(*state));
-    op.vtbl_ = &entry::table;
+    op.vtbl_ = decltype(op.vtbl_)::template of<entry::table>();
     op.alg_ = alg;
     return op;
   }
@@ -247,7 +250,7 @@ private:
         return traits::is_supported(alg);
       } else {
         return traits::is_supported(
-            value_ref<typename traits::context_type>(*static_cast<typename traits::context_type *>(ctx)), alg);
+            value_ref<typename traits::context_type>(::structo::detail::erased_as<typename traits::context_type>(ctx)), alg);
       }
     } else {
       (void)ctx;
@@ -258,8 +261,8 @@ private:
 
   template <typename Tag> static constexpr vtable s_vtbl{&start_entry<Tag>, &is_supported_entry<Tag>};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 } // namespace structo::crypto

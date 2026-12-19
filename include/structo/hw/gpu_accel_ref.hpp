@@ -64,6 +64,9 @@
  * @endcode
  */
 
+#include <structo/detail/erased_context.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include <structo/hw/framebuffer.hpp>
 
 #include <cstddef>
@@ -178,49 +181,49 @@ public:
    */
   template <typename Backend, std::enable_if_t<detail::has_gpu_accel_traits<Backend>::value, int> = 0>
   constexpr explicit gpu_accel_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(&s_vtbl<Backend>) {}
+      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   /** @brief Rejects rvalue/temporary backend bindings. */
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   gpu_accel_ref(Backend &&) = delete;
 
   /** @brief Whether this ref is bound to a backend. */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   /** @brief Surface width in pixels, `0` if unbound. */
-  [[nodiscard]] std::size_t width() const noexcept { return vtbl_ != nullptr ? vtbl_->width(ctx_) : 0; }
+  [[nodiscard]] std::size_t width() const noexcept { return static_cast<bool>(vtbl_) ? vtbl_->width(ctx_.get()) : 0; }
 
   /** @brief Surface height in pixels, `0` if unbound. */
-  [[nodiscard]] std::size_t height() const noexcept { return vtbl_ != nullptr ? vtbl_->height(ctx_) : 0; }
+  [[nodiscard]] std::size_t height() const noexcept { return static_cast<bool>(vtbl_) ? vtbl_->height(ctx_.get()) : 0; }
 
   /** @brief Fills the whole surface with @p color. No-op if unbound. */
   void clear(rgb_color color) noexcept {
-    if (vtbl_ != nullptr) {
-      vtbl_->clear(ctx_, color);
+    if (static_cast<bool>(vtbl_)) {
+      vtbl_->clear(ctx_.get(), color);
     }
   }
 
   /** @brief Fills the `w x h` rectangle at (@p x, @p y) with @p color, clipped to the surface's bounds
    * (per the bound backend's own clipping, mirroring `framebuffer::fill_rect`). No-op if unbound. */
   void fill_rect(std::size_t x, std::size_t y, std::size_t w, std::size_t h, rgb_color color) noexcept {
-    if (vtbl_ != nullptr) {
-      vtbl_->fill_rect(ctx_, x, y, w, h, color);
+    if (static_cast<bool>(vtbl_)) {
+      vtbl_->fill_rect(ctx_.get(), x, y, w, h, color);
     }
   }
 
   /** @brief Draws the 1-pixel-wide outline of the `w x h` rectangle at (@p x, @p y), clipped to the
    * surface's bounds. No-op if unbound. */
   void draw_rect(std::size_t x, std::size_t y, std::size_t w, std::size_t h, rgb_color color) noexcept {
-    if (vtbl_ != nullptr) {
-      vtbl_->draw_rect(ctx_, x, y, w, h, color);
+    if (static_cast<bool>(vtbl_)) {
+      vtbl_->draw_rect(ctx_.get(), x, y, w, h, color);
     }
   }
 
   /** @brief Draws a straight line from (@p x0, @p y0) to (@p x1, @p y1), clipped to the surface's bounds.
    * No-op if unbound. */
   void draw_line(std::ptrdiff_t x0, std::ptrdiff_t y0, std::ptrdiff_t x1, std::ptrdiff_t y1, rgb_color color) noexcept {
-    if (vtbl_ != nullptr) {
-      vtbl_->draw_line(ctx_, x0, y0, x1, y1, color);
+    if (static_cast<bool>(vtbl_)) {
+      vtbl_->draw_line(ctx_.get(), x0, y0, x1, y1, color);
     }
   }
 
@@ -228,36 +231,36 @@ public:
    * @return `error::out_of_bounds` if (@p x, @p y) falls outside the surface's bounds;
    * `error::unsupported_operation` if unbound. */
   result<void> put_pixel(std::size_t x, std::size_t y, rgb_color color) noexcept {
-    if (vtbl_ == nullptr) {
+    if (!vtbl_) {
       return reloco::unexpected(error::unsupported_operation);
     }
-    return vtbl_->put_pixel(ctx_, x, y, color);
+    return vtbl_->put_pixel(ctx_.get(), x, y, color);
   }
 
 private:
   template <typename Backend> static std::size_t width_entry(void *ctx) noexcept {
-    return gpu_accel_traits<Backend>::width(*static_cast<const Backend *>(ctx));
+    return gpu_accel_traits<Backend>::width(::structo::detail::erased_as<const Backend>(ctx));
   }
 
   template <typename Backend> static std::size_t height_entry(void *ctx) noexcept {
-    return gpu_accel_traits<Backend>::height(*static_cast<const Backend *>(ctx));
+    return gpu_accel_traits<Backend>::height(::structo::detail::erased_as<const Backend>(ctx));
   }
 
   template <typename Backend> static void clear_entry(void *ctx, rgb_color c) noexcept {
-    gpu_accel_traits<Backend>::clear(*static_cast<Backend *>(ctx), c);
+    gpu_accel_traits<Backend>::clear(::structo::detail::erased_as<Backend>(ctx), c);
   }
 
   template <typename Backend>
   static void fill_rect_entry(void *ctx, std::size_t x, std::size_t y, std::size_t w, std::size_t h,
                               rgb_color c) noexcept {
-    gpu_accel_traits<Backend>::fill_rect(*static_cast<Backend *>(ctx), x, y, w, h, c);
+    gpu_accel_traits<Backend>::fill_rect(::structo::detail::erased_as<Backend>(ctx), x, y, w, h, c);
   }
 
   template <typename Backend>
   static void draw_rect_entry(void *ctx, std::size_t x, std::size_t y, std::size_t w, std::size_t h,
                               rgb_color c) noexcept {
     using traits = gpu_accel_traits<Backend>;
-    auto &backend = *static_cast<Backend *>(ctx);
+    auto &backend = ::structo::detail::erased_as<Backend>(ctx);
     if constexpr (detail::gpu_accel_has_draw_rect<traits>::value) {
       traits::draw_rect(backend, x, y, w, h, c);
     } else {
@@ -282,13 +285,13 @@ private:
   template <typename Backend>
   static void draw_line_entry(void *ctx, std::ptrdiff_t x0, std::ptrdiff_t y0, std::ptrdiff_t x1, std::ptrdiff_t y1,
                               rgb_color c) noexcept {
-    gpu_accel_traits<Backend>::draw_line(*static_cast<Backend *>(ctx), x0, y0, x1, y1, c);
+    gpu_accel_traits<Backend>::draw_line(::structo::detail::erased_as<Backend>(ctx), x0, y0, x1, y1, c);
   }
 
   template <typename Backend>
   static result<void> put_pixel_entry(void *ctx, std::size_t x, std::size_t y, rgb_color c) noexcept {
     using traits = gpu_accel_traits<Backend>;
-    auto &backend = *static_cast<Backend *>(ctx);
+    auto &backend = ::structo::detail::erased_as<Backend>(ctx);
     if constexpr (detail::gpu_accel_has_put_pixel<traits>::value) {
       return traits::put_pixel(backend, x, y, c);
     } else {
@@ -307,8 +310,8 @@ private:
                                  &fill_rect_entry<Backend>, &draw_rect_entry<Backend>, &draw_line_entry<Backend>,
                                  &put_pixel_entry<Backend>};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 } // namespace structo::hw

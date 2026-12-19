@@ -75,6 +75,9 @@
  * `uart_ref::current_config()` fails with `error::unsupported_operation`.
  */
 
+#include <structo/detail/erased_context.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/detail/compat.hpp>
 #include <reloco/error.hpp>
@@ -215,14 +218,14 @@ public:
    */
   template <typename Backend, std::enable_if_t<detail::has_uart_traits<Backend>::value, int> = 0>
   constexpr explicit uart_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(&s_vtbl<Backend>) {}
+      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   /** @brief Rejects rvalue/temporary backend bindings. */
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   uart_ref(Backend &&) = delete;
 
   /** @brief Whether this ref is bound to a backend. */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   // --------------------------------------------------------------------
   // Mandatory backend operations (directly forwarded).
@@ -230,9 +233,9 @@ public:
 
   /** @brief Applies `cfg` (baud rate, frame format, flow control) to the bound backend. */
   [[nodiscard]] result<void> configure(const uart_config &cfg) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->configure(ctx_, cfg);
+    return vtbl_->configure(ctx_.get(), cfg);
   }
 
   /**
@@ -242,23 +245,23 @@ public:
    * `uart_traits::current_config`.
    */
   [[nodiscard]] result<uart_config> current_config() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->current_config(ctx_);
+    return vtbl_->current_config(ctx_.get());
   }
 
   /** @brief Whether the backend can accept another byte without blocking. */
   [[nodiscard]] result<bool> tx_ready() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->tx_ready(ctx_);
+    return vtbl_->tx_ready(ctx_.get());
   }
 
   /** @brief Whether the backend has a received byte available to read. */
   [[nodiscard]] result<bool> rx_ready() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->rx_ready(ctx_);
+    return vtbl_->rx_ready(ctx_.get());
   }
 
   /**
@@ -267,9 +270,9 @@ public:
    * backend is not currently `tx_ready`.
    */
   [[nodiscard]] result<void> try_put_byte(std::uint8_t b) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->try_put_byte(ctx_, b);
+    return vtbl_->try_put_byte(ctx_.get(), b);
   }
 
   /**
@@ -278,9 +281,9 @@ public:
    * backend is not currently `rx_ready`.
    */
   [[nodiscard]] result<std::uint8_t> try_get_byte() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
-    return vtbl_->try_get_byte(ctx_);
+    return vtbl_->try_get_byte(ctx_.get());
   }
 
   // --------------------------------------------------------------------
@@ -296,14 +299,14 @@ public:
    * whatever the backend itself reports.
    */
   [[nodiscard]] result<void> put_byte(std::uint8_t b, std::uint32_t max_spins = default_max_spins) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     for (std::uint32_t i = 0; i < max_spins; ++i) {
-      auto ready = vtbl_->tx_ready(ctx_);
+      auto ready = vtbl_->tx_ready(ctx_.get());
       if (!ready)
         return reloco::unexpected(ready.error());
       if (ready.value())
-        return vtbl_->try_put_byte(ctx_, b);
+        return vtbl_->try_put_byte(ctx_.get(), b);
     }
     return reloco::unexpected(error::timed_out);
   }
@@ -315,14 +318,14 @@ public:
    * whatever the backend itself reports.
    */
   [[nodiscard]] result<std::uint8_t> get_byte(std::uint32_t max_spins = default_max_spins) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     for (std::uint32_t i = 0; i < max_spins; ++i) {
-      auto ready = vtbl_->rx_ready(ctx_);
+      auto ready = vtbl_->rx_ready(ctx_.get());
       if (!ready)
         return reloco::unexpected(ready.error());
       if (ready.value())
-        return vtbl_->try_get_byte(ctx_);
+        return vtbl_->try_get_byte(ctx_.get());
     }
     return reloco::unexpected(error::timed_out);
   }
@@ -370,16 +373,16 @@ public:
    * @return The number of bytes actually read (may be `0`).
    */
   [[nodiscard]] result<std::size_t> read_available(span<std::uint8_t> dst) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     std::size_t n = 0;
     while (n < dst.size()) {
-      auto ready = vtbl_->rx_ready(ctx_);
+      auto ready = vtbl_->rx_ready(ctx_.get());
       if (!ready)
         return reloco::unexpected(ready.error());
       if (!ready.value())
         break;
-      auto b = vtbl_->try_get_byte(ctx_);
+      auto b = vtbl_->try_get_byte(ctx_.get());
       if (!b)
         return reloco::unexpected(b.error());
       dst[n] = b.value();
@@ -390,13 +393,13 @@ public:
 
 private:
   template <typename Backend> static result<void> configure_entry(void *ctx, const uart_config &cfg) noexcept {
-    return uart_traits<Backend>::configure(*static_cast<Backend *>(ctx), cfg);
+    return uart_traits<Backend>::configure(::structo::detail::erased_as<Backend>(ctx), cfg);
   }
 
   template <typename Backend> static result<uart_config> current_config_entry(void *ctx) noexcept {
     using traits = uart_traits<Backend>;
     if constexpr (detail::uart_has_current_config<traits>::value) {
-      return traits::current_config(*static_cast<Backend *>(ctx));
+      return traits::current_config(::structo::detail::erased_as<Backend>(ctx));
     } else {
       (void)ctx;
       return reloco::unexpected(error::unsupported_operation);
@@ -404,19 +407,19 @@ private:
   }
 
   template <typename Backend> static result<bool> tx_ready_entry(void *ctx) noexcept {
-    return uart_traits<Backend>::tx_ready(*static_cast<Backend *>(ctx));
+    return uart_traits<Backend>::tx_ready(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend> static result<bool> rx_ready_entry(void *ctx) noexcept {
-    return uart_traits<Backend>::rx_ready(*static_cast<Backend *>(ctx));
+    return uart_traits<Backend>::rx_ready(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend> static result<void> try_put_byte_entry(void *ctx, std::uint8_t b) noexcept {
-    return uart_traits<Backend>::try_put_byte(*static_cast<Backend *>(ctx), b);
+    return uart_traits<Backend>::try_put_byte(::structo::detail::erased_as<Backend>(ctx), b);
   }
 
   template <typename Backend> static result<std::uint8_t> try_get_byte_entry(void *ctx) noexcept {
-    return uart_traits<Backend>::try_get_byte(*static_cast<Backend *>(ctx));
+    return uart_traits<Backend>::try_get_byte(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend>
@@ -424,8 +427,8 @@ private:
                                  &tx_ready_entry<Backend>,     &rx_ready_entry<Backend>,
                                  &try_put_byte_entry<Backend>, &try_get_byte_entry<Backend>};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 } // namespace hw

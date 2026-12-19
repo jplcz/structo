@@ -10,6 +10,8 @@
 
 #include <gtest/gtest.h>
 
+#include <vector>
+
 #include "bootldr_test_reactor.hpp"
 #include <structo/bootldr/usb_stack.hpp>
 #include <structo/hw/xhci_hcd.hpp>
@@ -1115,8 +1117,7 @@ protected:
   }
   void prep(xfer &x, const usb_pipe &p, reloco::span<std::uint8_t> buf) {
     x.pipe = p;
-    x.data = buf.data();
-    x.length = buf.size();
+    x.buffer = reloco::span<std::uint8_t>(buf.data(), buf.size());
   }
   usb_completion do_xfer(const usb_pipe &p, reloco::span<std::uint8_t> buf) {
     xfer x;
@@ -1316,8 +1317,7 @@ TEST_P(XhciTest, ControlInAndOutDataStage) {
   xfer a;
   a.pipe = p;
   a.setup = {0x80, 0x06, 0x0301, 0, 64};
-  a.data = in.data();
-  a.length = in.size();
+  a.buffer = reloco::span<std::uint8_t>(in.data(), in.size());
   ASSERT_TRUE(hcd.submit(a).has_value());
   ASSERT_TRUE(wait(a));
   EXPECT_EQ(a.res().status, usb_status::ok);
@@ -1329,8 +1329,7 @@ TEST_P(XhciTest, ControlInAndOutDataStage) {
   xfer b;
   b.pipe = p;
   b.setup = {0x21, 0x20, 0, 0, 7};
-  b.data = lc.data();
-  b.length = lc.size();
+  b.buffer = reloco::span<std::uint8_t>(lc.data(), lc.size());
   ASSERT_TRUE(hcd.submit(b).has_value());
   ASSERT_TRUE(wait(b));
   EXPECT_EQ(b.res().status, usb_status::ok);
@@ -1346,8 +1345,7 @@ TEST_P(XhciTest, ControlShortPacketReportsActualLength) {
   xfer a;
   a.pipe = p;
   a.setup = {0x80, 0x06, 0x0200, 0, 128}; // config descriptor is 39 bytes
-  a.data = in.data();
-  a.length = in.size();
+  a.buffer = reloco::span<std::uint8_t>(in.data(), in.size());
   ASSERT_TRUE(hcd.submit(a).has_value());
   ASSERT_TRUE(wait(a));
   EXPECT_EQ(a.res().status, usb_status::ok);
@@ -1473,16 +1471,14 @@ TEST_P(XhciTest, ControlStallRecoversEndpointZero) {
   xfer a;
   a.pipe = p;
   a.setup = {0xC0, 99, 0, 0, 8}; // unsupported request: the device STALLs the data stage
-  a.data = in.data();
-  a.length = in.size();
+  a.buffer = reloco::span<std::uint8_t>(in.data(), in.size());
   ASSERT_TRUE(hcd.submit(a).has_value());
   ASSERT_TRUE(wait(a));
   EXPECT_EQ(a.res().status, usb_status::stall);
   xfer b;
   b.pipe = p;
   b.setup = {0x80, 0x06, 0x0301, 0, 8};
-  b.data = in.data();
-  b.length = in.size();
+  b.buffer = reloco::span<std::uint8_t>(in.data(), in.size());
   ASSERT_TRUE(hcd.submit(b).has_value());
   ASSERT_TRUE(wait(b));
   EXPECT_EQ(b.res().status, usb_status::ok);
@@ -1611,7 +1607,8 @@ TEST_P(XhciTest, SubmitBeyondMaxTransfersAndBadArguments) {
   bad.pipe.endpoint = 16;
   EXPECT_EQ(hcd.submit(bad).error(), reloco::error::invalid_argument);
   bad.pipe.endpoint = 1;
-  bad.length = test_hcd::max_td_bytes + 1;
+  std::vector<std::uint8_t> big(test_hcd::max_td_bytes + 1);
+  bad.buffer = reloco::span<std::uint8_t>(big.data(), big.size());
   EXPECT_EQ(hcd.submit(bad).error(), reloco::error::out_of_range);
 }
 
@@ -1622,8 +1619,7 @@ TEST_P(XhciTest, AddressZeroNeedsAPortReset) {
   reloco::array<std::uint8_t, 8> in{};
   a.pipe = {0, 0, usb_direction::out, usb_transfer_type::control, 8, usb_speed::full, 0};
   a.setup = {0x80, 6, 0x0100, 0, 8};
-  a.data = in.data();
-  a.length = in.size();
+  a.buffer = reloco::span<std::uint8_t>(in.data(), in.size());
   auto r = hcd.submit(a);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::not_found);
@@ -1638,8 +1634,7 @@ TEST_P(XhciTest, EvaluateContextWhenEp0PacketSizeChanges) {
   xfer a;
   a.pipe = p;
   a.setup = {0x80, 0x06, 0x0100, 0, 18};
-  a.data = in.data();
-  a.length = in.size();
+  a.buffer = reloco::span<std::uint8_t>(in.data(), in.size());
   ASSERT_TRUE(hcd.submit(a).has_value());
   ASSERT_TRUE(wait(a));
   EXPECT_EQ(a.res().status, usb_status::ok);
