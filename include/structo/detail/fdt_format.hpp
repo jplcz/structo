@@ -30,7 +30,6 @@ namespace structo::fdt {
 // like reloco/bytes.hpp and reloco/string_view.hpp (see fdt_writer.hpp
 // and fdt_reader.hpp, which both wrap their own callers of these
 // functions in the same pragma pair -- redundant but harmless nesting).
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 inline constexpr uint32_t magic = 0xd00dfeedu;
 inline constexpr uint32_t version = 17u;
@@ -105,13 +104,11 @@ read_cstring(reloco::span<const std::byte> region, std::size_t start) noexcept {
   return std::pair<reloco::string_view, std::size_t>(
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-      RELOCO_BEGIN_UNSAFE_CODE reloco::string_view(reinterpret_cast<const char *>(region.data() + start), i - start),
+       reloco::string_view(reinterpret_cast<const char *>(region.data() + start), i - start),
       i + 1);
-  RELOCO_END_UNSAFE_CODE
 }
 
 } // namespace detail
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace structo::fdt

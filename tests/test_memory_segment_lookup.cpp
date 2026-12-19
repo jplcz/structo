@@ -12,7 +12,6 @@
 #include <mutex>
 #include <vector>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 namespace {
 
@@ -141,4 +140,3 @@ TEST_F(LookupHotplug, PfnHookSkipsSegmentScan) {
 
 } // namespace
 
-RELOCO_END_UNSAFE_BUFFER_USAGE

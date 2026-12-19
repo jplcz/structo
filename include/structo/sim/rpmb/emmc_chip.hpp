@@ -54,7 +54,7 @@ inline constexpr std::size_t emmc_ext_csd_sec_count = 212;
 inline constexpr std::size_t emmc_ext_csd_rev = 192;
 
 /** @brief Card identification fields; `make_emmc_cid` packs them into the 16 CID bytes. */
-struct RELOCO_COPYABLE emmc_cid_fields {
+struct emmc_cid_fields {
   std::uint8_t manufacturer_id = 0x15;
   std::uint8_t oem_id = 0x01;
   reloco::array<char, 6> product_name{{'S', 'I', 'M', 'M', 'M', 'C'}};

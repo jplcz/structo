@@ -39,9 +39,7 @@ reloco::stack_allocator &heap_allocator() noexcept {
 }
 
 void *monotonic_alloc(std::size_t size, std::size_t align) noexcept {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   auto block = heap_allocator().ref().allocate(size, align);
-  RELOCO_END_UNSAFE_BUFFER_USAGE
   if (!block)
     baremetal_panic("monotonic_alloc", __FILE__, __LINE__, "monotonic allocator arena exhausted");
   return block->ptr;

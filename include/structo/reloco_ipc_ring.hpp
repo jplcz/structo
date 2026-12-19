@@ -54,7 +54,7 @@
 #include <reloco/span.hpp>
 #include <type_traits>
 
-// Pulled in here, before RELOCO_BEGIN_UNSAFE_BUFFER_USAGE opens below,
+// Pulled in here, before  opens below,
 // so its own transitive dependencies (e.g. value_ref.hpp) can safely
 // open/close their own unsafe-buffer-usage pragma region without
 // nesting inside this header's: reloco_ipc_ring.h's own conditional
@@ -91,7 +91,6 @@
 #define RELOCO_IPC_ASSERT(cond) RELOCO_ASSERT(cond, "reloco_ipc_ring: invariant violated")
 #endif
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 #include "reloco_ipc_ring.h"
 
 // This wrapper is C++-only (userspace), unlike reloco_ipc_ring.h which also
@@ -422,4 +421,3 @@ private:
 };
 
 } // namespace reloco
-RELOCO_END_UNSAFE_BUFFER_USAGE

@@ -128,7 +128,7 @@ enum class console_color : std::uint8_t {
 };
 
 /** @brief One character cell: a glyph plus its foreground/background color. */
-struct RELOCO_COPYABLE console_cell {
+struct console_cell {
   char ch = ' ';
   console_color fg = console_color::light_gray;
   console_color bg = console_color::black;
@@ -150,7 +150,7 @@ struct RELOCO_COPYABLE console_cell {
  * (ANSI order: 0 black, 1 red, 2 green, 3 yellow, 4 blue, 5 magenta, 6 cyan, 7 white, 8-15 their bright forms,
  * 16-231 the 6x6x6 cube, 232-255 grays), or 24-bit RGB.
  */
-struct RELOCO_COPYABLE console_rich_color {
+struct console_rich_color {
   enum class kind : std::uint8_t { default_color, indexed, rgb };
   kind type = kind::default_color;
   std::uint32_t value = 0; ///< The palette index, or `0xRRGGBB`.
@@ -187,7 +187,7 @@ inline constexpr std::uint16_t strike = 1U << 6U;
  * width, colours and attributes. A wide character (`width == 2`) is followed by a cell of `width == 0`, its right
  * half, whose `ch` means nothing.
  */
-struct RELOCO_COPYABLE console_rich_cell {
+struct console_rich_cell {
   char32_t ch = U' ';
   console_rich_color fg{};
   console_rich_color bg{};

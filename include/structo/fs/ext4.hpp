@@ -104,7 +104,7 @@ private:
   // Larger than any file; used as the length of a hole that extends to the end of the file.
   static constexpr std::uint64_t unbounded_run = 1ull << 32;
 
-  struct RELOCO_COPYABLE inode_info {
+  struct inode_info {
     std::uint16_t mode = 0;
     std::uint32_t flags = 0;
     std::uint32_t blocks_512 = 0;
@@ -139,7 +139,7 @@ private:
     [[nodiscard]] string_view name_view() const && = delete;
   };
 
-  struct RELOCO_COPYABLE slot {
+  struct slot {
     bool used = false;
     bool dir = false;
     inode_info inode;

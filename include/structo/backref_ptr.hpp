@@ -175,11 +175,11 @@ template <typename T, typename MutexT = reloco::mutex> struct embedded_mutex_cel
 
     [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *inner_ = target; }
-    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return *inner_;
     }
-    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return **inner_;
     }
@@ -227,11 +227,11 @@ template <typename T, typename SharedMutexT = reloco::shared_mutex> struct embed
 
     [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *inner_ = target; }
-    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return *inner_;
     }
-    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return **inner_;
     }
@@ -255,11 +255,11 @@ template <typename T, typename SharedMutexT = reloco::shared_mutex> struct embed
     [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *inner_; }
 
     [[nodiscard]] T *get() const && = delete;
-    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return *inner_;
     }
-    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return **inner_;
     }
@@ -317,11 +317,11 @@ template <typename T> struct embedded_seqlock_cell {
 
     [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *inner_ = target; }
-    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return *inner_;
     }
-    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return **inner_;
     }
@@ -384,8 +384,8 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
 
     [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *slot_ = target; }
-    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
-    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       return **slot_;
     }
 
@@ -446,8 +446,8 @@ struct striped_rw_cell {
 
     [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *slot_ = target; }
-    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
-    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       return **slot_;
     }
 
@@ -473,8 +473,8 @@ struct striped_rw_cell {
     [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
 
     [[nodiscard]] T *get() const && = delete;
-    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
-    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       return **slot_;
     }
 
@@ -549,8 +549,8 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
 
     [[nodiscard]] T *get() const && = delete;
     void reset(T *target) noexcept { *slot_ = target; }
-    RELOCO_CHECKED [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
-    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       return **slot_;
     }
 
@@ -587,13 +587,9 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
       // deliberately-accepted, validated-after-the-fact race
       // `reloco::guarded_seqlock::read_tx` documents and `memcpy`s
       // around for the identical reason.
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       T *snapshot;
       // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(&snapshot, &s, sizeof(T *));
-      RELOCO_END_UNSAFE_CODE
-      RELOCO_END_UNSAFE_BUFFER_USAGE
       if (table().validate_for(self, start))
         return snapshot;
       reloco::hint::spin_loop();

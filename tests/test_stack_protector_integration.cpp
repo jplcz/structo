@@ -17,10 +17,8 @@ namespace {
 
 struct test_traits {
   [[noreturn]] static void stack_smashed(std::uintptr_t return_address) noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     std::fprintf(stderr, "structo: stack smashing detected near %#llx\n",
                  static_cast<unsigned long long>(return_address));
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     std::abort();
   }
 };
@@ -28,28 +26,22 @@ struct test_traits {
 volatile std::size_t overflow_by = 64;
 
 // Writes past a local buffer. The canary sits between it and the return address, so the epilogue check fails.
-RELOCO_BEGIN_UNSAFE_CODE
 __attribute__((noinline)) void smash() {
   char buffer[16];
   // A plain store loop, not memset: a fortified memset (_FORTIFY_SOURCE) would catch the overflow itself.
   char *volatile out = buffer;
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   for (std::size_t i = 0; i < sizeof(buffer) + overflow_by; ++i) {
     out[i] = 'A';
   }
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
   asm volatile("" : : "r"(buffer) : "memory");
 }
 
 __attribute__((noinline)) int well_behaved(int v) {
   char buffer[16];
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   std::memset(buffer, v, sizeof(buffer));
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
   asm volatile("" : : "r"(buffer) : "memory");
   return buffer[3];
 }
-RELOCO_END_UNSAFE_CODE
 
 class StackProtectorIntegrationTest : public ::testing::Test {};
 
@@ -60,14 +52,11 @@ TEST_F(StackProtectorIntegrationTest, GuardHasInitialValue) {
 TEST_F(StackProtectorIntegrationTest, IntactFramesReturnNormally) { EXPECT_EQ(well_behaved(7), 7); }
 
 // EXPECT_DEATH expands to gtest-internal fprintf/pointer code.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 TEST_F(StackProtectorIntegrationTest, SmashedFrameCallsTraits) {
   EXPECT_DEATH(smash(), "structo: stack smashing detected near 0x");
 }
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 // EXPECT_DEATH expands to gtest-internal fprintf/pointer code.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 TEST_F(StackProtectorIntegrationTest, SmashIsDetectedWithARandomizedGuard) {
   // Inside the death-test child: its frames hold the old guard, but nothing on the way back returns into them.
   EXPECT_DEATH(
@@ -77,7 +66,6 @@ TEST_F(StackProtectorIntegrationTest, SmashIsDetectedWithARandomizedGuard) {
       },
       "stack smashing detected");
 }
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace
 

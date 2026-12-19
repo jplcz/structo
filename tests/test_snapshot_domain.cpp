@@ -16,7 +16,6 @@
 #include <thread>
 #include <vector>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 namespace {
 
@@ -232,4 +231,3 @@ TEST(MemoryHotplug, AddThenRemoveCycles) {
 
 } // namespace
 
-RELOCO_END_UNSAFE_BUFFER_USAGE

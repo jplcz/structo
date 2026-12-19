@@ -90,7 +90,7 @@ private:
   friend class debug_menu;
 
   // Same layout as FreeBSD TAILQ_ENTRY, as expected by reloco::c_tailq.
-  struct RELOCO_COPYABLE RELOCO_POINTER {
+  struct RELOCO_POINTER {
     menu_item *next = nullptr;
     menu_item **prev = nullptr;
   } link_;
@@ -402,7 +402,7 @@ public:
   }
 
   /** @brief Waits for the next key (Ctrl-C arrives as `key_code::cancel`); other tasks run meanwhile. */
-  [[nodiscard]] reloco::task<key_event> read_key() const noexcept {
+  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::task<key_event> read_key() const noexcept {
     return debug_menu::read_key(*menu_->sched_, menu_->uart_, *dec_);
   }
 
@@ -414,7 +414,7 @@ private:
 
 // reloco-borrow-check: run_item holds `it` (an item linked into the menu) while printing through the menu; printing
 // never touches the item list.
-RELOCO_BORROW_EXEMPT inline reloco::task<void> debug_menu::run_item(debug_menu &m, std::size_t idx,
+inline reloco::task<void> debug_menu::run_item(debug_menu &m, std::size_t idx,
                                                                     key_decoder &dec) noexcept {
   menu_item *it = m.nth(idx);
   if (it == nullptr)

@@ -63,7 +63,7 @@ inline constexpr std::size_t toc_header_size = 16;
 inline constexpr std::size_t toc_entry_size = 40;
 
 /** @brief A 128-bit UUID as stored in a ToC entry (the raw bytes, in textual order). */
-struct RELOCO_COPYABLE uuid {
+struct uuid {
   uint64_t hi = 0; // bytes 0-7, big-endian
   uint64_t lo = 0; // bytes 8-15, big-endian
 

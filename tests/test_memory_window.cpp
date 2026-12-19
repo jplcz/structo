@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <vector>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 namespace {
 
@@ -114,4 +113,3 @@ TEST(MemoryWindowDone, LogMergesAndPendingSkipsDoneRuns) {
 
 } // namespace
 
-RELOCO_END_UNSAFE_BUFFER_USAGE

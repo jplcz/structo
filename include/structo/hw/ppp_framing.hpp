@@ -110,7 +110,7 @@ ppp_encode(std::uint16_t protocol, reloco::span<const std::uint8_t> payload, rel
 }
 
 /** @brief A decoded frame: the PPP protocol number and the information field. */
-struct RELOCO_COPYABLE RELOCO_POINTER ppp_frame {
+struct RELOCO_POINTER ppp_frame {
   std::uint16_t protocol = 0;
   reloco::span<const std::uint8_t> payload;
 };

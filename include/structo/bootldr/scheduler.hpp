@@ -105,7 +105,7 @@ class wait_list;
 // so it unlinks itself when that frame is destroyed.
 struct RELOCO_POINTER wait_node {
   // Same layout as FreeBSD TAILQ_ENTRY, as expected by reloco::c_tailq.
-  struct RELOCO_COPYABLE RELOCO_POINTER {
+  struct RELOCO_POINTER {
     wait_node *next = nullptr;
     wait_node **prev = nullptr;
   } link;
@@ -145,7 +145,7 @@ public:
     n->owner = nullptr;
   }
   // reloco-borrow-check: `n` is an intrusive node owned by its awaiter; moving it between lists never frees it.
-  RELOCO_BORROW_EXEMPT void splice_to(wait_list &dst) noexcept {
+  void splice_to(wait_list &dst) noexcept {
     for (wait_node *n = first(); n != nullptr; n = first()) {
       remove(n);
       dst.push_back(n);
@@ -380,12 +380,12 @@ public:
 private:
   static constexpr std::size_t npos = static_cast<std::size_t>(-1);
 
-  struct RELOCO_COPYABLE RELOCO_POINTER poller {
+  struct RELOCO_POINTER poller {
     hook_fn fn = nullptr;
     void *ctx = nullptr;
   };
 
-  struct RELOCO_COPYABLE slot {
+  struct slot {
     reloco::task<void> t;
     task_id id = 0;
     bool used = false;
@@ -461,7 +461,7 @@ private:
   }
 
   // reloco-borrow-check: `n` is an intrusive node owned by its awaiter; removing it from the list never frees it.
-  RELOCO_BORROW_EXEMPT void wake_due_timers() noexcept {
+  void wake_due_timers() noexcept {
     if (clock_ == nullptr || timers_.empty())
       return;
     const std::uint64_t t = now();
@@ -476,7 +476,7 @@ private:
   }
 
   // reloco-borrow-check: `n` is an intrusive node owned by its awaiter; removing it from the list never frees it.
-  RELOCO_BORROW_EXEMPT void wake_joiners(task_id id) noexcept {
+  void wake_joiners(task_id id) noexcept {
     for (detail::wait_node *n = joiners_.first(); n != nullptr;) {
       detail::wait_node *next = joiners_.after(n);
       if (n->key == id) {

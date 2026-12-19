@@ -36,7 +36,7 @@ enum class lr_state : std::uint8_t {
 };
 
 /** @brief One virtual interrupt, as a list register holds it. */
-struct RELOCO_COPYABLE virtual_interrupt {
+struct virtual_interrupt {
   std::uint32_t vintid = 0;     ///< The INTID the guest sees.
   std::uint8_t priority = 0xA0; ///< The guest-visible priority (GICv2 keeps its top 5 bits).
   bool group1 = true;           ///< Virtual Group 1 (vIRQ), or Group 0 (vFIQ when the guest's `FIQEn` is set).
@@ -57,7 +57,7 @@ struct RELOCO_COPYABLE virtual_interrupt {
 };
 
 /** @brief What the hypervisor interface implements (`probe`). */
-struct RELOCO_COPYABLE hyp_info {
+struct hyp_info {
   std::uint32_t list_regs = 0; ///< List registers: the size of `vcpu_state::lrs`.
   std::uint32_t pri_bits = 0;  ///< Virtual priority bits.
   std::uint32_t pre_bits = 0;  ///< Virtual preemption bits.
@@ -65,7 +65,7 @@ struct RELOCO_COPYABLE hyp_info {
 };
 
 /** @brief Why the maintenance interrupt is asserted, and which list registers it concerns. */
-struct RELOCO_COPYABLE maintenance_status {
+struct maintenance_status {
   std::uint32_t misr = 0;      ///< `gic::vgic::misr_*` bits.
   std::uint64_t eoi_lrs = 0;   ///< LRs whose interrupt the guest deactivated with `eoi_maintenance` (EISR).
   std::uint64_t empty_lrs = 0; ///< LRs holding nothing (ELRSR).

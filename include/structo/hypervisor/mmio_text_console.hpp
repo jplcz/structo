@@ -179,9 +179,7 @@ public:
     const std::size_t aligned_bytes = (cell_bytes + page_size - 1) & ~(page_size - 1);
 
     // allocate() returns a block of at least aligned_bytes, which is only checked for failure here.
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     auto res = alloc.allocate(aligned_bytes, page_size);
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     if (!res) {
       return reloco::unexpected(res.error());
     }
@@ -254,9 +252,7 @@ private:
   void release() noexcept {
     if (owned_base_ != nullptr) {
       // owned_base_/owned_size_ are exactly the block returned by allocate().
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       alloc_.deallocate(owned_base_, owned_size_);
-      RELOCO_END_UNSAFE_BUFFER_USAGE
       owned_base_ = nullptr;
       owned_size_ = 0;
       text_ = hw::vga_text_console();
@@ -327,9 +323,7 @@ template <> struct mmio_device_traits<mmio_text_console> {
       return reloco::unexpected(error::invalid_argument);
     }
     // dst.size() was checked equal to sizeof(value) above.
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     __builtin_memcpy(dst.data(), &value, sizeof(value));
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     return {};
   }
 
@@ -342,9 +336,7 @@ template <> struct mmio_device_traits<mmio_text_console> {
     }
     std::uint32_t value = {};
     // src.size() was checked equal to sizeof(value) above.
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     __builtin_memcpy(&value, src.data(), sizeof(value));
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     switch (offset) {
     case mmio_text_console::control_off_cursor_x:
       c.move_cursor(value, c.cursor_y());

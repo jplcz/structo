@@ -97,7 +97,7 @@ struct phys_addr {
   //    (e.g., when the IOMMU is configured for identity mapping, DMA == HPA).
   //    Requires Clang unsafe block as operation is trivial to misuse
   template <typename NewSpaceTag>
-  [[nodiscard]] RELOCO_UNSAFE_BUFFER_USAGE constexpr phys_addr<T, NewSpaceTag, PhysInt> cast_space() const noexcept {
+  [[nodiscard]] RELOCO_UNSAFE("callers ensure the address names the same bytes in NewSpaceTag's space (an identity-mapped alias)") constexpr phys_addr<T, NewSpaceTag, PhysInt> cast_space() const noexcept {
     return phys_addr<T, NewSpaceTag, PhysInt>{value};
   }
 
@@ -164,35 +164,25 @@ struct dmap_mapper {
   [[nodiscard]] static result<T *> to_virt(phys_addr<T, ExpectedSpace, PhysInt> p) noexcept {
     if (p.value >= PhysSize)
       return reloco::unexpected(error::out_of_range);
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     std::uintptr_t vaddr = static_cast<std::uintptr_t>(p.value - PhysBase) + VirtBase;
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     return reinterpret_cast<T *>(vaddr);
-    RELOCO_END_UNSAFE_CODE
-    RELOCO_END_UNSAFE_BUFFER_USAGE
   }
 
   template <typename T, typename PhysInt = std::uint64_t>
   [[nodiscard]] static result<phys_addr<T, ExpectedSpace, PhysInt>> to_phys(const T *v) noexcept {
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     const uintptr_t virt_v = reinterpret_cast<std::uintptr_t>(v);
-    RELOCO_END_UNSAFE_CODE
 
     if (virt_v < VirtBase || virt_v >= (VirtBase + PhysSize))
       return reloco::unexpected(error::out_of_range);
 
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     PhysInt paddr = static_cast<PhysInt>(reinterpret_cast<std::uintptr_t>(v) - VirtBase) + PhysBase;
-    RELOCO_END_UNSAFE_CODE
     return phys_addr<T, ExpectedSpace, PhysInt>{paddr};
-    RELOCO_END_UNSAFE_BUFFER_USAGE
   }
 
   template <typename T, typename PhysInt>
@@ -261,11 +251,11 @@ public:
     constexpr explicit operator bool() const noexcept { return m_ptr != nullptr; }
 
     [[nodiscard]] T *get() const noexcept RELOCO_LIFETIMEBOUND { return m_ptr; }
-    RELOCO_CHECKED [[nodiscard]] T *operator->() const noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] T *operator->() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(m_ptr != nullptr, "null dereference");
       return m_ptr;
     }
-    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(m_ptr != nullptr, "null dereference");
       return *m_ptr;
     }

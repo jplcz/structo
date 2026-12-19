@@ -53,7 +53,7 @@
 namespace structo::arch::arm {
 
 /** @brief What `gicv3_its::probe` found. */
-struct RELOCO_COPYABLE gicv3_its_info {
+struct gicv3_its_info {
   std::uint32_t device_bits = 0;           ///< DeviceID bits.
   std::uint32_t event_bits = 0;            ///< EventID bits.
   std::uint32_t itt_entry_size = 0;        ///< Bytes per ITT entry.
@@ -73,7 +73,7 @@ struct RELOCO_POINTER gicv3_its_memory {
 };
 
 /** @brief The ITS registers a power-down erases, saved by `gicv3_its::save` (its tables stay in memory). */
-struct RELOCO_COPYABLE gicv3_its_context {
+struct gicv3_its_context {
   std::uint32_t ctlr = 0;
   std::uint64_t cbaser = 0;
   reloco::array<std::uint64_t, gic::gits::baser_count> baser{};

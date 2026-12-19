@@ -94,9 +94,7 @@ TEST_F(InstantClockTraitsTest, TrapTimeFailurePolicyTrapsOnRecover) {
 
   time_manager dummy_mgr; // never dereferenced by recover(); only passed through
   // gtest's death-test macro expands to libc fprintf calls outside our control.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_DEATH({ (void)policy::recover(dummy_mgr, error::not_initialized); }, "");
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 }
 #endif
 
@@ -132,9 +130,7 @@ TEST_F(InstantClockTraitsTest, TrapTimeFailurePolicyIsAppliedOnFailure) {
   kernel_time_manager_slot() = &mgr.value();
 
   // gtest's death-test macro expands to libc fprintf calls outside our control.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_DEATH({ (void)reloco::instant_clock_traits<kernel_monotonic_clock_tag>::now(); }, "");
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 }
 #endif
 

@@ -135,9 +135,7 @@ inline void tftp_put16(span<std::uint8_t> out, std::size_t at, std::uint16_t v) 
     const auto tail = d.subspan(4);
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     p.message = reloco::string_view(reinterpret_cast<const char *>(tail.data()), len);
-    RELOCO_END_UNSAFE_CODE
     return p;
   }
   default:

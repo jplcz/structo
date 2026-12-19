@@ -168,7 +168,6 @@ struct vcpu_tag {};
 
 // Word storage is a fixed-size array indexed by cpu/word_bits or a loop bounded by the word count;
 // every cpu index is checked against MaxCpus before it is used.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 /**
  * @brief Fixed-capacity bitmask over `[0, MaxCpus)` logical CPU/vCPU indices.
@@ -257,7 +256,7 @@ public:
   }
 
   /** @brief Sets `cpu` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE_BUFFER_USAGE constexpr void unsafe_set(std::size_t cpu) noexcept {
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") constexpr void unsafe_set(std::size_t cpu) noexcept {
     words_[cpu / bits_per_word] |= (std::uint64_t{1} << (cpu % bits_per_word));
   }
 
@@ -277,7 +276,7 @@ public:
   }
 
   /** @brief Clears `cpu` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE_BUFFER_USAGE constexpr void unsafe_clear(std::size_t cpu) noexcept {
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") constexpr void unsafe_clear(std::size_t cpu) noexcept {
     words_[cpu / bits_per_word] &= ~(std::uint64_t{1} << (cpu % bits_per_word));
   }
 
@@ -296,7 +295,7 @@ public:
   }
 
   /** @brief Returns whether `cpu` is set, without range-checking; UB if `cpu >= MaxCpus`. */
-  [[nodiscard]] RELOCO_UNSAFE_BUFFER_USAGE constexpr bool unsafe_test(std::size_t cpu) const noexcept {
+  [[nodiscard]] RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") constexpr bool unsafe_test(std::size_t cpu) const noexcept {
     return (words_[cpu / bits_per_word] & (std::uint64_t{1} << (cpu % bits_per_word))) != 0;
   }
 
@@ -316,7 +315,7 @@ public:
   }
 
   /** @brief Flips `cpu` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE_BUFFER_USAGE constexpr void unsafe_toggle(std::size_t cpu) noexcept {
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") constexpr void unsafe_toggle(std::size_t cpu) noexcept {
     words_[cpu / bits_per_word] ^= (std::uint64_t{1} << (cpu % bits_per_word));
   }
 
@@ -399,7 +398,7 @@ public:
   }
 
   /** @brief `atomic_test()` without range-checking; UB if `cpu >= MaxCpus`. */
-  [[nodiscard]] RELOCO_UNSAFE_BUFFER_USAGE bool
+  [[nodiscard]] RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") bool
   unsafe_atomic_test(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) const noexcept {
     std::uint64_t w = __atomic_load_n(&words_[cpu / bits_per_word], to_atomic_order(order));
     return (w & (std::uint64_t{1} << (cpu % bits_per_word))) != 0;
@@ -421,7 +420,7 @@ public:
   }
 
   /** @brief `atomic_set()` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE_BUFFER_USAGE void unsafe_atomic_set(std::size_t cpu,
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") void unsafe_atomic_set(std::size_t cpu,
                                                     std::memory_order order = std::memory_order_seq_cst) noexcept {
     __atomic_fetch_or(&words_[cpu / bits_per_word], std::uint64_t{1} << (cpu % bits_per_word), to_atomic_order(order));
   }
@@ -442,7 +441,7 @@ public:
   }
 
   /** @brief `atomic_clear()` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE_BUFFER_USAGE void unsafe_atomic_clear(std::size_t cpu,
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") void unsafe_atomic_clear(std::size_t cpu,
                                                       std::memory_order order = std::memory_order_seq_cst) noexcept {
     __atomic_fetch_and(&words_[cpu / bits_per_word], ~(std::uint64_t{1} << (cpu % bits_per_word)),
                        to_atomic_order(order));
@@ -464,7 +463,7 @@ public:
   }
 
   /** @brief `atomic_toggle()` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE_BUFFER_USAGE void unsafe_atomic_toggle(std::size_t cpu,
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") void unsafe_atomic_toggle(std::size_t cpu,
                                                        std::memory_order order = std::memory_order_seq_cst) noexcept {
     __atomic_fetch_xor(&words_[cpu / bits_per_word], std::uint64_t{1} << (cpu % bits_per_word), to_atomic_order(order));
   }
@@ -489,7 +488,7 @@ public:
   }
 
   /** @brief `atomic_test_and_set()` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE_BUFFER_USAGE bool
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") bool
   unsafe_atomic_test_and_set(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     std::uint64_t bit = std::uint64_t{1} << (cpu % bits_per_word);
     std::uint64_t prev = __atomic_fetch_or(&words_[cpu / bits_per_word], bit, to_atomic_order(order));
@@ -516,7 +515,7 @@ public:
   }
 
   /** @brief `atomic_test_and_clear()` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE_BUFFER_USAGE bool
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") bool
   unsafe_atomic_test_and_clear(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     std::uint64_t bit = std::uint64_t{1} << (cpu % bits_per_word);
     std::uint64_t prev = __atomic_fetch_and(&words_[cpu / bits_per_word], ~bit, to_atomic_order(order));
@@ -543,7 +542,7 @@ public:
   }
 
   /** @brief `atomic_test_and_toggle()` without range-checking; UB if `cpu >= MaxCpus`. */
-  RELOCO_UNSAFE_BUFFER_USAGE bool
+  RELOCO_UNSAFE("callers keep cpu below MaxCpus: it is not checked") bool
   unsafe_atomic_test_and_toggle(std::size_t cpu, std::memory_order order = std::memory_order_seq_cst) noexcept {
     std::uint64_t bit = std::uint64_t{1} << (cpu % bits_per_word);
     std::uint64_t prev = __atomic_fetch_xor(&words_[cpu / bits_per_word], bit, to_atomic_order(order));
@@ -853,7 +852,7 @@ public:
 
     constexpr const_iterator() noexcept = default;
 
-    RELOCO_CHECKED [[nodiscard]] constexpr std::size_t operator*() const noexcept { return pos_; }
+    [[nodiscard]] constexpr std::size_t operator*() const noexcept { return pos_; }
 
     constexpr const_iterator &operator++() & noexcept {
       auto next = mask_->lowest_set_from(pos_ + 1);
@@ -917,6 +916,5 @@ private:
   std::uint64_t words_[word_count]{};
 };
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace structo::arch

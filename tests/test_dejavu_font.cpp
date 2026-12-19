@@ -77,7 +77,6 @@ TEST(DejavuFontTest, Glyph8x8RendersRealShapeNotABlock) { exercise_font<dejavu_s
 namespace {
 
 template <typename Font> void expect_sane_bitmap_font() {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   auto ink = [](const std::uint8_t *g) {
     unsigned bits = 0;
     for (std::size_t y = 0; y < Font::glyph_height; ++y)
@@ -90,7 +89,6 @@ template <typename Font> void expect_sane_bitmap_font() {
   EXPECT_NE(ink(Font::glyph_bitmap('~')), 0u);
   EXPECT_NE(Font::glyph_bitmap('A')[0] | Font::glyph_bitmap('A')[Font::glyph_height / 2], 0u);
   EXPECT_NE(std::memcmp(Font::glyph_bitmap('l'), Font::glyph_bitmap('I'), Font::glyph_height), 0);
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
 
 } // namespace
@@ -122,10 +120,8 @@ namespace {
 
 template <typename Font> bool has_ink(const std::uint8_t *g) {
   unsigned bits = 0;
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   for (std::size_t y = 0; y < Font::glyph_height; ++y)
     bits |= g[y];
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
   return bits != 0;
 }
 

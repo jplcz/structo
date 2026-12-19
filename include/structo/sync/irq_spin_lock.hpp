@@ -219,7 +219,7 @@ public:
    * @return A `guard` holding both if acquired, else `reloco::nullopt`.
    */
   template <bool B = uses_node, std::enable_if_t<!B, int> = 0>
-  RELOCO_LOCK_IMPL [[nodiscard]] reloco::optional<guard> try_lock() & noexcept {
+  [[nodiscard]] reloco::optional<guard> try_lock() & noexcept {
     IrqLocker irq;
     if (!m_lock.try_lock()) {
       return reloco::nullopt;
@@ -229,7 +229,7 @@ public:
 
   /** @brief `queue_spin_lock`-shaped overload of `try_lock()`, matching `Lock::try_lock(node&)`'s own semantics. */
   template <bool B = uses_node, std::enable_if_t<B, int> = 0>
-  RELOCO_LOCK_IMPL [[nodiscard]] reloco::optional<guard> try_lock(node &n) & noexcept {
+  [[nodiscard]] reloco::optional<guard> try_lock(node &n) & noexcept {
     IrqLocker irq;
     if (!m_lock.try_lock(n)) {
       return reloco::nullopt;

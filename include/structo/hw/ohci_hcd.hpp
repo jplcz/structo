@@ -960,7 +960,7 @@ template <typename Env, std::size_t N> struct usb_host_traits<ohci_hcd<Env, N>> 
   static reloco::result<usb_port_status> port_status(ohci_hcd<Env, N> &h, unsigned port) noexcept {
     return h.port_status(port);
   }
-  static reloco::task<void> reset_port(ohci_hcd<Env, N> &h, unsigned port) noexcept { return h.reset_port(port); }
+  RELOCO_CORO_WRAPPER static reloco::task<void> reset_port(ohci_hcd<Env, N> &h, unsigned port) noexcept { return h.reset_port(port); }
   static reloco::result<void> submit(ohci_hcd<Env, N> &h, usb_transfer &t) noexcept { return h.submit(t); }
   static void cancel(ohci_hcd<Env, N> &h, usb_transfer &t) noexcept { h.cancel(t); }
   static void reset_data_toggle(ohci_hcd<Env, N> &h, const usb_pipe &p) noexcept { h.reset_data_toggle(p); }

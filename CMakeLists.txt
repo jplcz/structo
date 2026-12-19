@@ -575,8 +575,9 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         target_link_libraries(jplcz_structo_ubsan_runtime_tests PRIVATE
             jplcz_structo jplcz_structo_warnings GTest::gtest_main)
         # Only this source is instrumented; the link line has no -fsanitize, so no sanitizer runtime is pulled in.
+        # reloco makes arithmetic UB trap (JPLCZ_RELOCO_TRAP_UB); this test needs those checks to reach the handlers.
         set_source_files_properties(tests/test_ubsan_runtime_integration.cpp PROPERTIES
-            COMPILE_OPTIONS "-fsanitize=undefined,vptr;-fno-sanitize-recover=unreachable")
+            COMPILE_OPTIONS "-fsanitize=undefined,vptr;-fno-sanitize-recover=unreachable;$<$<CXX_COMPILER_ID:Clang,AppleClang>:-fno-sanitize-trap=all>;$<$<CXX_COMPILER_ID:GNU>:-fno-sanitize-undefined-trap-on-error>")
         gtest_discover_tests(jplcz_structo_ubsan_runtime_tests TEST_PREFIX "UbsanRuntime.")
 
         include(CheckCXXCompilerFlag)

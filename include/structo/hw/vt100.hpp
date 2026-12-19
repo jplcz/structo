@@ -121,7 +121,7 @@ enum class vt100_mode : std::uint16_t {
  * @brief Optional hooks for events a terminal emulator can detect in the byte stream. Every member may be
  * left null. `ctx` is passed as the first argument; string views are valid only for the call's duration.
  */
-struct RELOCO_COPYABLE RELOCO_POINTER vt100_callbacks {
+struct RELOCO_POINTER vt100_callbacks {
   void *ctx = nullptr;
   /** BEL (`0x07`) outside an escape sequence. */
   void (*bell)(void *ctx) noexcept = nullptr;
@@ -252,7 +252,7 @@ private:
   static constexpr std::size_t no_bottom = static_cast<std::size_t>(-1);
 
   // Current graphic rendition: colours as the program gave them, `console_attr` bits.
-  struct RELOCO_COPYABLE attributes {
+  struct attributes {
     console_rich_color fg{};
     console_rich_color bg{};
     std::uint16_t attrs = 0;

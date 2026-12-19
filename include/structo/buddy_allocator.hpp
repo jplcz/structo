@@ -28,7 +28,7 @@ template <typename OsPage> struct free_list_archetype {
   // Must provide an iterator that supports !=, *, and prefix ++
   struct iterator {
     bool operator!=(const iterator &other) const noexcept;
-    RELOCO_CHECKED OsPage operator*() const noexcept;
+    OsPage operator*() const noexcept;
     iterator &operator++() & noexcept;
   };
 
@@ -95,7 +95,7 @@ public:
     explicit iterator(typename tailq_type::const_iterator it) noexcept : it_(it) {}
 
     [[nodiscard]] bool operator!=(const iterator &other) const noexcept { return it_ != other.it_; }
-    RELOCO_CHECKED [[nodiscard]] os_page_type operator*() const & noexcept RELOCO_LIFETIMEBOUND { return it_.node(); }
+    [[nodiscard]] os_page_type operator*() const & noexcept RELOCO_LIFETIMEBOUND { return it_.node(); }
     iterator &operator++() & noexcept {
       ++it_;
       return *this;
@@ -363,7 +363,7 @@ public:
    */
   // reloco-borrow-check: every list edit is followed by leaving the free-list loop; the iterator is never advanced
   // afterwards.
-  RELOCO_BORROW_EXEMPT [[nodiscard]] result<void> reserve(page_type p) noexcept {
+  [[nodiscard]] result<void> reserve(page_type p) noexcept {
     RELOCO_ASSERT(!p.is_null(), "buddy_allocator: Attempted to reserve a null page");
 
     size_t order = MaxOrder;
@@ -437,7 +437,7 @@ public:
    */
   // reloco-borrow-check: every list edit is followed by leaving the free-list loop; the iterator is never advanced
   // afterwards.
-  RELOCO_BORROW_EXEMPT [[nodiscard]] result<page_type> allocate_constrained(size_t num_pages,
+  [[nodiscard]] result<page_type> allocate_constrained(size_t num_pages,
                                                                             const physical_constraint &c) noexcept {
     if (num_pages == 0 || c.alignment_pages == 0)
       return reloco::unexpected(error::invalid_argument);

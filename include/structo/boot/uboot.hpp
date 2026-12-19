@@ -111,7 +111,7 @@ enum class image_type : uint8_t {
 enum class compression : uint8_t { none = 0, gzip = 1, bzip2 = 2, lzma = 3, lzo = 4, lz4 = 5, zstd = 6 };
 
 /** @brief Decoded uImage header. Multi-byte fields are host-order. */
-struct RELOCO_COPYABLE image_header {
+struct image_header {
   uint32_t header_crc = 0;
   uint32_t timestamp = 0;
   uint32_t data_size = 0;
@@ -265,9 +265,7 @@ public:
       const auto raw = data_.subspan(pos, end - pos);
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-      RELOCO_BEGIN_UNSAFE_CODE
       const string_view entry(reinterpret_cast<const char *>(raw.data()), raw.size());
-      RELOCO_END_UNSAFE_CODE
       if (entry.size() > key.size() && entry[key.size()] == '=' && entry.substr(0, key.size()) == key)
         return optional<string_view>(entry.substr(key.size() + 1));
       pos = end + 1;

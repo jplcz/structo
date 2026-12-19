@@ -209,9 +209,7 @@ public:
     const std::size_t aligned_bytes = (pixel_bytes + page_size - 1) & ~(page_size - 1);
 
     // allocate() returns a block of at least aligned_bytes, which is only checked for failure here.
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     auto res = alloc.allocate(aligned_bytes, page_size);
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     if (!res) {
       return reloco::unexpected(res.error());
     }
@@ -307,9 +305,7 @@ private:
   void release() noexcept {
     if (owned_base_ != nullptr) {
       // owned_base_/owned_size_ are exactly the block returned by allocate().
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       alloc_.deallocate(owned_base_, owned_size_);
-      RELOCO_END_UNSAFE_BUFFER_USAGE
       owned_base_ = nullptr;
       owned_size_ = 0;
       fb_ = hw::framebuffer<PixelFormat>();
@@ -363,9 +359,7 @@ template <typename PixelFormat> struct mmio_device_traits<mmio_framebuffer_devic
       return reloco::unexpected(error::invalid_argument);
     }
     // dst.size() was checked equal to sizeof(value) above.
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     __builtin_memcpy(dst.data(), &value, sizeof(value));
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     return {};
   }
 

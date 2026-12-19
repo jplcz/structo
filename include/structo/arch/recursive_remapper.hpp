@@ -141,9 +141,7 @@ template <typename Word> struct identity_window {
   reloco::span<Word> operator()(std::uint64_t va, std::size_t entry_count) const noexcept {
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     return reloco::span<Word>(reinterpret_cast<Word *>(static_cast<std::uintptr_t>(va)), entry_count);
-    RELOCO_END_UNSAFE_CODE
   }
 };
 

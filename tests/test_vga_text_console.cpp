@@ -9,7 +9,6 @@
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 using namespace structo::hw;
 
@@ -136,5 +135,3 @@ TEST(VgaTextConsoleTest, RichCellsUseCodePage437) {
   EXPECT_EQ(console_cp437_from_unicode(U'╭'), '\xda'); // the nearest CP437 has
   EXPECT_EQ(console_cp437_from_unicode(U'中'), '?');
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

@@ -134,14 +134,14 @@ enum class region_sec : std::uint8_t { none = 0, read = 1, write = 2, read_write
 enum class action : std::uint8_t { none = 0, error = 1, interrupt = 2, error_interrupt = 3 };
 
 /** @brief What `BUILD_CONFIG` says the controller implements. */
-struct RELOCO_COPYABLE info {
+struct info {
   unsigned filters = 0;       ///< 1..4.
   unsigned regions = 0;       ///< Including region 0.
   unsigned address_width = 0; ///< Address bits, 1..64.
 };
 
 /** @brief One programmable region (1..8); see the file comment for an annotated example. */
-struct RELOCO_COPYABLE region_config {
+struct region_config {
   std::uint64_t base = 0;       ///< Inclusive start; multiple of `granule`.
   std::uint64_t size = 0;       ///< Bytes; non-zero multiple of `granule`.
   region_sec secure = region_sec::none;
@@ -151,7 +151,7 @@ struct RELOCO_COPYABLE region_config {
 };
 
 /** @brief First recorded failure of one filter, from its fail registers. */
-struct RELOCO_COPYABLE failure {
+struct failure {
   std::uint64_t address = 0;
   bool write = false;
   bool non_secure = false;

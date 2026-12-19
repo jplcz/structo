@@ -174,7 +174,7 @@ public:
     for (const scope *s = current_; s != nullptr; s = s->parent_) {
       auto found = s->vars_.try_find(name);
       if (found)
-        return found->get().second.view();
+        return found->second.view();
     }
     return reloco::unexpected(reloco::error::not_found);
   }
@@ -213,7 +213,7 @@ public:
     auto found = functions_.try_find(name);
     if (!found)
       return reloco::unexpected(found.error());
-    return found->get().second.view();
+    return found->second.view();
   }
   /** @brief Calls `f(name, body)` for every defined function. */
   template <typename F> void for_each_function(F &&f) const noexcept {
@@ -229,7 +229,7 @@ public:
     if (!valid_name(name))
       return reloco::unexpected(reloco::error::invalid_argument);
     if (auto existing = natives_.try_at(name)) {
-      existing->get() = native_entry{fn, user};
+      *existing = native_entry{fn, user};
       return {};
     }
     auto k = reloco::string::try_allocate(alloc_, name);
@@ -253,7 +253,7 @@ public:
   [[nodiscard]] reloco::result<std::uint64_t> call(reloco::string_view name,
                                                    reloco::span<const std::uint64_t> args) const noexcept {
     if (auto found = natives_.try_find(name))
-      return found->get().second.fn(found->get().second.user, args);
+      return found->second.fn(found->second.user, args);
     const bool two = args.size() == 2;
     if (name == "min" || name == "max") {
       if (!two)
@@ -332,7 +332,7 @@ private:
   template <typename Map>
   [[nodiscard]] reloco::result<void> assign(Map &map, reloco::string_view name, reloco::string_view value) noexcept {
     if (auto existing = map.try_at(name)) {
-      reloco::string &slot = existing->get();
+      reloco::string &slot = *existing;
       return slot.try_assign(value);
     }
     auto k = reloco::string::try_allocate(alloc_, name);

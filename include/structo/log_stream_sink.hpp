@@ -152,14 +152,14 @@ public:
   std::size_t read(reloco::span<char> dest) noexcept { return ring_.read(dest); }
 
   /** @brief Whether @p msg would need to wait (can-wait) or overwrite (no-wait). Takes the lock itself. */
-  [[nodiscard]] bool full_impl(const microfmt::log::extended_log_msg &msg) & noexcept {
+  [[nodiscard]] bool full_impl(const microfmt::log::extended_log_msg &msg) const & noexcept {
     const std::size_t need = format_.size(msg);
     guard g(lock_);
     return need <= ring_.capacity() && ring_.free_space() < need;
   }
 
   /** @brief Formats and appends @p msg. Takes the lock itself; see the file comment for the policy. */
-  void log_impl(const microfmt::log::extended_log_msg &msg) & noexcept {
+  void log_impl(const microfmt::log::extended_log_msg &msg) const & noexcept {
     const std::size_t need = format_.size(msg);
     guard g(lock_);
     if (need > ring_.capacity()) {
@@ -206,9 +206,9 @@ private:
   };
 
   ring_type &ring_;
-  Lock lock_{};
+  mutable Lock lock_{};
   Format format_;
-  log_stream_stats stats_{};
+  RELOCO_UNSAFE("guarded by lock_: only code holding it reads or writes the counters") mutable log_stream_stats stats_{};
   microfmt::log::space_notifier notifier_{};
   log_ring_sync sync_{};
 };
@@ -220,8 +220,8 @@ namespace microfmt::log {
 /** @brief Plugs @ref structo::log_stream_sink into `extended_log_sink` / `fanout_log_sink`. */
 template <typename Lock, typename Format> struct extended_log_sink_traits<structo::log_stream_sink_tag<Lock, Format>> {
   using context_type = structo::log_stream_sink<Lock, Format>;
-  static void log(value_ref<context_type> c, const extended_log_msg &m) noexcept { c->log_impl(m); }
-  static bool full(value_ref<context_type> c, const extended_log_msg &m) noexcept { return c->full_impl(m); }
+  static void log(const context_type &c, const extended_log_msg &m) noexcept { c.log_impl(m); }
+  static bool full(const context_type &c, const extended_log_msg &m) noexcept { return c.full_impl(m); }
 };
 
 } // namespace microfmt::log

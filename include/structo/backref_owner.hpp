@@ -61,7 +61,7 @@
  * - `[[nodiscard]] bool empty() const & noexcept;`
  *
  * A `Container` may optionally also provide `template <typename K>
- * reloco::result<std::reference_wrapper<Holder>> try_find(const K &key)
+ * reloco::result<Holder &> try_find(const K &key)
  * & noexcept;` for keyed containers (e.g. the splay-tree adapter below)
  * -- `backref_owner::try_find()` simply forwards to it and is only ever
  * instantiated (so only ever required to exist) if a caller actually
@@ -132,7 +132,7 @@
  *   [[nodiscard]] bool empty() const & noexcept { return tree.empty(); }
  *
  *   // Optional: only keyed containers need offer this.
- *   template <typename K> reloco::result<std::reference_wrapper<Holder>> try_find(const K &key) & noexcept {
+ *   template <typename K> reloco::result<Holder &> try_find(const K &key) & noexcept {
  *     return tree.try_find(key);
  *   }
  * };
@@ -420,7 +420,7 @@ public:
    * reference (see this file's "Locking" doc section).
    */
   template <typename K>
-  [[nodiscard]] reloco::result<std::reference_wrapper<holder_type>> try_find(const K &key) & noexcept {
+  [[nodiscard]] reloco::result<holder_type &> try_find(const K &key) & noexcept {
     lock_.lock();
     auto r = container_.try_find(key);
     lock_.unlock();

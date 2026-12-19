@@ -183,9 +183,7 @@ template <typename T> [[nodiscard]] std::uint64_t trace_arg(const T &value) noex
     return static_cast<std::uint64_t>(value);
   } else if constexpr (std::is_pointer_v<U> || std::is_null_pointer_v<U>) {
     // Pointers are recorded as their address only, never dereferenced.
-    RELOCO_BEGIN_UNSAFE_CODE
     return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(value));
-    RELOCO_END_UNSAFE_CODE
   } else {
     static_assert(std::is_integral_v<U>, "trace arguments must be integers, enums, bool or pointers");
     return 0;
@@ -457,7 +455,6 @@ inline void write_trace_record(const microfmt::sink &out, const trace_record &r,
   out.write(desc.name);
   out.write(": ");
   // vformat_to's type-erased argument list: pointers to the (local) values plus their formatters.
-  RELOCO_BEGIN_UNSAFE_CODE
   reloco::array<std::int64_t, trace_max_args> signed_args{};
   reloco::array<const void *, trace_max_args> pointers{};
   reloco::array<microfmt::format_fn_t, trace_max_args> formatters{};
@@ -473,7 +470,6 @@ inline void write_trace_record(const microfmt::sink &out, const trace_record &r,
   }
   microfmt::vformat_to(out, desc.format, reloco::span<const void *const>(pointers.data(), argc),
                        reloco::span<const microfmt::format_fn_t>(formatters.data(), argc));
-  RELOCO_END_UNSAFE_CODE
 }
 
 /** @brief `{}`-formattable `write_trace_record`. The referenced record and table must outlive the view. */

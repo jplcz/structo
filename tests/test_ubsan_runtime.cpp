@@ -26,19 +26,15 @@ struct type_desc {
   char name[24];
 };
 
-RELOCO_BEGIN_UNSAFE_CODE
 const d::ubsan_type_descriptor *as_desc(const type_desc &t) noexcept {
   return reinterpret_cast<const d::ubsan_type_descriptor *>(&t);
 }
 
 type_desc make_type(std::uint16_t kind, std::uint16_t info, const char *name) noexcept {
   type_desc t{kind, info, {}};
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   std::strncpy(t.name, name, sizeof(t.name) - 1);
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
   return t;
 }
-RELOCO_END_UNSAFE_CODE
 
 const type_desc int_type = make_type(0, (5U << 1) | 1U, "'int'");
 const type_desc uint_type = make_type(0, 5U << 1, "'unsigned int'");

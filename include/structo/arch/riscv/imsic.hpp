@@ -69,18 +69,18 @@ inline constexpr std::uint32_t max_ids = 2047;
 } // namespace imsic_regs
 
 /** @brief One hart's interrupt file, from the devicetree: where its page is in the driver's I/O space. */
-struct RELOCO_COPYABLE imsic_hart {
+struct imsic_hart {
   std::uint32_t hart = 0;
   std::uint64_t file = 0;
 };
 
 /** @brief What `imsic::probe` found. */
-struct RELOCO_COPYABLE imsic_info {
+struct imsic_info {
   std::uint32_t ids = 0; ///< Interrupt identities 1 .. ids (63 .. 2047).
 };
 
 /** @brief How `imsic::try_init` sets the calling hart's file up. */
-struct RELOCO_COPYABLE imsic_config {
+struct imsic_config {
   std::uint32_t threshold = 0; ///< `eithreshold`: identities at or above it are not delivered; 0 = none masked.
 };
 

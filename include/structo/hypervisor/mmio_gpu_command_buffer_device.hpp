@@ -150,7 +150,6 @@ struct gpu_command {
   gpu_command cmd;
   std::uint32_t opcode_raw = 0;
   // Every offset+4 is within the documented command_slot_size (24) bytes the caller must pass.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   __builtin_memcpy(&opcode_raw, slot.data() + 0, 4);
   cmd.opcode = static_cast<gpu_command_opcode>(opcode_raw);
   __builtin_memcpy(&cmd.x0, slot.data() + 4, 4);
@@ -158,7 +157,6 @@ struct gpu_command {
   __builtin_memcpy(&cmd.x1, slot.data() + 12, 4);
   __builtin_memcpy(&cmd.y1, slot.data() + 16, 4);
   __builtin_memcpy(&cmd.color, slot.data() + 20, 4);
-  RELOCO_END_UNSAFE_BUFFER_USAGE
   return cmd;
 }
 
@@ -169,14 +167,12 @@ struct gpu_command {
 inline void encode_gpu_command(const gpu_command &cmd, span<std::byte> slot) noexcept {
   auto opcode_raw = static_cast<std::uint32_t>(cmd.opcode);
   // Every offset+4 is within the documented command_slot_size (24) bytes the caller must pass.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   __builtin_memcpy(slot.data() + 0, &opcode_raw, 4);
   __builtin_memcpy(slot.data() + 4, &cmd.x0, 4);
   __builtin_memcpy(slot.data() + 8, &cmd.y0, 4);
   __builtin_memcpy(slot.data() + 12, &cmd.x1, 4);
   __builtin_memcpy(slot.data() + 16, &cmd.y1, 4);
   __builtin_memcpy(slot.data() + 20, &cmd.color, 4);
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 }
 
 /** @brief Dispatches one decoded @ref gpu_command to @p target, per the per-opcode operand-reuse rules
@@ -305,9 +301,7 @@ public:
     const std::size_t aligned_bytes = (bytes + page_size - 1) & ~(page_size - 1);
 
     // allocate() returns a block of at least aligned_bytes, which is only checked for failure here.
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     auto res = alloc.allocate(aligned_bytes, page_size);
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     if (!res) {
       return reloco::unexpected(res.error());
     }
@@ -397,9 +391,7 @@ private:
   void release() noexcept {
     if (owned_base_ != nullptr) {
       // owned_base_/owned_size_ are exactly the block returned by allocate().
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       alloc_.deallocate(owned_base_, owned_size_);
-      RELOCO_END_UNSAFE_BUFFER_USAGE
       owned_base_ = nullptr;
       owned_size_ = 0;
       capacity_ = 0;
@@ -444,9 +436,7 @@ template <> struct mmio_device_traits<mmio_gpu_command_buffer_device> {
       return reloco::unexpected(error::invalid_argument);
     }
     // dst.size() was checked equal to sizeof(value) above.
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     __builtin_memcpy(dst.data(), &value, sizeof(value));
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     return {};
   }
 
@@ -456,9 +446,7 @@ template <> struct mmio_device_traits<mmio_gpu_command_buffer_device> {
     }
     std::uint32_t value = {};
     // src.size() was checked equal to sizeof(value) above.
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     __builtin_memcpy(&value, src.data(), sizeof(value));
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     switch (offset) {
     case device::control_off_count:
       return d.set_count(value);

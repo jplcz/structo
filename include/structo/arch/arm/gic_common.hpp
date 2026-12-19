@@ -130,7 +130,7 @@ enum class group0_signal : std::uint8_t {
 };
 
 /** @brief Driver settings for `gicv2::try_init`/`gicv3::try_init`. */
-struct RELOCO_COPYABLE config {
+struct config {
   /** @brief The world this code runs in. */
   world security = world::non_secure;
   /** @brief Initialize the distributor (once, on the boot CPU). Leave false on secondary CPUs, or when firmware
@@ -151,7 +151,7 @@ struct RELOCO_COPYABLE config {
 };
 
 /** @brief What a devicetree `interrupts` specifier names: the INTID and its trigger. */
-struct RELOCO_COPYABLE fdt_interrupt {
+struct fdt_interrupt {
   std::uint32_t intid = 0;
   hw::irq_config trigger{};
 };
@@ -213,7 +213,7 @@ struct RELOCO_COPYABLE fdt_interrupt {
 
 /** @brief What `dispatch()` found: how many interrupts it handled, and how many it acknowledged with no handler
  * (or outside the driver's line table). */
-struct RELOCO_COPYABLE dispatch_result {
+struct dispatch_result {
   std::uint32_t handled = 0;
   std::uint32_t unhandled = 0;
 };
@@ -285,7 +285,7 @@ namespace detail {
 // ============================================================================
 
 /** Where a frame keeps each per-INTID register array. */
-struct RELOCO_COPYABLE reg_offsets {
+struct reg_offsets {
   std::uint32_t igroupr, isenabler, icenabler, ispendr, icpendr, isactiver, icactiver, ipriorityr, icfgr, igrpmodr;
 };
 /** The distributor's arrays for INTIDs 0..1019, also a redistributor's `SGI_base` frame (where extended PPIs follow
@@ -427,7 +427,7 @@ private:
  * How INTIDs map to slots of the caller's `gic::line` array: INTIDs `0 .. lines - 1` first, then the extended PPIs
  * the redistributors implement, then the extended SPIs the distributor implements. LPIs live in their own array.
  */
-struct RELOCO_COPYABLE intid_map {
+struct intid_map {
   std::uint32_t lines = 0;    ///< SGIs, PPIs and SPIs: INTIDs 0 .. lines - 1.
   std::uint32_t ext_ppis = 0; ///< INTIDs 1056 .. 1056 + ext_ppis - 1.
   std::uint32_t ext_spis = 0; ///< INTIDs 4096 .. 4096 + ext_spis - 1.

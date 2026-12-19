@@ -19,7 +19,6 @@
 
 // This file implements the C ABI of compat/sys/kobj.h (raw pointers, casts, blocks carved from raw memory), so
 // reloco-tidy's rules are off for all of it; the checked C++ API is in the header.
-RELOCO_BEGIN_UNSAFE_CODE
 
 namespace {
 
@@ -40,7 +39,6 @@ kobj_method_t null_method{&null_desc, nullptr};  // never equals a real descript
 reloco::mutex g_lock;  // guards class compilation and descriptor id assignment; never held across an allocator call
 unsigned g_next_id = 1;
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 // Allocates `payload` zeroed bytes behind a holder; returns the payload or nullptr.
 void *alloc_with(const holder &src, std::size_t payload) noexcept {
@@ -74,7 +72,6 @@ void free_block(void *payload) noexcept {
     }
 }
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 holder from_ref(reloco::allocator_ref a) noexcept { return holder{false, 0, a, {}}; }
 holder from_c(const structo_allocator *a) noexcept {
@@ -228,4 +225,3 @@ void unsafe_destroy(::kobj_t obj) noexcept { structo_kobj_destroy(obj); }
 
 }  // namespace structo::kobj
 
-RELOCO_END_UNSAFE_CODE

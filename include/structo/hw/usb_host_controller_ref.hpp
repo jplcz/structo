@@ -66,7 +66,7 @@ enum class usb_direction : std::uint8_t { out = 0, in = 1 };
 enum class usb_transfer_type : std::uint8_t { control = 0, isochronous = 1, bulk = 2, interrupt = 3 };
 
 /** @brief The 8-byte SETUP stage of a control transfer. */
-struct RELOCO_COPYABLE usb_setup_packet {
+struct usb_setup_packet {
   std::uint8_t request_type = 0;
   std::uint8_t request = 0;
   std::uint16_t value = 0;
@@ -89,7 +89,7 @@ struct RELOCO_COPYABLE usb_setup_packet {
 };
 
 /** @brief Where a transfer goes: device address + endpoint + how it behaves. */
-struct RELOCO_COPYABLE usb_pipe {
+struct usb_pipe {
   std::uint8_t address = 0;                     ///< 0 = not yet addressed (default control pipe during enumeration).
   std::uint8_t endpoint = 0;                    ///< Endpoint number 0..15, without the direction bit.
   usb_direction direction = usb_direction::out; ///< Ignored for control pipes (taken from the setup packet).
@@ -117,7 +117,7 @@ enum class usb_status : std::uint8_t {
 };
 
 /** @brief Outcome of one transfer. */
-struct RELOCO_COPYABLE usb_completion {
+struct usb_completion {
   usb_status status = usb_status::ok;
   std::size_t actual = 0;
 
@@ -286,7 +286,7 @@ public:
   }
 
   /** @brief Resets a root port; completes once it is enabled and `port_status()` reports its speed. */
-  [[nodiscard]] reloco::task<void> reset_port(unsigned port) const noexcept {
+  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::task<void> reset_port(unsigned port) const noexcept {
     if (vtbl_ == nullptr)
       return fail_void();
     return vtbl_->reset_port(ctx_, port);
@@ -315,8 +315,7 @@ public:
     return transfer_awaiter{
         *this, p, usb_setup_packet{},
         // const_cast to feed a read-only span into a shared transfer path that never writes through it.
-        RELOCO_BEGIN_UNSAFE_CODE reloco::span<std::uint8_t>(const_cast<std::uint8_t *>(buf.data()), buf.size())};
-    RELOCO_END_UNSAFE_CODE
+         reloco::span<std::uint8_t>(const_cast<std::uint8_t *>(buf.data()), buf.size())};
   }
 
   /** @brief Resets an endpoint's data toggle (no-op if the controller does not need it). */
@@ -345,7 +344,7 @@ private:
   template <typename Backend> static reloco::result<usb_port_status> port_status_entry(void *c, unsigned p) noexcept {
     return usb_host_traits<Backend>::port_status(*static_cast<Backend *>(c), p);
   }
-  template <typename Backend> static reloco::task<void> reset_port_entry(void *c, unsigned p) noexcept {
+  template <typename Backend> RELOCO_CORO_WRAPPER static reloco::task<void> reset_port_entry(void *c, unsigned p) noexcept {
     return usb_host_traits<Backend>::reset_port(*static_cast<Backend *>(c), p);
   }
   template <typename Backend> static reloco::result<void> submit_entry(void *c, usb_transfer &t) noexcept {

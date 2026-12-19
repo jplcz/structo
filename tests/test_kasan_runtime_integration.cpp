@@ -53,11 +53,9 @@ protected:
 TEST_P(KasanIntegrationTest, InBoundsAccessesAreSilent) {
   auto *ints = static_cast<int *>(kasan_test::alloc(10 * sizeof(int)));
   auto *bytes = static_cast<char *>(kasan_test::alloc(40));
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   for (std::size_t i = 0; i < 10; ++i) {
     ints[i] = static_cast<int>(i);
   }
-  RELOCO_END_UNSAFE_BUFFER_USAGE
   int sum = 0;
   for (std::size_t i = 0; i < 10; ++i) {
     sum += t().global_read(i) + t().heap_read(ints, i);
@@ -179,12 +177,10 @@ protected:
   }
 };
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 TEST_F(KasanFatalTest, NoRecoverHaltsAfterReporting) {
   EXPECT_EQ(kasan_fatal::global_read(9), 10);
   EXPECT_DEATH(static_cast<void>(kasan_fatal::global_read(10)), "BUG: KASAN: global-out-of-bounds");
 }
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 #if defined(KASAN_TEST_GCC_TARGETS)
 class KasanGccTest : public KasanFatalTest {
@@ -199,10 +195,8 @@ protected:
 TEST_F(KasanGccTest, PointerComparisonAcrossObjectsIsReported) {
   auto *a = static_cast<int *>(kasan_test::alloc(4 * sizeof(int)));
   auto *b = static_cast<int *>(kasan_test::alloc(4 * sizeof(int)));
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_TRUE(kasan_gcc::less(a, a + 4));
   EXPECT_EQ(kasan_gcc::distance(a, a + 4), 4);
-  RELOCO_END_UNSAFE_BUFFER_USAGE
   EXPECT_EQ(kasan_test::report_count, 0U) << log_text();
   static_cast<void>(kasan_gcc::less(a, b));
   ASSERT_EQ(kasan_test::report_count, 1U) << log_text();

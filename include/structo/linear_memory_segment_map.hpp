@@ -122,7 +122,7 @@ public:
   using phys_type = phys_addr<void, SpaceTag, std::uint64_t>;
 
   /** One physical memory segment. */
-  struct RELOCO_COPYABLE RELOCO_POINTER segment {
+  struct RELOCO_POINTER segment {
     pfn_type first{};            //!< First page frame of the segment.
     std::uint64_t page_count{0}; //!< Number of pages; must equal `pages.size()`.
     Tag tag{};                   //!< Caller-defined value.
@@ -139,12 +139,12 @@ public:
   };
 
   /** Caller-provided storage for a new snapshot. Must not alias the snapshot being changed. */
-  struct RELOCO_COPYABLE RELOCO_POINTER storage {
+  struct RELOCO_POINTER storage {
     reloco::span<segment> segments;
   };
 
   /** Validated, not yet applied insertion or removal; see `commit`. */
-  class RELOCO_COPYABLE RELOCO_POINTER change {
+  class RELOCO_POINTER change {
   public:
     /** Segment slots the new snapshot needs. */
     [[nodiscard]] constexpr std::size_t segment_count() const noexcept { return new_count_; }
@@ -206,7 +206,6 @@ public:
     return find(pfn_type::from_addr(addr));
   }
 
-  RELOCO_BEGIN_UNSAFE_CODE
   // Pointer comparison between descriptor arrays; see unsafe_index_in.
   /** Reverse lookup: which segment/page index holds this descriptor (O(segments), address comparison). */
   [[nodiscard]] reloco::optional<hit> find_page(const Page &page) const noexcept {
@@ -217,7 +216,6 @@ public:
     }
     return reloco::nullopt;
   }
-  RELOCO_END_UNSAFE_CODE
 
   /** Page frame number of a lookup result. */
   [[nodiscard]] constexpr pfn_type pfn_of(const hit &h) const noexcept {
@@ -307,8 +305,6 @@ public:
   }
 
 private:
-  RELOCO_BEGIN_UNSAFE_CODE
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   // Descriptors of different segments are unrelated objects, so the containment test uses std::less (a total
   // order on pointers) and the index is the element distance inside the one array that contains `page`.
   [[nodiscard]] static reloco::optional<std::size_t> unsafe_index_in(const reloco::span<Page> &arr,
@@ -321,8 +317,6 @@ private:
     }
     return static_cast<std::size_t>(&page - first);
   }
-  RELOCO_END_UNSAFE_BUFFER_USAGE
-  RELOCO_END_UNSAFE_CODE
 
   reloco::span<const segment> segments_;
   std::uint64_t generation_{0};
@@ -334,7 +328,7 @@ private:
  */
 template <typename Page, typename Tag, std::size_t MaxSegments, typename PageTraits = page_4k,
           typename SpaceTag = default_phys_space>
-class RELOCO_COPYABLE fixed_linear_memory_segment_map {
+class fixed_linear_memory_segment_map {
 public:
   using map_type = linear_memory_segment_map<Page, Tag, PageTraits, SpaceTag>;
   using segment = typename map_type::segment;

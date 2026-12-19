@@ -192,7 +192,6 @@ namespace detail {
 
 // The compiler-generated check records (compiler-rt `ubsan_handlers.h` / GCC `ubsan.c` ABI). They are emitted by
 // the compiler, so their layout, raw pointers and trailing name array are fixed by it, not by this library.
-RELOCO_BEGIN_UNSAFE_CODE
 struct ubsan_raw_location {
   const char *file;
   std::uint32_t line;
@@ -304,7 +303,6 @@ STRUCTO_RT_NO_SANITIZE inline ubsan_location ubsan_public_location(const ubsan_r
   return ubsan_location{loc.file != nullptr ? microfmt::string_view(loc.file) : microfmt::string_view(), loc.line,
                         column};
 }
-RELOCO_END_UNSAFE_CODE
 
 } // namespace detail
 
@@ -342,7 +340,6 @@ inline constexpr std::intptr_t ubsan_vptr_max_offset_to_top = std::intptr_t{1} <
 /** @brief Deepest class hierarchy walked; deeper (or cyclic, i.e. corrupt) chains count as "not derived". */
 inline constexpr int ubsan_vptr_max_depth = 64;
 
-RELOCO_BEGIN_UNSAFE_CODE
 // The ABI's RTTI objects, as plain structs: each starts with std::type_info's vptr and mangled name.
 struct itanium_class_type_info {
   const void *vptr;
@@ -446,12 +443,10 @@ STRUCTO_RT_NO_SANITIZE inline bool ubsan_same_type(const itanium_class_type_info
   if (x == nullptr || y == nullptr || *x == '*' || *y == '*') {
     return false;
   }
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   while (*x != '\0' && *x == *y) {
     ++x;
     ++y;
   }
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
   return *x == *y;
 }
 
@@ -475,7 +470,6 @@ STRUCTO_RT_NO_SANITIZE bool ubsan_derived_at_offset(const itanium_class_type_inf
     if (!ubsan_readable<Traits>(vmi, sizeof(*vmi) + vmi->base_count * sizeof(itanium_base_class_type_info))) {
       return false;
     }
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     for (unsigned int i = 0; i != vmi->base_count; ++i) {
       const itanium_base_class_type_info &b = vmi->base_info[i];
       if ((b.offset_flags & 1) != 0) {
@@ -485,7 +479,6 @@ STRUCTO_RT_NO_SANITIZE bool ubsan_derived_at_offset(const itanium_class_type_inf
         return true;
       }
     }
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
     return false;
   }
   case itanium_class_kind::no_bases:
@@ -506,9 +499,7 @@ STRUCTO_RT_NO_SANITIZE const itanium_vtable_prefix *ubsan_vtable_prefix(std::uin
   if (vptr == nullptr) {
     return nullptr;
   }
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   const itanium_vtable_prefix *prefix = vptr - 1;
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
   if (!ubsan_readable<Traits>(prefix, sizeof(*prefix)) || prefix->type_info == nullptr) {
     return nullptr;
   }
@@ -552,7 +543,6 @@ STRUCTO_RT_NO_SANITIZE ubsan_dynamic_type ubsan_dynamic_type_of(std::uintptr_t o
   }
   return {prefix->type_info->name, -prefix->offset_to_top};
 }
-RELOCO_END_UNSAFE_CODE
 
 #ifndef STRUCTO_UBSAN_VPTR_SEEN_ENTRIES
 /**
@@ -590,10 +580,8 @@ template <typename Traits> struct ubsan_vptr_seen {
 } // namespace detail
 } // namespace structo::rt
 
-RELOCO_BEGIN_UNSAFE_CODE
 /** @brief The compiler's inline vptr check cache; defined by `STRUCTO_UBSAN_VPTR_RUNTIME`. Its size is ABI. */
 extern "C" std::uintptr_t __ubsan_vptr_type_cache[structo::rt::detail::ubsan_vptr_cache_size]; // NOLINT
-RELOCO_END_UNSAFE_CODE
 
 namespace structo::rt {
 namespace detail {
@@ -613,9 +601,7 @@ STRUCTO_RT_NO_SANITIZE bool ubsan_vptr_check(std::uintptr_t object, const void *
     seen->store(hash, std::memory_order_relaxed);
   }
 #if defined(__clang__) || defined(__GNUC__)
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   __atomic_store_n(&__ubsan_vptr_type_cache[hash % ubsan_vptr_cache_size], hash, __ATOMIC_RELAXED);
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 #endif
   return true;
 }
@@ -844,7 +830,6 @@ namespace detail {
 
 // Decodes the compiler's value handles: integers and floats no wider than a pointer are stored in the handle itself,
 // wider ones behind it.
-RELOCO_BEGIN_UNSAFE_CODE
 STRUCTO_RT_NO_SANITIZE inline unsigned ubsan_int_bits(const ubsan_type_descriptor *t) noexcept {
   return 1U << (t->info >> 1);
 }
@@ -855,7 +840,6 @@ STRUCTO_RT_NO_SANITIZE inline bool ubsan_is_signed(const ubsan_type_descriptor *
 
 /** @brief Reads @p bytes (at most 8) of native-order memory as an unsigned integer. */
 STRUCTO_RT_NO_SANITIZE inline std::uint64_t ubsan_read_bytes(const void *p, std::size_t bytes) noexcept {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   if (bytes == 8) {
     std::uint64_t v = 0;
     __builtin_memcpy(&v, p, 8);
@@ -874,7 +858,6 @@ STRUCTO_RT_NO_SANITIZE inline std::uint64_t ubsan_read_bytes(const void *p, std:
   std::uint8_t v = 0;
   __builtin_memcpy(&v, p, 1);
   return v;
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
 
 /** @brief An integer value as signed or unsigned 64 bits; `fits` is false for a 128-bit value outside that range. */
@@ -897,11 +880,9 @@ STRUCTO_RT_NO_SANITIZE inline ubsan_int_value ubsan_decode_int(const ubsan_type_
   } else if (bits == 64) {
     raw = ubsan_read_bytes(reinterpret_cast<const void *>(handle), 8);
   } else if (bits == 128) {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
     const auto *p = reinterpret_cast<const unsigned char *>(handle);
     const std::uint64_t first = ubsan_read_bytes(p, 8);
     const std::uint64_t second = ubsan_read_bytes(p + 8, 8);
-    RELOCO_END_UNSAFE_BUFFER_USAGE;
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
     raw = second;
     v.high = first;
@@ -1274,7 +1255,6 @@ STRUCTO_RT_NO_SANITIZE inline void ubsan_write_message(const microfmt::sink &out
   }
   out.write(ubsan_check_name(r.check));
 }
-RELOCO_END_UNSAFE_CODE
 
 } // namespace detail
 

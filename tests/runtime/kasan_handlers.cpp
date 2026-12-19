@@ -76,9 +76,7 @@ struct traits {
     microfmt::format_to(microfmt::sink{nullptr, append}, "{}\n", r);
   }
   [[noreturn]] static void halt(const structo::rt::kasan_report &) noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     std::fprintf(stderr, "%.*s", static_cast<int>(log_size), log_storage.data());
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     std::abort();
   }
 };

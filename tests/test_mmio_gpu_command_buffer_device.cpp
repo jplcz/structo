@@ -12,7 +12,6 @@
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 using reloco::error;
 using reloco::span;
@@ -255,5 +254,3 @@ TEST(GpuCommandCodec, PackUnpackColorRoundTrips) {
   rgb_color c{10, 20, 30, 40};
   EXPECT_EQ(unpack_gpu_color(pack_gpu_color(c)), c);
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

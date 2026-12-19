@@ -169,9 +169,7 @@ struct slot_map_mapper {
     if (!res)
       return reloco::unexpected(res.error());
     busy_table().set(i);
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     void *vaddr = static_cast<std::byte *>(ArchHooks::slot_base(i)) + page_offset;
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     return mapped_slot{i, vaddr};
   }
 
@@ -391,11 +389,9 @@ struct shared_slot_map_mapper {
     for (;;) {
       auto found = ls.data.by_phys.try_at(phys_aligned);
       if (found) {
-        entry &e = found->get();
+        entry &e = *found;
         ++e.refcount;
-        RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
         void *vaddr = static_cast<std::byte *>(ArchHooks::slot_base(e.slot)) + page_offset;
-        RELOCO_END_UNSAFE_BUFFER_USAGE
         ls.lock.unlock();
         return mapped_slot{e.slot, vaddr};
       }
@@ -433,9 +429,7 @@ struct shared_slot_map_mapper {
       ls.data.busy.set(free_slot);
       ls.data.free_hint = free_slot + 1; // Next acquire() resumes just past this one.
 
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       void *vaddr = static_cast<std::byte *>(ArchHooks::slot_base(free_slot)) + page_offset;
-      RELOCO_END_UNSAFE_BUFFER_USAGE
       ls.lock.unlock();
       return mapped_slot{free_slot, vaddr};
     }
@@ -454,7 +448,7 @@ struct shared_slot_map_mapper {
     const PhysInt phys_aligned = ArchHooks::phys_of(slot);
     auto found = ls.data.by_phys.try_at(phys_aligned);
     RELOCO_ASSERT(found.has_value(), "shared_slot_map_mapper::release: slot not currently mapped");
-    entry &e = found->get();
+    entry &e = *found;
     RELOCO_ASSERT(e.refcount > 0, "shared_slot_map_mapper::release: refcount underflow");
     bool freed = false;
     if (--e.refcount == 0) {
@@ -573,14 +567,14 @@ public:
     constexpr explicit operator bool() const noexcept { return m_slot != invalid_slot; }
 
     [[nodiscard]] T *get() const noexcept RELOCO_LIFETIMEBOUND { return m_ptr; }
-    RELOCO_CHECKED [[nodiscard]] T *operator->() const noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] T *operator->() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(m_ptr != nullptr, "null dereference");
       return m_ptr;
     }
     // `std::add_lvalue_reference_t<T>` (not plain `T&`) so this declaration stays
     // well-formed for `T = void` (yielding `void`); the body is only instantiated
     // if actually called, mirroring `std::shared_ptr<void>::operator*()`.
-    RELOCO_CHECKED [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(m_ptr != nullptr, "null dereference");
       return *m_ptr;
     }

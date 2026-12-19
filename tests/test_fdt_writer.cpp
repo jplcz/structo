@@ -30,9 +30,7 @@ reloco::string_view read_cstring(span<const std::byte> blob, std::size_t offset)
   std::size_t i = offset;
   while (i < blob.size() && blob[i] != std::byte{0})
     ++i;
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   reloco::string_view result(reinterpret_cast<const char *>(blob.data() + offset), i - offset);
-  RELOCO_END_UNSAFE_BUFFER_USAGE
   return result;
 }
 

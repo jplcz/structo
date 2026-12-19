@@ -182,7 +182,7 @@ public:
      * the iterator is ever vended: advancing, copying and `reloco::iter()` interop (which dereferences, then
      * advances, then hands the item on) cannot invalidate or overwrite a previously returned step.
      */
-    RELOCO_CHECKED [[nodiscard]] constexpr step operator*() const noexcept {
+    [[nodiscard]] constexpr step operator*() const noexcept {
       RELOCO_ASSERT(owner_ != nullptr && idx_ < entry_count,
                     "page_table_level_range::iterator: dereferencing an invalid or past-the-end iterator");
       return make_step();

@@ -50,12 +50,12 @@ namespace structo::sim {
 using uart_tx_fn = void (*)(void *ctx, std::uint8_t byte) noexcept;
 
 /** @brief Model parameters. */
-struct RELOCO_COPYABLE pl011_config {
+struct pl011_config {
   std::uint32_t uartclk_hz = 24'000'000; ///< Input clock, used only by `pl011::baud_rate()`.
 };
 
 /** @brief Line format decoded from `UARTLCR_H`. */
-struct RELOCO_COPYABLE uart_frame {
+struct uart_frame {
   unsigned data_bits = 5;
   bool parity = false;
   bool even_parity = false;

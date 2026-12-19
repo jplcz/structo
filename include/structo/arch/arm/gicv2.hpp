@@ -61,7 +61,7 @@
 namespace structo::arch::arm {
 
 /** @brief What `gicv2::acknowledge` read: the raw `GICC_IAR` value (written back to end the interrupt). */
-struct RELOCO_COPYABLE gicv2_ack {
+struct gicv2_ack {
   std::uint32_t raw = gic::spurious;
 
   [[nodiscard]] constexpr std::uint32_t intid() const noexcept { return raw & gic::gicc::iar_intid_mask; }
@@ -73,7 +73,7 @@ struct RELOCO_COPYABLE gicv2_ack {
 };
 
 /** @brief What `gicv2::probe` found. */
-struct RELOCO_COPYABLE gicv2_info {
+struct gicv2_info {
   std::uint32_t lines = 0;    ///< INTIDs 0 .. lines - 1: the size of the `gic::line` array `try_init` wants.
   std::uint32_t cpus = 0;     ///< CPU interfaces (`GICD_TYPER.CPUNumber + 1`).
   std::uint32_t revision = 0; ///< Architecture revision: 1 or 2.

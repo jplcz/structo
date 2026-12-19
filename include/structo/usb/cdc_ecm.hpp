@@ -157,8 +157,8 @@ template <> struct net_device_traits<usb::cdc_ecm> {
   static std::size_t mtu(const usb::cdc_ecm &d) noexcept { return d.mtu(); }
   static reloco::result<bool> link_up(usb::cdc_ecm &d) noexcept { return d.attached(); }
   static reloco::result<net_mac_address> mac_address(usb::cdc_ecm &d) noexcept { return d.mac(); }
-  static reloco::task<void> send(usb::cdc_ecm &d, reloco::span<const std::uint8_t> f) noexcept { return d.send(f); }
-  static reloco::task<std::size_t> receive(usb::cdc_ecm &d, reloco::span<std::uint8_t> dst) noexcept {
+  RELOCO_CORO_WRAPPER static reloco::task<void> send(usb::cdc_ecm &d, reloco::span<const std::uint8_t> f) noexcept { return d.send(f); }
+  RELOCO_CORO_WRAPPER static reloco::task<std::size_t> receive(usb::cdc_ecm &d, reloco::span<std::uint8_t> dst) noexcept {
     return d.receive(dst);
   }
 };

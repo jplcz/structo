@@ -365,12 +365,8 @@ public:
           return read;
         const std::size_t take = std::min(bs - in_block_off, remaining);
         // take <= bs - in_block_off and <= remaining, so both ranges stay inside scratch (bs bytes) and dst.
-        RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
         // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-        RELOCO_BEGIN_UNSAFE_CODE
         std::memcpy(dst.data() + done, scratch.data() + in_block_off, take);
-        RELOCO_END_UNSAFE_CODE
-        RELOCO_END_UNSAFE_BUFFER_USAGE
         done += take;
       }
     }

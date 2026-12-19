@@ -40,9 +40,7 @@ template <bool MultiShot> struct arena_traits {
   }
   static void report(const rt::kasan_report &r) noexcept { reports.push_back(r); }
   [[noreturn]] static void halt(const rt::kasan_report &r) noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     std::fprintf(stderr, "halted: %s\n", rt::kasan_bug_name(r.bug));
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     std::abort();
   }
 };
@@ -53,9 +51,7 @@ using kasan = rt::kasan_runtime<multi>;
 
 std::string hex(std::uintptr_t v, int digits) {
   reloco::array<char, 40> buf{};
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   const int n = std::snprintf(buf.data(), buf.size(), "0x%0*llx", digits, static_cast<unsigned long long>(v));
-  RELOCO_END_UNSAFE_BUFFER_USAGE
   return std::string(buf.data(), static_cast<std::size_t>(n));
 }
 
@@ -180,12 +176,10 @@ TEST_F(KasanRuntimeTest, SingleShotReportsOnlyTheFirstBugUntilRearmed) {
   EXPECT_EQ(reports.size(), 2U);
 }
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 TEST_F(KasanRuntimeTest, FatalAccessHalts) {
   kasan::poison(at(0), 64, rt::kasan_shadow::heap_free);
   EXPECT_DEATH(kasan::check(at(0), 4, false, 0, true), "halted: use-after-free");
 }
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 TEST_F(KasanRuntimeTest, GlobalsGetRedzonesAndDescriptions) {
   static const rt::detail::asan_global_location where{"drivers/foo.c", 7, 3};
@@ -463,11 +457,9 @@ TEST_F(KasanShadowMappingTest, ZeroPageShadowReadsAccessibleAndUnpoisonIsANoOp) 
   EXPECT_EQ(mapped::maps, 0U);
 }
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 TEST_F(KasanShadowMappingTest, PoisoningZeroPageShadowFaults) {
   EXPECT_DEATH(mapped::runtime::poison(at(4096), 64, rt::kasan_shadow::heap_free), "");
 }
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 TEST_F(KasanShadowMappingTest, PopulateMapsEachShadowPageOnceAndFillsOnlyTheRange) {
   ASSERT_TRUE(mapped::runtime::populate(at(65536), 40000, rt::kasan_shadow::page_free));

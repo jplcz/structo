@@ -52,7 +52,7 @@ using bus_filter_fn = bool (*)(void *ctx, const txn &t, std::size_t mapping) noe
 using bus_fault_fn = void (*)(void *ctx, const txn &t, bus_status status) noexcept;
 
 /** @brief Result of `bus::read`. */
-struct RELOCO_COPYABLE bus_read_result {
+struct bus_read_result {
   bus_status status = bus_status::decode_error;
   std::uint64_t value = 0; ///< Valid only if `status == ok`.
 };

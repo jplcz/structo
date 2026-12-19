@@ -39,7 +39,7 @@ namespace structo::sim {
 using timer_fn = void (*)(void *ctx, std::uint64_t now) noexcept;
 
 /** @brief Identifies one scheduled timer; stale handles (already fired/cancelled) are rejected, never aliased. */
-struct RELOCO_COPYABLE timer_handle {
+struct timer_handle {
   std::uint32_t index = 0;
   std::uint32_t generation = 0;
 };

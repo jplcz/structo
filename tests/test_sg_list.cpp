@@ -9,7 +9,6 @@
 
 using dynamic_sg_list = structo::sg_list<>;
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 using namespace structo;
 
@@ -269,5 +268,4 @@ TEST_F(SgListCursorTest, NextUpToRejectsMismatchedSpaceTag) {
   EXPECT_EQ(res.error(), error::invalid_argument);
 }
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 #endif

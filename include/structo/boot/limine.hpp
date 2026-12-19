@@ -305,7 +305,7 @@ struct framebuffer_info {
 };
 
 /** @brief `limine_uuid`-formatted GUID (little-endian first three fields, as in UEFI). */
-struct RELOCO_COPYABLE uuid {
+struct uuid {
   uint32_t a = 0;
   uint16_t b = 0;
   uint16_t c = 0;
@@ -367,7 +367,6 @@ enum class mp_arch { x86_64, aarch64, riscv64 };
 // Reader
 // ============================================================================
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 namespace detail {
 
@@ -543,9 +542,7 @@ public:
       return reloco::unexpected(whole.error());
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     return string_view(reinterpret_cast<const char *>(whole->data()), length);
-    RELOCO_END_UNSAFE_CODE
   }
 
   /** @brief `limine_bootloader_info_response`: bootloader `name` and `version`. */
@@ -852,6 +849,5 @@ private:
   Resolver resolve_;
 };
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace structo::boot::limine

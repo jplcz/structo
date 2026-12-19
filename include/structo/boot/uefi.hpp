@@ -66,7 +66,7 @@ namespace boot_bytes = structo::boot::detail;
 // ============================================================================
 
 /** @brief `EFI_GUID`: 16 bytes, fields little-endian in memory. */
-struct RELOCO_COPYABLE guid {
+struct guid {
   uint32_t data1 = 0;
   uint16_t data2 = 0;
   uint16_t data3 = 0;

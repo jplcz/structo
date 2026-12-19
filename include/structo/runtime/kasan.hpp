@@ -299,7 +299,6 @@ struct kasan_shadow_range {
 
 namespace detail {
 
-RELOCO_BEGIN_UNSAFE_CODE
 /** @brief Compiler ABI: per-global descriptor passed to `__asan_register_globals` (8 pointer-sized fields). */
 struct asan_global_location {
   const char *filename;
@@ -317,7 +316,6 @@ struct asan_global {
   const asan_global_location *location; ///< GCC: source location; Clang: null.
   std::uintptr_t odr_indicator;
 };
-RELOCO_END_UNSAFE_CODE
 
 template <typename T, typename = void> struct kasan_has_enabled : std::false_type {};
 template <typename T>
@@ -395,9 +393,7 @@ public:
 
   /** @brief Reads the shadow byte of @p address (which must be tracked). */
   STRUCTO_KASAN_NO_SANITIZE [[nodiscard]] static std::uint8_t shadow_of(std::uintptr_t address) noexcept {
-    RELOCO_BEGIN_UNSAFE_CODE
     return *reinterpret_cast<const volatile std::uint8_t *>(shadow_address(address));
-    RELOCO_END_UNSAFE_CODE
   }
 
   /** @brief Sets the shadow of `[address, address + size)`, rounded out to granules, to @p value. */
@@ -508,7 +504,6 @@ public:
   /** @brief `__asan_register_globals`: poisons each global's trailing redzone and remembers the descriptors. */
   STRUCTO_KASAN_NO_SANITIZE static void register_globals(const detail::asan_global *globals,
                                                          std::size_t count) noexcept {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     for (std::size_t i = 0; i < count; ++i) {
       const detail::asan_global &g = globals[i];
       const std::uintptr_t rounded = (g.beg + g.size + kasan_granule - 1) & ~std::uintptr_t{kasan_granule - 1};
@@ -517,7 +512,6 @@ public:
         poison(rounded, static_cast<std::size_t>(g.beg + g.size_with_redzone - rounded), kasan_shadow::global_redzone);
       }
     }
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     using tables = detail::kasan_globals<Traits>;
     const std::size_t slot = tables::used.fetch_add(1, std::memory_order_relaxed);
     if (slot < tables::tables.size()) {
@@ -844,7 +838,6 @@ public:
         continue;
       }
       const std::size_t count = tables::tables[t].count.load(std::memory_order_relaxed);
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       for (std::size_t i = 0; i < count; ++i) {
         const detail::asan_global &g = globals[i];
         if (address >= g.beg && address - g.beg < g.size_with_redzone) {
@@ -857,7 +850,6 @@ public:
           return true;
         }
       }
-      RELOCO_END_UNSAFE_BUFFER_USAGE
     }
     return false;
   }
@@ -938,12 +930,10 @@ private:
   }
 
   STRUCTO_KASAN_NO_SANITIZE static void set_shadow(std::uintptr_t shadow, std::uint8_t value) noexcept {
-    RELOCO_BEGIN_UNSAFE_CODE
     volatile std::uint8_t *byte = reinterpret_cast<volatile std::uint8_t *>(shadow);
     if (*byte != value) {
       *byte = value;
     }
-    RELOCO_END_UNSAFE_CODE
   }
 
   /** @brief Byte by byte through volatile, so the compiler cannot turn it into a (possibly checked) `memset`. */
@@ -1376,7 +1366,7 @@ template <> struct formatter<structo::rt::kasan_report> {
  * `memmove` (through `__builtin_*`), which must not themselves be instrumented.
  */
 #define STRUCTO_KASAN_MEM_INTRINSICS(Traits)                                                                           \
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE extern "C" {                                                                        \
+   extern "C" {                                                                        \
     STRUCTO_KASAN_NO_SANITIZE void *__asan_memcpy(void *d, const void *s, std::size_t n) noexcept {                    \
       const auto ra = STRUCTO_DETAIL_KASAN_RA();                                                                       \
       if (::structo::rt::kasan_runtime<Traits>::check(reinterpret_cast<std::uintptr_t>(s), n, false, ra) &&            \
@@ -1400,8 +1390,7 @@ template <> struct formatter<structo::rt::kasan_report> {
       }                                                                                                                \
       return d;                                                                                                        \
     }                                                                                                                  \
-  }                                                                                                                    \
-  RELOCO_END_UNSAFE_BUFFER_USAGE
+  }
 #else
 #define STRUCTO_KASAN_RUNTIME(Traits)
 #define STRUCTO_KASAN_MEM_INTRINSICS(Traits)

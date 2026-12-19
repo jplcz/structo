@@ -102,8 +102,7 @@ template <typename T, typename Mem, typename Space>
   auto r = virtq_memory_traits<Mem, Space>::try_read(
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-      RELOCO_BEGIN_UNSAFE_CODE mem, addr, reloco::span<std::byte>(reinterpret_cast<std::byte *>(&value), sizeof(T)));
-  RELOCO_END_UNSAFE_CODE
+       mem, addr, reloco::span<std::byte>(reinterpret_cast<std::byte *>(&value), sizeof(T)));
   if (!r)
     return reloco::unexpected(r.error());
   return value;
@@ -116,14 +115,12 @@ template <typename T, typename Mem, typename Space>
   return virtq_memory_traits<Mem, Space>::try_write(
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-      RELOCO_BEGIN_UNSAFE_CODE mem, addr,
+       mem, addr,
       reloco::span<const std::byte>(reinterpret_cast<const std::byte *>(&value), sizeof(T)));
-  RELOCO_END_UNSAFE_CODE
 }
 
 /* The bounds checks in `at()` are what make the raw pointer arithmetic and
  * memcpy calls below safe. */
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 /**
  * @brief A `virtq_memory_traits` backend over one flat, caller-owned,
@@ -191,9 +188,7 @@ template <typename Space> struct virtq_memory_traits<direct_virtq_memory<Space>,
       return reloco::unexpected(p.error());
     if (!dst.empty()) {
       // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(dst.data(), *p, dst.size());
-      RELOCO_END_UNSAFE_CODE
     }
     return {};
   }
@@ -205,9 +200,7 @@ template <typename Space> struct virtq_memory_traits<direct_virtq_memory<Space>,
       return reloco::unexpected(p.error());
     if (!src.empty()) {
       // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(*p, src.data(), src.size());
-      RELOCO_END_UNSAFE_CODE
     }
     return {};
   }
@@ -220,9 +213,7 @@ template <typename Space> struct virtq_memory_traits<direct_virtq_memory<Space>,
       return reloco::unexpected(reloco::error::invalid_argument);
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     return *reinterpret_cast<volatile std::uint16_t *>(*p);
-    RELOCO_END_UNSAFE_CODE
   }
 
   [[nodiscard]] static reloco::result<void> try_store16(mem_type &m, addr_type a, std::uint16_t v) noexcept {
@@ -233,9 +224,7 @@ template <typename Space> struct virtq_memory_traits<direct_virtq_memory<Space>,
       return reloco::unexpected(reloco::error::invalid_argument);
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     *reinterpret_cast<volatile std::uint16_t *>(*p) = v;
-    RELOCO_END_UNSAFE_CODE
     return {};
   }
 
@@ -243,12 +232,9 @@ private:
   [[nodiscard]] static bool is_aligned16(const std::byte *p) noexcept {
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     return (reinterpret_cast<std::uintptr_t>(p) % alignof(std::uint16_t)) == 0;
-    RELOCO_END_UNSAFE_CODE
   }
 };
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace structo::virtio

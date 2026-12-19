@@ -93,7 +93,7 @@ struct splay_container {
   }
   [[nodiscard]] bool empty() const & noexcept { return tree.empty(); }
 
-  template <typename K> reloco::result<std::reference_wrapper<Holder>> try_find(const K &key) & noexcept {
+  template <typename K> reloco::result<Holder &> try_find(const K &key) & noexcept {
     return tree.try_find(key);
   }
 };
@@ -151,7 +151,6 @@ TEST(BackrefOwnerDeathTest, DestructionWithAttachedHolderTraps) {
   owner o{1};
   holder h;
   // gtest's death-test macro expands to libc fprintf calls outside our control.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_DEATH(
       {
         tailq_registry reg;
@@ -159,7 +158,6 @@ TEST(BackrefOwnerDeathTest, DestructionWithAttachedHolderTraps) {
         (void)r;
       },
       "");
-  RELOCO_END_UNSAFE_BUFFER_USAGE
   // The dying registry still linked `h`; detach it manually so it is not
   // left pointing at a since-destroyed registry for any later test.
   h.parent.lock().reset(nullptr);
@@ -379,7 +377,7 @@ TEST(BackrefOwnerTest, SplayTryFindLocatesAttachedHolderByKey) {
 
   auto found = reg.try_find(8);
   ASSERT_TRUE(found.has_value());
-  EXPECT_EQ(&found.value().get(), &b);
+  EXPECT_EQ(&found.value(), &b);
 
   auto missing = reg.try_find(999);
   EXPECT_FALSE(missing.has_value());

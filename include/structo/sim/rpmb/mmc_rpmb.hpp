@@ -68,13 +68,13 @@ enum class mmc_cmd : std::uint8_t {
 };
 
 /** @brief A command as the host puts it on the CMD line. */
-struct RELOCO_COPYABLE mmc_command {
+struct mmc_command {
   mmc_cmd index = mmc_cmd::send_status;
   std::uint32_t arg = 0;
 };
 
 /** @brief What the card answers. */
-struct RELOCO_COPYABLE mmc_reply {
+struct mmc_reply {
   std::uint32_t r1 = 0;     ///< R1 card status (see `mmc_status`).
   std::size_t blocks = 0;   ///< Data blocks produced (CMD18, CMD8) or consumed (CMD25).
   std::uint32_t ocr = 0;    ///< R3 (CMD1, `emmc_chip` only).

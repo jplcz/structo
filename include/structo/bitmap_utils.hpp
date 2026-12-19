@@ -86,7 +86,6 @@
 #error "bitmap_utils's atomic_* operations require GCC or Clang (__atomic_* builtins)"
 #endif
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 namespace structo {
 
@@ -130,7 +129,7 @@ public:
   }
 
   /** @brief Sets bit `index` without range-checking; UB if `index` doesn't fit in `words`. */
-  RELOCO_UNSAFE_BUFFER_USAGE static void unsafe_set(span<unsigned long> words, std::size_t index) noexcept {
+  RELOCO_UNSAFE("callers keep index within the bitmap: it is not checked") static void unsafe_set(span<unsigned long> words, std::size_t index) noexcept {
     words.unsafe_at(index / bits_per_word) |= (1ul << (index % bits_per_word));
   }
 
@@ -150,7 +149,7 @@ public:
   }
 
   /** @brief Clears bit `index` without range-checking; UB if `index` doesn't fit in `words`. */
-  RELOCO_UNSAFE_BUFFER_USAGE static void unsafe_clear(span<unsigned long> words, std::size_t index) noexcept {
+  RELOCO_UNSAFE("callers keep index within the bitmap: it is not checked") static void unsafe_clear(span<unsigned long> words, std::size_t index) noexcept {
     words.unsafe_at(index / bits_per_word) &= ~(1ul << (index % bits_per_word));
   }
 
@@ -170,7 +169,7 @@ public:
   }
 
   /** @brief Returns whether bit `index` is set, without range-checking; UB if `index` doesn't fit in `words`. */
-  [[nodiscard]] RELOCO_UNSAFE_BUFFER_USAGE static bool unsafe_test(span<const unsigned long> words,
+  [[nodiscard]] RELOCO_UNSAFE("callers keep index within the bitmap: it is not checked") static bool unsafe_test(span<const unsigned long> words,
                                                                    std::size_t index) noexcept {
     return (words.unsafe_at(index / bits_per_word) & (1ul << (index % bits_per_word))) != 0;
   }
@@ -191,7 +190,7 @@ public:
   }
 
   /** @brief Flips bit `index` without range-checking; UB if `index` doesn't fit in `words`. */
-  RELOCO_UNSAFE_BUFFER_USAGE static void unsafe_toggle(span<unsigned long> words, std::size_t index) noexcept {
+  RELOCO_UNSAFE("callers keep index within the bitmap: it is not checked") static void unsafe_toggle(span<unsigned long> words, std::size_t index) noexcept {
     words.unsafe_at(index / bits_per_word) ^= (1ul << (index % bits_per_word));
   }
 
@@ -387,7 +386,7 @@ public:
 
   /** @brief Sets every bit in `[start, stop]` without range-checking; UB if `start > stop` or the range doesn't fit in
    * `words`. */
-  RELOCO_UNSAFE_BUFFER_USAGE static void unsafe_set_range(span<unsigned long> words, std::size_t start,
+  RELOCO_UNSAFE("callers keep start <= stop within the bitmap: they are not checked") static void unsafe_set_range(span<unsigned long> words, std::size_t start,
                                                           std::size_t stop) noexcept {
     const std::size_t first_word = start / bits_per_word;
     const std::size_t last_word = stop / bits_per_word;
@@ -420,7 +419,7 @@ public:
 
   /** @brief Clears every bit in `[start, stop]` without range-checking; UB if `start > stop` or the range doesn't fit
    * in `words`. */
-  RELOCO_UNSAFE_BUFFER_USAGE static void unsafe_clear_range(span<unsigned long> words, std::size_t start,
+  RELOCO_UNSAFE("callers keep start <= stop within the bitmap: they are not checked") static void unsafe_clear_range(span<unsigned long> words, std::size_t start,
                                                             std::size_t stop) noexcept {
     const std::size_t first_word = start / bits_per_word;
     const std::size_t last_word = stop / bits_per_word;
@@ -452,7 +451,7 @@ public:
   }
 
   /** @brief `count_range()` without range-checking; UB if `start > stop` or the range doesn't fit in `words`. */
-  [[nodiscard]] RELOCO_UNSAFE_BUFFER_USAGE static std::size_t
+  [[nodiscard]] RELOCO_UNSAFE("callers keep start <= stop within the bitmap: they are not checked") static std::size_t
   unsafe_count_range(span<const unsigned long> words, std::size_t start, std::size_t stop) noexcept {
     const std::size_t first_word = start / bits_per_word;
     const std::size_t last_word = stop / bits_per_word;
@@ -487,7 +486,7 @@ public:
   }
 
   /** @brief `all_set_in_range()` without range-checking; UB if `start > stop` or the range doesn't fit in `words`. */
-  [[nodiscard]] RELOCO_UNSAFE_BUFFER_USAGE static bool
+  [[nodiscard]] RELOCO_UNSAFE("callers keep start <= stop within the bitmap: they are not checked") static bool
   unsafe_all_set_in_range(span<const unsigned long> words, std::size_t start, std::size_t stop) noexcept {
     return unsafe_count_range(words, start, stop) == (stop - start + 1);
   }
@@ -509,7 +508,7 @@ public:
   }
 
   /** @brief `all_clear_in_range()` without range-checking; UB if `start > stop` or the range doesn't fit in `words`. */
-  [[nodiscard]] RELOCO_UNSAFE_BUFFER_USAGE static bool
+  [[nodiscard]] RELOCO_UNSAFE("callers keep start <= stop within the bitmap: they are not checked") static bool
   unsafe_all_clear_in_range(span<const unsigned long> words, std::size_t start, std::size_t stop) noexcept {
     return unsafe_count_range(words, start, stop) == 0;
   }
@@ -724,7 +723,7 @@ public:
   }
 
   /** @brief `atomic_test()` without range-checking; UB if `index` doesn't fit in `words`. */
-  [[nodiscard]] RELOCO_UNSAFE_BUFFER_USAGE static bool
+  [[nodiscard]] RELOCO_UNSAFE("callers keep index within the bitmap: it is not checked") static bool
   unsafe_atomic_test(span<const unsigned long> words, std::size_t index,
                      std::memory_order order = std::memory_order_seq_cst) noexcept {
     const unsigned long w = __atomic_load_n(&words.unsafe_at(index / bits_per_word), to_atomic_order(order));
@@ -749,7 +748,7 @@ public:
   }
 
   /** @brief `atomic_set()` without range-checking; UB if `index` doesn't fit in `words`. */
-  RELOCO_UNSAFE_BUFFER_USAGE static void
+  RELOCO_UNSAFE("callers keep index within the bitmap: it is not checked") static void
   unsafe_atomic_set(span<unsigned long> words, std::size_t index,
                     std::memory_order order = std::memory_order_seq_cst) noexcept {
     __atomic_fetch_or(&words.unsafe_at(index / bits_per_word), 1ul << (index % bits_per_word), to_atomic_order(order));
@@ -773,7 +772,7 @@ public:
   }
 
   /** @brief `atomic_clear()` without range-checking; UB if `index` doesn't fit in `words`. */
-  RELOCO_UNSAFE_BUFFER_USAGE static void
+  RELOCO_UNSAFE("callers keep index within the bitmap: it is not checked") static void
   unsafe_atomic_clear(span<unsigned long> words, std::size_t index,
                       std::memory_order order = std::memory_order_seq_cst) noexcept {
     __atomic_fetch_and(&words.unsafe_at(index / bits_per_word), ~(1ul << (index % bits_per_word)),
@@ -798,14 +797,14 @@ public:
   }
 
   /** @brief `atomic_toggle()` without range-checking; UB if `index` doesn't fit in `words`. */
-  RELOCO_UNSAFE_BUFFER_USAGE static void
+  RELOCO_UNSAFE("callers keep index within the bitmap: it is not checked") static void
   unsafe_atomic_toggle(span<unsigned long> words, std::size_t index,
                        std::memory_order order = std::memory_order_seq_cst) noexcept {
     __atomic_fetch_xor(&words.unsafe_at(index / bits_per_word), 1ul << (index % bits_per_word), to_atomic_order(order));
   }
 
   /** @brief Atomically sets bit `index`, returning its PREVIOUS value. UB if `index` doesn't fit in `words`. */
-  RELOCO_UNSAFE_BUFFER_USAGE static bool
+  RELOCO_UNSAFE("callers keep index within the bitmap: it is not checked") static bool
   unsafe_atomic_test_and_set(span<unsigned long> words, std::size_t index,
                              std::memory_order order = std::memory_order_seq_cst) noexcept {
     const unsigned long bit = 1ul << (index % bits_per_word);
@@ -814,7 +813,7 @@ public:
   }
 
   /** @brief Atomically clears bit `index`, returning its PREVIOUS value. UB if `index` doesn't fit in `words`. */
-  RELOCO_UNSAFE_BUFFER_USAGE static bool
+  RELOCO_UNSAFE("callers keep index within the bitmap: it is not checked") static bool
   unsafe_atomic_test_and_clear(span<unsigned long> words, std::size_t index,
                                std::memory_order order = std::memory_order_seq_cst) noexcept {
     const unsigned long bit = 1ul << (index % bits_per_word);
@@ -824,7 +823,7 @@ public:
   }
 
   /** @brief Atomically flips bit `index`, returning its PREVIOUS value. UB if `index` doesn't fit in `words`. */
-  RELOCO_UNSAFE_BUFFER_USAGE static bool
+  RELOCO_UNSAFE("callers keep index within the bitmap: it is not checked") static bool
   unsafe_atomic_test_and_toggle(span<unsigned long> words, std::size_t index,
                                 std::memory_order order = std::memory_order_seq_cst) noexcept {
     const unsigned long bit = 1ul << (index % bits_per_word);
@@ -972,4 +971,3 @@ private:
 
 } // namespace structo
 
-RELOCO_END_UNSAFE_BUFFER_USAGE

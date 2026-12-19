@@ -14,7 +14,6 @@
 #include <cstdint>
 #include <type_traits>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 namespace {
 
@@ -279,4 +278,3 @@ TEST_F(SoftcAllocatorTest, TraitsAndCapabilities) {
 
 } // namespace
 
-RELOCO_END_UNSAFE_BUFFER_USAGE

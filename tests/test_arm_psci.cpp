@@ -10,7 +10,6 @@
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 using namespace structo::hypervisor;
 
@@ -131,4 +130,3 @@ TEST(ArmPsciTest, IsConstexprEvaluable) {
   static_assert(version_raw == 0x00010001U, "must be constexpr");
 }
 
-RELOCO_END_UNSAFE_BUFFER_USAGE

@@ -45,7 +45,6 @@ using namespace reloco;
 // This file walks the DTB blob through raw std::byte* pointer arithmetic
 // derived from checked span offsets throughout; treated as a single
 // checked boundary like reloco/bytes.hpp and reloco/string_view.hpp.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 /** @brief One physical memory reservation entry (`/memreserve/`-style),
  * yielded by `fdt_reader::mem_reserves()`. */
@@ -90,9 +89,7 @@ struct RELOCO_POINTER fdt_property_view {
       return reloco::unexpected(error::invalid_argument);
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     return string_view(reinterpret_cast<const char *>(value.data()), value.size() - 1);
-    RELOCO_END_UNSAFE_CODE
   }
 };
 
@@ -426,6 +423,5 @@ private:
   }
 }
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace structo::fdt

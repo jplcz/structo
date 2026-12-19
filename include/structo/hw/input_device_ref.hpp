@@ -161,7 +161,7 @@ enum class input_axis : std::uint16_t {
 };
 
 /** @brief One input event. */
-struct RELOCO_COPYABLE input_event {
+struct input_event {
   input_event_type type = input_event_type::sync;
   std::uint16_t code = 0; ///< meaning depends on `type`, see the table in the @file docs
   std::int32_t value = 0; ///< meaning depends on `type`

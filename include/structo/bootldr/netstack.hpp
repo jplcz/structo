@@ -151,7 +151,7 @@ public:
       if (cur.address != c.address || cur.netmask != c.netmask || cur.gateway != c.gateway)
         d.configure(c);
     };
-    eth_service_ = [](void *e) noexcept { return static_cast<hw::ethernet_device<EMtu, Slots> *>(e)->service(); };
+    eth_service_ = &service_ethernet<EMtu, Slots>;
   }
 
   [[nodiscard]] bool running() const noexcept { return running_; }
@@ -264,6 +264,11 @@ private:
   net::ppp_link *ppp_ = nullptr;
   void *eth_ = nullptr;
   void (*eth_sync_)(void *, const net::ipv4_config &) noexcept = nullptr;
+  template <std::size_t EMtu, std::size_t Slots>
+  RELOCO_CORO_WRAPPER static reloco::task<void> service_ethernet(void *e) noexcept {
+    return static_cast<hw::ethernet_device<EMtu, Slots> *>(e)->service();
+  }
+
   reloco::task<void> (*eth_service_)(void *) noexcept = nullptr;
   bool ppp_applied_ = false;
   bool running_ = false;

@@ -90,7 +90,6 @@ using namespace reloco;
 // std::byte* pointer arithmetic derived from checked span offsets
 // throughout; treated as a single checked boundary like
 // `fdt_reader.hpp`.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 namespace detail {
 
@@ -440,6 +439,5 @@ private:
   return multiboot2_mmap_iterator(*entries_r, static_cast<std::size_t>(*entry_size_r));
 }
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace structo::arch::x86

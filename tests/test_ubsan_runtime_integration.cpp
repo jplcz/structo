@@ -21,14 +21,10 @@ volatile int index_past = 5;
 int add_one(int v) { return v + 1; }
 int shift_one() { return 1 << shift_by; }
 // -fsanitize=bounds only checks built-in arrays, so this deliberately uses one.
-RELOCO_BEGIN_UNSAFE_CODE
 int read_past() {
   int raw[4] = {1, 2, 3, 4};
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   return raw[index_past];
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
-RELOCO_END_UNSAFE_CODE
 
 class UbsanIntegrationTest : public ::testing::Test {
 protected:
@@ -112,9 +108,7 @@ TEST_F(UbsanIntegrationTest, VptrCheckReportsWrongDynamicType) {
   Base base;
   Unrelated unrelated;
   volatile int r = read_extra(&base);
-  RELOCO_BEGIN_UNSAFE_CODE
   r = call_value(reinterpret_cast<const Base *>(&unrelated));
-  RELOCO_END_UNSAFE_CODE
   static_cast<void>(r);
   EXPECT_NE(log().find("downcast of address 0x"), std::string::npos) << log();
   EXPECT_NE(log().find("which does not point to an object of type"), std::string::npos) << log();
@@ -125,7 +119,6 @@ TEST_F(UbsanIntegrationTest, VptrCheckReportsWrongDynamicType) {
 [[noreturn]] void unreachable_path() { __builtin_unreachable(); }
 
 // EXPECT_DEATH expands to gtest-internal fprintf/pointer code.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 TEST_F(UbsanIntegrationTest, UnreachableHaltsEvenWhenDisabled) {
   EXPECT_DEATH(
       {
@@ -134,6 +127,5 @@ TEST_F(UbsanIntegrationTest, UnreachableHaltsEvenWhenDisabled) {
       },
       "");
 }
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace

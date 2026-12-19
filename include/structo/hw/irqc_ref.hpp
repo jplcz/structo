@@ -239,7 +239,7 @@ enum class irq_polarity : std::uint8_t {
  * two settings FreeBSD's `PIC_MAP_INTR`/`PIC_SETUP_INTR` negotiate
  * between a bus's devicetree/ACPI description and the PIC driver.
  */
-struct RELOCO_COPYABLE irq_config {
+struct irq_config {
   irq_trigger trigger = irq_trigger::conform;
   irq_polarity polarity = irq_polarity::conform;
 
@@ -370,7 +370,7 @@ struct irq_map_data {
  * target platform, typically secure/trusted-by-default until a caller
  * explicitly reassigns it).
  */
-class RELOCO_COPYABLE irq_security_domain {
+class irq_security_domain {
 public:
   /** @brief Constructs the default domain, identifier `0`. */
   constexpr irq_security_domain() noexcept = default;

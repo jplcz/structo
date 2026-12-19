@@ -99,10 +99,8 @@ TEST(PhysAddrTest, TagAndTypeCasting) {
   EXPECT_EQ(reg_ptr.value, 0x4000);
 
   // Unsafe space cast (Host to Secure)
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE;
   phys_addr<hw_register, secure_phys_space> sec_ptr = reg_ptr.cast_space<secure_phys_space>();
   EXPECT_EQ(sec_ptr.value, 0x4000);
-  RELOCO_END_UNSAFE_BUFFER_USAGE;
 }
 
 TEST(DmapMapperTest, ValidTranslation) {

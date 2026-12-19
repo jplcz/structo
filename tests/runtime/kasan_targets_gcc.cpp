@@ -9,8 +9,6 @@
 
 namespace kasan_gcc {
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-RELOCO_BEGIN_UNSAFE_CODE
 
 namespace {
 template <typename T> void escape(T *p) noexcept { asm volatile("" : : "r"(p) : "memory"); }
@@ -26,7 +24,5 @@ __attribute__((noinline)) int frame(std::size_t i) noexcept {
   return local[i];
 }
 
-RELOCO_END_UNSAFE_CODE
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace kasan_gcc

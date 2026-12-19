@@ -12,7 +12,6 @@
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 using reloco::error;
 using reloco::span;
@@ -167,5 +166,3 @@ TEST_F(MmioTextConsoleTest, OutOfRangeControlAccessIsRejected) {
   ASSERT_FALSE(read.has_value());
   EXPECT_EQ(read.error(), error::out_of_range);
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

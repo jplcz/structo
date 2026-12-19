@@ -5,7 +5,6 @@
 #include <reloco/lifetime.hpp>
 #include <structo/reloco_ipc_ring.hpp>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 namespace {
 
@@ -394,5 +393,4 @@ TEST(IpcRingBufferInteropTest, CppProducer_To_CConsumer_WithWrap) {
   EXPECT_EQ(0x44, payload_out[3]);
 }
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 #endif

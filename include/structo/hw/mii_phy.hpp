@@ -158,7 +158,7 @@ inline constexpr std::uint16_t estatus_1000fd = 0x2000;
 enum class mii_speed : std::uint16_t { none = 0, mbps10 = 10, mbps100 = 100, mbps1000 = 1000 };
 
 /** @brief Result of `mii_phy::poll`. */
-struct RELOCO_COPYABLE mii_link {
+struct mii_link {
   bool up = false; ///< Link established (and, with autonegotiation, completed).
   mii_speed speed = mii_speed::none;
   bool full_duplex = false;
@@ -168,7 +168,7 @@ struct RELOCO_COPYABLE mii_link {
 class mii_phy;
 
 /** @brief Optional per-PHY-model hooks, installed with `mii_phy::set_quirks()` (match on `mii_phy::id()`). */
-struct RELOCO_COPYABLE RELOCO_POINTER mii_quirks {
+struct RELOCO_POINTER mii_quirks {
   /** @brief Called at the end of `reset()` (errata writes, clock/RGMII delay setup ...). */
   reloco::result<void> (*post_reset)(void *ctx, const mdio_bus_ref &bus, unsigned phy) noexcept = nullptr;
   /** @brief Called by `poll()` with the generic result; may replace it using vendor status registers. */

@@ -38,7 +38,6 @@ namespace structo::bootldr {
 
 // In-place tokenizer over a caller-provided (pointer, len) buffer; every
 // index is bounded by `len`/`argv.size()` in the loop conditions.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 /**
  * @brief Splits `line` into NUL-terminated arguments, rewriting the buffer in place.
@@ -368,6 +367,5 @@ template <typename Lookup, typename Call>
   return detail::expression_parser<Lookup, Call>(text, lookup, call).parse();
 }
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace structo::bootldr

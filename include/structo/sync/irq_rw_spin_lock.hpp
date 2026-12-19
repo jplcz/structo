@@ -241,7 +241,7 @@ public:
    * (read) slot without spinning; see `RwLock::try_read_lock()`. If
    * that fails, `IrqLocker` is released immediately before returning.
    */
-  RELOCO_LOCK_IMPL [[nodiscard]] reloco::optional<read_guard> try_read_lock() & noexcept {
+  [[nodiscard]] reloco::optional<read_guard> try_read_lock() & noexcept {
     IrqLocker irq;
     if (!m_lock.try_read_lock()) {
       return reloco::nullopt;
@@ -268,7 +268,7 @@ public:
    * that fails, `IrqLocker` is released immediately before returning.
    */
   template <bool B = write_uses_node, std::enable_if_t<!B, int> = 0>
-  RELOCO_LOCK_IMPL [[nodiscard]] reloco::optional<write_guard> try_write_lock() & noexcept {
+  [[nodiscard]] reloco::optional<write_guard> try_write_lock() & noexcept {
     IrqLocker irq;
     if (!m_lock.try_write_lock()) {
       return reloco::nullopt;
@@ -278,7 +278,7 @@ public:
 
   /** @brief `queue_rw_spin_lock`-shaped overload of `try_write_lock()`; see `RwLock::try_write_lock(node&)`. */
   template <bool B = write_uses_node, std::enable_if_t<B, int> = 0>
-  RELOCO_LOCK_IMPL [[nodiscard]] reloco::optional<write_guard> try_write_lock(node &n) & noexcept {
+  [[nodiscard]] reloco::optional<write_guard> try_write_lock(node &n) & noexcept {
     IrqLocker irq;
     if (!m_lock.try_write_lock(n)) {
       return reloco::nullopt;

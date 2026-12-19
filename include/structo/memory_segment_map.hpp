@@ -200,16 +200,12 @@ public:
     // Integer address comparison: descriptors of different segments are unrelated objects.
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     const auto addr = reinterpret_cast<std::uintptr_t>(&page);
-    RELOCO_END_UNSAFE_CODE
     for (std::size_t i = 0; i < segments_.size(); ++i) {
       const reloco::span<Page> &arr = segments_[i].pages;
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-      RELOCO_BEGIN_UNSAFE_CODE
       const auto base = reinterpret_cast<std::uintptr_t>(arr.data());
-      RELOCO_END_UNSAFE_CODE
       if (addr >= base && addr - base < arr.size() * sizeof(Page)) {
         return hit{i, static_cast<std::size_t>((addr - base) / sizeof(Page))};
       }

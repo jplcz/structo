@@ -133,14 +133,14 @@ public:
   }
 
   /** @brief Task completing once `frame` is queued (must stay valid until then). */
-  [[nodiscard]] task<void> send(span<const std::uint8_t> frame) const noexcept {
+  RELOCO_CORO_WRAPPER [[nodiscard]] task<void> send(span<const std::uint8_t> frame) const noexcept {
     if (vtbl_ == nullptr)
       return fail_void();
     return vtbl_->send(ctx_, frame);
   }
 
   /** @brief Task completing with the length of one frame received into `dst` (must stay valid until then). */
-  [[nodiscard]] task<std::size_t> receive(span<std::uint8_t> dst) const noexcept {
+  RELOCO_CORO_WRAPPER [[nodiscard]] task<std::size_t> receive(span<std::uint8_t> dst) const noexcept {
     if (vtbl_ == nullptr)
       return fail_size();
     return vtbl_->receive(ctx_, dst);
@@ -162,10 +162,10 @@ private:
       return reloco::unexpected(error::unsupported_operation);
     }
   }
-  template <typename Backend> static task<void> send_entry(void *ctx, span<const std::uint8_t> frame) noexcept {
+  template <typename Backend> RELOCO_CORO_WRAPPER static task<void> send_entry(void *ctx, span<const std::uint8_t> frame) noexcept {
     return net_device_traits<Backend>::send(*static_cast<Backend *>(ctx), frame);
   }
-  template <typename Backend> static task<std::size_t> receive_entry(void *ctx, span<std::uint8_t> dst) noexcept {
+  template <typename Backend> RELOCO_CORO_WRAPPER static task<std::size_t> receive_entry(void *ctx, span<std::uint8_t> dst) noexcept {
     return net_device_traits<Backend>::receive(*static_cast<Backend *>(ctx), dst);
   }
 

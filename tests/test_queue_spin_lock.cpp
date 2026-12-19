@@ -117,9 +117,7 @@ TEST_F(QueueSpinLockTest, UnlockByNonOwnerTraps) {
 
   fake_owner_traits::current = 2;
   // gtest's death-test macro expands to libc fprintf calls outside our control.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_DEATH({ lock.unlock(n); }, "");
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 
   // Restore the real owner so the fixture's lock can be safely destroyed.
   fake_owner_traits::current = 1;
@@ -132,9 +130,7 @@ TEST_F(QueueSpinLockTest, RecursiveLockByCurrentOwnerTraps) {
   test_lock::node n2;
   lock.lock(n1);
   // gtest's death-test macro expands to libc fprintf calls outside our control.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_DEATH({ lock.lock(n2); }, "");
-  RELOCO_END_UNSAFE_BUFFER_USAGE
   lock.unlock(n1);
 }
 
@@ -144,14 +140,11 @@ TEST_F(QueueSpinLockTest, DoubleUnlockTraps) {
   lock.lock(n);
   lock.unlock(n);
   // gtest's death-test macro expands to libc fprintf calls outside our control.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_DEATH({ lock.unlock(n); }, "");
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 }
 
 TEST_F(QueueSpinLockTest, DestroyingHeldLockTraps) {
   // gtest's death-test macro expands to libc fprintf calls outside our control.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_DEATH(
       {
         test_lock lock;
@@ -159,7 +152,6 @@ TEST_F(QueueSpinLockTest, DestroyingHeldLockTraps) {
         lock.lock(n);
       },
       "");
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 }
 
 TEST_F(QueueSpinLockTest, DestroyingUnlockedLockIsFine) {
@@ -245,7 +237,6 @@ TEST(QueueSpinLockSoftlockTest, ContendedLockTrapsAfterSoftlockLimit) {
   // node's local flag, against the softlock_detector wired into that
   // contended loop -- it should trap well before actually spinning forever.
   // gtest's death-test macro expands to libc fprintf calls outside our control.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_DEATH(
       {
         lowlimit_lock::node n2;
@@ -253,7 +244,6 @@ TEST(QueueSpinLockSoftlockTest, ContendedLockTrapsAfterSoftlockLimit) {
         lock.lock(n2);
       },
       "");
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 
   // Restore the real owner so the lock can be safely destroyed.
   fake_owner_traits_low_softlock_limit::current = 1;

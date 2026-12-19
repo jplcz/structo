@@ -13,7 +13,6 @@
 
 #include <vector>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 namespace {
 
@@ -403,4 +402,3 @@ TEST_F(RecursiveRemapper, MairBuilders) {
 
 } // namespace
 
-RELOCO_END_UNSAFE_BUFFER_USAGE

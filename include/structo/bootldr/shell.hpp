@@ -114,7 +114,7 @@ private:
   friend class shell;
 
   // Same layout as FreeBSD TAILQ_ENTRY, as expected by reloco::c_tailq.
-  struct RELOCO_COPYABLE RELOCO_POINTER {
+  struct RELOCO_POINTER {
     shell_command *next = nullptr;
     shell_command **prev = nullptr;
   } link_;
@@ -371,7 +371,7 @@ private:
 
 // reloco-borrow-check: `cmd` is an intrusive command node; argv_ is rebuilt before it and not touched while the command
 // runs.
-RELOCO_BORROW_EXEMPT inline reloco::task<void> shell_base::run_statement(reloco::string_view text) noexcept {
+inline reloco::task<void> shell_base::run_statement(reloco::string_view text) noexcept {
   if (auto r = ctx_.expand(text, expanded_); !r)
     co_await reloco::unexpected(r.error());
   if (expanded_.empty())

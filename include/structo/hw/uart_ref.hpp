@@ -122,7 +122,7 @@ enum class uart_flow_control : std::uint8_t { none, rts_cts, xon_xoff };
  * only the settings every UART user cares about regardless of the
  * concrete hardware underneath.
  */
-struct RELOCO_COPYABLE uart_config {
+struct uart_config {
   std::uint32_t baud_rate = 115200;
   uart_data_bits data_bits = uart_data_bits::eight;
   uart_parity parity = uart_parity::none;

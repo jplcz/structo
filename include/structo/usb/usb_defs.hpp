@@ -68,7 +68,7 @@ inline constexpr std::uint8_t cdc_data = 0x0A;
 inline constexpr std::uint16_t any = 0x100;
 
 /** @brief Parsed standard device descriptor. */
-struct RELOCO_COPYABLE device_descriptor {
+struct device_descriptor {
   std::uint16_t bcd_usb = 0;
   std::uint8_t device_class = 0;
   std::uint8_t device_subclass = 0;

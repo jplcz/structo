@@ -207,13 +207,9 @@ template <> struct target_ptr_element_size<void> {
 // constness). Single checked boundary, matching phys_addr.hpp's own
 // reinterpret_cast call sites.
 template <typename T> [[nodiscard]] span<std::byte> as_writable_byte_span(span<T> s) noexcept {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
   // the surrounding contract.
-  RELOCO_BEGIN_UNSAFE_CODE
   return span<std::byte>(reinterpret_cast<std::byte *>(s.data()), s.size() * sizeof(T));
-  RELOCO_END_UNSAFE_CODE
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 }
 
 } // namespace detail
@@ -459,12 +455,8 @@ public:
         return reloco::unexpected(res.error());
       U out;
       // sizeof(U) bytes were just materialized into storage, which is exactly sizeof(U) long.
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(&out, storage.data(), sizeof(U));
-      RELOCO_END_UNSAFE_CODE
-      RELOCO_END_UNSAFE_BUFFER_USAGE
       return out;
     });
   }
@@ -477,12 +469,8 @@ public:
         return reloco::unexpected(res.error());
       U out;
       // sizeof(U) bytes were just materialized into storage, which is exactly sizeof(U) long.
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(&out, storage.data(), sizeof(U));
-      RELOCO_END_UNSAFE_CODE
-      RELOCO_END_UNSAFE_BUFFER_USAGE
       return out;
     });
   }
@@ -494,13 +482,9 @@ public:
     auto box = unique_ptr<U>::try_allocate(alloc);
     if (!box)
       return reloco::unexpected(box.error());
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     auto res = materialize_bytes<false>(span<std::byte>(reinterpret_cast<std::byte *>(box.value().get()), sizeof(U)));
-    RELOCO_END_UNSAFE_CODE
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     if (!res)
       return reloco::unexpected(res.error());
     return std::move(box.value());
@@ -513,13 +497,9 @@ public:
     auto box = unique_ptr<U>::try_allocate(alloc);
     if (!box)
       return reloco::unexpected(box.error());
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     auto res = materialize_bytes<true>(span<std::byte>(reinterpret_cast<std::byte *>(box.value().get()), sizeof(U)));
-    RELOCO_END_UNSAFE_CODE
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     if (!res)
       return reloco::unexpected(res.error());
     return std::move(box.value());
@@ -596,12 +576,8 @@ private:
     // heap zero buffer, keeping this call's stack frame bounded.
     auto extend_res = with_scratch_buffer(sizeof(U), [&buf](span<std::byte> zero_storage) -> result<void> {
       // zero_storage.size() is the exact size of the buffer being cleared.
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      RELOCO_BEGIN_UNSAFE_CODE
       std::memset(zero_storage.data(), 0, zero_storage.size());
-      RELOCO_END_UNSAFE_CODE
-      RELOCO_END_UNSAFE_BUFFER_USAGE
       return buf.try_put_slice(span<const std::byte>(zero_storage.data(), zero_storage.size()));
     });
     if (!extend_res)
@@ -634,22 +610,14 @@ private:
       std::byte storage[stack_inline_threshold] = {};
       return fill_and_consume(span<std::byte>(storage, size));
     } else {
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       auto block = default_allocator().allocate(size, alignof(std::max_align_t));
-      RELOCO_END_UNSAFE_BUFFER_USAGE
       if (!block)
         return decltype(fill_and_consume(span<std::byte>{}))(reloco::unexpected(block.error()));
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-      RELOCO_BEGIN_UNSAFE_CODE
       auto *raw = reinterpret_cast<std::byte *>(block.value().ptr);
-      RELOCO_END_UNSAFE_CODE
-      RELOCO_END_UNSAFE_BUFFER_USAGE
       auto out = fill_and_consume(span<std::byte>(raw, size));
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       default_allocator().deallocate(raw, size);
-      RELOCO_END_UNSAFE_BUFFER_USAGE
       return out;
     }
   }

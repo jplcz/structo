@@ -24,7 +24,7 @@
 
 namespace structo::net {
 
-struct RELOCO_COPYABLE ipv4_config {
+struct ipv4_config {
   ipv4_address address{}; ///< Unspecified (0.0.0.0) means "not configured".
   ipv4_address netmask{};
   ipv4_address gateway{};          ///< Unspecified if there is no default route.

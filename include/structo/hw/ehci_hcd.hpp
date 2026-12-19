@@ -967,7 +967,7 @@ template <typename Env, std::size_t MaxTransfers> struct usb_host_traits<ehci_hc
   static reloco::result<usb_port_status> port_status(hcd_type &h, unsigned port) noexcept {
     return h.port_status(port);
   }
-  static reloco::task<void> reset_port(hcd_type &h, unsigned port) noexcept { return h.reset_port(port); }
+  RELOCO_CORO_WRAPPER static reloco::task<void> reset_port(hcd_type &h, unsigned port) noexcept { return h.reset_port(port); }
   static reloco::result<void> submit(hcd_type &h, usb_transfer &t) noexcept { return h.submit(t); }
   static void cancel(hcd_type &h, usb_transfer &t) noexcept { h.cancel(t); }
   static void reset_data_toggle(hcd_type &h, const usb_pipe &p) noexcept { h.reset_data_toggle(p); }

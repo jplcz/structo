@@ -325,27 +325,19 @@ public:
     if constexpr (sizeof(T) == 1) {
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->read_rep8(ctx_, raw_addr, reinterpret_cast<std::uint8_t *>(dst.data()), dst.size());
-      RELOCO_END_UNSAFE_CODE
     } else if constexpr (sizeof(T) == 2) {
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->read_rep16(ctx_, raw_addr, reinterpret_cast<std::uint16_t *>(dst.data()), dst.size());
-      RELOCO_END_UNSAFE_CODE
     } else if constexpr (sizeof(T) == 4) {
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->read_rep32(ctx_, raw_addr, reinterpret_cast<std::uint32_t *>(dst.data()), dst.size());
-      RELOCO_END_UNSAFE_CODE
     } else {
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->read_rep64(ctx_, raw_addr, reinterpret_cast<std::uint64_t *>(dst.data()), dst.size());
-      RELOCO_END_UNSAFE_CODE
     }
   }
 
@@ -364,27 +356,19 @@ public:
     if constexpr (sizeof(T) == 1) {
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->write_rep8(ctx_, raw_addr, reinterpret_cast<const std::uint8_t *>(src.data()), src.size());
-      RELOCO_END_UNSAFE_CODE
     } else if constexpr (sizeof(T) == 2) {
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->write_rep16(ctx_, raw_addr, reinterpret_cast<const std::uint16_t *>(src.data()), src.size());
-      RELOCO_END_UNSAFE_CODE
     } else if constexpr (sizeof(T) == 4) {
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->write_rep32(ctx_, raw_addr, reinterpret_cast<const std::uint32_t *>(src.data()), src.size());
-      RELOCO_END_UNSAFE_CODE
     } else {
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
-      RELOCO_BEGIN_UNSAFE_CODE
       return vtbl_->write_rep64(ctx_, raw_addr, reinterpret_cast<const std::uint64_t *>(src.data()), src.size());
-      RELOCO_END_UNSAFE_CODE
     }
   }
 
@@ -392,7 +376,6 @@ private:
   // The rep-access fallbacks index caller-provided (pointer, count) pairs
   // that the public span-based entry points already derived from checked
   // spans, and bit_copy's memcpy is between equally-sized objects.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
   // memcpy's between a wire-format unsigned integer and T, same
   // never-reinterpret_cast rationale as target_ptr's materialize/store.
@@ -400,9 +383,7 @@ private:
     static_assert(sizeof(To) == sizeof(From), "bit_copy requires equally-sized To/From");
     To out = {};
     // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-    RELOCO_BEGIN_UNSAFE_CODE
     std::memcpy(&out, &from, sizeof(To));
-    RELOCO_END_UNSAFE_CODE
     return out;
   }
 
@@ -573,7 +554,6 @@ private:
                                  &write_rep8_entry<Backend>, &write_rep16_entry<Backend>, &write_rep32_entry<Backend>,
                                  &write_rep64_entry<Backend>};
 
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 
   void *ctx_ = nullptr;
   const vtable *vtbl_ = nullptr;

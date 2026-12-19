@@ -120,7 +120,7 @@ namespace structo::arch::arm {
 namespace gic {
 
 /** @brief A region of contiguous redistributor frames (one entry of the devicetree's `reg` after the distributor). */
-struct RELOCO_COPYABLE redistributor_region {
+struct redistributor_region {
   std::uint64_t base = 0;   ///< Offset of its first `RD_base` frame in the register space.
   std::uint64_t size = 0;   ///< Bytes; 0: up to the frame with `GICR_TYPER.Last`.
   std::uint64_t stride = 0; ///< Bytes between redistributors (`redistributor-stride`); 0: from `GICR_TYPER.VLPIS`.
@@ -128,7 +128,7 @@ struct RELOCO_COPYABLE redistributor_region {
 
 /** @brief How the GIC is made to reread an LPI's configuration when the redistributors cannot (installed by the ITS
  * driver). */
-struct RELOCO_COPYABLE lpi_invalidator {
+struct lpi_invalidator {
   void *ctx = nullptr;
   reloco::result<void> (*fn)(void *ctx, std::uint32_t intid) noexcept = nullptr;
 };
@@ -136,7 +136,7 @@ struct RELOCO_COPYABLE lpi_invalidator {
 } // namespace gic
 
 /** @brief What `gicv3::acknowledge` read: the INTID and which group's register it came from. */
-struct RELOCO_COPYABLE gicv3_ack {
+struct gicv3_ack {
   std::uint32_t intid = gic::spurious;
   bool group0 = false; ///< From `ICC_IAR0`: ended through `ICC_EOIR0`.
 
@@ -144,7 +144,7 @@ struct RELOCO_COPYABLE gicv3_ack {
 };
 
 /** @brief What `gicv3::probe` found. */
-struct RELOCO_COPYABLE gicv3_info {
+struct gicv3_info {
   std::uint32_t lines = 0;          ///< SGIs, PPIs and SPIs: INTIDs 0 .. lines - 1.
   std::uint32_t ext_ppis = 0;       ///< Extended PPIs per redistributor (GICv3.1).
   std::uint32_t ext_spis = 0;       ///< Extended SPIs (GICv3.1).
@@ -160,7 +160,7 @@ struct RELOCO_COPYABLE gicv3_info {
 };
 
 /** @brief One logical CPU's redistributor, filled by `try_init`/`try_init_cpu` in the caller's array. */
-struct RELOCO_COPYABLE gicv3_cpu {
+struct gicv3_cpu {
   std::uint64_t mpidr = 0;            ///< Affinity fields only.
   std::uint64_t rd = 0;               ///< Offset of the redistributor's `RD_base` frame in the register space.
   std::uint32_t processor_number = 0; ///< `GICR_TYPER.Processor_Number` (an ITS target when `GITS_TYPER.PTA` is 0).

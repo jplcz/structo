@@ -90,7 +90,6 @@ namespace structo::fdt {
 
 using namespace reloco;
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 /** @brief Sentinel `fdt_index` node index meaning "no such node": returned
  * for the root's parent, a leaf's first child, and a last child's next
@@ -640,6 +639,5 @@ private:
   span<const std::byte> strings_region_;
 };
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace structo::fdt

@@ -210,11 +210,11 @@ public:
     guard(guard &&) noexcept = default;
     guard &operator=(guard &&) noexcept = default;
 
-    RELOCO_CHECKED [[nodiscard]] T *operator->() noexcept RELOCO_LIFETIMEBOUND { return &m_value; }
-    RELOCO_CHECKED [[nodiscard]] const T *operator->() const noexcept RELOCO_LIFETIMEBOUND { return &m_value; }
+    [[nodiscard]] T *operator->() noexcept RELOCO_LIFETIMEBOUND { return &m_value; }
+    [[nodiscard]] const T *operator->() const noexcept RELOCO_LIFETIMEBOUND { return &m_value; }
 
-    RELOCO_CHECKED [[nodiscard]] T &operator*() noexcept RELOCO_LIFETIMEBOUND { return m_value; }
-    RELOCO_CHECKED [[nodiscard]] const T &operator*() const noexcept RELOCO_LIFETIMEBOUND { return m_value; }
+    [[nodiscard]] T &operator*() noexcept RELOCO_LIFETIMEBOUND { return m_value; }
+    [[nodiscard]] const T &operator*() const noexcept RELOCO_LIFETIMEBOUND { return m_value; }
 
     /**
      * @brief Mint a zero-sized token proving preemption-disabled status.

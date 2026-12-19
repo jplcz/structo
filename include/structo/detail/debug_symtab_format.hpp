@@ -33,7 +33,6 @@
 // Raw byte-level field extraction throughout, exactly like
 // detail/fdt_format.hpp; treated as a single checked boundary (every
 // caller bounds-checks the span before calling into this header).
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 namespace structo::debug_symtab::detail {
 
@@ -206,4 +205,3 @@ using bit_reader = reloco::bit_reader<reloco::bit_order::msb_first>;
 
 } // namespace structo::debug_symtab::detail
 
-RELOCO_END_UNSAFE_BUFFER_USAGE

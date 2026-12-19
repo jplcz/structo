@@ -79,7 +79,7 @@ public:
   [[nodiscard]] reloco::result<hw::usb_port_status> port_status(unsigned port) const noexcept {
     return real_.port_status(port);
   }
-  [[nodiscard]] reloco::task<void> reset_port(unsigned port) const noexcept { return real_.reset_port(port); }
+  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::task<void> reset_port(unsigned port) const noexcept { return real_.reset_port(port); }
   void reset_data_toggle(const hw::usb_pipe &p) const noexcept { real_.reset_data_toggle(p); }
 
   reloco::result<void> submit(hw::usb_transfer &t) noexcept {
@@ -137,7 +137,7 @@ template <> struct structo::hw::usb_host_traits<structo::bootldr::usb_device_gat
   using gate = structo::bootldr::usb_device_gate;
   static unsigned port_count(gate &g) noexcept { return g.port_count(); }
   static reloco::result<usb_port_status> port_status(gate &g, unsigned p) noexcept { return g.port_status(p); }
-  static reloco::task<void> reset_port(gate &g, unsigned p) noexcept { return g.reset_port(p); }
+  RELOCO_CORO_WRAPPER static reloco::task<void> reset_port(gate &g, unsigned p) noexcept { return g.reset_port(p); }
   static reloco::result<void> submit(gate &g, usb_transfer &t) noexcept { return g.submit(t); }
   static void cancel(gate &g, usb_transfer &t) noexcept { g.cancel(t); }
   static void reset_data_toggle(gate &g, const usb_pipe &p) noexcept { g.reset_data_toggle(p); }
@@ -320,7 +320,7 @@ private:
   }
 
   // reloco-borrow-check: `ps`/`d` are slots of the fixed ports_/drivers_ arrays; emit() never resizes them.
-  RELOCO_BORROW_EXEMPT reloco::task<void> attach_port(unsigned port) noexcept {
+  reloco::task<void> attach_port(unsigned port) noexcept {
     while (enumerating_) // enumeration uses address 0: one device at a time
       co_await sched_->yield();
     enumerating_ = true;
@@ -367,7 +367,7 @@ private:
   }
 
   // reloco-borrow-check: `ps` is a slot of the fixed ports_ array; emit() and detach_port() never resize it.
-  RELOCO_BORROW_EXEMPT static reloco::task<void> port_loop(usb_stack &s, unsigned port) noexcept {
+  static reloco::task<void> port_loop(usb_stack &s, unsigned port) noexcept {
     for (;;) {
       auto st = s.hcd_.port_status(port);
       if (st) {

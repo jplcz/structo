@@ -160,8 +160,8 @@ public:
       return *this;
     }
 
-    RELOCO_CHECKED [[nodiscard]] const T &operator*() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
-    RELOCO_CHECKED [[nodiscard]] const T *operator->() const noexcept RELOCO_LIFETIMEBOUND { return &m_owner->m_value; }
+    [[nodiscard]] const T &operator*() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
+    [[nodiscard]] const T *operator->() const noexcept RELOCO_LIFETIMEBOUND { return &m_owner->m_value; }
 
     /** @brief Read-only access to the protected value; equivalent to `*this` with `const` emphasized at the call site.
      */
@@ -243,8 +243,8 @@ public:
       return *this;
     }
 
-    RELOCO_CHECKED [[nodiscard]] T &operator*() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
-    RELOCO_CHECKED [[nodiscard]] T *operator->() const noexcept RELOCO_LIFETIMEBOUND { return &m_owner->m_value; }
+    [[nodiscard]] T &operator*() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
+    [[nodiscard]] T *operator->() const noexcept RELOCO_LIFETIMEBOUND { return &m_owner->m_value; }
 
     /** @brief Read-only access to the protected value; equivalent to `*this` with `const` emphasized at the call site.
      */
@@ -314,7 +314,7 @@ public:
    * (read) slot without spinning; see `RwLock::try_read_lock()`. If
    * that fails, `IrqLocker` is released immediately before returning.
    */
-  RELOCO_LOCK_IMPL [[nodiscard]] reloco::optional<read_guard> try_read_lock() & noexcept {
+  [[nodiscard]] reloco::optional<read_guard> try_read_lock() & noexcept {
     IrqLocker irq;
     if (!m_lock.try_read_lock()) {
       return reloco::nullopt;
@@ -341,7 +341,7 @@ public:
    * that fails, `IrqLocker` is released immediately before returning.
    */
   template <bool B = write_uses_node, std::enable_if_t<!B, int> = 0>
-  RELOCO_LOCK_IMPL [[nodiscard]] reloco::optional<write_guard> try_write_lock() & noexcept {
+  [[nodiscard]] reloco::optional<write_guard> try_write_lock() & noexcept {
     IrqLocker irq;
     if (!m_lock.try_write_lock()) {
       return reloco::nullopt;
@@ -351,7 +351,7 @@ public:
 
   /** @brief `queue_rw_spin_lock`-shaped overload of `try_write_lock()`; see `RwLock::try_write_lock(node&)`. */
   template <bool B = write_uses_node, std::enable_if_t<B, int> = 0>
-  RELOCO_LOCK_IMPL [[nodiscard]] reloco::optional<write_guard> try_write_lock(node &n) & noexcept {
+  [[nodiscard]] reloco::optional<write_guard> try_write_lock(node &n) & noexcept {
     IrqLocker irq;
     if (!m_lock.try_write_lock(n)) {
       return reloco::nullopt;
@@ -384,7 +384,7 @@ public:
    * from also holding a `read_guard`/`write_guard` live at the same
    * time, racing this access against it.
    */
-  [[nodiscard]] RELOCO_UNSAFE_BUFFER_USAGE T &unsafe_get_mut() & noexcept RELOCO_LIFETIMEBOUND { return m_value; }
+  [[nodiscard]] RELOCO_UNSAFE("callers hold no guard of this mutex while the reference lives") T &unsafe_get_mut() & noexcept RELOCO_LIFETIMEBOUND { return m_value; }
 
   /** @brief Runs `f(const T&, token)`, `f(const T&)` or `f()` with a shared slot held. */
   template <typename F> decltype(auto) with_read_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {

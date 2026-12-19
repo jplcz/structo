@@ -157,12 +157,12 @@ template <typename T = void, typename SpaceTag = default_io_space, typename IoIn
    * to a different `SpaceTag` (e.g. when a platform's Secure and
    * Non-secure MMIO aliases are known to be the exact same byte offset
    * apart, or a hypervisor-trapped guest device address coincides with
-   * the host's own). Requires `RELOCO_BEGIN_UNSAFE_BUFFER_USAGE` because
+   * the host's own). Requires `` because
    * it is trivial to misuse across two spaces that do *not* actually
    * alias.
    */
   template <typename NewSpaceTag>
-  [[nodiscard]] RELOCO_UNSAFE_BUFFER_USAGE constexpr io_address<T, NewSpaceTag, IoInt> cast_space() const noexcept {
+  [[nodiscard]] RELOCO_UNSAFE("callers ensure the address names the same bytes in NewSpaceTag's space (an identity-mapped alias)") constexpr io_address<T, NewSpaceTag, IoInt> cast_space() const noexcept {
     return io_address<T, NewSpaceTag, IoInt>{value};
   }
 

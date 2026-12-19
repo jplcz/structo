@@ -55,7 +55,7 @@ private:
 // The traits must be visible before as_sink() instantiates the sink handle, hence the out-of-line members below.
 template <> struct microfmt::log::log_sink_traits<uart_log_sink_tag> {
   using context_type = uart_log_sink;
-  static void log(value_ref<context_type> ctx, const log_msg &msg) noexcept { ctx->log_impl(msg); }
+  static void log(context_type &ctx, const log_msg &msg) noexcept { ctx.log_impl(msg); }
 };
 
 microfmt::log::log_sink uart_log_sink::as_sink() noexcept {
@@ -111,7 +111,7 @@ reloco::task<void> console_driver(void *ctx, bootldr::usb_stack &stack, bootldr:
   {
     hw::uart_ref uart{serial};
     uart_log_sink sink{uart};
-    microfmt::log::basic_logger<1, 512> board("board", sink.as_sink());
+    microfmt::log::basic_local_logger<1, 512> board("board", sink.as_sink());
 
     board.info("console attached: {}", "structo USB serial log demo");
     const std::uint64_t start = usbfake::now_ms(nullptr);

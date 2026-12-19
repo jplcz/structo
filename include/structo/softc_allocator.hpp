@@ -93,16 +93,14 @@
 #include <cstdint>
 #include <cstring>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 // Unsafe by design: blocks carry an in-band header and free blocks are threaded onto intrusive lists through their
 // own memory. Exempt from reloco-tidy memory-safety rules; callers see the typed, checked API.
-RELOCO_BEGIN_UNSAFE_CODE
 
 namespace structo {
 
 /** @brief Runtime options of `softc_allocator`. */
-struct RELOCO_COPYABLE softc_allocator_options {
+struct softc_allocator_options {
   std::size_t alignment = alignof(std::max_align_t); ///< Alignment of normal blocks (power of two).
   std::size_t max_cached_bytes = ~std::size_t{0};    ///< Hard cap on upstream bytes kept in the free lists.
   bool zero_on_allocate = false;                     ///< Zero every block handed out from a size class.
@@ -112,7 +110,7 @@ struct RELOCO_COPYABLE softc_allocator_options {
 };
 
 /** @brief Snapshot of the allocator's bookkeeping, see `softc_allocator::stats()`. */
-struct RELOCO_COPYABLE softc_allocator_stats {
+struct softc_allocator_stats {
   std::size_t cached_bytes = 0;           ///< Upstream bytes (blocks plus headers) sitting in the free lists.
   std::size_t cached_blocks = 0;          ///< Blocks sitting in the free lists.
   std::uint64_t cache_hits = 0;           ///< Allocations satisfied from a free list.
@@ -443,6 +441,4 @@ private:
 
 } // namespace structo
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
-RELOCO_END_UNSAFE_CODE

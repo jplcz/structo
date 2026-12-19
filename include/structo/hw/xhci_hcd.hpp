@@ -1764,7 +1764,7 @@ template <typename Env, std::size_t N> struct usb_host_traits<xhci_hcd<Env, N>> 
   using hcd = xhci_hcd<Env, N>;
   static unsigned port_count(hcd &h) noexcept { return h.port_count(); }
   static reloco::result<usb_port_status> port_status(hcd &h, unsigned p) noexcept { return h.port_status(p); }
-  static reloco::task<void> reset_port(hcd &h, unsigned p) noexcept { return h.reset_port(p); }
+  RELOCO_CORO_WRAPPER static reloco::task<void> reset_port(hcd &h, unsigned p) noexcept { return h.reset_port(p); }
   static reloco::result<void> submit(hcd &h, usb_transfer &t) noexcept { return h.submit(t); }
   static void cancel(hcd &h, usb_transfer &t) noexcept { h.cancel(t); }
   static void reset_data_toggle(hcd &h, const usb_pipe &p) noexcept { h.reset_data_toggle(p); }

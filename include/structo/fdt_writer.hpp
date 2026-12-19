@@ -49,7 +49,6 @@ using namespace reloco;
 // This file writes/patches the DTB blob through raw std::byte* pointer
 // arithmetic derived from checked span offsets throughout; treated as a
 // single checked boundary like reloco/bytes.hpp and reloco/string_view.hpp.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 // Structure tokens, header layout, and the big-endian codec primitives
 // (`detail::token_*`, `detail::header_size`, `detail::align4`,
@@ -154,9 +153,7 @@ public:
     p += 4;
     if (!name.empty()) {
       // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(p, name.data(), name.size());
-      RELOCO_END_UNSAFE_CODE
     }
     for (std::size_t i = name.size(); i < padded; ++i)
       p[i] = std::byte{0};
@@ -197,9 +194,7 @@ public:
     p += 12;
     if (!value.empty()) {
       // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(p, value.data(), value.size());
-      RELOCO_END_UNSAFE_CODE
     }
     for (std::size_t i = value.size(); i < padded; ++i)
       p[i] = std::byte{0};
@@ -270,9 +265,7 @@ public:
     p += 12;
     if (!value.empty()) {
       // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(p, value.data(), value.size());
-      RELOCO_END_UNSAFE_CODE
     }
     for (std::size_t i = value.size(); i < padded; ++i)
       p[i] = std::byte{0};
@@ -313,9 +306,7 @@ public:
 
     if (strings_size > 0 && strings_cursor_ != struct_end) {
       // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      RELOCO_BEGIN_UNSAFE_CODE
       std::memmove(out_.data() + struct_end, out_.data() + strings_cursor_, strings_size);
-      RELOCO_END_UNSAFE_CODE
     }
 
     const std::size_t off_dt_strings = struct_end;
@@ -402,9 +393,7 @@ private:
       while (pos + len < out_.size() && start[len] != std::byte{0})
         ++len;
       // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      RELOCO_BEGIN_UNSAFE_CODE
       if (len == name.size() && (len == 0 || std::memcmp(start, name.data(), len) == 0))
-        RELOCO_END_UNSAFE_CODE
       return pos;
       pos += len + 1; // Skip the NUL terminator.
     }
@@ -414,9 +403,7 @@ private:
     const std::size_t new_pos = strings_cursor_ - needed;
     if (!name.empty()) {
       // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      RELOCO_BEGIN_UNSAFE_CODE
       std::memcpy(out_.data() + new_pos, name.data(), name.size());
-      RELOCO_END_UNSAFE_CODE
     }
     out_[new_pos + name.size()] = std::byte{0};
     strings_cursor_ = new_pos;
@@ -462,6 +449,5 @@ private:
   std::size_t final_total_size_ = 0;
 };
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace structo::fdt

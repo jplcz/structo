@@ -147,9 +147,7 @@ TEST_F(RwSpinLockTest, WriteUnlockByNonOwnerTraps) {
 
   fake_owner_traits::current = 2;
   // gtest's death-test macro expands to libc fprintf calls outside our control.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_DEATH({ lock.write_unlock(); }, "");
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 
   // Restore the real owner so the fixture's lock can be safely destroyed.
   fake_owner_traits::current = 1;
@@ -160,9 +158,7 @@ TEST_F(RwSpinLockTest, RecursiveWriteLockByCurrentOwnerTraps) {
   test_lock lock;
   lock.write_lock();
   // gtest's death-test macro expands to libc fprintf calls outside our control.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_DEATH({ lock.write_lock(); }, "");
-  RELOCO_END_UNSAFE_BUFFER_USAGE
   lock.write_unlock();
 }
 
@@ -171,41 +167,33 @@ TEST_F(RwSpinLockTest, DoubleWriteUnlockTraps) {
   lock.write_lock();
   lock.write_unlock();
   // gtest's death-test macro expands to libc fprintf calls outside our control.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_DEATH({ lock.write_unlock(); }, "");
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 }
 
 TEST_F(RwSpinLockTest, ReadUnlockWithNoActiveReadersTraps) {
   test_lock lock;
   // gtest's death-test macro expands to libc fprintf calls outside our control.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_DEATH({ lock.read_unlock(); }, "");
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 }
 
 TEST_F(RwSpinLockTest, DestroyingWriteHeldLockTraps) {
   // gtest's death-test macro expands to libc fprintf calls outside our control.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_DEATH(
       {
         test_lock lock;
         lock.write_lock();
       },
       "");
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 }
 
 TEST_F(RwSpinLockTest, DestroyingReadHeldLockTraps) {
   // gtest's death-test macro expands to libc fprintf calls outside our control.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_DEATH(
       {
         test_lock lock;
         lock.read_lock();
       },
       "");
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 }
 
 TEST_F(RwSpinLockTest, DestroyingUnlockedLockIsFine) {
@@ -320,9 +308,7 @@ TEST(RwSpinLockSoftlockTest, ContendedWriteLockTrapsAfterSoftlockLimit) {
   // should trap well before actually spinning forever.
   fake_owner_traits_low_softlock_limit::current = 2;
   // gtest's death-test macro expands to libc fprintf calls outside our control.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   EXPECT_DEATH({ lock.write_lock(); }, "");
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 
   // Restore the real owner so the lock can be safely destroyed.
   fake_owner_traits_low_softlock_limit::current = 1;

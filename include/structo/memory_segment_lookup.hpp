@@ -69,8 +69,8 @@ template <typename Provider> struct static_segment_source {
   class guard {
   public:
     explicit guard(map_type m) noexcept : map_(std::move(m)) {}
-    RELOCO_CHECKED [[nodiscard]] const map_type *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return &map_; }
-    RELOCO_CHECKED [[nodiscard]] const map_type &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return map_; }
+    [[nodiscard]] const map_type *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return &map_; }
+    [[nodiscard]] const map_type &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return map_; }
 
   private:
     map_type map_;

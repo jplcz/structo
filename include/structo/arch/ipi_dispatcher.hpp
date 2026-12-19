@@ -313,7 +313,6 @@ template <typename MaskT, std::size_t MaxReasons> struct ipi_percpu_state {
 };
 
 // Reason indices are bounds-checked against MaxReasons (assert/early-return) before indexing the per-CPU slot array.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 /**
  * @brief Local IPI orchestrator; see the @file-level docs above for the
@@ -632,6 +631,5 @@ private:
   static inline std::atomic<std::uint64_t> multicast_generation_{0};
 };
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace structo::arch

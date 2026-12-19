@@ -102,7 +102,7 @@ namespace hw {
  * counter -- its frequency, its wraparound bound, and whether it is
  * trustworthy as a single, system-wide monotonic time source.
  */
-struct RELOCO_COPYABLE time_source_capabilities {
+struct time_source_capabilities {
   /** @brief The counter's frequency, in Hz. Pairs with `clock_cycles.hpp`'s `checked_duration_to_cycles`/
    * `checked_cycles_to_duration`, exactly like `timer_capabilities::clock_hz`. `0` if genuinely unknown (a
    * backend should still prefer reporting its best estimate, since `0` disables any duration conversion). */

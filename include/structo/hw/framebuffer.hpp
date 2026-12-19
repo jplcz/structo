@@ -82,7 +82,7 @@ using namespace reloco;
 
 /** @brief A simple 8-bit-per-channel RGB(A) color, independent of any
  * particular `PixelFormat`'s in-memory encoding. */
-struct RELOCO_COPYABLE rgb_color {
+struct rgb_color {
   std::uint8_t r = 0;
   std::uint8_t g = 0;
   std::uint8_t b = 0;
@@ -106,7 +106,6 @@ struct RELOCO_COPYABLE rgb_color {
 
 // Pixel codecs index a pixel's bytes at fixed offsets; callers guarantee
 // bytes_per_pixel bytes are available (the framebuffer bounds-checks first).
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 /** @brief 3 bytes per pixel, stored red-then-green-then-blue. */
 struct rgb888 {
@@ -211,7 +210,6 @@ struct gray8 {
   }
 };
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 // ============================================================================
 // Framebuffer
@@ -390,15 +388,11 @@ private:
 
   // Callers bounds-check (x, y) against width_/height_ before computing a pointer.
   [[nodiscard]] std::byte *pixel_ptr(std::size_t x, std::size_t y) & noexcept RELOCO_LIFETIMEBOUND {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     return buffer_.data() + (y * stride_bytes_) + (x * bytes_per_pixel);
-    RELOCO_END_UNSAFE_BUFFER_USAGE
   }
 
   [[nodiscard]] const std::byte *pixel_ptr(std::size_t x, std::size_t y) const & noexcept RELOCO_LIFETIMEBOUND {
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     return buffer_.data() + (y * stride_bytes_) + (x * bytes_per_pixel);
-    RELOCO_END_UNSAFE_BUFFER_USAGE
   }
 
   [[nodiscard]] const std::byte *pixel_ptr(std::size_t x, std::size_t y) const && = delete;

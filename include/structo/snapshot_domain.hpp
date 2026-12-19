@@ -91,8 +91,8 @@ public:
     [[nodiscard]] const T &get() const & noexcept RELOCO_LIFETIMEBOUND { return dom_.slots_[slot_]; }
 
     [[nodiscard]] const T &get() const && = delete;
-    RELOCO_CHECKED [[nodiscard]] const T &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return get(); }
-    RELOCO_CHECKED [[nodiscard]] const T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] const T &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return get(); }
+    [[nodiscard]] const T *operator->() const & noexcept RELOCO_LIFETIMEBOUND {
       return &dom_.slots_[slot_];
     }
 

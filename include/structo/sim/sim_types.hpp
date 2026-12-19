@@ -35,7 +35,7 @@ enum class bus_status : std::uint8_t {
 };
 
 /** @brief One bus transaction of 1, 2, 4 or 8 bytes. For reads `data` is the result; for writes the value. */
-struct RELOCO_COPYABLE txn {
+struct txn {
   std::uint64_t address = 0;
   std::uint64_t data = 0;
   std::uint8_t size = 4;

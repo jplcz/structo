@@ -91,8 +91,7 @@ bool early_rendezvous_wait(structo_early_rendezvous_state &state, std::size_t nu
              &state, num_cores, &detail::early_rendezvous_spin_wait_trampoline<Traits>,
              &detail::early_rendezvous_on_spin_trampoline<decayed_f>,
              // const_cast to feed a read-only span into a shared transfer path that never writes through it.
-             RELOCO_BEGIN_UNSAFE_CODE const_cast<void *>(static_cast<const void *>(&on_spin))) != 0;
-  RELOCO_END_UNSAFE_CODE
+              const_cast<void *>(static_cast<const void *>(&on_spin))) != 0;
 }
 
 /** @brief `early_rendezvous_wait<Traits>(state, num_cores, on_spin)` with a no-op spin callback. */

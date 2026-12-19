@@ -73,7 +73,7 @@
 namespace structo::hw {
 
 /** @brief A block of DMA-able memory: CPU pointer + the address the controller uses. */
-struct RELOCO_COPYABLE RELOCO_POINTER usb_dma_buffer {
+struct RELOCO_POINTER usb_dma_buffer {
   void *virt = nullptr;
   std::uint64_t phys = 0;
   std::size_t size = 0;
@@ -175,9 +175,7 @@ public:
     (void)whole.subspan(offset, sizeof(T)); // the bounds check; the address is formed as an integer
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     return reinterpret_cast<T *>(reinterpret_cast<std::uintptr_t>(buf_.virt) + offset);
-    RELOCO_END_UNSAFE_CODE
   }
 
 private:
@@ -192,7 +190,7 @@ private:
  */
 template <typename State, std::size_t N> class usb_transfer_table {
 public:
-  struct RELOCO_COPYABLE RELOCO_POINTER slot {
+  struct RELOCO_POINTER slot {
     usb_transfer *xfer = nullptr; ///< nullptr = free.
     State st{};
   };
@@ -224,7 +222,7 @@ public:
     s.st = State{};
   }
 
-  RELOCO_CHECKED [[nodiscard]] slot &operator[](std::size_t i) & noexcept RELOCO_LIFETIMEBOUND { return slots_[i]; }
+  [[nodiscard]] slot &operator[](std::size_t i) & noexcept RELOCO_LIFETIMEBOUND { return slots_[i]; }
   [[nodiscard]] std::size_t in_use() const noexcept {
     std::size_t n = 0;
     for (const auto &s : slots_)

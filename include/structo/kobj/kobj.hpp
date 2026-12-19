@@ -126,7 +126,6 @@ struct RELOCO_POINTER entry {
 
 // Everything that erases or restores a function type, or takes the object as `void *`, is confined to this region.
 // It is the C ABI boundary: C classes hold `void (*)()` entries and pass objects as `void *` (see "C interop" below).
-RELOCO_BEGIN_UNSAFE_CODE
 
 namespace detail {
 
@@ -181,7 +180,6 @@ template <class Fn>
 
 }  // namespace detail
 
-RELOCO_END_UNSAFE_CODE
 
 /// A method implementation: `Fn` (a member function, or a plain function for a static method) implements `Tag`.
 template <class Tag, auto Fn>
@@ -251,7 +249,7 @@ template <class T, class... Tag, auto... Fn>
     return kclass<T, Tag...>(method_entry<Tag, Fn>{}...);
 }
 
-RELOCO_BEGIN_UNSAFE_CODE  // type-erased dispatch: the object is a `void *` and the entry is restored to its real type
+  // type-erased dispatch: the object is a `void *` and the entry is restored to its real type
 
 namespace detail {
 
@@ -281,7 +279,6 @@ struct caller<Tag, R(P...) noexcept> {
 
 }  // namespace detail
 
-RELOCO_END_UNSAFE_CODE
 
 namespace detail {
 
@@ -343,7 +340,7 @@ template <class Iface, class T>
     return class_handle<Iface>(T::klass.ref());
 }
 
-RELOCO_BEGIN_UNSAFE_CODE  // C ABI boundary: objects and classes are `void *`, methods are `kobjop_t`
+  // C ABI boundary: objects and classes are `void *`, methods are `kobjop_t`
 
 // ---------------------------------------------------------------------------------------------------------------
 // C interop (FreeBSD-style kobj: `kobj_method_t { struct kobjop_desc *desc; kobjop_t func; }`).
@@ -417,6 +414,5 @@ auto c_invoke_static(Op m, void *cls, A &&...a) noexcept {
         m, cls, static_cast<A &&>(a)...));
 }
 
-RELOCO_END_UNSAFE_CODE
 
 }  // namespace structo::kobj

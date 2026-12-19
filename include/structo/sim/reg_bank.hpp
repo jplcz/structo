@@ -73,7 +73,7 @@ using reg_write_fn = std::uint32_t (*)(void *ctx, std::size_t index, std::uint32
                                        std::uint32_t raw) noexcept;
 
 /** @brief Static description of one 32-bit register. Aggregate; define tables as `static constexpr`. */
-struct RELOCO_COPYABLE reg_def {
+struct reg_def {
   std::uint32_t offset = 0;      ///< Byte offset in the window; 4-byte aligned.
   std::uint32_t reset_value = 0; ///< Value after reset.
   std::uint32_t ro_mask = 0;     ///< Bits software cannot change.

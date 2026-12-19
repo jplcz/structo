@@ -280,9 +280,7 @@ private:
   [[nodiscard]] static std::size_t mix(const void *key) noexcept {
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     auto x = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(key) >> 6);
-    RELOCO_END_UNSAFE_CODE
     x ^= x >> 16;
     x *= 0x85ebca6bU;
     x ^= x >> 13;

@@ -13,7 +13,6 @@
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 using reloco::error;
 using reloco::span;
@@ -171,5 +170,3 @@ TEST(MmioFramebufferDeviceExternal, RejectsATooSmallExternalBuffer) {
   auto maker = device::try_bind_external(span<std::byte>(backing.data(), backing.size()), 64, 32, 64 * 4);
   EXPECT_FALSE(maker.has_value());
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

@@ -52,8 +52,8 @@
  * reloco-tidy's memory-safety rules are switched off for them (the C++ API at the end is checked). */
 #if defined(__cplusplus) && !defined(STRUCTO_KOBJ_NO_RELOCO)
 #include <reloco/lifetime.hpp>
-#define STRUCTO_KOBJ_ABI_BEGIN RELOCO_BEGIN_UNSAFE_CODE
-#define STRUCTO_KOBJ_ABI_END RELOCO_END_UNSAFE_CODE
+#define STRUCTO_KOBJ_ABI_BEGIN 
+#define STRUCTO_KOBJ_ABI_END 
 #else
 #define STRUCTO_KOBJ_ABI_BEGIN
 #define STRUCTO_KOBJ_ABI_END
@@ -216,7 +216,7 @@ class RELOCO_OWNER object_ptr {
 public:
     object_ptr() noexcept = default;
     explicit object_ptr(::kobj_t obj) noexcept : obj_(obj) {}
-    RELOCO_BEGIN_UNSAFE_CODE  // the owner is the one place that handles the raw handle
+      // the owner is the one place that handles the raw handle
     object_ptr(object_ptr &&o) noexcept : obj_(o.unsafe_release()) {}
     object_ptr &operator=(object_ptr &&o) noexcept {
         if (this != &o)
@@ -241,7 +241,6 @@ public:
             unsafe_destroy(obj_);
         obj_ = obj;
     }
-    RELOCO_END_UNSAFE_CODE
     [[nodiscard]] explicit operator bool() const noexcept { return obj_ != nullptr; }
 
 private:
@@ -250,16 +249,12 @@ private:
 
 /// Allocates an instance of `cls` with `alloc` (which must outlive it); empty on failure.
 [[nodiscard]] inline object_ptr create(::kobj_class &cls, reloco::allocator_ref alloc) noexcept {
-    RELOCO_BEGIN_UNSAFE_CODE
     return object_ptr(unsafe_create(&cls, alloc));
-    RELOCO_END_UNSAFE_CODE
 }
 
 /// Compiles `cls` with `alloc` unless it is compiled already; returns 0 or an errno value.
 inline int class_compile(::kobj_class &cls, reloco::allocator_ref alloc) noexcept {
-    RELOCO_BEGIN_UNSAFE_CODE
     return unsafe_class_compile(&cls, alloc);
-    RELOCO_END_UNSAFE_CODE
 }
 
 }  // namespace structo::kobj

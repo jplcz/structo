@@ -9,7 +9,6 @@
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 using structo::always_steal_policy;
 using structo::find_steal_candidate;
@@ -189,5 +188,3 @@ TEST_F(WorkStealTest, NoCandidateQualifiesReturnsEmpty) {
       find_steal_candidate<always_steal_policy>(siblings, 0, eligible, [&](std::size_t cpu) { return load[cpu]; });
   EXPECT_FALSE(victim.has_value());
 }
-
-RELOCO_END_UNSAFE_BUFFER_USAGE

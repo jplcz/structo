@@ -228,12 +228,8 @@ private:
 
   static void copy(bytes_t dst, span<const std::byte> src) noexcept {
     // Callers always pass equally sized, in-bounds spans (one block or one in-block range).
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-    RELOCO_BEGIN_UNSAFE_CODE
     std::memcpy(dst.data(), src.data(), dst.size());
-    RELOCO_END_UNSAFE_CODE
-    RELOCO_END_UNSAFE_BUFFER_USAGE
   }
 
   // Validates the request and returns its length in blocks.

@@ -11,7 +11,6 @@
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 using namespace structo;
 using namespace structo::bootldr;
@@ -144,7 +143,6 @@ TEST(DebugMenuWait, KeyArrivesBeforeTimeout) {
   EXPECT_TRUE(got);
 }
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 namespace {
 struct sched_counter {

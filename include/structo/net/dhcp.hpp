@@ -54,7 +54,7 @@ struct dhcp_request_fields {
 };
 
 /** @brief Fields of a server reply we care about. */
-struct RELOCO_COPYABLE dhcp_message {
+struct dhcp_message {
   std::uint8_t type = 0; ///< Option 53.
   std::uint32_t xid = 0;
   hw::net_mac_address mac{}; ///< chaddr.

@@ -70,15 +70,14 @@ public:
   [[nodiscard]] std::uint64_t block_count() const noexcept { return block_count_; }
   void detach() noexcept { ready_ = false; }
 
-  [[nodiscard]] reloco::task<void> read_blocks(std::uint64_t lba, reloco::span<std::uint8_t> dst) noexcept {
+  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::task<void> read_blocks(std::uint64_t lba, reloco::span<std::uint8_t> dst) noexcept {
     return transfer_blocks(0x28, lba, dst, true);
   }
 
-  [[nodiscard]] reloco::task<void> write_blocks(std::uint64_t lba, reloco::span<const std::uint8_t> src) noexcept {
+  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::task<void> write_blocks(std::uint64_t lba, reloco::span<const std::uint8_t> src) noexcept {
     // const_cast to feed a read-only span into a shared transfer path that never writes through it.
-    RELOCO_BEGIN_UNSAFE_CODE
     return transfer_blocks(0x2A, lba, reloco::span<std::uint8_t>(const_cast<std::uint8_t *>(src.data()), src.size()),
-                           RELOCO_END_UNSAFE_CODE false);
+                            false);
   }
 
   /** @brief SYNCHRONIZE CACHE(10): flush the device's write cache. */
@@ -301,17 +300,15 @@ template <> struct block_device_traits<usb::usb_msc_block_device> {
     return d.run(d.storage().read_blocks(
         // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
         // by the surrounding contract.
-        RELOCO_BEGIN_UNSAFE_CODE lba,
+         lba,
         reloco::span<std::uint8_t>(reinterpret_cast<std::uint8_t *>(dst.data()), dst.size())));
-    RELOCO_END_UNSAFE_CODE
   }
   static reloco::result<void> try_write_blocks(dev &d, std::uint64_t lba, reloco::span<const std::byte> src) noexcept {
     return d.run(d.storage().write_blocks(
         // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
         // by the surrounding contract.
-        RELOCO_BEGIN_UNSAFE_CODE lba,
+         lba,
         reloco::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(src.data()), src.size())));
-    RELOCO_END_UNSAFE_CODE
   }
   static reloco::result<void> try_flush(dev &d) noexcept { return d.run(d.storage().flush()); }
 };

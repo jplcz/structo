@@ -51,7 +51,6 @@
 // Raw byte-offset field extraction throughout (every access is bounds-
 // checked against the validated header fields before use); a single
 // checked boundary, matching detail/debug_symtab_format.hpp.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 namespace structo {
 
@@ -449,4 +448,3 @@ private:
 
 } // namespace structo
 
-RELOCO_END_UNSAFE_BUFFER_USAGE

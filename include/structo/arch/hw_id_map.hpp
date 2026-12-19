@@ -65,7 +65,6 @@ template <typename HwId> struct default_hw_id_hash {
 // -------------------------------------------------------------------------
 // Every index is bounded by MaxCpus/L1Size/m_l2_size: L1 slots are masked with L1Size-1 and
 // cpu indices are checked against MaxCpus before use.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 /**
  * @brief Two-tier lookup: 64-byte direct hash filter (L1) -> sorted array (L2).
@@ -268,6 +267,5 @@ private:
   std::size_t m_l2_size{0};
 };
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace structo::arch

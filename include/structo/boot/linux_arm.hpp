@@ -230,9 +230,7 @@ private:
   const auto text = t.payload.first(length);
   // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
   // the surrounding contract.
-  RELOCO_BEGIN_UNSAFE_CODE
   return string_view(reinterpret_cast<const char *>(text.data()), length);
-  RELOCO_END_UNSAFE_CODE
 }
 
 /** @brief Folds every `ATAG_MEM` of @p list into @p map as `memory_kind::usable`. */

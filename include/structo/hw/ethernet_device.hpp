@@ -314,8 +314,8 @@ template <std::size_t Mtu, std::size_t ArpSlots> struct net_device_traits<ethern
   static std::size_t mtu(const device &d) noexcept { return d.mtu(); }
   static result<bool> link_up(device &d) noexcept { return d.link_up(); }
   static result<net_mac_address> mac_address(device &d) noexcept { return d.mac(); }
-  static task<std::size_t> receive(device &d, span<std::uint8_t> dst) noexcept { return d.receive(dst); }
-  static task<void> send(device &d, span<const std::uint8_t> frame) noexcept { return d.send(frame); }
+  RELOCO_CORO_WRAPPER static task<std::size_t> receive(device &d, span<std::uint8_t> dst) noexcept { return d.receive(dst); }
+  RELOCO_CORO_WRAPPER static task<void> send(device &d, span<const std::uint8_t> frame) noexcept { return d.send(frame); }
 };
 
 } // namespace structo::hw

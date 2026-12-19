@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <vector>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 namespace {
 
@@ -329,4 +328,3 @@ TEST_F(MemorySegmentMapOsTraits, BuddyAllocatorOverSegment) {
 
 } // namespace
 
-RELOCO_END_UNSAFE_BUFFER_USAGE

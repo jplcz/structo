@@ -20,7 +20,6 @@
 #include <reloco/lifetime.hpp>
 #include <structo/reloco_ipc_ring.hpp>
 
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 namespace {
 
@@ -507,6 +506,5 @@ TEST(IpcRingFaultInjectionTest, ProducerRejectsReadIdxSpoofedOneByteBeyondWriteI
   EXPECT_EQ(-EFAULT, reloco_ipc_try_write(&p, dummy, 2));
 }
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 #endif

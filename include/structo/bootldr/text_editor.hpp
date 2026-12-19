@@ -74,7 +74,7 @@ enum class key_code : std::uint8_t {
   redraw     ///< Ctrl-L
 };
 
-struct RELOCO_COPYABLE key_event {
+struct key_event {
   key_code code = key_code::none;
   char ch = 0; ///< the character for `key_code::character`
 };

@@ -49,7 +49,7 @@
 namespace structo::sim {
 
 /** @brief What the model implements; out-of-range values are clamped (filters 1..4, regions 1..9, width 1..64). */
-struct RELOCO_COPYABLE tzasc400_config {
+struct tzasc400_config {
   unsigned filters = 4;
   unsigned regions = 9; ///< Including the background region 0.
   unsigned address_width = 40;

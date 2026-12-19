@@ -90,7 +90,7 @@ template <typename Node> struct RELOCO_POINTER guard_node_slot<Node, true> {
 };
 
 /** @brief Acquire/release policy for exclusive locks (`lock()`/`unlock()`, optionally with a node). */
-template <typename L> struct RELOCO_LOCK_IMPL exclusive_ops {
+template <typename L> struct exclusive_ops {
   static constexpr bool uses_node = spin_lock_uses_node_v<L>;
   static void acquire(L &l) noexcept { l.lock(); }
   static void acquire(L &l, spin_lock_node_t<L> &n) noexcept { l.lock(n); }
@@ -99,14 +99,14 @@ template <typename L> struct RELOCO_LOCK_IMPL exclusive_ops {
 };
 
 /** @brief Acquire/release policy for the shared (reader) side; readers never take a node. */
-template <typename L> struct RELOCO_LOCK_IMPL read_ops {
+template <typename L> struct read_ops {
   static constexpr bool uses_node = false;
   static void acquire(L &l) noexcept { l.read_lock(); }
   static void release(L &l) noexcept { l.read_unlock(); }
 };
 
 /** @brief Acquire/release policy for the writer side of a reader/writer lock (node only if the lock has one). */
-template <typename L> struct RELOCO_LOCK_IMPL write_ops {
+template <typename L> struct write_ops {
   static constexpr bool uses_node = spin_lock_uses_node_v<L>;
   static void acquire(L &l) noexcept { l.write_lock(); }
   static void acquire(L &l, spin_lock_node_t<L> &n) noexcept { l.write_lock(n); }

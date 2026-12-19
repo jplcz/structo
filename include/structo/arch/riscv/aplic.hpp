@@ -109,13 +109,13 @@ enum class aplic_delivery : std::uint8_t {
 };
 
 /** @brief A hart and its hart index in the domain (its IDC in direct mode; the MSI address geometry's index). */
-struct RELOCO_COPYABLE aplic_hart {
+struct aplic_hart {
   std::uint32_t hart = 0;
   std::uint32_t index = 0;
 };
 
 /** @brief Where the root domain sends MSIs: the IMSICs' layout (the AIA's `*msiaddrcfg*`), for MSI mode. */
-struct RELOCO_COPYABLE aplic_msi_addresses {
+struct aplic_msi_addresses {
   std::uint64_t machine_base = 0;    ///< Machine-level interrupt file of hart index 0.
   std::uint64_t supervisor_base = 0; ///< Supervisor-level interrupt file of hart index 0.
   std::uint32_t lhxs = 0;            ///< log2(pages per hart) at machine level...
@@ -127,7 +127,7 @@ struct RELOCO_COPYABLE aplic_msi_addresses {
 };
 
 /** @brief What `aplic::probe` found. */
-struct RELOCO_COPYABLE aplic_info {
+struct aplic_info {
   std::uint32_t sources = 0;   ///< The highest source this domain can use (sources are 1 .. sources).
   std::uint32_t max_iprio = 0; ///< Direct mode: the lowest-priority `IPRIO` (1 is the highest priority).
   bool direct = false;         ///< Direct delivery mode is implemented.
@@ -136,7 +136,7 @@ struct RELOCO_COPYABLE aplic_info {
 };
 
 /** @brief How `aplic::try_init` sets the domain up. */
-struct RELOCO_COPYABLE aplic_config {
+struct aplic_config {
   aplic_delivery delivery = aplic_delivery::direct;
   /** Make every source not delegated to a child inactive, disabled and not pending. */
   bool init_domain = true;

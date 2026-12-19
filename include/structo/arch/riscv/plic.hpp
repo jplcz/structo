@@ -69,20 +69,20 @@ inline constexpr std::uint32_t max_contexts = 15872;
 } // namespace plic_regs
 
 /** @brief One PLIC context, from the devicetree's `interrupts-extended` (index = context number). */
-struct RELOCO_COPYABLE plic_context {
+struct plic_context {
   static constexpr std::uint32_t absent = 0xFFFF'FFFFu; ///< A context wired to nothing (`<0xffffffff>`).
   std::uint32_t hart = absent;
   irq::privilege level = irq::privilege::supervisor;
 };
 
 /** @brief What `plic::probe` found. */
-struct RELOCO_COPYABLE plic_info {
+struct plic_info {
   std::uint32_t sources = 0;      ///< The highest implemented source (sources are 1 .. sources).
   std::uint32_t max_priority = 0; ///< The highest priority a source can have (priorities are 1 .. max_priority).
 };
 
 /** @brief How `plic::try_init` sets the PLIC up. */
-struct RELOCO_COPYABLE plic_config {
+struct plic_config {
   irq::privilege level = irq::privilege::supervisor; ///< The level of the contexts the driver uses.
   /** Zero every source's priority (none is delivered until set up) and clear the enables of every context of
    * the driver's level. False for a second driver, or a level that does not own the PLIC. */

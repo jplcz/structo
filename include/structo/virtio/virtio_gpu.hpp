@@ -281,12 +281,10 @@ private:
 
   void release(resource &r) noexcept {
     // pixels/entries and their *_alloc sizes are exactly what allocate() returned for this resource.
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     if (r.pixels != nullptr)
       alloc_.deallocate(r.pixels, r.pixels_alloc);
     if (r.entries != nullptr)
       alloc_.deallocate(r.entries, r.entries_alloc);
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     used_bytes_ -= r.pixel_bytes;
     r = resource{};
   }
@@ -332,7 +330,7 @@ private:
 
   // reloco-borrow-check: `req` views cmd_; the cmd_* handlers only write resp_ and device state, never cmd_.
   template <typename Mem, typename Chain>
-  RELOCO_BORROW_EXEMPT std::uint32_t handle_control(Mem &mem, const Chain &c) noexcept {
+  std::uint32_t handle_control(Mem &mem, const Chain &c) noexcept {
     ++stats_.commands;
     const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(c.readable_bytes, cmd_.size()));
     if (n < gpu::header_size || !try_read_chain(mem, c.readable, 0, reloco::span<std::byte>(cmd_.data(), n)))
@@ -414,9 +412,7 @@ private:
     if (slot == nullptr)
       return gpu::resp_err_out_of_memory;
     // allocate() is only checked for failure here; its block is used with the size it reports.
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     auto block = alloc_.allocate(static_cast<std::size_t>(bytes), 64);
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     if (!block)
       return gpu::resp_err_out_of_memory;
     auto mem_span = reloco::span<std::byte>(static_cast<std::byte *>(block->ptr), block->size);
@@ -566,9 +562,7 @@ private:
 
     const std::size_t bytes = std::size_t{count} * sizeof(backing_entry);
     // allocate() is only checked for failure here; its block is used with the size it reports.
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     auto block = alloc_.allocate(bytes, alignof(backing_entry));
-    RELOCO_END_UNSAFE_BUFFER_USAGE
     if (!block)
       return gpu::resp_err_out_of_memory;
     auto *entries = static_cast<backing_entry *>(block->ptr);
@@ -601,9 +595,7 @@ private:
     }
     if (!ok) {
       // block is the allocation just made above, released with its own reported size.
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       alloc_.deallocate(block->ptr, block->size);
-      RELOCO_END_UNSAFE_BUFFER_USAGE
       return gpu::resp_err_invalid_parameter;
     }
     r->entries = entries;
@@ -619,9 +611,7 @@ private:
       return gpu::resp_err_invalid_resource_id;
     if (r->entries != nullptr) {
       // entries/entries_alloc are exactly what allocate() returned in cmd_attach_backing.
-      RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
       alloc_.deallocate(r->entries, r->entries_alloc);
-      RELOCO_END_UNSAFE_BUFFER_USAGE
     }
     r->entries = nullptr;
     r->entries_alloc = 0;

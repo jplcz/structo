@@ -68,7 +68,7 @@ inline constexpr std::size_t rpmb_block_size = 256;
 inline constexpr std::size_t rpmb_key_size = 32;
 
 /** @brief One 512-byte RPMB frame, big-endian fields at the JEDEC offsets. */
-struct RELOCO_COPYABLE rpmb_frame {
+struct rpmb_frame {
   static constexpr std::size_t off_mac = 196;
   static constexpr std::size_t off_data = 228;
   static constexpr std::size_t off_nonce = 484;
@@ -139,7 +139,7 @@ private:
 };
 
 /** @brief Device parameters. */
-struct RELOCO_COPYABLE rpmb_config {
+struct rpmb_config {
   std::size_t max_blocks = 32;         ///< Largest block count accepted in one write/read request.
 };
 

@@ -21,9 +21,7 @@ using structo::boot::elf::test::elf_fixture;
 using structo::boot::elf::test::elf_fixture_table_entries;
 
 std::vector<std::byte> bytes_of(const elf_fixture &f) {
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   return std::vector<std::byte>(f.bytes, f.bytes + f.size);
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 }
 
 reloco::span<const std::byte> view(const std::vector<std::byte> &v) { return {v.data(), v.size()}; }
@@ -93,13 +91,11 @@ TEST_P(ElfFixtureTest, LoadsContiguouslyAndRelocates) {
   EXPECT_EQ(stats->applied, elf_fixture_table_entries + 1); // the table plus `cursor`
   const std::size_t word = image->is_64bit() ? 8 : 4;
   const std::size_t table = static_cast<std::size_t>(f.table - image->lowest_address());
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   for (std::size_t i = 0; i < elf_fixture_table_entries; ++i) {
     EXPECT_EQ(read_word(memory, table + i * word, image->is_64bit(), image->big_endian()),
               run + (f.expected[i] - image->lowest_address()))
         << f.name << " entry " << i;
   }
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 }
 
 TEST_P(ElfFixtureTest, CallbackLoadPlacesSegmentsAndZeroFills) {

@@ -101,13 +101,9 @@ template <typename Fn>
   // to a stack object. Building the view straight from the (still valid,
   // caller-owned) data pointer -- the same pointer-arithmetic idiom
   // `detail::read_cstring` uses -- sidesteps the false positive.
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
   // the surrounding contract.
-  RELOCO_BEGIN_UNSAFE_CODE
   const string_view result(reinterpret_cast<const char *>(name.data()), at);
-  RELOCO_END_UNSAFE_CODE
-  RELOCO_END_UNSAFE_BUFFER_USAGE
   return result;
 }
 

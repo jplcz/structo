@@ -50,7 +50,7 @@ inline constexpr std::uint8_t ip_proto_udp = 17;
 inline constexpr std::size_t ipv4_header_size = 20; ///< Header without options.
 
 /** @brief IPv4 address in network byte order. */
-struct RELOCO_COPYABLE ipv4_address {
+struct ipv4_address {
   reloco::array<std::uint8_t, 4> octets{};
 
   constexpr ipv4_address() noexcept = default;

@@ -118,10 +118,8 @@ template <typename OsTraits> struct bare_metal_platform {
 
   /** @brief A watch's hook into a source: an entry of the source's list. */
   struct RELOCO_POINTER watch_data {
-    RELOCO_BEGIN_UNSAFE_CODE
     // NOLINTNEXTLINE(reloco-pointer-annotation): an intrusive list entry, linked with interrupts masked.
     watch_data *next{nullptr};
-    RELOCO_END_UNSAFE_CODE
     reloco::value_ptr<reloco::io::watch_base> watch{};
     reloco::value_ptr<irq_source<OsTraits>> source{};
     reloco::io::interest wanted{};
@@ -217,16 +215,13 @@ private:
 
   // With interrupts masked.
   void wake(reloco::io::io_events events) noexcept {
-    RELOCO_BEGIN_UNSAFE_CODE
     for (entry *e = first_; e != nullptr; e = e->next) {
       if (reloco::io::io_events::filter(events, e->wanted).any_of(events)) {
         e->watch->notify(events);
       }
     }
-    RELOCO_END_UNSAFE_CODE
   }
 
-  RELOCO_BEGIN_UNSAFE_CODE
   // Both with interrupts masked.
   void hook(entry &e) noexcept {
     e.next = first_;
@@ -243,7 +238,6 @@ private:
   }
   // NOLINTNEXTLINE(reloco-pointer-annotation): the head of an intrusive list, linked with interrupts masked.
   entry *first_{nullptr};
-  RELOCO_END_UNSAFE_CODE
   reloco::io::io_events state_{};
 };
 

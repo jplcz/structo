@@ -57,7 +57,7 @@
 namespace structo::net {
 
 /** @brief Static settings of a `ppp_link`. */
-struct RELOCO_COPYABLE ppp_config {
+struct ppp_config {
   ipv4_address local_address{}; ///< Address to request for us; 0.0.0.0 = let the peer choose.
   ipv4_address peer_address{};  ///< Address to give the peer if it asks us to assign one; 0.0.0.0 = refuse.
   bool request_dns = true;      ///< Ask the peer for its primary DNS server.
@@ -192,7 +192,7 @@ private:
     bool timer = false;
   };
 
-  struct RELOCO_COPYABLE slot {
+  struct slot {
     std::uint16_t proto = 0;
     std::size_t len = 0;
     reloco::array<std::uint8_t, slot_size> data{};

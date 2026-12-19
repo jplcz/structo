@@ -118,13 +118,9 @@ private:
     if (size_ != 0 && (addr > size_ || size_ - addr < sizeof(T)))
       return reloco::unexpected(reloco::error::out_of_range);
     // The window check above guarantees addr + sizeof(T) <= size_.
-    RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    RELOCO_BEGIN_UNSAFE_CODE
     return reinterpret_cast<volatile T *>(base_ + addr);
-    RELOCO_END_UNSAFE_CODE
-    RELOCO_END_UNSAFE_BUFFER_USAGE
   }
 
   volatile std::byte *base_ = nullptr;

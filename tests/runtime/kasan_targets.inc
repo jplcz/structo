@@ -13,8 +13,6 @@
 namespace KASAN_TARGET_NS {
 
 // Bounds are what is being tested here: raw arrays and pointer arithmetic on purpose.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
-RELOCO_BEGIN_UNSAFE_CODE
 
 namespace {
 __extension__ typedef __int128 int128;
@@ -77,7 +75,5 @@ __attribute__((noinline)) int vector_read(std::size_t capacity, std::size_t size
   return v.data()[i].value;
 }
 
-RELOCO_END_UNSAFE_CODE
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 } // namespace KASAN_TARGET_NS

@@ -30,7 +30,6 @@
 #include <reloco/lifetime.hpp>
 
 // Example code indexes raw buffers freely; bounds are checked by the surrounding logic.
-RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
 
 using namespace structo;
 using namespace structo::bootldr;
@@ -134,7 +133,6 @@ int main() {
   return 0;
 }
 
-RELOCO_END_UNSAFE_BUFFER_USAGE
 
 #else
 

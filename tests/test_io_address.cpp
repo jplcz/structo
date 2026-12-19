@@ -42,10 +42,8 @@ TEST(IoAddressTest, TagAndTypeCasting) {
   auto reg_addr = void_addr.cast_type<mmio_regs>();
   EXPECT_EQ(reg_addr.value, 0x4000u);
 
-  RELOCO_BEGIN_UNSAFE_BUFFER_USAGE
   auto secure_addr = reg_addr.cast_space<secure_io_space>();
   EXPECT_EQ(secure_addr.value, 0x4000u);
-  RELOCO_END_UNSAFE_BUFFER_USAGE
 }
 
 TEST(IoAddressTest, ComparisonOperators) {

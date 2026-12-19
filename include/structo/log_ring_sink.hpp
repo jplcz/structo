@@ -350,7 +350,7 @@ public:
    * to fit the ring; the packed header size depends on the next sequence number), or 0 if it can never fit.
    * Takes the lock itself.
    */
-  [[nodiscard]] std::size_t space_needed(const microfmt::log::extended_log_msg &msg) & noexcept {
+  [[nodiscard]] std::size_t space_needed(const microfmt::log::extended_log_msg &msg) const & noexcept {
     guard g(lock_);
     const plan p = make_plan(msg, next_seq_);
     return p.ok ? p.frame_size : 0;
@@ -360,7 +360,7 @@ public:
    * @brief Whether storing @p msg would need to wait (can-wait) or overwrite (no-wait): the free space is
    * smaller than @ref space_needed. Takes the lock itself.
    */
-  [[nodiscard]] bool full_impl(const microfmt::log::extended_log_msg &msg) & noexcept {
+  [[nodiscard]] bool full_impl(const microfmt::log::extended_log_msg &msg) const & noexcept {
     guard g(lock_);
     const plan p = make_plan(msg, next_seq_);
     if (!p.ok) {
@@ -370,7 +370,7 @@ public:
   }
 
   /** @brief Stores @p msg. Takes the lock itself; see the file comment for the full-ring policy. */
-  void log_impl(const microfmt::log::extended_log_msg &msg) & noexcept {
+  void log_impl(const microfmt::log::extended_log_msg &msg) const & noexcept {
     guard g(lock_);
     const plan p = make_plan(msg, next_seq_);
     if (!p.ok) {
@@ -507,7 +507,7 @@ private:
   }
 
   // Drops whole oldest frames, counting each, until 'needed' bytes are free.
-  void evict_for(std::size_t needed) & noexcept {
+  void evict_for(std::size_t needed) const & noexcept {
     while (ring_.free_space() < needed) {
       log_ring_header oldest{};
       std::size_t header_bytes = 0;
@@ -548,9 +548,9 @@ private:
   }
 
   ring_type &ring_;
-  Lock lock_{};
-  log_ring_stats stats_{};
-  std::uint32_t next_seq_{0};
+  mutable Lock lock_{};
+  RELOCO_UNSAFE("guarded by lock_: only code holding it reads or writes the counters") mutable log_ring_stats stats_{};
+  RELOCO_UNSAFE("guarded by lock_: only code holding it reads or advances the sequence") mutable std::uint32_t next_seq_{0};
   microfmt::log::space_notifier notifier_{};
   log_ring_sync sync_{};
 };
@@ -562,8 +562,8 @@ namespace microfmt::log {
 /** @brief Plugs @ref structo::log_ring_sink into `extended_log_sink` / `fanout_log_sink`. */
 template <typename Lock> struct extended_log_sink_traits<structo::log_ring_sink_tag<Lock>> {
   using context_type = structo::log_ring_sink<Lock>;
-  static void log(value_ref<context_type> c, const extended_log_msg &m) noexcept { c->log_impl(m); }
-  static bool full(value_ref<context_type> c, const extended_log_msg &m) noexcept { return c->full_impl(m); }
+  static void log(const context_type &c, const extended_log_msg &m) noexcept { c.log_impl(m); }
+  static bool full(const context_type &c, const extended_log_msg &m) noexcept { return c.full_impl(m); }
 };
 
 } // namespace microfmt::log

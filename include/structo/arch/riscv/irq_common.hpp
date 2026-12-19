@@ -75,13 +75,13 @@ enum class privilege : std::uint8_t {
 };
 
 /** @brief What `dispatch()` found: interrupts handled, and interrupts claimed with no handler (then masked). */
-struct RELOCO_COPYABLE dispatch_result {
+struct dispatch_result {
   std::uint32_t handled = 0;
   std::uint32_t unhandled = 0;
 };
 
 /** @brief A range of identities `imsic::dispatch` (`imsic.hpp`) hands to another driver (an APLIC in MSI mode). */
-struct RELOCO_COPYABLE msi_forwarder {
+struct msi_forwarder {
   void *ctx = nullptr;
   bool (*fn)(void *ctx, std::uint32_t id) noexcept = nullptr; ///< Handles @p id; false: nothing handled it.
   std::uint32_t first = 0;
@@ -93,7 +93,7 @@ struct RELOCO_COPYABLE msi_forwarder {
 };
 
 /** @brief A decoded devicetree interrupt specifier of a PLIC or APLIC. */
-struct RELOCO_COPYABLE fdt_interrupt {
+struct fdt_interrupt {
   std::uint32_t id = 0;
   hw::irq_config trigger{};
 };

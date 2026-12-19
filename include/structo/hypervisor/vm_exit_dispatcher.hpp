@@ -123,7 +123,7 @@ public:
     if (!found) {
       return reloco::unexpected(found.error());
     }
-    return found->get().load(std::memory_order_relaxed);
+    return found->load(std::memory_order_relaxed);
   }
 
 private:
