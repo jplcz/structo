@@ -49,8 +49,8 @@
  *
  * `target_ptr.hpp` deliberately has no `cast_space()` at all, because two
  * *virtual* address spaces essentially never coincide bit-for-bit.
- * `io_address` follows `phys_addr`'s lead instead and keeps the (unsafe,
- * `RELOCO_UNSAFE_BUFFER_USAGE`-gated) escape hatch: unlike virtual address
+ * `io_address` follows `phys_addr`'s lead instead and keeps the unsafe
+ * (`RELOCO_UNSAFE`) escape hatch: unlike virtual address
  * spaces, device register spaces frequently *do* alias on purpose --
  * a Secure and Non-secure MMIO window are often the exact same physical
  * decode at a fixed offset from each other, a hypervisor may trap-and-
@@ -157,7 +157,7 @@ template <typename T = void, typename SpaceTag = default_io_space, typename IoIn
    * to a different `SpaceTag` (e.g. when a platform's Secure and
    * Non-secure MMIO aliases are known to be the exact same byte offset
    * apart, or a hypervisor-trapped guest device address coincides with
-   * the host's own). Requires `` because
+   * the host's own). Is unsafe (`RELOCO_UNSAFE`) because
    * it is trivial to misuse across two spaces that do *not* actually
    * alias.
    */

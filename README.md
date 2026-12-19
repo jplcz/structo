@@ -48,9 +48,8 @@ demonstrated in [examples/](examples):
 - **[`docs/clock_ref.md`](docs/clock_ref.md)** -- `hw::clock_ref` reads a
   hardware counter (wrap-aware, `reloco::duration`/`instant` based);
   `clock_reader`/`atomic_clock_reader` give glitch-tolerant feed-forward
-  time, the latter lock-free across CPUs (C++17; the C++20-only
-  `bootldr::scheduler`/`hw::ppp_device` consumers need C++20), and plug straight into
-  `bootldr::scheduler::set_clock`, `bootldr::boot_prompt` and
+  time, the latter lock-free across CPUs (C++17; the `hw::ppp_device`
+  consumer needs C++20), and plug straight into `bootldr::boot_prompt` and
   `hw::ppp_device`.
 - **[`docs/ethernet_device.md`](docs/ethernet_device.md)** -- C++20-only
   `hw::ethernet_device` puts the net stack on a raw Ethernet NIC: ARP,
@@ -68,7 +67,7 @@ demonstrated in [examples/](examples):
   controller driver contract (interrupt-completed coroutine transfers),
   root-port enumeration, and class drivers for CDC-ACM (`uart_ref`), CDC-ECM
   (`net_device_ref`) and mass storage (`block_device_ref`), plus `bootldr::usb_stack`
-  for scheduler-based hot-plug with a coroutine per device. No hubs, no RNDIS.
+  for reactor-based hot-plug with a coroutine per device. No hubs, no RNDIS.
   Generic OHCI, EHCI, xHCI and DWC2 (DesignWare USB 2.0 OTG, host mode) host controller drivers
   ([`ohci_hcd`](docs/ohci_hcd.md), [`ehci_hcd`](docs/ehci_hcd.md), [`xhci_hcd`](docs/xhci_hcd.md),
   [`dwc2_hcd`](docs/dwc2_hcd.md))

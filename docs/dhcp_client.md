@@ -51,7 +51,7 @@ ipv4_node<1006> ip{nic};
 // device-unique, e.g. a hardware RNG sample, so two boards do not collide.
 dhcp_client dhcp{mac, 0xC0FFEE};
 
-reloco::task<void> app(ipv4_node<1006> &ip, dhcp_client &dhcp) {
+reloco::local_task<void> app(ipv4_node<1006> &ip, dhcp_client &dhcp) {
   for (;;) {
     auto pkt = co_await co_await ip.receive();
     // handle() = on_packet() + apply(). It returns true if the packet was a
@@ -102,7 +102,7 @@ for (;;) {
 
 ```cpp
 template <std::size_t Mtu>
-reloco::task<void> dhcp_send_due(ipv4_node<Mtu> &node, dhcp_client &client, std::uint64_t now_ms) noexcept;
+reloco::local_task<void> dhcp_send_due(ipv4_node<Mtu> &node, dhcp_client &client, std::uint64_t now_ms) noexcept;
 ```
 
 Applies any configuration change to `node`, then sends the client's next

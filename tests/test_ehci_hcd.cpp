@@ -9,6 +9,8 @@
 // Freed DMA memory is poisoned and the model flags any walk over a freed queue head or access to a freed buffer.
 
 #include <gtest/gtest.h>
+
+#include "bootldr_test_reactor.hpp"
 #include <structo/bootldr/usb_stack.hpp>
 #include <structo/hw/ehci_hcd.hpp>
 #include <structo/usb/usb_host.hpp>
@@ -678,7 +680,7 @@ public:
   }
   void dma_free(const usb_dma_buffer &b) noexcept { mem_->release(b); }
   void barrier() noexcept {}
-  reloco::task<void> delay_ms(unsigned ms) noexcept {
+  reloco::local_task<void> delay_ms(unsigned ms) noexcept {
     delayed += ms;
     co_return;
   }
@@ -744,7 +746,7 @@ public:
       tick();
     return x.finished();
   }
-  template <typename T> reloco::result<T> run(reloco::task<T> t) {
+  template <typename T> reloco::result<T> run(reloco::local_task<T> t) {
     t.resume();
     for (int i = 0; i < 5000 && !t.done(); ++i)
       tick();
@@ -1410,9 +1412,8 @@ namespace {
 
 class EhciStackTest : public ::testing::Test {
 public:
-  EhciStackTest() : stack(sched, r.ref, config()) {
-    sched.set_clock(&clock, this);
-    EXPECT_TRUE(sched.add_poller(&service, this).has_value());
+  EhciStackTest() : stack(io.r, r.ref, config()) {
+    EXPECT_TRUE(stack.poll_with([this]() noexcept { service(this); }).has_value());
     stack.set_event_handler(&on_event, this);
     EXPECT_TRUE(r.hcd.start().has_value());
   }
@@ -1429,6 +1430,7 @@ public:
   static void service(void *c) noexcept {
     auto *t = static_cast<EhciStackTest *>(c);
     t->now += 10;
+    t->io.advance_ms(10);
     t->r.tick();
   }
   static void on_event(void *c, bootldr::usb_event_kind k, unsigned, bootldr::usb_attached_device *,
@@ -1451,12 +1453,12 @@ public:
   }
   void rounds(int n) {
     for (int i = 0; i < n; ++i)
-      sched.run_once();
+      (void)io.r.poll();
   }
 
   rig<16> r;
   std::uint64_t now = 0;
-  bootldr::scheduler sched;
+  bootldr_test::loop io;
   bootldr::usb_stack stack;
   unsigned attached = 0;
   unsigned unclaimed = 0;
@@ -1470,14 +1472,14 @@ public:
 bool match_any(void *, const usb::usb_device &) noexcept { return true; }
 
 // Parks on a bulk IN the device never answers; unplugging must fail it.
-reloco::task<void> parked_driver(void *ctx, bootldr::usb_stack &, bootldr::usb_device_ptr dev) noexcept {
+reloco::local_task<void> parked_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
   auto *t = static_cast<EhciStackTest *>(ctx);
   ++t->started;
   const usb_pipe in{dev->device().address(), 1, usb_direction::in, usb_transfer_type::bulk, 512, usb_speed::high, 0};
   reloco::array<std::uint8_t, 512> buf{};
   const usb_completion c = co_await dev->device().controller().in(in, reloco::span<std::uint8_t>(buf));
   t->last_status = c.status;
-  co_await dev->gone_event().wait();
+  (void)co_await reloco::io::wait_event(stack.io(), dev->gone_event());
   ++t->cleaned;
 }
 

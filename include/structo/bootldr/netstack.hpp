@@ -6,8 +6,8 @@
 
 /** @file netstack.hpp
  * @brief `structo::bootldr::netstack<Mtu>`: the bootloader's network stack
- * running as two tasks of a `bootldr::scheduler` ("semi-active": it only
- * does work when the scheduler gives it a turn). C++20 only.
+ * running as two tasks on the boot loader's reactor (`bootldr/reactor.hpp`;
+ * it only does work when the reactor gives it a turn). C++20 only.
  *
  * @warning Not meant for production devices: no authentication/encryption or
  * hardening against hostile peers. For controlled test environments, CI and
@@ -19,42 +19,42 @@
  * sockets are owned by the client and use heap memory). Everything else goes
  * to `set_packet_handler()` or is counted as dropped. No TCP yet.
  *
- * Tasks (frames come from the scheduler's allocator):
+ * Tasks (frames come from `reloco::default_allocator()`):
  * - *rx*: loops on `ipv4_node::receive()`, feeds DHCP, passes the rest to the
  *   packet handler (or drops it). Receive errors back off for
  *   `error_backoff_ms` so a faulty link cannot starve other tasks.
  * - *timer*: every `tick_ms` lets the DHCP client retransmit/renew.
  *
- * The device itself still has to be polled: `poll_with()` registers a
- * `polled_net_device` as a scheduler poller (an IRQ driven device needs none).
+ * The device itself still has to be polled: `poll_with()` polls a
+ * `polled_net_device` every round of the reactor (an IRQ driven device needs none).
  *
  * @code
  * structo::hw::slip_device<1006> slip{uart};
  * structo::hw::polled_net_device<decltype(slip)> pnd{slip};
  * structo::hw::net_device_ref nic{pnd};
  *
- * structo::bootldr::scheduler sched;     // task table from reloco::default_allocator()
- * sched.set_clock(now_ms, nullptr);      // monotonic ms clock (required: timers)
+ * structo::bootldr::reactor r;          // the build's reactor (bare_metal_platform on a board)
+ * (void)r.open();
  *
  * structo::bootldr::netstack_config cfg;
  * cfg.dhcp = true;                       // learn the address; or set cfg.static_ip for a fixed one
  * cfg.xid_seed = hw_random();            // makes DHCP transaction ids device-unique
  *
- * structo::bootldr::netstack<1006> net{sched, nic, cfg}; // 1006 = max IP datagram size (SLIP MTU)
- * net.poll_with(pnd);                    // call pnd.poll() at the start of every scheduler round
+ * structo::bootldr::netstack<1006> net{r, nic, cfg}; // 1006 = max IP datagram size (SLIP MTU)
+ * net.poll_with(pnd);                    // call pnd.poll() every round of the reactor
  * net.start();                           // spawn the rx and timer tasks
  *
  * // Other tasks may wait for the address before using the network.
- * reloco::task<void> app(structo::bootldr::scheduler &s, structo::bootldr::netstack<1006> &n) {
+ * reloco::local_task<void> app(const structo::bootldr::reactor &r, structo::bootldr::netstack<1006> &n) {
  *   while (!n.ready())
- *     co_await co_await s.sleep_for(100);  // inner: sleep, outer: unwrap the result<void>
+ *     co_await co_await reloco::io::sleep_for(r, reloco::duration::from_millis(100));
  * }
  *
- * sched.run();
+ * (void)r.run();
  * @endcode
  */
 
-#include "scheduler.hpp"
+#include "reactor.hpp"
 #include "udp_socket.hpp"
 #include <reloco/lifetime.hpp>
 
@@ -91,44 +91,41 @@ public:
   /** @brief Handler for IPv4 datagrams the stack does not process itself; the packet is valid only during the call. */
   using packet_fn = void (*)(void *ctx, const net::ipv4_packet &pkt) noexcept;
 
-  netstack(scheduler &sched, hw::net_device_ref dev, const netstack_config &cfg = {}) noexcept
-      : udp_demux(sched, this, &send_udp, &local_address), sched_(&sched), cfg_(cfg), ip_(dev, cfg.static_ip),
-        dhcp_(resolve_mac(dev, cfg), cfg.xid_seed) {}
+  /** @param alloc Heap of the sockets' queues and send buffers. */
+  netstack(const reactor &r RELOCO_LIFETIMEBOUND, hw::net_device_ref dev, const netstack_config &cfg = {},
+           reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept
+      : udp_demux(r, alloc, this, &send_udp, &local_address), cfg_(cfg), ip_(dev, cfg.static_ip),
+        dhcp_(resolve_mac(dev, cfg), cfg.xid_seed), rx_(r), tick_(r) {}
   netstack(const netstack &) = delete;
   netstack &operator=(const netstack &) = delete;
-  ~netstack() { stop(); }
+  ~netstack() = default; // the task handles, declared last, end the tasks first
 
-  /** @brief Registers `pnd.poll()` as a scheduler poller; `pnd` must outlive the scheduler's use of it. */
+  /** @brief Calls `pnd.poll()` every round of the reactor, until the netstack is destroyed. */
   template <typename Backend>
-  [[nodiscard]] reloco::result<void> poll_with(hw::polled_net_device<Backend> &pnd) noexcept {
-    return sched_->add_poller([](void *p) noexcept { static_cast<hw::polled_net_device<Backend> *>(p)->poll(); }, &pnd);
+  [[nodiscard]] reloco::result<void>
+  poll_with(hw::polled_net_device<Backend> &pnd RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
+    poller_.on_poll([&pnd]() noexcept { pnd.poll(); });
+    poller_.start(io());
+    return {};
   }
 
   /** @brief Spawns the rx and timer tasks. `error::invalid_state` if already started. */
   [[nodiscard]] reloco::result<void> start() noexcept {
-    if (running_)
+    if (rx_.running() || tick_.running())
       return reloco::unexpected(reloco::error::invalid_state);
-    auto rx = sched_->spawn(rx_loop(*this));
-    if (!rx)
+    if (auto rx = rx_.spawn(rx_loop(*this)); !rx)
       return reloco::unexpected(rx.error());
-    auto tick = sched_->spawn(timer_loop(*this));
-    if (!tick) {
-      (void)sched_->cancel(*rx);
+    if (auto tick = tick_.spawn(timer_loop(*this)); !tick) {
+      rx_.abort_now();
       return reloco::unexpected(tick.error());
     }
-    rx_id_ = *rx;
-    timer_id_ = *tick;
-    running_ = true;
     return {};
   }
 
-  /** @brief Cancels both tasks (also done by the destructor). */
+  /** @brief Ends both tasks at once (also done by the destructor). Not from inside them. */
   void stop() noexcept {
-    if (!running_)
-      return;
-    running_ = false;
-    (void)sched_->cancel(rx_id_);
-    (void)sched_->cancel(timer_id_);
+    rx_.abort_now();
+    tick_.abort_now();
   }
 
   /**
@@ -154,7 +151,7 @@ public:
     eth_service_ = &service_ethernet<EMtu, Slots>;
   }
 
-  [[nodiscard]] bool running() const noexcept { return running_; }
+  [[nodiscard]] bool running() const noexcept { return rx_.running() && tick_.running(); }
   /** @brief True once the node has an address (static or leased). */
   [[nodiscard]] bool ready() const noexcept { return ip_.configured(); }
   [[nodiscard]] const net::ipv4_config &config() const & noexcept RELOCO_LIFETIMEBOUND { return ip_.config(); }
@@ -187,13 +184,14 @@ private:
   }
 
   // udp_demux hooks: transmit a UDP datagram as IPv4, and report our address.
-  static reloco::task<void> send_udp(void *self, net::ipv4_address dst, reloco::span<const std::uint8_t> udp) noexcept {
+  static reloco::local_task<void> send_udp(void *self, net::ipv4_address dst,
+                                           reloco::span<const std::uint8_t> udp) noexcept {
     auto sent = co_await static_cast<netstack *>(self)->ip_.send(net::ip_proto_udp, dst, udp);
     co_await std::move(sent);
   }
   static net::ipv4_address local_address(void *self) noexcept { return static_cast<netstack *>(self)->ip_.address(); }
 
-  static reloco::task<void> rx_loop(netstack &n) noexcept {
+  static reloco::local_task<void> rx_loop(netstack &n) noexcept {
     for (;;) {
       auto pkt = co_await n.ip_.receive();
       if (!pkt) {
@@ -201,7 +199,7 @@ private:
         (void)co_await n.pause(n.cfg_.error_backoff_ms);
         continue;
       }
-      if (n.cfg_.dhcp && n.dhcp_.handle(n.ip_, *pkt, n.sched_->now_ms())) {
+      if (n.cfg_.dhcp && n.dhcp_.handle(n.ip_, *pkt, now_ms(n.io()))) {
         ++n.stats_.rx_handled;
       } else if (n.deliver_udp(*pkt)) {
         ++n.stats_.rx_handled; // queued on a bound udp_socket
@@ -211,11 +209,11 @@ private:
       } else {
         ++n.stats_.rx_dropped;
       }
-      co_await n.sched_->yield(); // let other tasks run between datagrams
+      co_await reloco::io::schedule(n.io()); // let other tasks run between datagrams
     }
   }
 
-  static reloco::task<void> timer_loop(netstack &n) noexcept {
+  static reloco::local_task<void> timer_loop(netstack &n) noexcept {
     for (;;) {
       n.sync_ppp();
       if (n.eth_ != nullptr) {
@@ -223,7 +221,7 @@ private:
         (void)co_await n.eth_service_(n.eth_);
       }
       if (n.cfg_.dhcp) {
-        auto sent = co_await net::dhcp_send_due(n.ip_, n.dhcp_, n.sched_->now_ms());
+        auto sent = co_await net::dhcp_send_due(n.ip_, n.dhcp_, now_ms(n.io()));
         if (!sent)
           ++n.stats_.tx_errors;
       }
@@ -245,33 +243,31 @@ private:
     }
   }
 
-  // Sleeps, or just yields when the scheduler has no clock, so a loop never spins without letting others run.
-  reloco::task<void> pause(std::uint32_t ms) noexcept {
-    auto r = co_await sched_->sleep_for(ms);
-    if (!r)
-      (void)co_await sched_->yield();
+  reloco::local_task<void> pause(std::uint32_t ms) noexcept {
+    auto r = co_await reloco::io::sleep_for(io(), reloco::duration::from_millis(ms));
+    co_await std::move(r);
   }
 
-  scheduler *sched_;
   netstack_config cfg_;
   net::ipv4_node<Mtu> ip_;
   net::dhcp_client dhcp_;
   netstack_stats stats_{};
   packet_fn handler_ = nullptr;
   void *handler_ctx_ = nullptr;
-  task_id rx_id_{};
-  task_id timer_id_{};
   net::ppp_link *ppp_ = nullptr;
   void *eth_ = nullptr;
   void (*eth_sync_)(void *, const net::ipv4_config &) noexcept = nullptr;
   template <std::size_t EMtu, std::size_t Slots>
-  RELOCO_CORO_WRAPPER static reloco::task<void> service_ethernet(void *e) noexcept {
+  RELOCO_CORO_WRAPPER static reloco::local_task<void> service_ethernet(void *e) noexcept {
     return static_cast<hw::ethernet_device<EMtu, Slots> *>(e)->service();
   }
 
-  reloco::task<void> (*eth_service_)(void *) noexcept = nullptr;
+  reloco::local_task<void> (*eth_service_)(void *) noexcept = nullptr;
   bool ppp_applied_ = false;
-  bool running_ = false;
+  // Last: destroyed first, so the tasks end (and the poller stops) before the state they use goes.
+  reactor::poller poller_{};
+  task_handle<> rx_;
+  task_handle<> tick_;
 };
 
 } // namespace structo::bootldr

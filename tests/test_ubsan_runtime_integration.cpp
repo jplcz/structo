@@ -14,16 +14,19 @@
 
 namespace {
 
-volatile int int_max = INT_MAX;
-volatile int shift_by = 40;
-volatile int index_past = 5;
+// Read through volatile so the compiler cannot fold the checks away.
+const volatile int int_max = INT_MAX;
+const volatile int shift_by = 40;
+const volatile int index_past = 5;
 
 int add_one(int v) { return v + 1; }
 int shift_one() { return 1 << shift_by; }
 // -fsanitize=bounds only checks built-in arrays, so this deliberately uses one.
 int read_past() {
-  int raw[4] = {1, 2, 3, 4};
-  return raw[index_past];
+  RELOCO_UNSAFE("deliberately read past: the bounds check under test catches it") int raw[4] = {1, 2, 3, 4};
+  RELOCO_UNSAFE("deliberately out of bounds: the check under test reports it before the read") {
+    return raw[index_past];
+  }
 }
 
 class UbsanIntegrationTest : public ::testing::Test {
@@ -32,7 +35,7 @@ protected:
     ubsan_test::clear_log();
     ubsan_test::reports.enable();
   }
-  static std::string log() { return std::string(ubsan_test::log().data(), ubsan_test::log().size()); }
+  static std::string log() { return std::string(ubsan_test::log().to_std()); }
 };
 
 TEST_F(UbsanIntegrationTest, InstrumentedOverflowReachesTraits) {
@@ -90,15 +93,19 @@ struct Unrelated {
   virtual int other() const { return 4; }
 };
 
-__attribute__((noinline)) int call_value(const Base *b) { return b->value(); }
-__attribute__((noinline)) int read_extra(const Base *b) { return static_cast<const Derived *>(b)->extra; }
+__attribute__((noinline)) int call_value(const Base &b) { return b.value(); }
+__attribute__((noinline)) int read_extra(const Base &b) {
+  RELOCO_UNSAFE("deliberately unchecked: the vptr check under test reports a wrong dynamic type") {
+    return static_cast<const Derived &>(b).extra;
+  }
+}
 
 TEST_F(UbsanIntegrationTest, VptrCheckAcceptsCorrectTypesSilently) {
   Derived derived;
   Base base;
   int sum = 0;
   for (int i = 0; i < 300; ++i) { // well past the compiler's 128-entry inline cache
-    sum += call_value(&derived) + call_value(&base) + read_extra(&derived);
+    sum += call_value(derived) + call_value(base) + read_extra(derived);
   }
   EXPECT_EQ(sum, 300 * 6);
   EXPECT_TRUE(log().empty()) << log();
@@ -107,8 +114,10 @@ TEST_F(UbsanIntegrationTest, VptrCheckAcceptsCorrectTypesSilently) {
 TEST_F(UbsanIntegrationTest, VptrCheckReportsWrongDynamicType) {
   Base base;
   Unrelated unrelated;
-  volatile int r = read_extra(&base);
-  r = call_value(reinterpret_cast<const Base *>(&unrelated));
+  volatile int r = read_extra(base);
+  RELOCO_UNSAFE("deliberately the wrong type: the vptr check under test reports it before the call") {
+    r = call_value(*reinterpret_cast<const Base *>(&unrelated));
+  }
   static_cast<void>(r);
   EXPECT_NE(log().find("downcast of address 0x"), std::string::npos) << log();
   EXPECT_NE(log().find("which does not point to an object of type"), std::string::npos) << log();
@@ -116,7 +125,9 @@ TEST_F(UbsanIntegrationTest, VptrCheckReportsWrongDynamicType) {
   EXPECT_NE(log().find("Unrelated'"), std::string::npos) << log();
 }
 
-[[noreturn]] void unreachable_path() { __builtin_unreachable(); }
+[[noreturn]] void unreachable_path() {
+  RELOCO_UNSAFE("deliberately reached: the runtime under test halts on it") { __builtin_unreachable(); }
+}
 
 // EXPECT_DEATH expands to gtest-internal fprintf/pointer code.
 TEST_F(UbsanIntegrationTest, UnreachableHaltsEvenWhenDisabled) {

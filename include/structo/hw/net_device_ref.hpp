@@ -10,7 +10,7 @@
  * Ethernet ...), plus the `net_device_traits<Backend>` customization point.
  * C++20 only (empty otherwise; `RELOCO_HAS_COROUTINES` is 0).
  *
- * `send`/`receive` return `reloco::task`s. How a backend completes them is
+ * `send`/`receive` return `reloco::local_task`s. How a backend completes them is
  * its own business, which is what lets the same consumer code run over a
  * polled device (see `polled_net_device.hpp`) or, later, an interrupt-driven
  * one whose ISR/bottom half resumes the parked coroutine. Same shape as
@@ -26,9 +26,9 @@
  *   static reloco::result<bool> link_up(my_backend &) noexcept;
  *   // Completes with one received frame copied into `dst` (its length);
  *   // `dst` stays valid until the task finishes.
- *   static reloco::task<std::size_t> receive(my_backend &, reloco::span<std::uint8_t> dst) noexcept;
+ *   static reloco::local_task<std::size_t> receive(my_backend &, reloco::span<std::uint8_t> dst) noexcept;
  *   // Completes once the whole frame has been queued for transmission.
- *   static reloco::task<void> send(my_backend &, reloco::span<const std::uint8_t> frame) noexcept;
+ *   static reloco::local_task<void> send(my_backend &, reloco::span<const std::uint8_t> frame) noexcept;
  * };
  * @endcode
  *
@@ -100,8 +100,8 @@ public:
     std::size_t (*mtu)(const void *ctx) noexcept {};
     result<bool> (*link_up)(void *ctx) noexcept {};
     result<net_mac_address> (*mac_address)(void *ctx) noexcept {};
-    task<void> (*send)(void *ctx, span<const std::uint8_t> frame) noexcept {};
-    task<std::size_t> (*receive)(void *ctx, span<std::uint8_t> dst) noexcept {};
+    local_task<void> (*send)(void *ctx, span<const std::uint8_t> frame) noexcept {};
+    local_task<std::size_t> (*receive)(void *ctx, span<std::uint8_t> dst) noexcept {};
   };
 
   constexpr net_device_ref() noexcept = default;
@@ -133,14 +133,14 @@ public:
   }
 
   /** @brief Task completing once `frame` is queued (must stay valid until then). */
-  RELOCO_CORO_WRAPPER [[nodiscard]] task<void> send(span<const std::uint8_t> frame) const noexcept {
+  RELOCO_CORO_WRAPPER [[nodiscard]] local_task<void> send(span<const std::uint8_t> frame) const noexcept {
     if (vtbl_ == nullptr)
       return fail_void();
     return vtbl_->send(ctx_, frame);
   }
 
   /** @brief Task completing with the length of one frame received into `dst` (must stay valid until then). */
-  RELOCO_CORO_WRAPPER [[nodiscard]] task<std::size_t> receive(span<std::uint8_t> dst) const noexcept {
+  RELOCO_CORO_WRAPPER [[nodiscard]] local_task<std::size_t> receive(span<std::uint8_t> dst) const noexcept {
     if (vtbl_ == nullptr)
       return fail_size();
     return vtbl_->receive(ctx_, dst);
@@ -162,18 +162,18 @@ private:
       return reloco::unexpected(error::unsupported_operation);
     }
   }
-  template <typename Backend> RELOCO_CORO_WRAPPER static task<void> send_entry(void *ctx, span<const std::uint8_t> frame) noexcept {
+  template <typename Backend> RELOCO_CORO_WRAPPER static local_task<void> send_entry(void *ctx, span<const std::uint8_t> frame) noexcept {
     return net_device_traits<Backend>::send(*static_cast<Backend *>(ctx), frame);
   }
-  template <typename Backend> RELOCO_CORO_WRAPPER static task<std::size_t> receive_entry(void *ctx, span<std::uint8_t> dst) noexcept {
+  template <typename Backend> RELOCO_CORO_WRAPPER static local_task<std::size_t> receive_entry(void *ctx, span<std::uint8_t> dst) noexcept {
     return net_device_traits<Backend>::receive(*static_cast<Backend *>(ctx), dst);
   }
 
-  static task<void> fail_void() noexcept {
-    // task<void> cannot `co_return` an error; awaiting an unexpected ends it with one.
+  static local_task<void> fail_void() noexcept {
+    // local_task<void> cannot `co_return` an error; awaiting an unexpected ends it with one.
     co_await reloco::unexpected(error::unsupported_operation);
   }
-  static task<std::size_t> fail_size() noexcept { co_return reloco::unexpected(error::unsupported_operation); }
+  static local_task<std::size_t> fail_size() noexcept { co_return reloco::unexpected(error::unsupported_operation); }
 
   template <typename Backend>
   static constexpr vtable s_vtbl{&mtu_entry<Backend>, &link_up_entry<Backend>, &mac_address_entry<Backend>,

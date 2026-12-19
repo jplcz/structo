@@ -10,8 +10,8 @@
  * | command | what it does |
  * |---------|--------------|
  * | `echo [words...]` | print the arguments |
- * | `sleep <ms>` | wait (needs `scheduler::set_clock`); other tasks keep running |
- * | `uptime` | milliseconds since the scheduler clock started |
+ * | `sleep <ms>` | wait; other tasks keep running |
+ * | `uptime` | milliseconds on the reactor's clock |
  * | `md <addr> [len]` | hex dump `len` bytes (default 64) |
  * | `mw <addr> <value> [width]` | write a 1/2/4/8 byte value (default 4) |
  * | `cp <dst> <src> <len>` | copy memory (overlap-safe) |
@@ -44,7 +44,7 @@
  * only as safe as the addresses you type; long copies/fills yield to other tasks every 4 KiB.
  *
  * ```cpp
- * structo::bootldr::shell sh{sched, uart};
+ * structo::bootldr::shell sh{r, uart};
  *
  * // Platform hooks are optional; a command whose hook is null is not registered.
  * structo::bootldr::generic_commands_hooks hooks;
@@ -99,7 +99,7 @@ public:
                             const generic_commands_hooks &hooks = {}) noexcept
       : sh_(&sh), hooks_(hooks), echo_("echo", "echo [words...]: print the arguments", &echo_cmd),
         sleep_("sleep", "sleep <ms>: wait", &sleep_cmd),
-        uptime_("uptime", "uptime: milliseconds on the scheduler clock", &uptime_cmd),
+        uptime_("uptime", "uptime: milliseconds on the reactor clock", &uptime_cmd),
         md_("md", "md <addr> [len=64]: hex dump memory", &md_cmd, this),
         mw_("mw", "mw <addr> <value> [width=4]: write memory (width 1/2/4/8)", &mw_cmd),
         cp_("cp", "cp <dst> <src> <len>: copy memory", &cp_cmd),
@@ -220,7 +220,8 @@ private:
 
   // Reads up to n bytes at address into the start of buffer (n <= buffer.size()): through the hook when set, else
   // plain volatile reads. Returns how many bytes it read.
-  [[nodiscard]] std::size_t read(std::uintptr_t address, reloco::span<std::uint8_t> buffer, std::size_t n) const noexcept {
+  [[nodiscard]] std::size_t read(std::uintptr_t address, reloco::span<std::uint8_t> buffer,
+                                 std::size_t n) const noexcept {
     RELOCO_ASSERT(n <= buffer.size(), "read: n exceeds the buffer");
     return hooks_.read_memory != nullptr ? hooks_.read_memory(hooks_.ctx, address, buffer.data(), n)
                                          : volatile_read(nullptr, address, buffer.data(), n);
@@ -232,28 +233,28 @@ private:
     return reinterpret_cast<volatile std::uint8_t *>(static_cast<std::uintptr_t>(address));
   }
 
-  static reloco::task<void> echo_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> echo_cmd(command_call &call) noexcept {
     for (std::size_t i = 1; i < call.argc(); ++i)
       (void)call.print(i == 1 ? "{}" : " {}", call.arg(i));
     (void)call.write("\n");
     co_return;
   }
 
-  static reloco::task<void> sleep_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> sleep_cmd(command_call &call) noexcept {
     if (call.argc() != 2)
       co_await reloco::unexpected(usage(call));
     auto ms = parse_number(call.arg(1));
     if (!ms)
       co_await reloco::unexpected(usage(call));
-    co_await co_await call.sh().sched().sleep_for(*ms); // fails with invalid_state without a clock
+    co_await co_await reloco::io::sleep_for(call.sh().io(), reloco::duration::from_millis(*ms));
   }
 
-  static reloco::task<void> uptime_cmd(command_call &call) noexcept {
-    (void)call.print("{} ms\n", call.sh().sched().now_ms());
+  static reloco::local_task<void> uptime_cmd(command_call &call) noexcept {
+    (void)call.print("{} ms\n", now_ms(call.sh().io()));
     co_return;
   }
 
-  static reloco::task<void> md_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> md_cmd(command_call &call) noexcept {
     if (call.argc() < 2 || call.argc() > 3)
       co_await reloco::unexpected(usage(call));
     auto addr = parse_number(call.arg(1));
@@ -269,11 +270,11 @@ private:
       };
       (void)call.print("{}\n", microfmt::hexdump_checked(static_cast<std::uintptr_t>(*addr + off), n, read_row));
       if ((off / 16) % 16 == 15)
-        co_await call.sh().sched().yield();
+        co_await reloco::io::schedule(call.sh().io());
     }
   }
 
-  static reloco::task<void> mw_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> mw_cmd(command_call &call) noexcept {
     if (call.argc() < 3 || call.argc() > 4)
       co_await reloco::unexpected(usage(call));
     auto addr = parse_number(call.arg(1));
@@ -312,7 +313,7 @@ private:
   // Raw memory-access commands: every address is user-supplied by design and the loops are bounded by the
   // user-supplied length; the shell is a debug tool that deliberately touches arbitrary memory.
 
-  static reloco::task<void> cp_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> cp_cmd(command_call &call) noexcept {
     if (call.argc() != 4)
       co_await reloco::unexpected(usage(call));
     auto dst = parse_number(call.arg(1));
@@ -326,19 +327,19 @@ private:
       for (std::uint64_t i = 0; i < *len; ++i) {
         d[i] = s[i];
         if (i % chunk == chunk - 1)
-          co_await call.sh().sched().yield();
+          co_await reloco::io::schedule(call.sh().io());
       }
     } else { // destination overlaps the tail of the source: copy backwards
       for (std::uint64_t i = *len; i > 0; --i) {
         d[i - 1] = s[i - 1];
         if (i % chunk == 0)
-          co_await call.sh().sched().yield();
+          co_await reloco::io::schedule(call.sh().io());
       }
     }
     (void)call.print("{} bytes copied\n", *len);
   }
 
-  static reloco::task<void> cmp_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> cmp_cmd(command_call &call) noexcept {
     if (call.argc() != 4)
       co_await reloco::unexpected(usage(call));
     auto a = parse_number(call.arg(1));
@@ -366,12 +367,12 @@ private:
         co_await reloco::unexpected(reloco::error::invalid_state);
       }
       if (i % chunk == chunk - 1)
-        co_await call.sh().sched().yield();
+        co_await reloco::io::schedule(call.sh().io());
     }
     (void)call.print("equal ({} bytes)\n", *len);
   }
 
-  static reloco::task<void> fill_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> fill_cmd(command_call &call) noexcept {
     if (call.argc() != 4)
       co_await reloco::unexpected(usage(call));
     auto addr = parse_number(call.arg(1));
@@ -383,14 +384,13 @@ private:
     for (std::uint64_t i = 0; i < *len; ++i) {
       p[i] = static_cast<std::uint8_t>(*value);
       if (i % chunk == chunk - 1)
-        co_await call.sh().sched().yield();
+        co_await reloco::io::schedule(call.sh().io());
     }
   }
 
-
   // source <addr> [len]: copies the buffer to the heap (the script may overwrite the memory it came from),
   // then runs it as a script in the current scope. Without `len` it ends at the first NUL (at most script_max bytes).
-  static reloco::task<void> source_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> source_cmd(command_call &call) noexcept {
     auto &self = *static_cast<generic_commands *>(call.ctx());
     if (call.argc() < 2 || call.argc() > 3)
       co_await reloco::unexpected(usage(call));
@@ -400,7 +400,7 @@ private:
       co_await reloco::unexpected(usage(call));
     const bool explicit_len = call.argc() == 3;
 
-    reloco::sso_string text(call.sh().sched().allocator());
+    reloco::sso_string text(call.sh().allocator());
     reloco::array<std::uint8_t, 64> part = {};
     std::uint64_t got = 0;
     while (got < *len) {
@@ -418,7 +418,7 @@ private:
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
       // by the surrounding contract.
       if (auto r = text.try_append(reloco::string_view(reinterpret_cast<const char *>(part.data()), keep)); !r)
-      co_await reloco::unexpected(r.error());
+        co_await reloco::unexpected(r.error());
       got += keep;
       if (done) {
         if (explicit_len && n != want) // fault inside the requested range
@@ -426,13 +426,13 @@ private:
         break;
       }
       if (got % chunk == 0)
-        co_await call.sh().sched().yield();
+        co_await reloco::io::schedule(call.sh().io());
     }
     co_await co_await call.sh().run_script(text.view());
   }
 
   // crc32 <addr> <len> [var]
-  static reloco::task<void> crc32_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> crc32_cmd(command_call &call) noexcept {
     auto &self = *static_cast<generic_commands *>(call.ctx());
     if (call.argc() < 3 || call.argc() > 4)
       co_await reloco::unexpected(usage(call));
@@ -449,7 +449,7 @@ private:
       running.update(part.as_span().first(want));
       off += want;
       if (off % chunk == 0)
-        co_await call.sh().sched().yield();
+        co_await reloco::io::schedule(call.sh().io());
     }
     const std::uint32_t crc = running.value();
     (void)call.print("{:#010x}\n", crc);
@@ -461,7 +461,7 @@ private:
   }
 
   // find <addr> <len> <value> [width]
-  static reloco::task<void> find_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> find_cmd(command_call &call) noexcept {
     auto &self = *static_cast<generic_commands *>(call.ctx());
     if (call.argc() < 4 || call.argc() > 5)
       co_await reloco::unexpected(usage(call));
@@ -484,14 +484,13 @@ private:
       if (got == *value)
         (void)call.print("{:#x}\n", *addr + off);
       if ((off / w) % chunk == chunk - 1)
-        co_await call.sh().sched().yield();
+        co_await reloco::io::schedule(call.sh().io());
     }
   }
 
-
   // mtest <addr> <len>: destroys the contents. Passes: all-zero, all-ones, 0x55../0xAA.. and address-as-data,
   // each written over the whole range and then verified (the last one catches address-line aliasing).
-  static reloco::task<void> mtest_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> mtest_cmd(command_call &call) noexcept {
     if (call.argc() != 3)
       co_await reloco::unexpected(usage(call));
     auto addr = parse_number(call.arg(1));
@@ -511,7 +510,7 @@ private:
       for (std::uint64_t i = 0; i < words; ++i) {
         mem[i] = expected(i);
         if (i % (chunk / 4) == chunk / 4 - 1)
-          co_await call.sh().sched().yield();
+          co_await reloco::io::schedule(call.sh().io());
       }
       for (std::uint64_t i = 0; i < words; ++i) {
         const std::uint32_t got = mem[i];
@@ -520,7 +519,7 @@ private:
             (void)call.print("{:#x}: wrote {:#010x}, read {:#010x}\n", *addr + i * 4, expected(i), got);
         }
         if (i % (chunk / 4) == chunk / 4 - 1)
-          co_await call.sh().sched().yield();
+          co_await reloco::io::schedule(call.sh().io());
       }
     }
     if (errors == 0) {
@@ -531,10 +530,9 @@ private:
     }
   }
 
-
   // env [name]
   // reloco-borrow-check: `ctx` views the shell context; usage() only prints and never modifies it.
-  static reloco::task<void> env_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> env_cmd(command_call &call) noexcept {
     const shell_context &ctx = call.sh().context();
     if (call.argc() > 2)
       co_await reloco::unexpected(usage(call));
@@ -576,14 +574,14 @@ private:
   }
 
   // if <a> <op> <b> 'then' ['else']: the script is copied first because running it reuses the argument storage.
-  static reloco::task<void> if_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> if_cmd(command_call &call) noexcept {
     if (call.argc() < 5 || call.argc() > 6)
       co_await reloco::unexpected(usage(call));
     auto cond = compare(call.arg(1), call.arg(2), call.arg(3));
     if (!cond)
       co_await reloco::unexpected(usage(call));
     const reloco::string_view chosen = *cond ? call.arg(4) : call.arg(5);
-    reloco::sso_string text(call.sh().sched().allocator());
+    reloco::sso_string text(call.sh().allocator());
     if (auto r = text.try_assign(chosen); !r)
       co_await reloco::unexpected(r.error());
     if (!text.empty())
@@ -591,13 +589,13 @@ private:
   }
 
   // repeat <n> 'script'
-  static reloco::task<void> repeat_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> repeat_cmd(command_call &call) noexcept {
     if (call.argc() != 3)
       co_await reloco::unexpected(usage(call));
     auto n = parse_number(call.arg(1));
     if (!n)
       co_await reloco::unexpected(usage(call));
-    reloco::sso_string text(call.sh().sched().allocator());
+    reloco::sso_string text(call.sh().allocator());
     if (auto r = text.try_assign(call.arg(2)); !r)
       co_await reloco::unexpected(r.error());
     for (std::uint64_t i = 0; i < *n; ++i) {
@@ -605,11 +603,11 @@ private:
       if (auto r = call.sh().context().set("i", num.view()); !r)
         co_await reloco::unexpected(r.error());
       co_await co_await call.sh().run_script(text.view());
-      co_await call.sh().sched().yield();
+      co_await reloco::io::schedule(call.sh().io());
     }
   }
 
-  static reloco::task<void> go_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> go_cmd(command_call &call) noexcept {
     auto &self = *static_cast<generic_commands *>(call.ctx());
     auto addr = call.argc() == 2 ? parse_number(call.arg(1))
                                  : reloco::result<std::uint64_t>(reloco::unexpected(reloco::error::invalid_argument));
@@ -619,7 +617,7 @@ private:
     self.hooks_.go(self.hooks_.ctx, *addr);
   }
 
-  static reloco::task<void> reset_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> reset_cmd(command_call &call) noexcept {
     auto &self = *static_cast<generic_commands *>(call.ctx());
     (void)call.write("resetting\n");
     self.hooks_.reset(self.hooks_.ctx);

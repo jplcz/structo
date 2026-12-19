@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "bootldr_test_reactor.hpp"
 #include <structo/bootldr/debug_menu.hpp>
 
 #include <reloco/array.hpp>
@@ -48,20 +50,22 @@ template <> struct structo::hw::uart_traits<fake_uart> {
 
 namespace {
 
-reloco::task<void> item_hello(menu_context &c) noexcept {
+reloco::local_task<void> item_hello(menu_context &c) noexcept {
   ++*static_cast<int *>(c.ctx());
   (void)c.write("hello item\n");
   co_return;
 }
 
-reloco::task<void> item_fail(menu_context &) noexcept { co_await reloco::unexpected(reloco::error::invalid_argument); }
+reloco::local_task<void> item_fail(menu_context &) noexcept {
+  co_await reloco::unexpected(reloco::error::invalid_argument);
+}
 
 class DebugMenu : public ::testing::Test {
 protected:
   fake_uart dev;
-  scheduler sched;
+  bootldr_test::loop io;
   int hits = 0;
-  debug_menu menu{sched, hw::uart_ref(dev), "Test menu"};
+  debug_menu menu{io.r, hw::uart_ref(dev), "Test menu"};
   menu_item hello{"Hello", "say hello", item_hello, &hits};
   menu_item fail{"Fail", "always fails", item_fail};
 
@@ -72,7 +76,7 @@ protected:
   }
   void run(unsigned rounds = 80) {
     for (unsigned i = 0; i < rounds; ++i)
-      sched.run_once();
+      (void)io.r.poll();
   }
   bool out_has(reloco::string_view s) const { return dev.tx.contains(s); }
 };
@@ -126,43 +130,17 @@ TEST_F(DebugMenu, ItemUnlinksOnDestruction) {
 
 TEST(DebugMenuWait, KeyArrivesBeforeTimeout) {
   fake_uart dev;
-  scheduler sched;
-  std::uint64_t now = 0;
-  sched.set_clock([](void *p) noexcept { return *static_cast<std::uint64_t *>(p); }, &now);
+  bootldr_test::loop io;
   bool got = false, done = false;
-  auto t = [&]() -> reloco::task<void> {
-    auto r = co_await wait_for_key(sched, hw::uart_ref(dev), 1000, ' ');
+  auto t = [&]() -> reloco::local_task<void> {
+    auto r = co_await wait_for_key(io.r, hw::uart_ref(dev), 1000, ' ');
     got = r && *r;
     done = true;
   };
-  ASSERT_TRUE(sched.spawn(t()).has_value());
+  ASSERT_TRUE(reloco::io::spawn(io.r, t()).has_value());
   dev.type("a ");
   for (int i = 0; i < 20; ++i)
-    sched.run_once();
+    (void)io.r.poll();
   EXPECT_TRUE(done);
   EXPECT_TRUE(got);
-}
-
-
-namespace {
-struct sched_counter {
-  std::uint64_t value = 0;
-};
-} // namespace
-
-template <> struct structo::hw::clock_traits<sched_counter> {
-  static reloco::result<std::uint64_t> read_counter(sched_counter &c) noexcept { return c.value; }
-  static std::uint64_t frequency_hz(sched_counter &) noexcept { return 1000; }
-};
-
-TEST(SchedulerClock, ReaderBackedNowMs) {
-  sched_counter c;
-  hw::clock_reader reader{hw::clock_ref{c}};
-  ASSERT_TRUE(reader.reset().has_value());
-  scheduler sched;
-  sched.set_clock(reader);
-  c.value = 250;
-  EXPECT_EQ(sched.now_ms(), 250u);
-  c.value = 400;
-  EXPECT_EQ(sched.now_ms(), 400u);
 }

@@ -39,7 +39,7 @@
  *
  * ## Why there is no `cast_space()`
  *
- * `phys_addr::cast_space()` exists (guarded by `RELOCO_UNSAFE_BUFFER_USAGE`)
+ * `phys_addr::cast_space()` exists (an unsafe function, `RELOCO_UNSAFE`)
  * because two physical address spaces can coincide (e.g. an
  * identity-mapped IOMMU), so reinterpreting the same integer in a
  * different space tag is sometimes exactly what the caller wants.

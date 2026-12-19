@@ -95,9 +95,9 @@ bool match_acm(void *, const usb::usb_device &d) noexcept {
 }
 
 // Spawned by the usb_stack for every CDC-ACM device. Owns the UART and its logger; returns after the unplug.
-reloco::task<void> console_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
+reloco::local_task<void> console_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
   const auto &app = *static_cast<const app_config *>(ctx);
-  auto &sched = stack.sched();
+  const bootldr::reactor &io = stack.io();
 
   usb::cdc_acm<256, 1024> serial;
   if (auto r = co_await serial.attach(dev->device()); !r) {
@@ -105,8 +105,9 @@ reloco::task<void> console_driver(void *ctx, bootldr::usb_stack &stack, bootldr:
     co_return;
   }
   // The pumps move bytes between the bulk endpoints and the UART rings; they end when `serial` is detached.
-  auto rx = sched.spawn(serial.run_rx(), bootldr::spawn_mode::joinable);
-  auto tx = sched.spawn(serial.run_tx(), bootldr::spawn_mode::joinable);
+  bootldr::task_handle<> rx(io), tx(io);
+  (void)rx.spawn(serial.run_rx());
+  (void)tx.spawn(serial.run_tx());
 
   {
     hw::uart_ref uart{serial};
@@ -126,7 +127,9 @@ reloco::task<void> console_driver(void *ctx, bootldr::usb_stack &stack, bootldr:
       board.flush();
 
       // Sleep for one interval, or wake early when the device is unplugged (gone_event set).
-      auto woke = co_await dev->gone_event().wait_for(app.interval_ms);
+      auto woke = co_await reloco::io::with_timeout(
+          io, reloco::duration::from_millis(app.interval_ms),
+          [&io, &dev](const auto &sig) noexcept { return reloco::io::wait_event(io, dev->gone_event(), sig); });
       if (woke)
         break;
 
@@ -138,10 +141,8 @@ reloco::task<void> console_driver(void *ctx, bootldr::usb_stack &stack, bootldr:
   }
 
   serial.detach(); // wakes the pumps; they must finish before `serial` is destroyed
-  if (rx)
-    (void)co_await sched.join(*rx);
-  if (tx)
-    (void)co_await sched.join(*tx);
+  (void)co_await rx.join();
+  (void)co_await tx.join();
 }
 
 void on_usb_event(void *, bootldr::usb_event_kind kind, unsigned port, bootldr::usb_attached_device *dev,
@@ -172,7 +173,7 @@ struct board_env {
   std::uint64_t next_toggle = 0;
 };
 
-// Runs once per scheduler round: services the fake controller and plays with the cable.
+// Runs once per reactor round: services the fake controller and plays with the cable.
 void service(void *p) noexcept {
   auto &b = *static_cast<board_env *>(p);
   const std::uint64_t now = usbfake::now_ms(nullptr);
@@ -238,23 +239,23 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  // Declaration order matters: the controller and device must outlive the scheduler and the stack.
+  // Declaration order matters: the controller and device must outlive the reactor and the stack.
   usbfake::acm_device dev{fd};
   usbfake::hcd hcd;
   hw::usb_host_controller_ref hcd_ref{hcd};
 
-  bootldr::scheduler sched;
-  sched.set_clock(usbfake::now_ms, nullptr);
-  sched.set_idle(usbfake::wait_readable, &fd);
+  bootldr::reactor r;
+  if (!r.open())
+    return 1;
 
   bootldr::usb_stack_config ucfg;
   ucfg.poll_ms = 20;
   ucfg.debounce_ms = 50;
-  bootldr::usb_stack stack{sched, hcd_ref, ucfg};
+  bootldr::usb_stack stack{r, hcd_ref, ucfg};
   stack.set_event_handler(&on_usb_event, nullptr);
   board_env env{&hcd, &dev, cycle_s * 1000u, usbfake::now_ms(nullptr) + cycle_s * 1000u};
-  if (!stack.add_driver({&match_acm, &console_driver, nullptr, &app}) || !stack.poll_with(&service, &env) ||
-      !stack.start()) {
+  if (!stack.add_driver({&match_acm, &console_driver, nullptr, &app}) ||
+      !stack.poll_with([&env]() noexcept { service(&env); }) || !stack.start()) {
     logger.error("cannot start the USB stack");
     logger.flush();
     return 1;
@@ -272,15 +273,22 @@ int main(int argc, char **argv) {
   logger.flush();
   hcd.plug(dev);
 
-  while (!stop_requested) {
-    sched.run_once();
+  // Every round: sleep until the host side has data (or a few ms) instead of spinning.
+  bootldr::reactor::poller each_round;
+  each_round.on_poll([&r, &fd](const bootldr::reactor::poller &) noexcept {
     usbfake::wait_readable(&fd);
-  }
+    if (stop_requested)
+      r.stop();
+  });
+  each_round.start(r);
+  (void)r.run();
+  (void)each_round.stop();
 
   // Detach everything and give the driver coroutine a few rounds to clean up before the objects it uses go away.
   stack.stop();
+  r.restart();
   for (int i = 0; i < 50; ++i)
-    sched.run_once();
+    (void)r.poll();
   logger.info("bye");
   logger.flush();
   ::close(fd);

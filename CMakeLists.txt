@@ -537,7 +537,6 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_ehci_hcd.cpp
         tests/test_xhci_hcd.cpp
         tests/test_dwc2_hcd.cpp
-        tests/test_scheduler.cpp
         tests/test_netstack.cpp
         tests/test_ppp.cpp
         tests/test_shell.cpp
@@ -548,6 +547,10 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_log_line_buffer.cpp)
     target_link_libraries(jplcz_structo_coroutine_tests PRIVATE
         jplcz_structo jplcz_structo_warnings GTest::gtest_main)
+    # The boot loader's components run on reloco::io::reactor; tests run it on simulated time.
+    target_compile_definitions(jplcz_structo_coroutine_tests PRIVATE
+        RELOCO_IO_PLATFORM=::reloco::io::manual_platform
+        "RELOCO_IO_PLATFORM_HEADER=<reloco/io/manual_platform.hpp>")
     # "At least C++20", not exactly 20: a newer global standard is kept.
     target_compile_features(jplcz_structo_coroutine_tests PRIVATE cxx_std_20)
     gtest_discover_tests(jplcz_structo_coroutine_tests TEST_PREFIX "Coroutine.")

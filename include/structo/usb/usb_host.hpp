@@ -82,7 +82,7 @@ public:
   }
 
   /** @brief Control transfer on EP0. Result is the number of data-stage bytes (`error::io_error` on STALL etc.). */
-  [[nodiscard]] reloco::task<std::size_t> control(hw::usb_setup_packet setup,
+  [[nodiscard]] reloco::local_task<std::size_t> control(hw::usb_setup_packet setup,
                                                   reloco::span<std::uint8_t> data = {}) const noexcept {
     const hw::usb_completion c = co_await ctrl_.control(control_pipe(), setup, data);
     auto r = c.to_result();
@@ -92,7 +92,7 @@ public:
   }
 
   /** @brief SET_INTERFACE (select an alternate setting) and reset the toggles of its endpoints. */
-  [[nodiscard]] reloco::task<void> set_interface(const interface_info &itf) const noexcept {
+  [[nodiscard]] reloco::local_task<void> set_interface(const interface_info &itf) const noexcept {
     const hw::usb_setup_packet s{request_type::standard_out_interface, request::set_interface, itf.alt, itf.number, 0};
     auto r = co_await control(s);
     if (!r)
@@ -102,7 +102,7 @@ public:
   }
 
   /** @brief CLEAR_FEATURE(ENDPOINT_HALT) for a stalled endpoint and reset the host-side data toggle. */
-  [[nodiscard]] reloco::task<void> clear_halt(const hw::usb_pipe &pipe) const noexcept {
+  [[nodiscard]] reloco::local_task<void> clear_halt(const hw::usb_pipe &pipe) const noexcept {
     const std::uint8_t addr =
         static_cast<std::uint8_t>(pipe.endpoint | (pipe.direction == hw::usb_direction::in ? 0x80 : 0));
     const hw::usb_setup_packet s{request_type::standard_out_endpoint, request::clear_feature, feature_endpoint_halt,
@@ -114,7 +114,7 @@ public:
   }
 
   /** @brief Reads string descriptor `index` (English) as ASCII into `out` (non-ASCII becomes '?'); returns length. */
-  [[nodiscard]] reloco::task<std::size_t> get_string(std::uint8_t index, reloco::span<char> out) const noexcept {
+  [[nodiscard]] reloco::local_task<std::size_t> get_string(std::uint8_t index, reloco::span<char> out) const noexcept {
     reloco::array<std::uint8_t, 128> buf{};
     const hw::usb_setup_packet s{request_type::standard_in_device, request::get_descriptor,
                                  static_cast<std::uint16_t>((descriptor_type::string << 8) | index), 0x0409,
@@ -150,7 +150,7 @@ private:
 class usb_host {
 public:
   /** @brief Waits `ms` milliseconds; needed for the 2 ms SET_ADDRESS recovery if the controller does not do it. */
-  using delay_fn = reloco::task<void> (*)(void *ctx, unsigned ms) noexcept;
+  using delay_fn = reloco::local_task<void> (*)(void *ctx, unsigned ms) noexcept;
 
   explicit usb_host(hw::usb_host_controller_ref ctrl, delay_fn delay = nullptr, void *delay_ctx = nullptr) noexcept
       : ctrl_(ctrl), delay_(delay), delay_ctx_(delay_ctx) {}
@@ -164,7 +164,7 @@ public:
    * Errors: `invalid_argument` (bad port), `not_found` (nothing connected), `capacity_exceeded` (config does not
    * fit `dev`'s storage), `invalid_argument` (malformed descriptors), plus transfer errors.
    */
-  [[nodiscard]] reloco::task<void> enumerate(unsigned port, usb_device &dev) noexcept {
+  [[nodiscard]] reloco::local_task<void> enumerate(unsigned port, usb_device &dev) noexcept {
     if (port >= ctrl_.port_count())
       co_await reloco::unexpected(reloco::error::invalid_argument);
     auto st = ctrl_.port_status(port);

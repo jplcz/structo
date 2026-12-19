@@ -35,15 +35,15 @@
  *   void barrier() noexcept;
  *
  *   // Waits `ms` milliseconds without blocking the CPU (used for the >= 50 ms port reset). Typically
- *   // `return sched.sleep_for(ms)` wrapped in a task, or a timer-interrupt driven awaitable.
- *   reloco::task<void> delay_ms(unsigned ms) noexcept;
+ *   // `reloco::io::sleep_for(reactor, reloco::duration::from_millis(ms))` in a task, or a timer-interrupt driven
+ * awaitable. reloco::local_task<void> delay_ms(unsigned ms) noexcept;
  * };
  * @endcode
  *
  * Driver conventions (all three controllers):
  * - `usb_host_traits<Driver>` is specialized, so `usb_host_controller_ref{driver}` works.
  * - `void irq() noexcept` (alias `poll()`): call it from the controller's interrupt handler *or*
- *   periodically from a polled loop (e.g. the scheduler's idle hook). It acknowledges the controller,
+ *   periodically from a polled loop (e.g. a reactor poller). It acknowledges the controller,
  *   completes finished transfers (`usb_transfer::complete`, which may resume a coroutine inline and may
  *   re-enter `submit()`/`cancel()`: update all driver state *before* completing) and reports
  *   port changes through `usb_port_status::changed`.

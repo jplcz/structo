@@ -400,7 +400,7 @@ public:
    * selection (`HCFG.FSLSPclkSel`) and the frame interval (`HFIR`) for the negotiated speed and waits the 10 ms
    * recovery time.
    */
-  [[nodiscard]] reloco::task<void> reset_port(unsigned port) noexcept {
+  [[nodiscard]] reloco::local_task<void> reset_port(unsigned port) noexcept {
     if (!started_ || port != 0)
       co_await reloco::unexpected(reloco::error::invalid_argument);
     if (power_wait_pending_) {
@@ -1011,7 +1011,7 @@ template <typename Env, std::size_t N> struct usb_host_traits<dwc2_hcd<Env, N>> 
   static reloco::result<usb_port_status> port_status(dwc2_hcd<Env, N> &h, unsigned port) noexcept {
     return h.port_status(port);
   }
-  RELOCO_CORO_WRAPPER static reloco::task<void> reset_port(dwc2_hcd<Env, N> &h, unsigned port) noexcept { return h.reset_port(port); }
+  RELOCO_CORO_WRAPPER static reloco::local_task<void> reset_port(dwc2_hcd<Env, N> &h, unsigned port) noexcept { return h.reset_port(port); }
   static reloco::result<void> submit(dwc2_hcd<Env, N> &h, usb_transfer &t) noexcept { return h.submit(t); }
   static void cancel(dwc2_hcd<Env, N> &h, usb_transfer &t) noexcept { h.cancel(t); }
   static void reset_data_toggle(dwc2_hcd<Env, N> &h, const usb_pipe &p) noexcept { h.reset_data_toggle(p); }

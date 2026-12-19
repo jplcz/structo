@@ -44,7 +44,7 @@ public:
 
   // What: suspends the calling coroutine for `ms` milliseconds (port reset timing: 50 ms reset, 10 ms recovery).
   // ms: delay in milliseconds; an Env without a timer may complete immediately only in simulation.
-  reloco::task<void> delay_ms(unsigned ms) noexcept;
+  reloco::local_task<void> delay_ms(unsigned ms) noexcept;
 };
 ```
 

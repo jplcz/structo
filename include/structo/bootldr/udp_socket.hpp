@@ -11,14 +11,14 @@
  * The socket object is owned by the client (it can live on the stack, in a
  * struct ... anywhere), but all of its *data* lives on the heap: every
  * received datagram is copied into a `reloco::vector` allocated from the
- * socket's allocator (by default the scheduler's), and `send_to()` builds its
+ * socket's allocator (by default the stack's), and `send_to()` builds its
  * packet in a heap buffer too. Nothing is statically sized. Allocation
  * failures are reported (`error::allocation_failed`) or, on receive, the
  * datagram is dropped and counted in `dropped()`.
  *
  * Datagrams for a bound port are queued, at most `max_queue` of them; further
  * ones are dropped (oldest are kept, like a full kernel socket buffer).
- * `receive_from()` suspends the calling task (via the scheduler) until a
+ * `receive_from()` suspends the calling task (on the reactor) until a
  * datagram is available.
  *
  * Lifetime: close or destroy a socket only when no task is still waiting in
@@ -27,10 +27,10 @@
  * detaches the sockets (their operations then fail with `error::invalid_state`).
  *
  * @code
- * structo::bootldr::udp_socket sock{net};   // `net` is a started bootldr::netstack<Mtu>; heap comes from its scheduler
+ * structo::bootldr::udp_socket sock{net};   // `net` is a started bootldr::netstack<Mtu>; heap comes from its allocator
  * sock.bind(5000);                          // receive datagrams sent to our UDP port 5000 (0 = pick a free port)
  *
- * reloco::task<void> echo(structo::bootldr::udp_socket &s) {
+ * reloco::local_task<void> echo(structo::bootldr::udp_socket &s) {
  *   reloco::array<std::uint8_t, 512> buf;   // receive buffer; longer datagrams are truncated (flag in the result)
  *   for (;;) {
  *     // Inner co_await suspends until a datagram arrives; outer unwraps the result or ends the task on error.
@@ -42,13 +42,14 @@
  * @endcode
  */
 
-#include "scheduler.hpp"
+#include "reactor.hpp"
 
 #include "../net/ipv4.hpp"
 #include "../net/udp.hpp"
 
 #include <reloco/intrusive_c_tailq.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/value_ptr.hpp>
 #include <reloco/vec_deque.hpp>
 
 #if RELOCO_HAS_COROUTINES
@@ -96,21 +97,21 @@ public:
   [[nodiscard]] inline reloco::result<udp_received> try_receive_from(reloco::span<std::uint8_t> buf) noexcept;
 
   /** @brief Awaits one datagram (see `try_receive_from`); `error::invalid_state` if the socket is not bound. */
-  [[nodiscard]] inline reloco::task<udp_received> receive_from(reloco::span<std::uint8_t> buf) noexcept;
+  [[nodiscard]] inline reloco::local_task<udp_received> receive_from(reloco::span<std::uint8_t> buf) noexcept;
 
   /**
    * @brief Like `receive_from(buf)` but gives up with `error::timed_out` after `timeout_ms` milliseconds
-   * (scheduler clock; `error::invalid_state` if there is none and nothing is queued). 0 only checks the queue.
+   * (reactor clock). 0 only checks the queue.
    */
-  [[nodiscard]] inline reloco::task<udp_received> receive_from(reloco::span<std::uint8_t> buf,
-                                                               std::uint64_t timeout_ms) noexcept;
+  [[nodiscard]] inline reloco::local_task<udp_received> receive_from(reloco::span<std::uint8_t> buf,
+                                                                     std::uint64_t timeout_ms) noexcept;
 
   /**
    * @brief Sends one datagram. Binds an ephemeral port first if needed. Fails with `error::invalid_state` when
    * the stack has no address yet and `error::out_of_range` if it exceeds the IP MTU; waits while the link is busy.
    */
-  [[nodiscard]] inline reloco::task<void> send_to(net::ipv4_address dst, std::uint16_t dst_port,
-                                                  reloco::span<const std::uint8_t> data) noexcept;
+  [[nodiscard]] inline reloco::local_task<void> send_to(net::ipv4_address dst, std::uint16_t dst_port,
+                                                        reloco::span<const std::uint8_t> data) noexcept;
 
 private:
   friend class udp_demux;
@@ -134,7 +135,7 @@ private:
   reloco::allocator_ref alloc_;
   std::size_t max_queue_{};
   reloco::vec_deque<entry> queue_;
-  scheduler::event ready_;
+  reactor::event ready_;
   std::uint16_t port_ = 0;
   bool bound_ = false;
   std::uint32_t dropped_ = 0;
@@ -146,13 +147,14 @@ private:
  */
 class udp_demux {
 public:
-  using send_fn = reloco::task<void> (*)(void *ctx, net::ipv4_address dst,
-                                         reloco::span<const std::uint8_t> udp) noexcept;
+  using send_fn = reloco::local_task<void> (*)(void *ctx, net::ipv4_address dst,
+                                               reloco::span<const std::uint8_t> udp) noexcept;
   using local_fn = net::ipv4_address (*)(void *ctx) noexcept;
 
   /** @param send Transmits one UDP datagram (header included) as IPv4 to `dst`. @param local Our current address. */
-  udp_demux(scheduler &sched, void *ctx, send_fn send, local_fn local) noexcept
-      : sched_(&sched), ctx_(ctx), send_(send), local_(local) {}
+  udp_demux(const reactor &r RELOCO_LIFETIMEBOUND, reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND, void *ctx,
+            send_fn send, local_fn local) noexcept
+      : io_(&r), alloc_(alloc), ctx_(ctx), send_(send), local_(local) {}
   udp_demux(const udp_demux &) = delete;
   udp_demux &operator=(const udp_demux &) = delete;
   ~udp_demux() {
@@ -160,10 +162,13 @@ public:
       s->stack_ = nullptr;
   }
 
-  [[nodiscard]] scheduler &sched() const & noexcept RELOCO_LIFETIMEBOUND { return *sched_; }
+  /** @brief The reactor the stack and its sockets run on. */
+  [[nodiscard]] const reactor &io() const & noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("io_ was bound from the reactor the constructor borrows (RELOCO_LIFETIMEBOUND)") { return *io_; }
+  }
 
-  [[nodiscard]] scheduler &sched() const && = delete;
-  [[nodiscard]] reloco::allocator_ref allocator() const & noexcept RELOCO_LIFETIMEBOUND { return sched_->allocator(); }
+  [[nodiscard]] const reactor &io() const && = delete;
+  [[nodiscard]] reloco::allocator_ref allocator() const & noexcept RELOCO_LIFETIMEBOUND { return alloc_; }
 
   [[nodiscard]] reloco::allocator_ref allocator() const && = delete;
 
@@ -202,7 +207,8 @@ private:
     return 0;
   }
 
-  scheduler *sched_{};
+  reloco::value_ptr<const reactor> io_;
+  reloco::allocator_ref alloc_;
   void *ctx_{};
   send_fn send_{};
   local_fn local_{};
@@ -214,7 +220,7 @@ inline udp_socket::udp_socket(udp_demux &stack, std::size_t max_queue) noexcept
     : udp_socket(stack, stack.allocator(), max_queue) {}
 
 inline udp_socket::udp_socket(udp_demux &stack, reloco::allocator_ref alloc, std::size_t max_queue) noexcept
-    : stack_(&stack), alloc_(alloc), max_queue_(max_queue), queue_(alloc), ready_(stack.sched()) {}
+    : stack_(&stack), alloc_(alloc), max_queue_(max_queue), queue_(alloc), ready_(stack.io()) {}
 
 inline reloco::result<std::uint16_t> udp_socket::bind(std::uint16_t port) noexcept {
   if (stack_ == nullptr || bound_)
@@ -281,7 +287,7 @@ inline reloco::result<udp_received> udp_socket::try_receive_from(reloco::span<st
   return out;
 }
 
-inline reloco::task<udp_received> udp_socket::receive_from(reloco::span<std::uint8_t> buf) noexcept {
+inline reloco::local_task<udp_received> udp_socket::receive_from(reloco::span<std::uint8_t> buf) noexcept {
   for (;;) {
     if (!bound_)
       co_await reloco::unexpected(reloco::error::operation_canceled);
@@ -290,14 +296,20 @@ inline reloco::task<udp_received> udp_socket::receive_from(reloco::span<std::uin
       co_return *r;
     if (r.error() != reloco::error::try_again)
       co_await reloco::unexpected(r.error());
+    if (stack_ == nullptr)
+      co_await reloco::unexpected(reloco::error::invalid_state);
     ready_.reset();
-    co_await ready_.wait(); // woken by enqueue() or close(); loop re-checks
+    auto w = co_await reloco::io::wait_event(stack_->io(), ready_); // woken by enqueue() or close(); loop re-checks
+    co_await std::move(w);
   }
 }
 
-inline reloco::task<udp_received> udp_socket::receive_from(reloco::span<std::uint8_t> buf,
-                                                           std::uint64_t timeout_ms) noexcept {
-  const std::uint64_t deadline = stack_ != nullptr ? stack_->sched().now_ms() + timeout_ms : 0;
+inline reloco::local_task<udp_received> udp_socket::receive_from(reloco::span<std::uint8_t> buf,
+                                                                 std::uint64_t timeout_ms) noexcept {
+  if (stack_ == nullptr)
+    co_await reloco::unexpected(reloco::error::invalid_state);
+  const reactor &io = stack_->io();
+  const std::uint64_t deadline = now_ms(io) + timeout_ms;
   for (;;) {
     if (!bound_)
       co_await reloco::unexpected(reloco::error::operation_canceled);
@@ -306,11 +318,13 @@ inline reloco::task<udp_received> udp_socket::receive_from(reloco::span<std::uin
       co_return *r;
     if (r.error() != reloco::error::try_again)
       co_await reloco::unexpected(r.error());
-    const std::uint64_t now = stack_->sched().now_ms();
+    const std::uint64_t now = now_ms(io);
     if (now >= deadline)
       co_await reloco::unexpected(reloco::error::timed_out);
     ready_.reset();
-    auto w = co_await ready_.wait_for(deadline - now);
+    auto w = co_await reloco::io::with_timeout(
+        io, reloco::duration::from_millis(deadline - now),
+        [this, &io](const auto &sig) noexcept { return reloco::io::wait_event(io, ready_, sig); });
     if (!w && w.error() != reloco::error::timed_out)
       co_await reloco::unexpected(w.error());
     // set (a datagram or close) or timed out: the loop re-checks the queue first, so a datagram that
@@ -318,8 +332,8 @@ inline reloco::task<udp_received> udp_socket::receive_from(reloco::span<std::uin
   }
 }
 
-inline reloco::task<void> udp_socket::send_to(net::ipv4_address dst, std::uint16_t dst_port,
-                                              reloco::span<const std::uint8_t> data) noexcept {
+inline reloco::local_task<void> udp_socket::send_to(net::ipv4_address dst, std::uint16_t dst_port,
+                                                    reloco::span<const std::uint8_t> data) noexcept {
   if (stack_ == nullptr)
     co_await reloco::unexpected(reloco::error::invalid_state);
   if (!bound_) {
@@ -346,7 +360,7 @@ inline reloco::task<void> udp_socket::send_to(net::ipv4_address dst, std::uint16
       co_return;
     if (sent.error() != reloco::error::busy)
       co_await reloco::unexpected(sent.error());
-    (void)co_await stack_->sched().yield(); // another sender is in flight: retry next round
+    co_await reloco::io::schedule(stack_->io()); // another sender is in flight: retry next round
   }
 }
 

@@ -47,7 +47,7 @@
  *
  * structo::bootldr::netstack<1500> net{sched, nic, cfg};
  * net.use_ethernet(eth);                                // push IP config into it, run its ARP service
- * net.poll_with(raw_pnd);                               // poll the real NIC every scheduler round
+ * net.poll_with(raw_pnd);                               // poll the real NIC every reactor round
  * @endcode
  */
 
@@ -128,7 +128,7 @@ public:
    * if it is not a plausible IPv4 header, `error::out_of_range` if larger than `Mtu`, `error::busy` if another
    * send is in flight, `error::invalid_state` for a unicast destination while unconfigured.
    */
-  [[nodiscard]] reloco::task<void> send(span<const std::uint8_t> datagram) noexcept {
+  [[nodiscard]] reloco::local_task<void> send(span<const std::uint8_t> datagram) noexcept {
     if (datagram.size() < 20 || (datagram[0] >> 4) != 4)
       co_await reloco::unexpected(error::invalid_argument);
     if (datagram.size() > Mtu)
@@ -151,7 +151,7 @@ public:
   }
 
   /** @brief Awaits the next IPv4 datagram addressed to us, copied into `dst` (ARP is handled on the way). */
-  [[nodiscard]] reloco::task<std::size_t> receive(span<std::uint8_t> dst) noexcept {
+  [[nodiscard]] reloco::local_task<std::size_t> receive(span<std::uint8_t> dst) noexcept {
     for (;;) {
       auto got = co_await raw_.receive(span<std::uint8_t>(rx_));
       std::size_t n = co_await std::move(got);
@@ -182,7 +182,7 @@ public:
    * @brief ARP housekeeping: sends due ARP replies/announcements/requests and releases or expires the parked
    * datagram. Cheap when idle; call it periodically. NIC errors are not reported (ARP retries).
    */
-  [[nodiscard]] reloco::task<void> service() noexcept { (void)co_await service_arp(clock_(clock_ctx_)); }
+  [[nodiscard]] reloco::local_task<void> service() noexcept { (void)co_await service_arp(clock_(clock_ctx_)); }
 
 private:
   struct RELOCO_POINTER flag_guard {
@@ -252,13 +252,13 @@ private:
     pending_since_ = now;
   }
 
-  reloco::task<void> transmit(net_mac_address mac, span<const std::uint8_t> datagram) noexcept {
+  reloco::local_task<void> transmit(net_mac_address mac, span<const std::uint8_t> datagram) noexcept {
     std::size_t n = co_await net::build_ethernet(mac, mac_, net::ipv4_ethertype, datagram, span<std::uint8_t>(tx_));
     auto sent = co_await raw_.send(span<const std::uint8_t>(tx_.data(), n));
     co_await std::move(sent);
   }
 
-  reloco::task<void> service_arp(std::uint64_t now) noexcept {
+  reloco::local_task<void> service_arp(std::uint64_t now) noexcept {
     // ARP frames use their own buffer, so this can run while a datagram send is parked on the NIC.
     // NIC errors are ignored: requests are retried, and a lost reply is re-requested by the peer.
     if (!arp_busy_) {
@@ -314,8 +314,8 @@ template <std::size_t Mtu, std::size_t ArpSlots> struct net_device_traits<ethern
   static std::size_t mtu(const device &d) noexcept { return d.mtu(); }
   static result<bool> link_up(device &d) noexcept { return d.link_up(); }
   static result<net_mac_address> mac_address(device &d) noexcept { return d.mac(); }
-  RELOCO_CORO_WRAPPER static task<std::size_t> receive(device &d, span<std::uint8_t> dst) noexcept { return d.receive(dst); }
-  RELOCO_CORO_WRAPPER static task<void> send(device &d, span<const std::uint8_t> frame) noexcept { return d.send(frame); }
+  RELOCO_CORO_WRAPPER static local_task<std::size_t> receive(device &d, span<std::uint8_t> dst) noexcept { return d.receive(dst); }
+  RELOCO_CORO_WRAPPER static local_task<void> send(device &d, span<const std::uint8_t> frame) noexcept { return d.send(frame); }
 };
 
 } // namespace structo::hw

@@ -9,14 +9,15 @@ SPDX-License-Identifier: BSD-2-Clause
 > **Warning:** the network code (`net/*`, `bootldr/netstack.hpp`, `hw/*_device.hpp`, TFTP, DHCP, ARP, PPP/SLIP) is **not meant for production devices**. It has no authentication, encryption or hardening against hostile peers; use it only in controlled test environments, CI and development.
 
 C++20 only. `bootldr::netstack` (`bootldr/netstack.hpp`) runs the network
-stack as two tasks of a `bootldr::scheduler`, over a SLIP link on a polled
+stack as two tasks on the boot loader's reactor (`bootldr::reactor`, the build's
+`reloco::io::reactor`), over a SLIP link on a polled
 UART. Today it provides a static or DHCP-assigned IPv4 address and answers
 ping and queues UDP datagrams for `bootldr::udp_socket`s (section 6); there is
 no TCP yet, and anything else goes to a raw packet hook.
 
 ```
 netstack           (bootldr/netstack.hpp)       rx task + timer task, DHCP, ping
-scheduler          (bootldr/scheduler.hpp)      runs tasks, polls the device
+reactor            (bootldr/reactor.hpp)        runs tasks, timers and pollers
 ipv4_node          (net/ipv4_node.hpp)          IPv4 carrier
 polled_net_device  (hw/polled_net_device.hpp)   parks coroutines until poll()
 slip_device        (hw/slip_device.hpp)         RFC 1055 framing
@@ -60,11 +61,11 @@ using namespace structo;
 
 constexpr std::size_t mtu = 1006; // largest IP datagram; keep equal to the host's sl0 MTU
 
-// Monotonic millisecond clock (timer register, SysTick counter ...).
-// The scheduler uses it for sleeps; the stack uses it for DHCP timeouts.
-std::uint64_t now_ms(void *) noexcept;
-// Alternatively, read a hardware counter through hw::clock_ref and call
-// sched.set_clock(reader) with a hw::clock_reader (see clock_ref.md).
+// The reactor is the build's reloco::io::reactor: on a board, built with
+//   -DRELOCO_IO_PLATFORM=structo::io::bare_metal_platform<board_os>
+//   -DRELOCO_IO_PLATFORM_HEADER='"board_os.hpp"'
+// where board_os::now() reads a free-running counter (see io/bare_metal_platform.hpp).
+// Sleeps, DHCP and TFTP timeouts all use that clock.
 
 int main() {
   my_uart hw_uart;
@@ -73,8 +74,9 @@ int main() {
   hw::polled_net_device<decltype(slip)> pnd{slip};   // adapts the polled device to coroutines
   hw::net_device_ref nic{pnd};                       // the handle the stack talks to
 
-  bootldr::scheduler sched;                          // task table from reloco::default_allocator()
-  sched.set_clock(now_ms, nullptr);                  // required: sleeps and DHCP timers need time
+  bootldr::reactor r;
+  if (!r.open())
+    return 1;
 
   bootldr::netstack_config cfg;
   // Static address: used immediately, no server needed.
@@ -88,33 +90,34 @@ int main() {
   // cfg.xid_seed = read_hw_random();                // makes DHCP transaction ids device-unique
   // cfg.mac = {2, 0, 0, 0, 0, 1};                   // DHCP chaddr; SLIP has none, any local MAC works
 
-  bootldr::netstack<mtu> net{sched, nic, cfg};       // must outlive the scheduler run
-  if (!net.poll_with(pnd))                           // sched calls pnd.poll() at the start of every round
-    return 1;                                        // (allocation failed)
+  bootldr::netstack<mtu> net{r, nic, cfg};
+  if (!net.poll_with(pnd))                           // pnd.poll() runs every round of the reactor
+    return 1;
   if (!net.start())                                  // spawns the rx and timer tasks
     return 1;
 
-  // Your own work runs as further tasks of the same scheduler.
-  // sched.spawn(boot_flow(sched, net));
+  // Your own work runs as further tasks on the same reactor.
+  // (void)reloco::io::spawn(r, boot_flow(r, net));
 
-  sched.run();                                       // loops until every task finished (the
-                                                     // netstack tasks run until stop())
+  (void)r.run();                                     // runs while there is work (the netstack
+                                                     // tasks run until stop())
 }
 ```
 
 The `Mtu` template argument sizes the RX and TX buffers inside the node, so
-the stack allocates nothing per packet. Everything else (task table, coroutine
-frames) comes from the scheduler's allocator.
+the stack allocates nothing per packet. Coroutine frames come from
+`reloco::default_allocator()`, socket queues from the stack's allocator (the
+constructor's last argument, the default allocator unless given).
 
 ## 4. Waiting for the network from your own task
 
 ```cpp
 // A boot task that must not start before the board has an IP address.
-reloco::task<void> boot_flow(bootldr::scheduler &sched, bootldr::netstack<mtu> &net) {
+reloco::local_task<void> boot_flow(const bootldr::reactor &r, bootldr::netstack<mtu> &net) {
   // Poll ready() every 100 ms. Inner co_await sleeps; the outer one unwraps
-  // the result<void> (it fails only if the scheduler has no clock).
+  // the result<void> (it fails only if the sleep was cancelled).
   while (!net.ready())
-    co_await co_await sched.sleep_for(100);
+    co_await co_await reloco::io::sleep_for(r, reloco::duration::from_millis(100));
   // net.config().address / .gateway / .dns now hold the active configuration.
   // ... start the next stage ...
 }
@@ -134,14 +137,14 @@ reachable; check `slattach`, baud and MTU).
 
 A `bootldr::udp_socket` is owned by your code (stack, struct member ...) and
 plugs into the stack by reference. Its data is on the heap: received
-datagrams and send buffers are allocated from the scheduler's allocator (or
+datagrams and send buffers are allocated from the stack's allocator (or
 one you pass), nothing is statically sized.
 
 ```cpp
 #include <structo/bootldr/udp_socket.hpp> // already included by netstack.hpp
 
 // A tiny UDP echo service: replies to every datagram sent to port 5000.
-reloco::task<void> echo(bootldr::udp_socket &sock) {
+reloco::local_task<void> echo(bootldr::udp_socket &sock) {
   reloco::array<std::uint8_t, 512> buf;   // your receive buffer; longer datagrams are truncated (rx.truncated)
   for (;;) {
     // Inner co_await suspends this task until a datagram arrives; the outer one
@@ -154,10 +157,11 @@ reloco::task<void> echo(bootldr::udp_socket &sock) {
 }
 
 // In main(), after net.start():
-bootldr::udp_socket sock{net};        // unbound; heap comes from sched's allocator. 2nd arg: max queued datagrams (8)
+bootldr::udp_socket sock{net};        // unbound; heap comes from the stack's allocator. 2nd arg: max queued datagrams (8)
 if (!sock.bind(5000))                 // 0 would pick a free port from 49152 up; fails with busy if taken
   return 1;
-sched.spawn(echo(sock));              // detached task; sock must outlive it
+bootldr::task_handle<> server(r);     // declared after sock: ends the task before sock goes
+(void)server.spawn(echo(sock));
 ```
 
 Host side: `echo hello | nc -u -w1 192.168.7.2 5000`.
@@ -166,7 +170,7 @@ Rules: at most `max_queue` datagrams wait per socket, extra ones are dropped
 and counted in `sock.dropped()` (so are datagrams that could not be copied
 because the heap is exhausted). `try_receive_from()` is the non-blocking
 variant (`error::try_again` when empty), handy for your own timeouts together
-with `sched.sleep_for()`. Cancel or finish tasks waiting in `receive_from()`
+with `reloco::io::sleep_for()`. End tasks waiting in `receive_from()`
 before closing or destroying the socket. DHCP traffic (port 68) is consumed
 by the stack before sockets see it.
 
@@ -189,18 +193,18 @@ net.set_packet_handler(on_packet, /*ctx=*/nullptr);
 ```
 
 The handler must not block (no waiting inside it); hand the data to another
-task, e.g. through a `bootldr::scheduler::event`. To transmit, use
+task, e.g. through a `bootldr::reactor::event` (`reloco::io::wait_event`). To transmit, use
 `net.ip().send(proto, dst, payload)` from a task (one send in flight at a time;
 the stack's own DHCP sender shares this slot, so a second concurrent send
-fails with `error::busy`: retry after a `yield()`).
+fails with `error::busy`: retry after `co_await reloco::io::schedule(r)`).
 
 ## Notes
 
-- Drive everything from one thread; the scheduler is not thread-safe. If an
-  interrupt handler feeds the UART, keep it to filling a FIFO that
-  `try_get_byte` drains.
-- `net.stop()` cancels the tasks; the destructor does the same, so declare
-  the stack *after* the scheduler (destroyed first).
+- Drive everything from the reactor's thread. If an interrupt handler feeds
+  the UART, keep it to filling a FIFO that `try_get_byte` drains (and, with
+  `bare_metal_platform`, signalling an `irq_source` so the loop wakes).
+- `net.stop()` ends the tasks; the destructor does the same, so declare
+  the stack *after* the reactor (destroyed first).
 - For a TFTP client on top of the same link see
   [tftp_over_slip.md](tftp_over_slip.md); it currently drives `ipv4_node`
   directly rather than through `netstack`.
@@ -219,8 +223,8 @@ pppd /dev/ttyUSB0 115200 192.168.7.1:192.168.7.2 noauth local nodetach
 ```cpp
 std::uint64_t now_ms(void *) noexcept;                  // monotonic ms clock, drives PPP retransmit timers
 
-structo::bootldr::scheduler sched;
-sched.set_clock(now_ms, nullptr);
+structo::bootldr::reactor r;
+(void)r.open();
 
 structo::hw::uart_ref uart{my_uart};                    // the serial line, 115200 8N1
 structo::net::ppp_config pcfg;                          // defaults: ask the peer for our address and DNS
@@ -228,14 +232,12 @@ structo::hw::ppp_device<1500> ppp{uart, now_ms, nullptr, pcfg}; // 1500 = larges
 structo::hw::polled_net_device<decltype(ppp)> pnd{ppp}; // coroutine send/receive on top of the polled backend
 structo::hw::net_device_ref nic{pnd};                   // what the netstack consumes
 
-structo::bootldr::netstack<1500> net{sched, nic};       // no static_ip/dhcp: the address comes from PPP
-(void)net.poll_with(pnd);                               // pump the device every scheduler round (also drives PPP)
+structo::bootldr::netstack<1500> net{r, nic};           // no static_ip/dhcp: the address comes from PPP
+(void)net.poll_with(pnd);                               // pump the device every reactor round (also drives PPP)
 net.use_ppp(ppp.link());                                // apply the negotiated address/gateway when IPCP opens, clear it when the link drops
 (void)net.start();
 
-for (;;) {
-  sched.run_once();                                     // net.ready() becomes true once IPCP is open
-}
+(void)r.run();                                          // net.ready() becomes true once IPCP is open
 ```
 
 For a raw Ethernet NIC instead of a serial link, wrap it in
@@ -250,16 +252,14 @@ check that `pppd` runs with `noauth` and the same baud rate.
 ## TFTP and receive timeouts
 
 ```cpp
-// Needs a scheduler clock; timeouts are measured against it.
-sched.set_clock(now_ms, nullptr);
-
+// Timeouts are measured against the reactor's clock.
 // tftp_client binds an ephemeral UDP socket per transfer on the netstack's demux.
 bootldr::tftp_options opt;
 opt.timeout_ms = 1000; // silence before the last packet is retransmitted
 opt.max_retries = 5;   // retransmits before failing with timed_out
 bootldr::tftp_client tftp{net, opt};
 
-// Download "kernel.bin" from the server into a memory buffer (runs as a scheduler task).
+// Download "kernel.bin" from the server into a memory buffer (inside a task on the reactor).
 reloco::array<std::uint8_t, 65536> image{};
 auto r = co_await tftp.get(server_ip, "kernel.bin", reloco::span<std::uint8_t>(image));
 

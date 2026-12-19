@@ -7,25 +7,25 @@ SPDX-License-Identifier: BSD-2-Clause
 # Bootloader debug menu
 
 `structo/bootldr/debug_menu.hpp` (C++20) is a full-screen, keyboard-driven menu over a `hw::uart_ref`
-(VT100/ANSI terminal) that runs as a `bootldr::scheduler` task. Items are coroutines, so they can
+(VT100/ANSI terminal) that runs as a task on the boot loader's reactor. Items are coroutines, so they can
 await timers, downloads or the editor while the rest of the bootloader keeps running.
 
 ```cpp
 // A handler: noexcept coroutine receiving the menu_context.
 // ctx.ctx() is the pointer given to the menu_item; ctx.print() formats with microfmt.
-static reloco::task<void> item_regs(structo::bootldr::menu_context &ctx) noexcept {
+static reloco::local_task<void> item_regs(structo::bootldr::menu_context &ctx) noexcept {
   (void)ctx.print("SCTLR_EL1 = {:#x}\n", read_sctlr());
   co_return; // an error here (co_await reloco::unexpected(e)) is printed by the menu
 }
 
-// scheduler, console, title (the title must outlive the menu).
-structo::bootldr::debug_menu menu{sched, uart, "Bootloader debug"};
+// reactor, console, title (the title must outlive the menu).
+structo::bootldr::debug_menu menu{r, uart, "Bootloader debug"};
 // label, one-line help, handler; owned by you, unlinks itself when destroyed.
 structo::bootldr::menu_item regs{"Registers", "dump CPU registers", item_regs};
 (void)menu.add(regs);
 
-// Enter only if SPACE is pressed within 2 s of boot (needs sched.set_clock()); key 0 = any key.
-auto pressed = co_await structo::bootldr::wait_for_key(sched, uart, 2000, ' ');
+// Enter only if SPACE is pressed within 2 s of boot; key 0 = any key.
+auto pressed = co_await structo::bootldr::wait_for_key(r, uart, 2000, ' ');
 if (pressed && *pressed)
   (void)co_await structo::bootldr::debug_menu::run(menu); // or menu.start() to run it as a task
 ```

@@ -14,8 +14,8 @@
 namespace ubsan_test {
 
 structo::rt::ubsan_switch reports;
-reloco::array<char, 4096> log_storage{};
-std::size_t log_size = 0;
+thread_local reloco::array<char, 4096> log_storage{};
+thread_local std::size_t log_size = 0;
 
 namespace {
 void append(void *, microfmt::string_view sv) noexcept {

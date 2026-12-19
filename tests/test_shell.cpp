@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "bootldr_test_reactor.hpp"
 #include <structo/bootldr/shell.hpp>
 #include <structo/bootldr/shell_commands.hpp>
 #include <structo/bootldr/text_editor.hpp>
@@ -51,7 +53,7 @@ template <> struct structo::hw::uart_traits<fake_uart> {
 namespace {
 
 // "sum a b": parses two numbers and prints the total.
-reloco::task<void> cmd_sum(command_call &call) noexcept {
+reloco::local_task<void> cmd_sum(command_call &call) noexcept {
   if (call.argc() != 3)
     co_await reloco::unexpected(reloco::error::invalid_argument);
   auto a = parse_number(call.arg(1));
@@ -61,14 +63,14 @@ reloco::task<void> cmd_sum(command_call &call) noexcept {
   (void)call.print("{}\n", *a + *b);
 }
 
-// "slow": suspends on the scheduler before printing, showing commands are coroutines.
-reloco::task<void> cmd_slow(command_call &call) noexcept {
+// "slow": suspends on the reactor before printing, showing commands are coroutines.
+reloco::local_task<void> cmd_slow(command_call &call) noexcept {
   for (int i = 0; i < 3; ++i)
-    co_await call.sh().sched().yield();
+    co_await reloco::io::schedule(call.sh().io());
   (void)call.write("done\n");
 }
 
-reloco::task<void> cmd_ctx(command_call &call) noexcept {
+reloco::local_task<void> cmd_ctx(command_call &call) noexcept {
   ++*static_cast<int *>(call.ctx());
   co_return;
 }
@@ -76,8 +78,8 @@ reloco::task<void> cmd_ctx(command_call &call) noexcept {
 class Shell : public ::testing::Test {
 protected:
   fake_uart dev;
-  scheduler sched;
-  shell sh{sched, hw::uart_ref(dev)};
+  bootldr_test::loop io;
+  shell sh{io.r, hw::uart_ref(dev)};
   shell_command sum{"sum", "sum <a> <b>: add two numbers", cmd_sum};
   shell_command slow{"slow", "wait a few rounds", cmd_slow};
 
@@ -89,7 +91,7 @@ protected:
 
   void run(unsigned rounds = 80) {
     for (unsigned i = 0; i < rounds; ++i)
-      sched.run_once();
+      (void)io.r.poll();
   }
   bool out_has(reloco::string_view s) const { return dev.tx.contains(s); }
 };
@@ -165,14 +167,15 @@ TEST_F(Shell, CrLfIsOneLineEnd) {
 TEST_F(Shell, CommandsAreCoroutinesAndOtherTasksKeepRunning) {
   int ticks = 0;
   struct ticker {
-    static reloco::task<void> run(scheduler &s, int &n) {
+    static reloco::local_task<void> run(const reactor &s, int &n) {
       for (;;) {
         ++n;
-        co_await s.yield();
+        co_await reloco::io::schedule(s);
       }
     }
   };
-  ASSERT_TRUE(sched.spawn(ticker::run(sched, ticks)).has_value());
+  task_handle<> tick(io.r); // ends the ticker with the test
+  ASSERT_TRUE(tick.spawn(ticker::run(io.r, ticks)).has_value());
   dev.type("slow\r");
   run();
   EXPECT_TRUE(out_has("done\r\n"));
@@ -361,7 +364,7 @@ TEST_F(Shell, ExecuteRunsALineWithoutTheConsole) {
   sh.stop(); // no interactive loop
   const reloco::string_view line = "sum 40 2";
   auto t = shell::execute(sh, line);
-  ASSERT_TRUE(sched.spawn(std::move(t), spawn_mode::joinable).has_value());
+  ASSERT_TRUE(reloco::io::spawn(io.r, std::move(t)).has_value());
   run(5);
   EXPECT_TRUE(out_has("42\r\n"));
 }
@@ -374,13 +377,12 @@ std::uint64_t g_go = 0;
 class ShellCmds : public ::testing::Test {
 protected:
   fake_uart dev;
-  scheduler sched;
-  shell sh{sched, hw::uart_ref(dev)};
+  bootldr_test::loop io;
+  shell sh{io.r, hw::uart_ref(dev)};
   generic_commands_hooks hooks = make_hooks();
   generic_commands cmds{sh, hooks};
   alignas(8) std::uint8_t mem[128]{};
   alignas(8) std::uint8_t mem2[128]{};
-  std::uint64_t now = 0;
 
   static generic_commands_hooks make_hooks() {
     generic_commands_hooks h;
@@ -392,21 +394,20 @@ protected:
   void SetUp() override {
     g_resets = 0;
     g_go = 0;
-    sched.set_clock([](void *c) noexcept { return *static_cast<std::uint64_t *>(c); }, &now);
     ASSERT_TRUE(cmds.add_all().has_value());
     ASSERT_TRUE(sh.start().has_value());
   }
 
   static std::uint64_t addr(const void *p) { return reinterpret_cast<std::uintptr_t>(p); }
 
-  // Types "<fmt>\r" with the arguments substituted and runs the scheduler.
+  // Types "<fmt>\r" with the arguments substituted and runs the reactor.
   template <typename... A> void cmd(microfmt::string_view fmt, const A &...a) {
     const auto line = microfmt::format<128>(fmt, a...);
     dev.type(line.view());
     dev.type("\r");
     for (int i = 0; i < 600; ++i) {
-      now += 1;
-      sched.run_once();
+      io.advance_ms(1);
+      (void)io.r.poll();
     }
   }
   bool out_has(reloco::string_view s) const { return dev.tx.contains(s); }
@@ -417,7 +418,7 @@ protected:
 TEST_F(ShellCmds, EchoUptimeSleep) {
   cmd("echo hello \"big world\"");
   EXPECT_TRUE(out_has("hello big world\r\n"));
-  now = 5000;
+  io.advance_ms(5000);
   cmd("uptime");
   EXPECT_TRUE(out_has(" ms\r\n"));
   cmd("sleep 20");
@@ -499,9 +500,9 @@ TEST_F(ShellCmds, SourceRunsAScriptFromMemory) {
 TEST_F(ShellCmds, ExecuteScriptWithoutTheConsole) {
   sh.stop();
   const reloco::string_view script = "set k 3\necho $((k * 2)); echo done";
-  ASSERT_TRUE(sched.spawn(shell::execute_script(sh, script), spawn_mode::joinable).has_value());
+  ASSERT_TRUE(reloco::io::spawn(io.r, shell::execute_script(sh, script)).has_value());
   for (int i = 0; i < 50; ++i)
-    sched.run_once();
+    (void)io.r.poll();
   EXPECT_TRUE(out_has("6\r\n"));
   EXPECT_TRUE(out_has("done\r\n"));
 }
@@ -581,8 +582,8 @@ TEST_F(ShellCmds, HooksAndHelp) {
 
 TEST(ShellCmdsRegistration, HookCommandsAreOptional) {
   fake_uart dev;
-  scheduler sched;
-  shell sh{sched, hw::uart_ref(dev)};
+  bootldr_test::loop io;
+  shell sh{io.r, hw::uart_ref(dev)};
   generic_commands cmds{sh};
   ASSERT_TRUE(cmds.add_all().has_value());
   EXPECT_NE(sh.find("md"), nullptr);
@@ -599,7 +600,7 @@ struct edit_result {
   reloco::error err{};
 };
 
-reloco::task<void> run_editor(scheduler &s, fake_uart &dev, reloco::string &buf, edit_result &out) {
+reloco::local_task<void> run_editor(const reactor &s, fake_uart &dev, reloco::string &buf, edit_result &out) {
   auto r = co_await edit_text(s, hw::uart_ref(dev), buf);
   out.done = true;
   if (r)
@@ -612,16 +613,16 @@ reloco::task<void> run_editor(scheduler &s, fake_uart &dev, reloco::string &buf,
 
 TEST(EditText, SaveKeepsEditsAndCancelRestores) {
   fake_uart dev;
-  scheduler sched;
-  reloco::string buf(sched.allocator());
+  bootldr_test::loop io;
+  reloco::string buf(reloco::default_allocator());
   ASSERT_TRUE(buf.try_assign("boot\n").has_value());
   edit_result res;
-  ASSERT_TRUE(sched.spawn(run_editor(sched, dev, buf, res)).has_value());
+  ASSERT_TRUE(reloco::io::spawn(io.r, run_editor(io.r, dev, buf, res)).has_value());
   for (int i = 0; i < 3; ++i)
-    sched.run_once();
+    (void)io.r.poll();
   dev.type("\x1b[Bgo\x13"); // down, type "go", Ctrl-S
   for (int i = 0; i < 20; ++i)
-    sched.run_once();
+    (void)io.r.poll();
   ASSERT_TRUE(res.done);
   EXPECT_TRUE(res.saved);
   EXPECT_EQ(buf.view(), "boot\ngo");
@@ -630,17 +631,17 @@ TEST(EditText, SaveKeepsEditsAndCancelRestores) {
   // Cancel: the first Ctrl-X asks for confirmation, the second discards.
   fake_uart dev2;
   edit_result res2;
-  ASSERT_TRUE(sched.spawn(run_editor(sched, dev2, buf, res2)).has_value());
+  ASSERT_TRUE(reloco::io::spawn(io.r, run_editor(io.r, dev2, buf, res2)).has_value());
   for (int i = 0; i < 3; ++i)
-    sched.run_once();
+    (void)io.r.poll();
   dev2.type("zzz\x18");
   for (int i = 0; i < 20; ++i)
-    sched.run_once();
+    (void)io.r.poll();
   EXPECT_FALSE(res2.done);
   EXPECT_TRUE(dev2.tx.contains("unsaved changes"));
   dev2.type("\x18");
   for (int i = 0; i < 20; ++i)
-    sched.run_once();
+    (void)io.r.poll();
   ASSERT_TRUE(res2.done);
   EXPECT_FALSE(res2.saved);
   EXPECT_EQ(buf.view(), "boot\ngo");

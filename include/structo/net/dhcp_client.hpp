@@ -26,7 +26,7 @@
  * structo::net::ipv4_node<1006> ip{nic};                  // unconfigured
  * structo::net::dhcp_client dhcp{mac, 0xC0FFEE};          // our MAC, seed for transaction ids
  *
- * reloco::task<void> app(structo::net::ipv4_node<1006> &ip, structo::net::dhcp_client &dhcp) {
+ * reloco::local_task<void> app(structo::net::ipv4_node<1006> &ip, structo::net::dhcp_client &dhcp) {
  *   for (;;) {
  *     auto pkt = co_await co_await ip.receive();
  *     // DHCP replies are consumed here and, once bound, the node is
@@ -257,7 +257,7 @@ private:
  * 68 -> 67). Completes immediately when nothing is due.
  */
 template <std::size_t Mtu>
-[[nodiscard]] reloco::task<void> dhcp_send_due(ipv4_node<Mtu> &node, dhcp_client &client,
+[[nodiscard]] reloco::local_task<void> dhcp_send_due(ipv4_node<Mtu> &node, dhcp_client &client,
                                                std::uint64_t now_ms) noexcept {
   client.apply(node);
   auto msg = client.poll(now_ms);

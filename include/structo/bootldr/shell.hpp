@@ -6,9 +6,9 @@
 
 /** @file shell.hpp
  * @brief `structo::bootldr::shell`: an interactive command line for the bootloader, running as a
- * task of a `bootldr::scheduler`, with command registration. C++20 only.
+ * task on the boot loader's reactor, with command registration. C++20 only.
  *
- * The shell reads a line from a `hw::uart_ref` (polling, so other scheduler tasks such as the
+ * The shell reads a line from a `hw::uart_ref` (polling, so other tasks such as the
  * netstack keep running between keystrokes), echoes it with basic editing, splits it with
  * `split_command_line` and runs the registered command with that name. Commands are coroutines:
  * a command can `co_await` a TFTP download or a timer while the rest of the bootloader keeps going.
@@ -38,7 +38,7 @@
  * ```cpp
  * // A command handler: a coroutine, noexcept, taking the command_call.
  * // `call.arg(0)` is the command name, `call.arg(1..)` its arguments, `call.ctx()` the pointer given at registration.
- * static reloco::task<void> cmd_peek(structo::bootldr::command_call &call) noexcept {
+ * static reloco::local_task<void> cmd_peek(structo::bootldr::command_call &call) noexcept {
  *   if (call.argc() != 2)
  *     co_await reloco::unexpected(reloco::error::invalid_argument); // fail: the shell prints "error: N"
  *   auto addr = structo::bootldr::parse_number(call.arg(1));        // "0x1000", "4096", "0b101", ...
@@ -48,15 +48,15 @@
  *   (void)call.print("{:#x}: {:#010x}\n", *addr, *reinterpret_cast<volatile std::uint32_t *>(*addr));
  * }
  *
- * structo::bootldr::shell sh{sched, uart};             // up to 256-char lines; arguments are heap-backed
+ * structo::bootldr::shell sh{r, uart};                 // up to 256-char lines; arguments are heap-backed
  * structo::bootldr::shell_command peek{"peek", "peek <addr>: read a 32-bit word", cmd_peek};
  * (void)sh.add(peek);                                 // name, help text and handler; must outlive its registration
- * (void)sh.start();                                   // spawns the shell task; run the scheduler as usual
+ * (void)sh.start();                                   // spawns the shell task; run the reactor as usual
  * ```
  */
 
 #include <structo/bootldr/cmdline.hpp>
-#include <structo/bootldr/scheduler.hpp>
+#include <structo/bootldr/reactor.hpp>
 #include <structo/bootldr/shell_context.hpp>
 #include <structo/hw/uart_ref.hpp>
 
@@ -69,6 +69,7 @@
 #include <reloco/sso_string.hpp>
 #include <reloco/sso_vector.hpp>
 #include <reloco/string_view.hpp>
+#include <reloco/value_ptr.hpp>
 
 #include <microfmt/formatters/reloco.hpp> // formats reloco::error by name
 #include <microfmt/microfmt.hpp>
@@ -91,7 +92,7 @@ class command_call;
 class RELOCO_POINTER shell_command {
 public:
   /** @brief Handler coroutine. Fail with `co_await reloco::unexpected(err)` to make the shell print the error. */
-  using handler_fn = reloco::task<void> (*)(command_call &) noexcept;
+  using handler_fn = reloco::local_task<void> (*)(command_call &) noexcept;
 
   /** @param name single word without spaces. @param help one-line usage text for `help`. @param ctx returned by
    * `command_call::ctx()`. */
@@ -129,8 +130,10 @@ private:
 /** @brief The non-template part of the shell: the command table, the evaluation context and console output. */
 class shell_base {
 public:
-  shell_base(scheduler &sched, hw::uart_ref uart) noexcept
-      : sched_(&sched), uart_(uart), ctx_(sched.allocator()), expanded_(sched.allocator()), argv_(sched.allocator()),
+  /** @param alloc Heap of the variables, functions, expanded lines and word lists. */
+  shell_base(const reactor &r RELOCO_LIFETIMEBOUND, hw::uart_ref uart,
+             reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept
+      : io_(&r), alloc_(alloc), uart_(uart), ctx_(alloc), expanded_(alloc), argv_(alloc),
         help_("help", "help [command]: list the commands or show one", &help_handler, this),
         set_("set", "set [-g] [name [value]]: list variables, show or assign one (-g: global); $name, $((expr)) expand",
              &set_handler, this),
@@ -151,9 +154,16 @@ public:
       c->shell_ = nullptr;
   }
 
-  [[nodiscard]] scheduler &sched() const & noexcept RELOCO_LIFETIMEBOUND { return *sched_; }
+  /** @brief The reactor the shell and its commands run on. */
+  [[nodiscard]] const reactor &io() const & noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("io_ was bound from the reactor the constructor borrows (RELOCO_LIFETIMEBOUND)") { return *io_; }
+  }
 
-  [[nodiscard]] scheduler &sched() const && = delete;
+  [[nodiscard]] const reactor &io() const && = delete;
+  /** @brief The heap the shell allocates from (also for commands). */
+  [[nodiscard]] reloco::allocator_ref allocator() const & noexcept RELOCO_LIFETIMEBOUND { return alloc_; }
+
+  [[nodiscard]] reloco::allocator_ref allocator() const && = delete;
 
   /** @brief Variables, shell-defined functions and expression functions the lines are evaluated against. */
   [[nodiscard]] shell_context &context() & noexcept RELOCO_LIFETIMEBOUND { return ctx_; }
@@ -226,7 +236,7 @@ public:
    * `script` must stay valid until the task finishes. Calls (functions, nested scripts) nest up to 16 deep, else
    * `error::out_of_range`.
    */
-  [[nodiscard]] reloco::task<void> run_script(reloco::string_view script) noexcept {
+  [[nodiscard]] reloco::local_task<void> run_script(reloco::string_view script) noexcept {
     if (depth_ >= max_call_depth)
       co_await reloco::unexpected(reloco::error::out_of_range);
     const depth_guard guard{depth_};
@@ -250,13 +260,13 @@ protected:
    * function named by the first one. Reports syntax errors and unknown commands on the console (`reported_`).
    * Reuses `expanded_`/`argv_`, so a caller must not rely on them across the `co_await`.
    */
-  [[nodiscard]] reloco::task<void> run_statement(reloco::string_view text) noexcept;
+  [[nodiscard]] reloco::local_task<void> run_statement(reloco::string_view text) noexcept;
 
   /**
    * @brief Runs `text` as statements separated by `;` outside quotes and backslash escapes; the first failure
    * ends it. `text` must stay valid while it runs.
    */
-  [[nodiscard]] reloco::task<void> run_statements(reloco::string_view text) noexcept {
+  [[nodiscard]] reloco::local_task<void> run_statements(reloco::string_view text) noexcept {
     std::size_t start = 0;
     char quote = 0;
     for (std::size_t i = 0; i <= text.size(); ++i) {
@@ -275,7 +285,8 @@ protected:
     }
   }
 
-  scheduler *sched_{};
+  reloco::value_ptr<const reactor> io_;
+  reloco::allocator_ref alloc_;
   hw::uart_ref uart_;
   shell_context ctx_;
   reloco::sso_string expanded_;        // the statement after substitution; argv_ points into it
@@ -285,14 +296,14 @@ protected:
 private:
   // Runs the function named argv_[0] with the words argv_[0..argc) as $0..: in its own dynamic scope, so its
   // variables and positional parameters vanish when it returns and cannot overwrite the caller's.
-  [[nodiscard]] reloco::task<void> call_function(std::size_t argc) noexcept {
+  [[nodiscard]] reloco::local_task<void> call_function(std::size_t argc) noexcept {
     if (depth_ >= max_call_depth)
       co_await reloco::unexpected(reloco::error::out_of_range);
     auto found = ctx_.function_body(reloco::string_view(argv_[0]));
     if (!found)
       co_await reloco::unexpected(found.error());
     // Copy the body: the function may be redefined or removed while it runs.
-    auto body = reloco::sso_string::try_allocate(sched_->allocator(), *found);
+    auto body = reloco::sso_string::try_allocate(alloc_, *found);
     if (!body)
       co_await reloco::unexpected(body.error());
 
@@ -315,11 +326,11 @@ private:
     depth_guard &operator=(depth_guard &&) = delete;
   };
 
-  static reloco::task<void> help_handler(command_call &call) noexcept;
-  static reloco::task<void> set_handler(command_call &call) noexcept;
-  static reloco::task<void> unset_handler(command_call &call) noexcept;
-  static reloco::task<void> function_handler(command_call &call) noexcept;
-  static reloco::task<void> unfunction_handler(command_call &call) noexcept;
+  static reloco::local_task<void> help_handler(command_call &call) noexcept;
+  static reloco::local_task<void> set_handler(command_call &call) noexcept;
+  static reloco::local_task<void> unset_handler(command_call &call) noexcept;
+  static reloco::local_task<void> function_handler(command_call &call) noexcept;
+  static reloco::local_task<void> unfunction_handler(command_call &call) noexcept;
 
   int depth_ = 0;
   reloco::c_tailq<shell_command, &shell_command::link_> commands_;
@@ -371,7 +382,7 @@ private:
 
 // reloco-borrow-check: `cmd` is an intrusive command node; argv_ is rebuilt before it and not touched while the command
 // runs.
-inline reloco::task<void> shell_base::run_statement(reloco::string_view text) noexcept {
+inline reloco::local_task<void> shell_base::run_statement(reloco::string_view text) noexcept {
   if (auto r = ctx_.expand(text, expanded_); !r)
     co_await reloco::unexpected(r.error());
   if (expanded_.empty())
@@ -404,7 +415,7 @@ inline reloco::task<void> shell_base::run_statement(reloco::string_view text) no
   co_await reloco::unexpected(reloco::error::not_found);
 }
 
-inline reloco::task<void> shell_base::help_handler(command_call &call) noexcept {
+inline reloco::local_task<void> shell_base::help_handler(command_call &call) noexcept {
   auto &self = *static_cast<shell_base *>(call.ctx());
   if (call.argc() == 2) { // "help <command>"
     shell_command *c = self.find(call.arg(1));
@@ -420,7 +431,7 @@ inline reloco::task<void> shell_base::help_handler(command_call &call) noexcept 
   }
 }
 
-inline reloco::task<void> shell_base::set_handler(command_call &call) noexcept {
+inline reloco::local_task<void> shell_base::set_handler(command_call &call) noexcept {
   auto &self = *static_cast<shell_base *>(call.ctx());
   const bool global = call.argc() > 1 && call.arg(1) == "-g";
   const std::size_t argc = call.argc() - static_cast<std::size_t>((global ? 1 : 0)); // words without "-g"
@@ -445,7 +456,7 @@ inline reloco::task<void> shell_base::set_handler(command_call &call) noexcept {
     co_await reloco::unexpected(r.error());
 }
 
-inline reloco::task<void> shell_base::unset_handler(command_call &call) noexcept {
+inline reloco::local_task<void> shell_base::unset_handler(command_call &call) noexcept {
   auto &self = *static_cast<shell_base *>(call.ctx());
   if (call.argc() != 2)
     co_await reloco::unexpected(reloco::error::invalid_argument);
@@ -453,7 +464,7 @@ inline reloco::task<void> shell_base::unset_handler(command_call &call) noexcept
     co_await reloco::unexpected(r.error());
 }
 
-inline reloco::task<void> shell_base::function_handler(command_call &call) noexcept {
+inline reloco::local_task<void> shell_base::function_handler(command_call &call) noexcept {
   auto &self = *static_cast<shell_base *>(call.ctx());
   if (call.argc() == 1) {
     self.ctx_.for_each_function([&call](reloco::string_view k, reloco::string_view) { (void)call.print("{}\n", k); });
@@ -474,7 +485,7 @@ inline reloco::task<void> shell_base::function_handler(command_call &call) noexc
     co_await reloco::unexpected(r.error());
 }
 
-inline reloco::task<void> shell_base::unfunction_handler(command_call &call) noexcept {
+inline reloco::local_task<void> shell_base::unfunction_handler(command_call &call) noexcept {
   auto &self = *static_cast<shell_base *>(call.ctx());
   if (call.argc() != 2)
     co_await reloco::unexpected(reloco::error::invalid_argument);
@@ -484,8 +495,8 @@ inline reloco::task<void> shell_base::unfunction_handler(command_call &call) noe
 
 /**
  * @brief The interactive shell. A typed line holds at most `line_capacity` characters (inline storage); the
- * expanded line and the word list grow on the heap (scheduler allocator).
- * Owned by the client; `start()` spawns it as a scheduler task, the destructor stops it.
+ * expanded line and the word list grow on the heap (the shell's allocator).
+ * Owned by the client; `start()` spawns it as a task on the reactor, the destructor stops it.
  */
 class shell : public shell_base {
 public:
@@ -493,8 +504,9 @@ public:
   static constexpr std::size_t line_capacity = 256;
 
   /** @param prompt printed before each line; must outlive the shell. */
-  shell(scheduler &sched, hw::uart_ref uart, reloco::string_view prompt = "> ") noexcept
-      : shell_base(sched, uart), prompt_(prompt) {}
+  shell(const reactor &r RELOCO_LIFETIMEBOUND, hw::uart_ref uart, reloco::string_view prompt = "> ",
+        reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept
+      : shell_base(r, uart, alloc), prompt_(prompt), task_(r) {}
   ~shell() { stop(); }
   shell(const shell &) = delete;
   shell &operator=(const shell &) = delete;
@@ -503,27 +515,22 @@ public:
 
   /** @brief Spawns the shell task. `error::invalid_state` if already running. */
   [[nodiscard]] reloco::result<void> start() noexcept {
-    if (running_)
+    if (task_.running())
       return reloco::unexpected(reloco::error::invalid_state);
-    auto id = sched_->spawn(loop(*this));
-    if (!id)
-      return reloco::unexpected(id.error());
-    id_ = *id;
-    running_ = true;
-    return {};
+    return task_.spawn(loop(*this));
   }
 
-  /** @brief Cancels the shell task (a command that is currently running is destroyed with it). */
+  /** @brief Ends the shell task at once (a command that is currently running is destroyed with it). Not from inside
+   * the shell's own commands. */
   void stop() noexcept {
-    if (!running_)
+    if (!task_.running())
       return;
-    running_ = false;
-    (void)sched_->cancel(id_);
+    task_.abort_now();
     busy_ = false;
     line_.clear();
   }
 
-  [[nodiscard]] bool running() const noexcept { return running_; }
+  [[nodiscard]] bool running() const noexcept { return task_.running(); }
 
   /**
    * @brief Runs one command line without the console (boot scripts, tests). `line` is copied before the
@@ -532,7 +539,7 @@ public:
    * being typed, `error::invalid_argument` for a syntax error, `error::not_found` for an unknown command, or
    * the command's own error. Nothing is printed for those failures.
    */
-  [[nodiscard]] static reloco::task<void> execute(shell &sh, reloco::string_view line) noexcept {
+  [[nodiscard]] static reloco::local_task<void> execute(shell &sh, reloco::string_view line) noexcept {
     if (sh.busy_ || !sh.line_.empty())
       co_await reloco::unexpected(reloco::error::busy);
     if (auto r = sh.line_.try_assign(line); !r)
@@ -545,7 +552,7 @@ public:
    * Fails with `error::busy` while a command runs or a line is being typed. `script` must stay valid until the
    * task has finished.
    */
-  [[nodiscard]] static reloco::task<void> execute_script(shell &sh, reloco::string_view script) noexcept {
+  [[nodiscard]] static reloco::local_task<void> execute_script(shell &sh, reloco::string_view script) noexcept {
     if (sh.busy_ || !sh.line_.empty())
       co_await reloco::unexpected(reloco::error::busy);
     const busy_guard guard{sh.busy_};
@@ -566,7 +573,7 @@ private:
   };
 
   // Runs line_ as one statement (busy_ keeps execute() out meanwhile), then empties it.
-  static reloco::task<void> run_line(shell &sh) noexcept {
+  static reloco::local_task<void> run_line(shell &sh) noexcept {
     const busy_guard guard{sh.busy_};
     auto r = co_await sh.run_statements(sh.line_.view());
     sh.line_.clear();
@@ -574,7 +581,7 @@ private:
       co_await reloco::unexpected(r.error());
   }
 
-  static reloco::task<void> loop(shell &sh) noexcept {
+  static reloco::local_task<void> loop(shell &sh) noexcept {
     (void)sh.write(sh.prompt_);
     bool last_cr = false;
     for (;;) {
@@ -582,7 +589,7 @@ private:
       if (!ready)
         co_await reloco::unexpected(ready.error());
       if (!*ready) {
-        co_await sh.sched_->yield();
+        co_await reloco::io::schedule(sh.io());
         continue;
       }
       auto got = sh.uart_.try_get_byte();
@@ -624,15 +631,14 @@ private:
           (void)sh.uart_.put_byte(0x07); // bell: line full
         }
       }
-      co_await sh.sched_->yield();
+      co_await reloco::io::schedule(sh.io());
     }
   }
 
   reloco::string_view prompt_;
   reloco::inline_string<line_capacity> line_; // the line being typed
   bool busy_ = false;
-  bool running_ = false;
-  task_id id_ = 0;
+  task_handle<> task_; // last: destroyed first, so the task ends before the state it uses
 };
 
 } // namespace structo::bootldr

@@ -10,8 +10,8 @@
  * `bootldr::boot_prompt` prints a message (optionally with a seconds
  * countdown), then busy-polls the UART until the wanted key arrives or the
  * time runs out. Any other key is ignored. It blocks the caller (no
- * scheduler or coroutines needed, so it works in C++17 and before the
- * scheduler exists) and measures time with a caller-supplied millisecond
+ * reactor or coroutines needed, so it works in C++17 and before the
+ * reactor exists) and measures time with a caller-supplied millisecond
  * clock.
  *
  * ```cpp

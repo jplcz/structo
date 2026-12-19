@@ -77,7 +77,7 @@ namespace {
 class NetDeviceRef : public ::testing::Test {};
 class PolledNetDevice : public ::testing::Test {};
 
-reloco::task<std::size_t> echo_one(net_device_ref nic) {
+reloco::local_task<std::size_t> echo_one(net_device_ref nic) {
   reloco::array<std::uint8_t, 64> buf;
   std::size_t n = co_await co_await nic.receive(buf);
   co_await co_await nic.send({buf.data(), n});

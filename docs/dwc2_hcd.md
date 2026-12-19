@@ -49,8 +49,10 @@ struct my_usb_env {
 
   // Waits `ms` milliseconds without burning the CPU. reset_port() uses it for the power-good time, the >= 50 ms USB
   // reset and the 10 ms recovery time (nothing else sleeps). Return a task that completes when the time has passed,
-  // e.g. `co_await sched.sleep_for(ms)`.
-  reloco::task<void> delay_ms(unsigned ms) noexcept { co_await my_sched.sleep_for(ms); }
+  // e.g. a sleep on the reactor.
+  reloco::local_task<void> delay_ms(unsigned ms) noexcept {
+    (void)co_await reloco::io::sleep_for(my_reactor, reloco::duration::from_millis(ms));
+  }
 };
 ```
 
@@ -83,7 +85,7 @@ if (auto r = hcd.start(); !r)                     // resets the core, forces hos
 
 structo::hw::usb_host_controller_ref ref{hcd};    // what usb::usb_host and bootldr::usb_stack take
 
-// Wiring: call irq() from the core's interrupt handler, or poll() periodically (e.g. from a scheduler poller) when
+// Wiring: call irq() from the core's interrupt handler, or poll() periodically (e.g. from a reactor poller) when
 // there is no interrupt. Both do the same: acknowledge the core, evaluate halted channels, complete finished
 // transfers, retry NAKed ones in the next frame, report root port changes and recycle cancelled channels.
 void dwc2_interrupt() { hcd.irq(); }
@@ -101,12 +103,13 @@ change (a faster hot-plug reaction than the periodic `port_status()` poll).
 ## With `bootldr::usb_stack`
 
 ```cpp
-bootldr::scheduler sched;
-bootldr::usb_stack stack{sched, ref, {}};          // the hot-plug manager: polls port_status(), reset_port(), enumerates
+bootldr::reactor r;
+(void)r.open();
+bootldr::usb_stack stack{r, ref, {}};              // the hot-plug manager: polls port_status(), reset_port(), enumerates
 stack.add_driver({&match, &driver_task, nullptr, nullptr});
-sched.add_poller([](void *c) noexcept { static_cast<decltype(hcd) *>(c)->poll(); }, &hcd); // no IRQ: poll each round
+stack.poll_with([&hcd]() noexcept { hcd.poll(); }); // no IRQ: poll each round
 stack.start();
-sched.run();
+(void)r.run();
 ```
 
 `usb_stack` cancels the transfers of an unplugged device. Without it, a transfer to a device that disappeared

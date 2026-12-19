@@ -83,7 +83,7 @@ struct device_descriptor {
   std::uint8_t num_configurations = 0;
 };
 
-[[nodiscard]] constexpr std::uint16_t le16(span<const std::uint8_t> p) noexcept {
+[[nodiscard]] constexpr std::uint16_t le16(reloco::span<const std::uint8_t> p) noexcept {
   return static_cast<std::uint16_t>(p[0] | (p[1] << 8));
 }
 

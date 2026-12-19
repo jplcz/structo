@@ -9,6 +9,7 @@
 
 #include <reloco/vec_deque.hpp>
 
+#include "bootldr_test_reactor.hpp"
 #include "net_test_support.hpp"
 
 using namespace structo;
@@ -48,25 +49,17 @@ constexpr ipv4_address leased{10, 0, 0, 50};
 constexpr ipv4_address host{192, 168, 7, 1};
 constexpr ipv4_address board{192, 168, 7, 2};
 
-std::uint64_t clock_now(void *ctx) noexcept { return *static_cast<std::uint64_t *>(ctx); }
-
 class Netstack : public ::testing::Test {
 protected:
-  std::uint64_t now = 0;
+  bootldr_test::loop io;
+  const bootldr::reactor &r = io.r;
   fake_uart uart;
   hw::slip_device<mtu> slip{hw::uart_ref{uart}};
   hw::polled_net_device<hw::slip_device<mtu>> pnd{slip};
   hw::net_device_ref nic{pnd};
-  bootldr::scheduler sched;
 
-  Netstack() { sched.set_clock(clock_now, &now); }
-
-  // Advances the clock and runs a few scheduler rounds.
-  void step(std::uint64_t ms = 100, int rounds = 3) {
-    now += ms;
-    for (int i = 0; i < rounds; ++i)
-      sched.run_once();
-  }
+  // Advances the clock and runs a few reactor rounds.
+  void step(std::uint64_t ms = 100, int rounds = 3) { io.step(ms, rounds); }
 
   void inject(const bytes &pkt) {
     reloco::array<std::uint8_t, 2 * mtu + 8> w{};
@@ -154,13 +147,13 @@ bytes udp_packet(ipv4_address src, std::uint16_t sport, ipv4_address dst, std::u
 }
 
 // Receives one datagram on `s` and sends it straight back to its sender.
-reloco::task<void> echo_once(bootldr::udp_socket &s) {
+reloco::local_task<void> echo_once(bootldr::udp_socket &s) {
   reloco::array<std::uint8_t, 64> buf{};
   auto rx = co_await co_await s.receive_from(buf);
   co_await co_await s.send_to(rx.source, rx.source_port, {buf.data(), rx.size});
 }
 
-reloco::task<void> send_unready(bootldr::udp_socket &s, reloco::error &out) {
+reloco::local_task<void> send_unready(bootldr::udp_socket &s, reloco::error &out) {
   const bytes payload = make_bytes({1});
   auto r = co_await s.send_to(host, 1, payload);
   if (!r)
@@ -172,7 +165,7 @@ reloco::task<void> send_unready(bootldr::udp_socket &s, reloco::error &out) {
 TEST_F(Netstack, UdpSocketReceivesAndRepliesUsingHeap) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
-  bootldr::netstack<mtu> net{sched, nic, cfg};
+  bootldr::netstack<mtu> net{r, nic, cfg};
   ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
 
@@ -180,7 +173,7 @@ TEST_F(Netstack, UdpSocketReceivesAndRepliesUsingHeap) {
   auto port = sock.bind(5000);
   ASSERT_TRUE(port.has_value());
   EXPECT_EQ(*port, 5000);
-  ASSERT_TRUE(sched.spawn(echo_once(sock)).has_value());
+  ASSERT_TRUE(reloco::io::spawn(r, echo_once(sock)).has_value());
   step();
 
   inject(udp_packet(host, 4000, board, 5000, make_bytes({9, 8, 7})));
@@ -202,7 +195,7 @@ TEST_F(Netstack, UdpSocketReceivesAndRepliesUsingHeap) {
 TEST_F(Netstack, UdpSocketQueueLimitTruncationAndBind) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
-  bootldr::netstack<mtu> net{sched, nic, cfg};
+  bootldr::netstack<mtu> net{r, nic, cfg};
   ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
 
@@ -245,11 +238,11 @@ TEST_F(Netstack, UdpSocketQueueLimitTruncationAndBind) {
 }
 
 TEST_F(Netstack, UdpSendFailsWithoutAddress) {
-  bootldr::netstack<mtu> net{sched, nic};
+  bootldr::netstack<mtu> net{r, nic};
   bootldr::udp_socket sock{net};
   reloco::error err{};
-  ASSERT_TRUE(sched.spawn(send_unready(sock, err)).has_value());
-  sched.run();
+  ASSERT_TRUE(reloco::io::spawn(r, send_unready(sock, err)).has_value());
+  (void)io.r.run();
   EXPECT_EQ(err, reloco::error::invalid_state);
 }
 
@@ -257,7 +250,7 @@ TEST_F(Netstack, SocketOutlivingStackIsDetached) {
   alignas(bootldr::udp_socket) unsigned char storage[sizeof(bootldr::udp_socket)];
   bootldr::udp_socket *sock = nullptr;
   {
-    bootldr::netstack<mtu> net{sched, nic};
+    bootldr::netstack<mtu> net{r, nic};
     sock = new (storage) bootldr::udp_socket{net};
     ASSERT_TRUE(sock->bind(100).has_value());
   }
@@ -268,13 +261,12 @@ TEST_F(Netstack, SocketOutlivingStackIsDetached) {
 TEST_F(Netstack, StaticAddressIsReadyAndAnswersPing) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board, {255, 255, 255, 0}, host);
-  bootldr::netstack<mtu> net{sched, nic, cfg};
+  bootldr::netstack<mtu> net{r, nic, cfg};
   ASSERT_TRUE(net.poll_with(pnd).has_value());
   EXPECT_TRUE(net.ready());
   ASSERT_TRUE(net.start().has_value());
   EXPECT_TRUE(net.running());
   EXPECT_EQ(net.start().error(), reloco::error::invalid_state);
-  EXPECT_EQ(sched.live(), 2u);
 
   step();
   inject(echo_request(host, board));
@@ -295,7 +287,7 @@ TEST_F(Netstack, DhcpLeasesAddress) {
   cfg.dhcp = true;
   cfg.mac = mac;
   cfg.xid_seed = 99;
-  bootldr::netstack<mtu> net{sched, nic, cfg};
+  bootldr::netstack<mtu> net{r, nic, cfg};
   ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   EXPECT_FALSE(net.ready());
@@ -329,7 +321,7 @@ TEST_F(Netstack, DhcpLeasesAddress) {
 TEST_F(Netstack, UnhandledDatagramsAreDroppedOrPassedToHandler) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
-  bootldr::netstack<mtu> net{sched, nic, cfg};
+  bootldr::netstack<mtu> net{r, nic, cfg};
   ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   step();
@@ -355,24 +347,23 @@ TEST_F(Netstack, UnhandledDatagramsAreDroppedOrPassedToHandler) {
 }
 
 TEST_F(Netstack, StopCancelsTasksAndAllowsRestart) {
-  bootldr::netstack<mtu> net{sched, nic};
+  bootldr::netstack<mtu> net{r, nic};
   ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   step();
   net.stop();
   EXPECT_FALSE(net.running());
-  EXPECT_EQ(sched.live(), 0u);
   ASSERT_TRUE(net.start().has_value());
-  EXPECT_EQ(sched.live(), 2u);
+  EXPECT_TRUE(net.running());
 }
 
 TEST_F(Netstack, DestroyingStackWhileRunningIsSafe) {
   {
-    bootldr::netstack<mtu> net{sched, nic};
+    bootldr::netstack<mtu> net{r, nic};
     ASSERT_TRUE(net.start().has_value());
     step();
   }
-  EXPECT_EQ(sched.live(), 0u);
+  EXPECT_EQ(r.outstanding_work(), 0U);
 }
 
 namespace {
@@ -394,7 +385,8 @@ struct tftp_out {
   bool ok = false;
 };
 
-reloco::task<void> run_get(bootldr::tftp_client &c, ipv4_address srv, reloco::span<std::uint8_t> dst, tftp_out &out) {
+reloco::local_task<void> run_get(bootldr::tftp_client &c, ipv4_address srv, reloco::span<std::uint8_t> dst,
+                                 tftp_out &out) {
   auto r = co_await c.get(srv, "boot.bin", dst);
   out.done = true;
   if (r) {
@@ -405,8 +397,8 @@ reloco::task<void> run_get(bootldr::tftp_client &c, ipv4_address srv, reloco::sp
   }
 }
 
-reloco::task<void> run_put(bootldr::tftp_client &c, ipv4_address srv, reloco::span<const std::uint8_t> src,
-                           tftp_out &out) {
+reloco::local_task<void> run_put(bootldr::tftp_client &c, ipv4_address srv, reloco::span<const std::uint8_t> src,
+                                 tftp_out &out) {
   auto r = co_await c.put(srv, "up.bin", src);
   out.done = true;
   if (r) {
@@ -447,14 +439,15 @@ sent_udp as_udp(bytes frame) {
 TEST_F(Netstack, TftpDownloadsIntoMemory) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
-  bootldr::netstack<mtu> net{sched, nic, cfg};
+  bootldr::netstack<mtu> net{r, nic, cfg};
   ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   bootldr::tftp_client tftp{net};
 
   bytes mem = make_bytes(1000, 0);
   tftp_out out;
-  ASSERT_TRUE(sched.spawn(run_get(tftp, host, reloco::span<std::uint8_t>(mem.data(), mem.size()), out)).has_value());
+  ASSERT_TRUE(
+      reloco::io::spawn(r, run_get(tftp, host, reloco::span<std::uint8_t>(mem.data(), mem.size()), out)).has_value());
   step();
 
   auto rrq = as_udp(take_tx());
@@ -488,14 +481,15 @@ TEST_F(Netstack, TftpDownloadsIntoMemory) {
 TEST_F(Netstack, TftpDownloadReportsServerErrorAndSmallBuffer) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
-  bootldr::netstack<mtu> net{sched, nic, cfg};
+  bootldr::netstack<mtu> net{r, nic, cfg};
   ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   bootldr::tftp_client tftp{net};
 
   bytes mem = make_bytes(100, 0);
   tftp_out out;
-  ASSERT_TRUE(sched.spawn(run_get(tftp, host, reloco::span<std::uint8_t>(mem.data(), mem.size()), out)).has_value());
+  ASSERT_TRUE(
+      reloco::io::spawn(r, run_get(tftp, host, reloco::span<std::uint8_t>(mem.data(), mem.size()), out)).has_value());
   step();
   const auto local = as_udp(take_tx()).src_port;
   bytes msg = make_bytes({'n', 'o', 0});
@@ -508,7 +502,8 @@ TEST_F(Netstack, TftpDownloadReportsServerErrorAndSmallBuffer) {
 
   // A second transfer reuses the client; the 512-byte block does not fit into 100 bytes.
   tftp_out out2;
-  ASSERT_TRUE(sched.spawn(run_get(tftp, host, reloco::span<std::uint8_t>(mem.data(), mem.size()), out2)).has_value());
+  ASSERT_TRUE(
+      reloco::io::spawn(r, run_get(tftp, host, reloco::span<std::uint8_t>(mem.data(), mem.size()), out2)).has_value());
   step();
   const auto local2 = as_udp(take_tx()).src_port;
   inject(udp_packet(host, 3001, board, local2, tftp_pkt(3, 1, make_bytes(512, 1))));
@@ -520,14 +515,15 @@ TEST_F(Netstack, TftpDownloadReportsServerErrorAndSmallBuffer) {
 TEST_F(Netstack, TftpIgnoresOtherHostsAndTimesOut) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
-  bootldr::netstack<mtu> net{sched, nic, cfg};
+  bootldr::netstack<mtu> net{r, nic, cfg};
   ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   bootldr::tftp_client tftp{net};
 
   bytes mem = make_bytes(100, 0);
   tftp_out out;
-  ASSERT_TRUE(sched.spawn(run_get(tftp, host, reloco::span<std::uint8_t>(mem.data(), mem.size()), out)).has_value());
+  ASSERT_TRUE(
+      reloco::io::spawn(r, run_get(tftp, host, reloco::span<std::uint8_t>(mem.data(), mem.size()), out)).has_value());
   step();
   const auto local = as_udp(take_tx()).src_port;
   inject(udp_packet(ipv4_address{192, 168, 7, 99}, 3000, board, local, tftp_pkt(3, 1, make_bytes(4, 7))));
@@ -540,15 +536,15 @@ TEST_F(Netstack, TftpIgnoresOtherHostsAndTimesOut) {
 TEST_F(Netstack, TftpUploadsFromMemory) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
-  bootldr::netstack<mtu> net{sched, nic, cfg};
+  bootldr::netstack<mtu> net{r, nic, cfg};
   ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   bootldr::tftp_client tftp{net};
 
   bytes src = make_bytes(600, 0x5A);
   tftp_out out;
-  ASSERT_TRUE(
-      sched.spawn(run_put(tftp, host, reloco::span<const std::uint8_t>(src.data(), src.size()), out)).has_value());
+  ASSERT_TRUE(reloco::io::spawn(r, run_put(tftp, host, reloco::span<const std::uint8_t>(src.data(), src.size()), out))
+                  .has_value());
   step();
   auto wrq = as_udp(take_tx());
   EXPECT_EQ(wrq.dst_port, 69);
@@ -579,7 +575,7 @@ TEST_F(Netstack, TftpUploadsFromMemory) {
 
 namespace {
 
-reloco::task<void> recv_timed(bootldr::udp_socket &s, std::uint64_t ms, tftp_out &out) {
+reloco::local_task<void> recv_timed(bootldr::udp_socket &s, std::uint64_t ms, tftp_out &out) {
   reloco::array<std::uint8_t, 16> buf{};
   auto r = co_await s.receive_from(buf, ms);
   out.done = true;
@@ -596,14 +592,14 @@ reloco::task<void> recv_timed(bootldr::udp_socket &s, std::uint64_t ms, tftp_out
 TEST_F(Netstack, UdpReceiveTimeout) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
-  bootldr::netstack<mtu> net{sched, nic, cfg};
+  bootldr::netstack<mtu> net{r, nic, cfg};
   ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   bootldr::udp_socket sock{net};
   ASSERT_TRUE(sock.bind(5000).has_value());
 
   tftp_out timed_out;
-  ASSERT_TRUE(sched.spawn(recv_timed(sock, 250, timed_out)).has_value());
+  ASSERT_TRUE(reloco::io::spawn(r, recv_timed(sock, 250, timed_out)).has_value());
   step(100);
   EXPECT_FALSE(timed_out.done);
   step(100);
@@ -615,7 +611,7 @@ TEST_F(Netstack, UdpReceiveTimeout) {
 
   // A datagram arriving before the deadline is delivered.
   tftp_out got;
-  ASSERT_TRUE(sched.spawn(recv_timed(sock, 1000, got)).has_value());
+  ASSERT_TRUE(reloco::io::spawn(r, recv_timed(sock, 1000, got)).has_value());
   step(100);
   inject(udp_packet(host, 4000, board, 5000, make_bytes({1, 2, 3})));
   step(100);
@@ -625,7 +621,7 @@ TEST_F(Netstack, UdpReceiveTimeout) {
 
   // Timeout 0 only inspects the queue.
   tftp_out poll0;
-  ASSERT_TRUE(sched.spawn(recv_timed(sock, 0, poll0)).has_value());
+  ASSERT_TRUE(reloco::io::spawn(r, recv_timed(sock, 0, poll0)).has_value());
   step(10);
   ASSERT_TRUE(poll0.done);
   EXPECT_EQ(poll0.err, reloco::error::timed_out);

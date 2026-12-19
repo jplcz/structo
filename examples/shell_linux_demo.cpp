@@ -42,14 +42,8 @@ struct tty_uart {
   std::uint8_t byte = 0;
 };
 
-std::uint64_t now_ms(void *) noexcept {
-  timespec ts{};
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return static_cast<std::uint64_t>(ts.tv_sec) * 1000u + static_cast<std::uint64_t>(ts.tv_nsec) / 1000000u;
-}
-
-// Sleeps until a key arrives (or 20 ms passed) instead of spinning.
-void idle(void *) noexcept {
+// Sleeps until a key arrives (or 20 ms passed) instead of spinning: the shell polls the terminal.
+void idle() noexcept {
   pollfd p{STDIN_FILENO, POLLIN, 0};
   (void)::poll(&p, 1, 20);
 }
@@ -84,7 +78,7 @@ namespace {
 bool g_quit = false;
 
 // `exit`: leaves the main loop (which restores the terminal).
-reloco::task<void> exit_cmd(command_call &) noexcept {
+reloco::local_task<void> exit_cmd(command_call &) noexcept {
   g_quit = true;
   co_return;
 }
@@ -94,8 +88,9 @@ alignas(8) std::uint8_t g_scratch[256];
 } // namespace
 
 int main() {
-  scheduler sched;
-  sched.set_clock(now_ms, nullptr);
+  reactor r;
+  if (!r.open())
+    return 1;
 
   termios saved{};
   if (::tcgetattr(STDIN_FILENO, &saved) != 0) {
@@ -107,7 +102,7 @@ int main() {
   (void)::tcsetattr(STDIN_FILENO, TCSANOW, &raw);
 
   tty_uart uart;
-  shell sh{sched, hw::uart_ref(uart)};
+  shell sh{r, hw::uart_ref(uart)};
 
   generic_commands_hooks hooks;
   hooks.reset = [](void *) noexcept { g_quit = true; }; // "reset" just quits the demo
@@ -122,17 +117,19 @@ int main() {
   (void)sh.context().set("buf", reloco::string_view(addr, static_cast<std::size_t>(n)));
 
   (void)hw::uart_ref(uart).write_string("structo shell demo; 'help' lists commands, $buf is a scratch buffer\n");
-  if (sh.start()) {
-    while (!g_quit) {
-      sched.run_once();
-      idle(nullptr);
-    }
-  }
+  reactor::poller wait_for_input;
+  wait_for_input.on_poll([&r](const reactor::poller &) noexcept {
+    idle();
+    if (g_quit)
+      r.stop(); // "exit" or "reset"
+  });
+  wait_for_input.start(r);
+  if (sh.start())
+    (void)r.run();
 
   (void)::tcsetattr(STDIN_FILENO, TCSANOW, &saved);
   return 0;
 }
-
 
 #else
 

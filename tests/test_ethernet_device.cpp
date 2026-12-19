@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "bootldr_test_reactor.hpp"
 #include <structo/bootldr/netstack.hpp>
 #include <structo/hw/ethernet_device.hpp>
 #include <structo/hw/polled_net_device.hpp>
@@ -273,18 +275,16 @@ TEST_F(EthernetDevice, RejectsBadDatagramsAndUnconfiguredUnicast) {
 TEST_F(EthernetDevice, NetstackPushesConfigAndAnnouncesOverEthernet) {
   hw::ethernet_device<1500, 4> dev{raw, &clock_now, &now};
   hw::net_device_ref ip_side{dev};
-  bootldr::scheduler sched;
-  sched.set_clock(clock_now, &now);
+  bootldr_test::loop io;
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(me, mask, gw);
-  bootldr::netstack<1500> stack{sched, ip_side, cfg};
+  bootldr::netstack<1500> stack{io.r, ip_side, cfg};
   ASSERT_TRUE(stack.poll_with(pnd).has_value());
   stack.use_ethernet(dev);
   ASSERT_TRUE(stack.start().has_value());
 
   now += 100;
-  for (int i = 0; i < 3; ++i)
-    sched.run_once();
+  io.step(100, 3);
   EXPECT_EQ(dev.config().address, me);
   EXPECT_EQ(dev.config().gateway, gw);
   ASSERT_GE(nic.tx.size(), 1u); // gratuitous ARP announcement

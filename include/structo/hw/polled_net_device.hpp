@@ -41,7 +41,7 @@
  * structo::hw::polled_net_device<my_polled_nic> nic{hw}; // owns/wraps the backend
  * structo::hw::net_device_ref dev{nic};                  // the coroutine interface
  *
- * reloco::task<void> echo(structo::hw::net_device_ref dev) {
+ * reloco::local_task<void> echo(structo::hw::net_device_ref dev) {
  *   reloco::array<std::uint8_t, 1500> buf; // must outlive each co_await
  *   for (;;) {
  *     // The inner co_await suspends until a frame arrives, yielding a
@@ -220,10 +220,10 @@ template <typename Backend> struct net_device_traits<polled_net_device<Backend>>
     return d.backend().mac_address();
   }
 
-  static task<std::size_t> receive(device &d, span<std::uint8_t> dst) noexcept {
+  static local_task<std::size_t> receive(device &d, span<std::uint8_t> dst) noexcept {
     co_return co_await co_await d.receive(dst);
   }
-  static task<void> send(device &d, span<const std::uint8_t> frame) noexcept {
+  static local_task<void> send(device &d, span<const std::uint8_t> frame) noexcept {
     co_await co_await d.send(frame);
     co_return;
   }

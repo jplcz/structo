@@ -54,11 +54,9 @@
 #include <reloco/span.hpp>
 #include <type_traits>
 
-// Pulled in here, before  opens below,
-// so its own transitive dependencies (e.g. value_ref.hpp) can safely
-// open/close their own unsafe-buffer-usage pragma region without
-// nesting inside this header's: reloco_ipc_ring.h's own conditional
-// `#include "fault_injection.hpp"` becomes a no-op `#pragma once` re-hit.
+// Pulled in here, before the code below, so reloco_ipc_ring.h's own
+// conditional `#include "fault_injection.hpp"` becomes a no-op
+// `#pragma once` re-hit.
 //
 // IMPORTANT (ODR): RELOCO_ENABLE_FAULT_INJECTION changes the *body* of
 // ipc_producer::write_slices()/ipc_consumer::read_slices() below (adding

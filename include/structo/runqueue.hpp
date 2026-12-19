@@ -145,6 +145,8 @@ public:
   fifo_runqueue &operator=(fifo_runqueue &&) noexcept = default;
 
   /** @brief Enqueues @p entry at the tail. O(1). */
+  RELOCO_UNSAFE("callers pass an entry linked into no queue, which stays alive and in place until it is dequeued or "
+                "removed")
   void enqueue(Entry &entry) & noexcept {
     queue_.push_back(entry);
     ++size_;
@@ -169,6 +171,7 @@ public:
    * runqueue (same precondition `reloco::c_tailq::remove` has; see
    * `is_linked` to check it first).
    */
+  RELOCO_UNSAFE("callers pass an entry linked into this runqueue")
   void remove(Entry &entry) & noexcept {
     queue_.remove(entry);
     --size_;
@@ -213,6 +216,8 @@ public:
    * @brief Inserts @p entry in priority order (lower `Entry.*Priority`
    * runs first; ties resolve FIFO, matching insertion order). O(n).
    */
+  RELOCO_UNSAFE("callers pass an entry linked into no queue, which stays alive and in place until it is dequeued or "
+                "removed")
   void enqueue(Entry &entry) & noexcept {
     for (auto &existing : queue_) {
       if (entry.*Priority < existing.*Priority) {
@@ -243,6 +248,7 @@ public:
    * queue. O(1). Precondition: @p entry is currently enqueued in *this*
    * runqueue (see `is_linked` to check it first).
    */
+  RELOCO_UNSAFE("callers pass an entry linked into this runqueue")
   void remove(Entry &entry) & noexcept {
     queue_.remove(entry);
     --size_;
@@ -300,6 +306,8 @@ public:
    * @brief Pushes @p entry to the tail of its `Entry.*Priority` bucket.
    * O(1). Precondition: `entry.*Priority < NumPriorities`.
    */
+  RELOCO_UNSAFE("callers pass an entry linked into no queue, which stays alive and in place until it is dequeued or "
+                "removed")
   void enqueue(Entry &entry) & noexcept {
     const std::size_t prio = static_cast<std::size_t>(entry.*Priority);
     RELOCO_ASSERT(prio < NumPriorities, "priority_bucket_runqueue: priority out of range");
@@ -343,6 +351,7 @@ public:
    * (and its `Entry.*Priority` has not changed since `enqueue`; see
    * `is_linked` to check it first).
    */
+  RELOCO_UNSAFE("callers pass an entry linked into this runqueue, with the priority it was enqueued with")
   void remove(Entry &entry) & noexcept {
     const std::size_t prio = static_cast<std::size_t>(entry.*Priority);
     RELOCO_ASSERT(prio < NumPriorities, "priority_bucket_runqueue: priority out of range");
@@ -389,7 +398,7 @@ private:
 
 
   reloco::array<c_tailq<Entry, Hook>, NumPriorities> buckets_{};
-  std::uint64_t bitmap_[word_count] = {};
+  reloco::array<std::uint64_t, word_count> bitmap_{};
   std::size_t size_ = 0;
 };
 

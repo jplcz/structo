@@ -50,7 +50,7 @@ tftp_client tftp{49200};
 // not fit in a request packet. The request is queued, not yet sent.
 (void)tftp.start_read({192, 168, 7, 1}, "boot.bin", now_ms());
 
-reloco::task<void> rx(ipv4_node<1006> &ip, tftp_client &tftp) {
+reloco::local_task<void> rx(ipv4_node<1006> &ip, tftp_client &tftp) {
   while (!tftp.finished() && !tftp.failed()) {
     auto pkt = co_await co_await ip.receive();
     // Offer every received packet. tftp_event::ignored means it was not part
@@ -120,7 +120,7 @@ t.resume();
 
 ```cpp
 template <std::size_t Mtu>
-reloco::task<void> tftp_send_due(ipv4_node<Mtu> &node, tftp_client &client, std::uint64_t now_ms) noexcept;
+reloco::local_task<void> tftp_send_due(ipv4_node<Mtu> &node, tftp_client &client, std::uint64_t now_ms) noexcept;
 ```
 
 Sends the client's next packet through `node` as UDP if one is due;

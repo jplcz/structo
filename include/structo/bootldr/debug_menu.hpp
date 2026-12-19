@@ -6,7 +6,7 @@
 
 /** @file debug_menu.hpp
  * @brief `structo::bootldr::debug_menu`: a full-screen, keyboard-driven debug menu for the bootloader,
- * running over a `hw::uart_ref` (VT100/ANSI terminal) as a task of a `bootldr::scheduler`. C++20 only.
+ * running over a `hw::uart_ref` (VT100/ANSI terminal) as a task on the boot loader's reactor. C++20 only.
  *
  * The client registers `menu_item`s (like `shell_command`s: intrusive, owned by the client, no allocation).
  * The menu draws the list, the user moves with Up/Down/Home/End and runs an item with Enter or its hotkey
@@ -21,23 +21,23 @@
  * ```cpp
  * // An item handler: a noexcept coroutine taking the menu_context.
  * // `ctx.ctx()` is the pointer given at registration; `ctx.print()` formats with microfmt ("{}", "{:x}").
- * static reloco::task<void> item_regs(structo::bootldr::menu_context &ctx) noexcept {
+ * static reloco::local_task<void> item_regs(structo::bootldr::menu_context &ctx) noexcept {
  *   (void)ctx.print("SCTLR_EL1 = {:#x}\n", read_sctlr());
  *   co_return; // the menu then asks "press any key" and redraws
  * }
  *
- * structo::bootldr::debug_menu menu{sched, uart, "Bootloader debug"}; // scheduler, console, title (must outlive it)
+ * structo::bootldr::debug_menu menu{r, uart, "Bootloader debug"}; // reactor, console, title (must outlive it)
  * structo::bootldr::menu_item regs{"Registers", "dump CPU registers", item_regs}; // label, one-line help, handler
  * (void)menu.add(regs);                       // must outlive its registration
  *
- * // Enter the menu only if a key is pressed within 2 seconds of boot (needs sched.set_clock()).
+ * // Enter the menu only if a key is pressed within 2 seconds of boot.
  * // 0 accepts any key; pass e.g. ' ' to require the space bar.
- * if (co_await co_await structo::bootldr::wait_for_key(sched, uart, 2000, 0))
+ * if (co_await co_await structo::bootldr::wait_for_key(r, uart, 2000, 0))
  *   co_await menu.run(menu);                  // or (void)menu.start() to run it as its own task
  * ```
  */
 
-#include <structo/bootldr/scheduler.hpp>
+#include <structo/bootldr/reactor.hpp>
 #include <structo/bootldr/text_editor.hpp>
 #include <structo/hw/uart_ref.hpp>
 
@@ -46,6 +46,7 @@
 #include <reloco/intrusive_c_tailq.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/string_view.hpp>
+#include <reloco/value_ptr.hpp>
 
 #include <microfmt/formatters/reloco.hpp> // formats reloco::error by name
 #include <microfmt/microfmt.hpp>
@@ -68,7 +69,7 @@ class menu_context;
 class RELOCO_POINTER menu_item {
 public:
   /** @brief Handler coroutine. Fail with `co_await reloco::unexpected(err)` to make the menu print the error. */
-  using handler_fn = reloco::task<void> (*)(menu_context &) noexcept;
+  using handler_fn = reloco::local_task<void> (*)(menu_context &) noexcept;
 
   /** @param label text shown in the list. @param help one-line description shown after it. @param ctx returned by
    * `menu_context::ctx()`. */
@@ -104,20 +105,20 @@ private:
 
 /**
  * @brief Waits up to `timeout_ms` for a byte on `uart`. Resolves to `true` as soon as `key` (or any byte
- * when `key == 0`) arrives, `false` on timeout. Other bytes are discarded while waiting. Needs the
- * scheduler clock (`set_clock()`); without one the wait ends at the first idle poll. Fails with the UART's error.
+ * when `key == 0`) arrives, `false` on timeout. Other bytes are discarded while waiting. Fails with the UART's
+ * error.
  */
-[[nodiscard]] inline reloco::task<bool> wait_for_key(scheduler &sched, hw::uart_ref uart, std::uint64_t timeout_ms,
-                                                     char key = 0) noexcept {
-  const std::uint64_t deadline = sched.now_ms() + timeout_ms;
+[[nodiscard]] inline reloco::local_task<bool> wait_for_key(const reactor &r, hw::uart_ref uart,
+                                                           std::uint64_t timeout_ms, char key = 0) noexcept {
+  const std::uint64_t deadline = now_ms(r) + timeout_ms;
   for (;;) {
     auto ready = uart.rx_ready();
     if (!ready)
       co_await reloco::unexpected(ready.error());
     if (!*ready) {
-      if (sched.now_ms() >= deadline)
+      if (now_ms(r) >= deadline)
         co_return false;
-      co_await sched.yield();
+      co_await reloco::io::schedule(r);
       continue;
     }
     auto got = uart.try_get_byte();
@@ -135,8 +136,9 @@ private:
 class debug_menu {
 public:
   /** @param title shown on the first line; must outlive the menu. */
-  debug_menu(scheduler &sched, hw::uart_ref uart, reloco::string_view title = "Debug menu") noexcept
-      : sched_(&sched), uart_(uart), title_(title) {}
+  debug_menu(const reactor &r RELOCO_LIFETIMEBOUND, hw::uart_ref uart,
+             reloco::string_view title = "Debug menu") noexcept
+      : io_(&r), uart_(uart), title_(title), task_(r) {}
   debug_menu(const debug_menu &) = delete;
   debug_menu &operator=(const debug_menu &) = delete;
   ~debug_menu() {
@@ -145,9 +147,12 @@ public:
       i->menu_ = nullptr;
   }
 
-  [[nodiscard]] scheduler &sched() const & noexcept RELOCO_LIFETIMEBOUND { return *sched_; }
+  /** @brief The reactor the menu and its items run on. */
+  [[nodiscard]] const reactor &io() const & noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("io_ was bound from the reactor the constructor borrows (RELOCO_LIFETIMEBOUND)") { return *io_; }
+  }
 
-  [[nodiscard]] scheduler &sched() const && = delete;
+  [[nodiscard]] const reactor &io() const && = delete;
   [[nodiscard]] std::size_t size() const noexcept { return count_; }
 
   /**
@@ -176,31 +181,22 @@ public:
 
   /** @brief Spawns the menu as a task. `error::invalid_state` if already running. */
   [[nodiscard]] reloco::result<void> start() noexcept {
-    if (running_)
+    if (task_.running())
       return reloco::unexpected(reloco::error::invalid_state);
-    auto id = sched_->spawn(run_task(*this));
-    if (!id)
-      return reloco::unexpected(id.error());
-    id_ = *id;
-    running_ = true;
-    return {};
+    return task_.spawn(run_task(*this));
   }
 
-  /** @brief Cancels the menu task (an item that is currently running is destroyed with it). */
-  void stop() noexcept {
-    if (!running_)
-      return;
-    running_ = false;
-    (void)sched_->cancel(id_);
-  }
+  /** @brief Ends the menu task at once (an item that is currently running is destroyed with it). Not from inside
+   * an item. */
+  void stop() noexcept { task_.abort_now(); }
 
-  [[nodiscard]] bool running() const noexcept { return running_; }
+  [[nodiscard]] bool running() const noexcept { return task_.running(); }
 
   /**
    * @brief Runs the menu until the user quits (`q`/Ctrl-C), for awaiting from another task (boot code, a
    * parent menu's item). Fails with the UART's error. Do not run the same menu twice at once.
    */
-  [[nodiscard]] static reloco::task<void> run(debug_menu &m) noexcept {
+  [[nodiscard]] static reloco::local_task<void> run(debug_menu &m) noexcept {
     key_decoder dec;
     std::size_t sel = 0;
     bool redraw = true;
@@ -210,7 +206,7 @@ public:
           co_await reloco::unexpected(r.error());
         redraw = false;
       }
-      auto k = co_await read_key(*m.sched_, m.uart_, dec);
+      auto k = co_await read_key(m.io(), m.uart_, dec);
       if (!k)
         co_await reloco::unexpected(k.error());
       const key_event ev = *k;
@@ -284,13 +280,13 @@ private:
   friend class menu_context;
 
   // Ctrl-C is not a `key_code`; report it as `cancel`.
-  static reloco::task<key_event> read_key(scheduler &sched, hw::uart_ref uart, key_decoder &dec) noexcept {
+  static reloco::local_task<key_event> read_key(const reactor &r, hw::uart_ref uart, key_decoder &dec) noexcept {
     for (;;) {
       auto ready = uart.rx_ready();
       if (!ready)
         co_await reloco::unexpected(ready.error());
       if (!*ready) {
-        co_await sched.yield();
+        co_await reloco::io::schedule(r);
         continue;
       }
       auto got = uart.try_get_byte();
@@ -348,12 +344,9 @@ private:
 
   // Runs one item, then waits for a key so its output stays on screen.
   // Defined after menu_context, which it needs complete.
-  static inline reloco::task<void> run_item(debug_menu &m, std::size_t idx, key_decoder &dec) noexcept;
+  static inline reloco::local_task<void> run_item(debug_menu &m, std::size_t idx, key_decoder &dec) noexcept;
 
-  static reloco::task<void> run_task(debug_menu &m) noexcept {
-    co_await co_await run(m);
-    m.running_ = false;
-  }
+  static reloco::local_task<void> run_task(debug_menu &m) noexcept { co_await co_await run(m); }
 
   [[nodiscard]] reloco::result<void> write(reloco::string_view text) const noexcept { return uart_.write_string(text); }
 
@@ -363,13 +356,12 @@ private:
     return uart_.write_string(text.view());
   }
 
-  scheduler *sched_{};
+  reloco::value_ptr<const reactor> io_;
   hw::uart_ref uart_;
   reloco::string_view title_;
   reloco::c_tailq<menu_item, &menu_item::link_> items_;
   std::size_t count_ = 0;
-  task_id id_{};
-  bool running_ = false;
+  task_handle<> task_; // last: destroyed first, so the task ends before the state it uses
 };
 
 inline menu_item::~menu_item() {
@@ -385,9 +377,9 @@ public:
   [[nodiscard]] debug_menu &menu() const & noexcept RELOCO_LIFETIMEBOUND { return *menu_; }
 
   [[nodiscard]] debug_menu &menu() const && = delete;
-  [[nodiscard]] scheduler &sched() const & noexcept RELOCO_LIFETIMEBOUND { return menu_->sched(); }
+  [[nodiscard]] const reactor &io() const & noexcept RELOCO_LIFETIMEBOUND { return menu_->io(); }
 
-  [[nodiscard]] scheduler &sched() const && = delete;
+  [[nodiscard]] const reactor &io() const && = delete;
   /** @brief The pointer given to the `menu_item` constructor. */
   [[nodiscard]] void *ctx() const & noexcept RELOCO_LIFETIMEBOUND { return ctx_; }
 
@@ -402,8 +394,8 @@ public:
   }
 
   /** @brief Waits for the next key (Ctrl-C arrives as `key_code::cancel`); other tasks run meanwhile. */
-  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::task<key_event> read_key() const noexcept {
-    return debug_menu::read_key(*menu_->sched_, menu_->uart_, *dec_);
+  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::local_task<key_event> read_key() const noexcept {
+    return debug_menu::read_key(menu_->io(), menu_->uart_, *dec_);
   }
 
 private:
@@ -414,8 +406,7 @@ private:
 
 // reloco-borrow-check: run_item holds `it` (an item linked into the menu) while printing through the menu; printing
 // never touches the item list.
-inline reloco::task<void> debug_menu::run_item(debug_menu &m, std::size_t idx,
-                                                                    key_decoder &dec) noexcept {
+inline reloco::local_task<void> debug_menu::run_item(debug_menu &m, std::size_t idx, key_decoder &dec) noexcept {
   menu_item *it = m.nth(idx);
   if (it == nullptr)
     co_return;
@@ -426,7 +417,7 @@ inline reloco::task<void> debug_menu::run_item(debug_menu &m, std::size_t idx,
   if (!r)
     (void)m.print("\nerror: {}\n", r.error());
   (void)m.write("\n[press any key to return]");
-  auto k = co_await read_key(*m.sched_, m.uart_, dec);
+  auto k = co_await read_key(m.io(), m.uart_, dec);
   if (!k)
     co_await reloco::unexpected(k.error());
 }

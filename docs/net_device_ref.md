@@ -11,7 +11,7 @@ SPDX-License-Identifier: BSD-2-Clause
 A type-erased, non-owning, *coroutine-based* handle over a frame-oriented
 network device (SLIP, PPP, Ethernet, ...), plus the
 `net_device_traits<Backend>` customization point. `send` and `receive`
-return `reloco::task`s; how a backend completes them is its own business, so
+return `reloco::local_task`s; how a backend completes them is its own business, so
 the same consumer code runs over a polled device (`polled_net_device`, e.g.
 [`slip_device`](slip_device.md)) or an interrupt-driven one that resumes the
 parked coroutine from its ISR. Same shape as [`uart_ref`](uart_ref.md): a
@@ -33,9 +33,9 @@ template <> struct structo::hw::net_device_traits<my_nic> {
   static reloco::result<bool> link_up(my_nic &n) noexcept { return n.carrier(); }
   // Completes with the length of one received frame copied into `dst`.
   // `dst` stays valid until the task finishes.
-  static reloco::task<std::size_t> receive(my_nic &n, reloco::span<std::uint8_t> dst) noexcept;
+  static reloco::local_task<std::size_t> receive(my_nic &n, reloco::span<std::uint8_t> dst) noexcept;
   // Completes once the whole frame has been queued for transmission.
-  static reloco::task<void> send(my_nic &n, reloco::span<const std::uint8_t> frame) noexcept;
+  static reloco::local_task<void> send(my_nic &n, reloco::span<const std::uint8_t> frame) noexcept;
 
   // Optional: link-layer address. If absent (SLIP/PPP have none),
   // net_device_ref::mac_address() fails with unsupported_operation.
@@ -50,7 +50,7 @@ std::size_t max = dev.mtu();                  // size receive buffers with this
 auto up = dev.link_up();                      // result<bool>
 auto mac = dev.mac_address();                 // result<net_mac_address> = array<uint8_t, 6>
 
-reloco::task<void> pump(structo::hw::net_device_ref dev) {
+reloco::local_task<void> pump(structo::hw::net_device_ref dev) {
   std::array<std::uint8_t, 1500> buf;         // must stay valid until the awaited task completes
   // Resolves to the received frame length.
   auto n = co_await dev.receive(buf);

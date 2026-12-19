@@ -1,6 +1,6 @@
 # USB host stack
 
-> **C++20 only.** Everything here is coroutine based (`reloco::task`) and compiles to nothing
+> **C++20 only.** Everything here is coroutine based (`reloco::local_task`) and compiles to nothing
 > without `RELOCO_HAS_COROUTINES`.
 
 A small, allocation-free USB **host** stack: you write a controller driver (xHCI/EHCI/OHCI,
@@ -43,7 +43,7 @@ template <> struct structo::hw::usb_host_traits<my_hcd> {
 
   // Reset the port (hold reset >= 50 ms, then the 10 ms recovery time). A task because it takes time:
   // park on your timer interrupt. When it completes the port must be enabled and its speed known.
-  static reloco::task<void> reset_port(my_hcd &, unsigned port) noexcept;
+  static reloco::local_task<void> reset_port(my_hcd &, unsigned port) noexcept;
 
   // Put `t` on the hardware schedule. The request is in t.pipe (address, endpoint, type, max packet,
   // speed), t.setup (control transfers), t.data/t.length (buffer). Later -- from the IRQ handler, or right
@@ -89,7 +89,7 @@ host.release(dev);                                      // after disconnect: rec
 structo::usb::cdc_acm<256, 256> serial;       // RX and TX ring sizes (powers of two)
 co_await serial.attach(dev);                  // finds comm + data interfaces, asserts DTR/RTS
 structo::hw::uart_ref uart{serial};           // any code written against uart_ref now talks USB
-auto rx = serial.run_rx();                    // pump coroutines: start them on your scheduler;
+auto rx = serial.run_rx();                    // pump coroutines: spawn them on your reactor;
 auto tx = serial.run_tx();                    // they end after detach() or a fatal transfer error
 (void)uart.configure({.baud_rate = 9600});    // sent as SET_LINE_CODING by run_tx
 uart.write_string("hello\r\n");               // queued in the TX ring, sent by run_tx
@@ -152,14 +152,14 @@ struct usb_port_manager {
   structo::usb::usb_device dev{hcd, {cfg, sizeof cfg}};
   structo::usb::cdc_acm<256, 256> serial;         // class drivers we are willing to handle
   structo::usb::mass_storage msc;
-  reloco::task<void> pumps[2];                    // keeps the class pump coroutines alive
+  reloco::local_task<void> pumps[2];                    // keeps the class pump coroutines alive
   bool present = false;
 
   // Your IRQ handler calls this when the root hub reports a port change.
   void on_port_irq() noexcept { port_event.notify(); }
 
-  // Start once per port from your scheduler (or resume() it from the main loop).
-  reloco::task<void> run(unsigned port) noexcept {
+  // Start once per port on your reactor (or resume() it from the main loop).
+  reloco::local_task<void> run(unsigned port) noexcept {
     for (;;) {
       // Sleep until the controller says something changed. Wake-ups may be spurious, so always
       // re-read the real state instead of trusting the event.
@@ -224,7 +224,7 @@ Notes:
 
 ## `bootldr::usb_stack`: managed hot-plug with a coroutine per device
 
-`structo/bootldr/usb_stack.hpp` automates the guide above on top of the bootloader scheduler. It
+`structo/bootldr/usb_stack.hpp` automates the guide above on top of the boot loader's reactor. It
 polls every root port, debounces, enumerates, asks your registered drivers whether they want the
 device, and spawns the matching driver's coroutine. State is heap-allocated and each device is a
 `reloco::shared_ptr<usb_attached_device>`, so it stays valid until the last coroutine drops it.
@@ -235,20 +235,20 @@ bool match_acm(void*, const structo::usb::usb_device& d) noexcept {
   return d.config().find_interface(structo::usb::usb_class::cdc, structo::usb::cdc::subclass_acm).has_value();
 }
 
-// Per-device coroutine, spawned detached by the stack. `dev` is shared ownership of the device.
-reloco::task<void> acm_attach(void* ctx, structo::bootldr::usb_stack& stack,
+// Per-device coroutine, spawned and owned by the stack. `dev` is shared ownership of the device.
+reloco::local_task<void> acm_attach(void* ctx, structo::bootldr::usb_stack& stack,
                               structo::bootldr::usb_device_ptr dev) noexcept {
   // ... set up class driver, spawn pumps using dev->device() ...
   // On unplug every transfer of this device fails with operation_canceled (it is NOT
   // hard-cancelled), so pumps end on their own; gone_event() is set to wake idle waiters.
-  co_await dev->gone_event().wait();
+  (void)co_await reloco::io::wait_event(stack.io(), dev->gone_event());
   // clean up here; leaving the coroutine drops the shared_ptr.
 }
 
-structo::bootldr::usb_stack stack{sched, hcd_ref};       // hcd_ref: usb_host_controller_ref (must outlive stack)
+structo::bootldr::usb_stack stack{r, hcd_ref};           // hcd_ref: usb_host_controller_ref (must outlive stack)
 stack.add_driver({&match_acm, &acm_attach, /*detached*/ nullptr, /*ctx*/ nullptr});
-stack.poll_with(&pump_controller_completions, nullptr);  // controller completions must run on the scheduler thread
-stack.start();                                           // needs scheduler.set_clock(); one watcher per root port
+stack.poll_with([] noexcept { pump_controller_completions(); }); // completions must run on the reactor's thread
+stack.start();                                           // one watcher per root port
 ```
 
 - `set_event_handler()` reports `attached`, `unclaimed`, `detached` and `enumeration_failed`.

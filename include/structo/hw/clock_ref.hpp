@@ -513,7 +513,7 @@ private:
 
 /**
  * @brief Adapter to the `std::uint64_t (*)(void *ctx) noexcept` millisecond clock callbacks used by the
- * bootloader/network code (`scheduler::set_clock`, `boot_prompt`, `ppp_device`).
+ * bootloader/network code (`boot_prompt`, `ppp_device`).
  *
  * Pass `&reader_now_ms<Reader>` with `ctx = &reader`, or use the reader-taking overloads of those APIs.
  * Each call advances the reader by one `step()` and returns the milliseconds since its `reset()`. A glitch

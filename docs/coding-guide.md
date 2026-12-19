@@ -19,7 +19,7 @@ doubt, follow `reloco`'s own documentation directly:
 |---|---|
 | Tri-tier (`checked`/`try_`/`unsafe_`) accessors, rvalue-access blocking, the full container template | [`container-contract.md`](https://github.com/jplcz/reloco/blob/master/docs/container-contract.md) |
 | Why hardened/fallible containers exist; the `std::` -> `reloco::` type table | [`hardened-containers.md`](https://github.com/jplcz/reloco/blob/master/docs/hardened-containers.md) |
-| `RELOCO_LIFETIMEBOUND`/`RELOCO_OWNER`/`RELOCO_POINTER`/`RELOCO_UNSAFE_BUFFER_USAGE` and the rest of the Clang/GCC safety-annotation macros | [`lifetime-safety.md`](https://github.com/jplcz/reloco/blob/master/docs/lifetime-safety.md) |
+| `RELOCO_LIFETIMEBOUND`/`RELOCO_OWNER`/`RELOCO_POINTER`/`RELOCO_UNSAFE` and the rest of the Clang/GCC safety-annotation macros | [`lifetime-safety.md`](https://github.com/jplcz/reloco/blob/master/docs/lifetime-safety.md) |
 | `try_create`/factory-function patterns for types that cannot be default-constructed into a valid state | [`fallible-construction.md`](https://github.com/jplcz/reloco/blob/master/docs/fallible-construction.md) |
 | `is_trivially_relocatable<T>` and why it matters for zero-overhead moves | [`relocatable.md`](https://github.com/jplcz/reloco/blob/master/docs/relocatable.md) |
 | Sharing storage/dispatch logic behind a function-pointer-table engine resolved once per `T`/`Backend`, instead of duplicating it per instantiation | [`type-erased-base-containers.md`](https://github.com/jplcz/reloco/blob/master/docs/type-erased-base-containers.md) |
@@ -113,10 +113,10 @@ reach for them:
    `unsafe_ptr()`, `unsafe_get()`, ...) skips the tier-1 check entirely
    (or downgrades it to a `RELOCO_DEBUG_ASSERT`, compiled out in
    release) for the rare hot-path call site that has already
-   independently proven the precondition holds. It must be annotated
-   `RELOCO_UNSAFE_BUFFER_USAGE` so Clang's `-Wunsafe-buffer-usage`
-   flags any use of it, and its name must make the lack of a check
-   obvious at the call site.
+   independently proven the precondition holds. It must be an unsafe
+   function, `RELOCO_UNSAFE("what callers guarantee")`, so reloco-tidy
+   reports any call outside an unsafe block, and its name must make the
+   lack of a check obvious at the call site.
 
 Any raw pointer/reference an accessor returns that aliases into the
 object's own storage (rather than transferring ownership) must be

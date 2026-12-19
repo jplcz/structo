@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "bootldr_test_reactor.hpp"
 #include <structo/bootldr/netstack.hpp>
 #include <structo/hw/ppp_device.hpp>
 
@@ -298,17 +300,15 @@ TEST_F(Ppp, NetstackTakesPppAddress) {
   ppp_device<mtu> dev{uart_ref{uart}, clock_now, &now, cfg};
   polled_net_device<ppp_device<mtu>> pnd{dev};
   net_device_ref nic{pnd};
-  bootldr::scheduler sched;
-  sched.set_clock(clock_now, &now);
-  bootldr::netstack<mtu> stack{sched, nic};
+  bootldr_test::loop io;
+  bootldr::netstack<mtu> stack{io.r, nic};
   ASSERT_TRUE(stack.poll_with(pnd).has_value());
   stack.use_ppp(dev.link());
   ASSERT_TRUE(stack.start().has_value());
 
   auto step = [&] {
     now += 100;
-    for (int i = 0; i < 3; ++i)
-      sched.run_once();
+    io.step(100, 3);
     collect();
   };
   step();

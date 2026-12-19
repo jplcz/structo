@@ -53,7 +53,7 @@ get the exact same compile-time space separation for free.
 [`target_ptr`](target_ptr.md) deliberately has no `cast_space()` at all,
 because two *virtual* address spaces essentially never coincide
 bit-for-bit. `io_address` follows `phys_addr`'s lead instead and keeps
-the (unsafe, `RELOCO_UNSAFE_BUFFER_USAGE`-gated) escape hatch: unlike
+the unsafe (`RELOCO_UNSAFE`) escape hatch: unlike
 virtual address spaces, device register spaces frequently *do* alias on
 purpose -- a Secure and Non-secure MMIO window are often the exact same
 physical decode at a fixed offset from each other, a hypervisor may

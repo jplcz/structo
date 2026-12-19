@@ -58,8 +58,8 @@ struct rpi_usb_env {
   // Pointer to the register window mapped in step 1; read32/write32 take BYTE offsets from it.
   volatile std::uint32_t *mmio = reinterpret_cast<volatile std::uint32_t *>(usb_base);
 
-  // The scheduler provides the sleeping; the controller driver only sleeps in reset_port() (>= 50 ms USB reset).
-  structo::bootldr::scheduler *sched = nullptr;
+  // The reactor provides the sleeping; the controller driver only sleeps in reset_port() (>= 50 ms USB reset).
+  const structo::bootldr::reactor *io = nullptr;
 
   std::uint32_t read32(std::size_t offset) noexcept { return mmio[offset / 4]; }
   void write32(std::size_t offset, std::uint32_t value) noexcept { mmio[offset / 4] = value; }
@@ -81,9 +81,9 @@ struct rpi_usb_env {
   // use a data synchronisation barrier (mcr p15, 0, r0, c7, c10, 4); on ARMv7/ARMv8 `dsb sy` (or the builtin below).
   void barrier() noexcept { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
 
-  // Reuse the scheduler: the delay lets other tasks run (e.g. a UART shell) during the USB reset.
-  reloco::task<void> delay_ms(unsigned ms) noexcept {
-    (void)co_await sched->sleep_for(ms);
+  // Reuse the reactor: the delay lets other tasks run (e.g. a UART shell) during the USB reset.
+  reloco::local_task<void> delay_ms(unsigned ms) noexcept {
+    (void)co_await reloco::io::sleep_for(*io, reloco::duration::from_millis(ms));
   }
 };
 ```
@@ -92,9 +92,9 @@ struct rpi_usb_env {
 
 ```cpp
 rpi_usb_env env;
-structo::bootldr::scheduler sched;
-env.sched = &sched;
-sched.set_clock(&system_timer_ms, nullptr);        // required for sleep_for(); see clock_ref.hpp for timer wrappers
+structo::bootldr::reactor r;                       // bare_metal_platform<board_os>: board_os::now() reads the
+(void)r.open();                                    // system timer (see io/bare_metal_platform.hpp)
+env.io = &r;
 
 structo::hw::dwc2_config cfg;
 cfg.phy = structo::hw::dwc2_phy::utmi_8bit;        // the Pi's on-chip PHY is UTMI+; check GHWCFG2/4 if the core
@@ -113,12 +113,12 @@ if (!power_on_usb() || !hcd.start())               // start() resets the core, f
 
 ## Step 4: interrupt or polling
 
-Easiest first: **poll**. `usb_stack::poll_with` runs a function once per scheduler round, before the tasks, which is
-also the context where completions resume coroutines (the scheduler has no locking, so never call `hcd.irq()` from a
-real interrupt handler while tasks may run):
+Easiest first: **poll**. `usb_stack::poll_with` runs a function every round of the reactor, which is also the
+context where completions resume coroutines (so never call `hcd.irq()` from a real interrupt handler while tasks
+may run):
 
 ```cpp
-void service_hcd(void *ctx) noexcept { static_cast<decltype(hcd) *>(ctx)->poll(); }
+auto service_hcd = [&hcd]() noexcept { hcd.poll(); };
 ```
 
 To use the interrupt instead (lower latency), the USB core is **GPU interrupt line 9** on BCM2835/6/7 (bit 9 of
@@ -133,26 +133,26 @@ the poller above call `hcd.poll()` when the flag is set; the interrupt then just
 bool match_serial(void *, const structo::usb::usb_device &d) noexcept {
   return d.config().find_interface(structo::usb::usb_class::cdc, structo::usb::cdc::subclass_acm).has_value();
 }
-reloco::task<void> serial_task(void *, structo::bootldr::usb_stack &stack, structo::bootldr::usb_device_ptr dev) noexcept {
+reloco::local_task<void> serial_task(void *, structo::bootldr::usb_stack &stack, structo::bootldr::usb_device_ptr dev) noexcept {
   structo::usb::cdc_acm<256, 256> serial;
   if (!co_await serial.attach(dev->device()))
     co_return;
-  auto &s = stack.sched();
-  auto rx = s.spawn(serial.run_rx(), structo::bootldr::spawn_mode::joinable);
-  auto tx = s.spawn(serial.run_tx(), structo::bootldr::spawn_mode::joinable);
+  structo::bootldr::task_handle<> rx(stack.io()), tx(stack.io());
+  (void)rx.spawn(serial.run_rx());
+  (void)tx.spawn(serial.run_tx());
   // ... use structo::hw::uart_ref{serial}, e.g. as a console, while the device is present ...
-  co_await dev->gone_event().wait();
+  (void)co_await reloco::io::wait_event(stack.io(), dev->gone_event());
   serial.detach();
-  if (rx) (void)co_await s.join(*rx);
-  if (tx) (void)co_await s.join(*tx);
+  (void)co_await rx.join();
+  (void)co_await tx.join();
 }
 
 structo::hw::usb_host_controller_ref ref{hcd};     // type-erased controller handle the stack takes
-structo::bootldr::usb_stack usb{sched, ref};       // the hot-plug manager
+structo::bootldr::usb_stack usb{r, ref};           // the hot-plug manager
 (void)usb.add_driver({&match_serial, &serial_task});
-(void)usb.poll_with(&service_hcd, &hcd);           // service the controller once per scheduler round
+(void)usb.poll_with(service_hcd);                  // service the controller every reactor round
 (void)usb.start();                                 // one watcher task per root port: reset, enumerate, match, spawn
-sched.run();                                       // never returns; plug a USB serial adapter and it attaches
+(void)r.run();                                     // never returns; plug a USB serial adapter and it attaches
 ```
 
 Swap `cdc_acm` for `cdc_ecm` to get an Ethernet adapter as a `net_device_ref` (feed it to `net::stack` as in
@@ -177,4 +177,4 @@ register window as `mmio`). What differs is the bring-up *before* `start()`, whi
   the VL805 firmware with the mailbox tag `0x00030058` (NOTIFY_XHCI_RESET) with the device's PCI address. Then map
   BAR0 and use it as `mmio`; `phys` is the PCIe inbound-window address of the buffer.
 - **Pi 5:** the xHCI controller is inside the RP1 chip behind PCIe; the same applies (PCIe, then RP1 enumeration).
-- Both cases use MSI or polling: use `poll()` from the scheduler as in step 4.
+- Both cases use MSI or polling: use `poll()` from a reactor poller as in step 4.

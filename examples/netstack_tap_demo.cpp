@@ -51,7 +51,6 @@
 
 #include <reloco/lifetime.hpp>
 
-
 using namespace structo;
 
 namespace {
@@ -170,7 +169,7 @@ void idle(void *ctx) noexcept {
 }
 
 // Echo task: every datagram sent to our port goes straight back to its sender.
-reloco::task<void> echo_task(bootldr::udp_socket &s) noexcept {
+reloco::local_task<void> echo_task(bootldr::udp_socket &s) noexcept {
   reloco::array<std::uint8_t, 1024> buf{};
   for (;;) {
     auto rx = co_await s.receive_from(reloco::span<std::uint8_t>(buf));
@@ -181,7 +180,7 @@ reloco::task<void> echo_task(bootldr::udp_socket &s) noexcept {
 }
 
 // Upper-case task: replies with the datagram converted to upper case (ASCII only).
-reloco::task<void> upper_task(bootldr::udp_socket &s) noexcept {
+reloco::local_task<void> upper_task(bootldr::udp_socket &s) noexcept {
   reloco::array<std::uint8_t, 1024> buf{};
   for (;;) {
     auto rx = co_await s.receive_from(reloco::span<std::uint8_t>(buf));
@@ -195,7 +194,7 @@ reloco::task<void> upper_task(bootldr::udp_socket &s) noexcept {
 }
 
 // Uptime task: any datagram is answered with the milliseconds since start, as decimal text.
-reloco::task<void> uptime_task(bootldr::udp_socket &s, std::uint64_t start_ms) noexcept {
+reloco::local_task<void> uptime_task(bootldr::udp_socket &s, std::uint64_t start_ms) noexcept {
   reloco::array<std::uint8_t, 16> req{};
   for (;;) {
     auto rx = co_await s.receive_from(reloco::span<std::uint8_t>(req));
@@ -287,14 +286,14 @@ int main(int argc, char **argv) {
   hw::ethernet_device<ip_mtu, 8> eth{raw, now_ms, nullptr};
   hw::net_device_ref ip_side{eth};
 
-  bootldr::scheduler sched;
-  sched.set_clock(now_ms, nullptr);
-  sched.set_idle(idle, &drv);
+  bootldr::reactor r;
+  if (!r.open())
+    return 1;
 
   bootldr::netstack_config cfg;
   cfg.static_ip =
       net::ipv4_config::make_static(ip, net::ipv4_address{255, 255, 255, 0}, {}); // no gateway: same subnet only
-  bootldr::netstack<ip_mtu> net{sched, ip_side, cfg};
+  bootldr::netstack<ip_mtu> net{r, ip_side, cfg};
   if (!net.poll_with(raw_pnd))
     return 1;
   net.use_ethernet(eth);
@@ -307,13 +306,22 @@ int main(int argc, char **argv) {
   if (!echo_sock.bind(port) || !upper_sock.bind(static_cast<std::uint16_t>(port + 1)) ||
       !uptime_sock.bind(static_cast<std::uint16_t>(port + 2)))
     return 1;
-  if (!sched.spawn(echo_task(echo_sock)) || !sched.spawn(upper_task(upper_sock)) ||
-      !sched.spawn(uptime_task(uptime_sock, now_ms(nullptr))))
+  // The handles end the tasks before the sockets go.
+  bootldr::task_handle<> echo(r), upper(r), uptime(r);
+  if (!echo.spawn(echo_task(echo_sock)) || !upper.spawn(upper_task(upper_sock)) ||
+      !uptime.spawn(uptime_task(uptime_sock, now_ms(nullptr))))
     return 1;
 
+  // Every round: report, then sleep until a frame arrives (or 5 ms) instead of spinning.
   reporter rep{&net};
-  if (!sched.add_poller(report, &rep))
-    return 1;
+  bootldr::reactor::poller each_round;
+  each_round.on_poll([&r, &rep, &drv](const bootldr::reactor::poller &) noexcept {
+    report(&rep);
+    idle(&drv);
+    if (stop_requested)
+      r.stop();
+  });
+  each_round.start(r);
 
   std::signal(SIGINT, on_signal);
   std::signal(SIGTERM, on_signal);
@@ -321,17 +329,13 @@ int main(int argc, char **argv) {
               ip.octets[2], ip.octets[3], port, port + 1, port + 2);
   logger.flush();
 
-  while (!stop_requested) {
-    sched.run_once();
-    idle(&drv);
-  }
+  (void)r.run();
   logger.info("bye");
   logger.flush();
   net.stop();
   ::close(drv.fd);
   return 0;
 }
-
 
 #else
 

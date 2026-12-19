@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include "bootldr_test_reactor.hpp"
+
 #include <structo/bootldr/usb_stack.hpp>
 #include <structo/hw/ohci_hcd.hpp>
 #include <structo/usb/usb_host.hpp>
@@ -58,7 +60,7 @@ struct test_env {
   u32 read32(std::size_t offset) noexcept;
   void write32(std::size_t offset, u32 value) noexcept;
   void barrier() noexcept {}
-  reloco::task<void> delay_ms(unsigned ms) noexcept;
+  reloco::local_task<void> delay_ms(unsigned ms) noexcept;
 
   usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) noexcept {
     if (size == 0 || fail_alloc)
@@ -564,7 +566,7 @@ struct sim_ohci {
 
 u32 test_env::read32(std::size_t offset) noexcept { return hc->read32(offset); }
 void test_env::write32(std::size_t offset, u32 value) noexcept { hc->write32(offset, value); }
-reloco::task<void> test_env::delay_ms(unsigned ms) noexcept {
+reloco::local_task<void> test_env::delay_ms(unsigned ms) noexcept {
   delay_total_ms += ms;
   hc->time_passed(ms);
   co_return;
@@ -597,18 +599,19 @@ struct job {
   bool done = false;
 };
 
-reloco::task<void> bulk_out_job(usb_host_controller_ref r, usb_pipe p, reloco::span<const u8> d, job &j) noexcept {
+reloco::local_task<void> bulk_out_job(usb_host_controller_ref r, usb_pipe p, reloco::span<const u8> d,
+                                      job &j) noexcept {
   j.c = co_await r.out(p, d);
   j.done = true;
 }
 
-reloco::task<void> bulk_in_job(usb_host_controller_ref r, usb_pipe p, reloco::span<u8> d, job &j) noexcept {
+reloco::local_task<void> bulk_in_job(usb_host_controller_ref r, usb_pipe p, reloco::span<u8> d, job &j) noexcept {
   j.c = co_await r.in(p, d);
   j.done = true;
 }
 
-reloco::task<void> control_job(usb_host_controller_ref r, usb_pipe p, usb_setup_packet s, reloco::span<u8> d,
-                               job &j) noexcept {
+reloco::local_task<void> control_job(usb_host_controller_ref r, usb_pipe p, usb_setup_packet s, reloco::span<u8> d,
+                                     job &j) noexcept {
   j.c = co_await r.control(p, s, d);
   j.done = true;
 }
@@ -664,7 +667,7 @@ protected:
     return flag;
   }
 
-  template <typename T> reloco::result<T> run(reloco::task<T> t, unsigned max_frames = 3000) {
+  template <typename T> reloco::result<T> run(reloco::local_task<T> t, unsigned max_frames = 3000) {
     t.resume();
     for (unsigned i = 0; i < max_frames && !t.done(); ++i)
       pump();
@@ -1351,7 +1354,7 @@ TEST_F(OhciTest, StopCancelsPendingTransfersAndFreesMemory) {
 class OhciStackTest : public OhciTest {
 public:
   std::uint64_t now = 0;
-  bootldr::scheduler sched;
+  bootldr_test::loop io;
   bootldr::usb_stack stack;
   unsigned attached = 0, detached = 0, failed = 0;
   unsigned started = 0, loopback_ok = 0, saw_disconnect = 0, cleaned = 0;
@@ -1363,9 +1366,8 @@ public:
     return c;
   }
 
-  OhciStackTest() : stack(sched, ref, config()) {
-    sched.set_clock(&clock, this);
-    EXPECT_TRUE(sched.add_poller(&service, this).has_value());
+  OhciStackTest() : stack(io.r, ref, config()) {
+    EXPECT_TRUE(stack.poll_with([this]() noexcept { service(this); }).has_value());
     stack.set_event_handler(&on_event, this);
   }
 
@@ -1373,6 +1375,7 @@ public:
   static void service(void *c) noexcept {
     auto *t = static_cast<OhciStackTest *>(c);
     t->now += 10;
+    t->io.advance_ms(10);
     t->pump();
   }
   static void on_event(void *c, bootldr::usb_event_kind k, unsigned, bootldr::usb_attached_device *,
@@ -1388,13 +1391,13 @@ public:
 
   void rounds(int n) {
     for (int i = 0; i < n; ++i)
-      sched.run_once();
+      (void)io.r.poll();
   }
 };
 
 bool match_any(void *, const usb::usb_device &) noexcept { return true; }
 
-reloco::task<void> loopback_driver(void *ctx, bootldr::usb_stack &, bootldr::usb_device_ptr dev) noexcept {
+reloco::local_task<void> loopback_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
   auto *t = static_cast<OhciStackTest *>(ctx);
   ++t->started;
   const hw::usb_host_controller_ref &c = dev->device().controller();
@@ -1411,7 +1414,7 @@ reloco::task<void> loopback_driver(void *ctx, bootldr::usb_stack &, bootldr::usb
   usb_completion parked = co_await c.in(pi, in.as_span()); // nothing to read: stays pending until unplug
   if (parked.status == usb_status::disconnected || parked.status == usb_status::cancelled)
     ++t->saw_disconnect;
-  co_await dev->gone_event().wait();
+  (void)co_await reloco::io::wait_event(stack.io(), dev->gone_event());
   ++t->cleaned;
 }
 

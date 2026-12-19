@@ -6,7 +6,7 @@ SPDX-License-Identifier: BSD-2-Clause
 
 # Guide: a command shell for the bootloader
 
-C++20 only. `bootldr::shell` (`bootldr/shell.hpp`) is a scheduler task that reads
+C++20 only. `bootldr::shell` (`bootldr/shell.hpp`) is a task on the boot loader's reactor that reads
 lines from a UART, splits them (`bootldr/cmdline.hpp`) and runs registered
 commands. Commands are coroutines, so a long command (a TFTP download) does not
 stop the netstack or other tasks.
@@ -14,7 +14,7 @@ stop the netstack or other tasks.
 ```cpp
 // A command handler: a noexcept coroutine taking the command_call.
 // call.arg(0) is the command name, call.arg(1..) are its arguments, call.ctx() is the pointer given at registration.
-reloco::task<void> cmd_tftp(structo::bootldr::command_call &call) noexcept {
+reloco::local_task<void> cmd_tftp(structo::bootldr::command_call &call) noexcept {
   // usage: tftp <file> <load address>
   if (call.argc() != 3) {
     (void)call.print("usage: tftp <file> <addr>\n");
@@ -31,14 +31,14 @@ reloco::task<void> cmd_tftp(structo::bootldr::command_call &call) noexcept {
   (void)call.print("{} bytes loaded at {:#x}\n", n, *addr); // print() formats with microfmt
 }
 
-structo::bootldr::shell sh{sched, uart};      // lines up to 256 chars, heap-backed arguments; prompt "> "
+structo::bootldr::shell sh{r, uart};          // lines up to 256 chars, heap-backed arguments; prompt "> "
 structo::bootldr::shell_command tftp_cmd{    // owned by us; must outlive its registration
     "tftp",                                  // name typed by the user (no blanks)
     "tftp <file> <addr>: download a file",   // one line shown by "help"
     cmd_tftp,                                // handler
     &tftp};                                  // ctx() for the handler
 (void)sh.add(tftp_cmd);                      // fails: already_exists / invalid_argument / invalid_state
-(void)sh.start();                            // spawn the shell task; then run the scheduler
+(void)sh.start();                            // spawn the shell task; then run the reactor
 ```
 
 - Line editing: Backspace/DEL, Ctrl-U (erase line), Ctrl-C (drop line).
@@ -87,7 +87,7 @@ structo::bootldr::generic_commands cmds{sh, hooks}; // owns the command objects;
 
 | command | description |
 |---------|-------------|
-| `echo [words...]`, `sleep <ms>`, `uptime` | text, timer (needs `scheduler::set_clock`) |
+| `echo [words...]`, `sleep <ms>`, `uptime` | text, timer (the reactor's clock) |
 | `md <addr> [len]` | hex dump (microfmt `hexdump_checked`) |
 | `mw <addr> <value> [width]` | write 1/2/4/8 bytes |
 | `cp <dst> <src> <len>`, `fill <addr> <len> <byte>` | overlap-safe copy, fill; yield every 4 KiB |
@@ -126,8 +126,8 @@ struct xmodem_ctx {
 
 // usage: xmodem <load address> [max length]
 // The handler is a noexcept coroutine; the transfer itself is a blocking call, so no other
-// scheduler task runs until the transfer ends (the UART is polled).
-reloco::task<void> cmd_xmodem(structo::bootldr::command_call &call) noexcept {
+// task runs until the transfer ends (the UART is polled).
+reloco::local_task<void> cmd_xmodem(structo::bootldr::command_call &call) noexcept {
   auto &ctx = *static_cast<xmodem_ctx *>(call.ctx());   // the pointer given at registration
   if (call.argc() < 2 || call.argc() > 3) {
     (void)call.print("usage: xmodem <addr> [max length]\n");
@@ -224,11 +224,11 @@ baud rate.
 ```cpp
 // A shell command handler that edits a boot script stored in a heap string.
 // `script` is the dynamic buffer being edited (owned by the caller).
-// `sched` provides yielding so other tasks keep running; `uart` is the console.
-reloco::task<void> edit_cmd(scheduler &sched, hw::uart_ref uart, reloco::string &script) {
+// `r` lets other tasks run between keys; `uart` is the console.
+reloco::local_task<void> edit_cmd(const reactor &r, hw::uart_ref uart, reloco::string &script) {
   // Returns true when saved (Ctrl-S), false when discarded (Ctrl-X, confirmed
   // if modified); on false `script` keeps its original contents.
-  bool saved = co_await co_await edit_text(sched, uart, script);
+  bool saved = co_await co_await edit_text(r, uart, script);
   (void)saved;
 }
 ```

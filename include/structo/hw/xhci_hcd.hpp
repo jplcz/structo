@@ -40,7 +40,10 @@
  *   void barrier() noexcept { std::atomic_thread_fence(std::memory_order_seq_cst); }
  *
  *   // Sleeps `ms` milliseconds without blocking the CPU; used by the port reset (and recovery) sequence.
- *   reloco::task<void> delay_ms(unsigned ms) noexcept { return my_scheduler.sleep_for_ms(ms); }
+ *   reloco::local_task<void> delay_ms(unsigned ms) noexcept {
+ *     auto r = co_await reloco::io::sleep_for(my_reactor, reloco::duration::from_millis(ms));
+ *     co_await std::move(r);
+ *   }
  * };
  *
  * my_xhci_env env{...};                                   // MMIO window + DMA pool
@@ -374,7 +377,7 @@ public:
    * USB3: warm reset (WPR) if the link is Inactive/Compliance, hot reset (PR) otherwise. Afterwards waits the
    * 10 ms recovery time and verifies PED = 1 and PLS = U0.
    */
-  [[nodiscard]] reloco::task<void> reset_port(unsigned port) noexcept {
+  [[nodiscard]] reloco::local_task<void> reset_port(unsigned port) noexcept {
     using namespace xhci_detail;
     if (!started_ || port >= port_count())
       co_await reloco::unexpected(reloco::error::invalid_argument);
@@ -1764,7 +1767,7 @@ template <typename Env, std::size_t N> struct usb_host_traits<xhci_hcd<Env, N>> 
   using hcd = xhci_hcd<Env, N>;
   static unsigned port_count(hcd &h) noexcept { return h.port_count(); }
   static reloco::result<usb_port_status> port_status(hcd &h, unsigned p) noexcept { return h.port_status(p); }
-  RELOCO_CORO_WRAPPER static reloco::task<void> reset_port(hcd &h, unsigned p) noexcept { return h.reset_port(p); }
+  RELOCO_CORO_WRAPPER static reloco::local_task<void> reset_port(hcd &h, unsigned p) noexcept { return h.reset_port(p); }
   static reloco::result<void> submit(hcd &h, usb_transfer &t) noexcept { return h.submit(t); }
   static void cancel(hcd &h, usb_transfer &t) noexcept { h.cancel(t); }
   static void reset_data_toggle(hcd &h, const usb_pipe &p) noexcept { h.reset_data_toggle(p); }

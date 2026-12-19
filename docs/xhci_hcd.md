@@ -35,7 +35,7 @@ struct my_xhci_env {
   void barrier() noexcept { std::atomic_thread_fence(std::memory_order_seq_cst); }
 
   // Non-blocking sleep, used by port reset and its recovery time.
-  reloco::task<void> delay_ms(unsigned ms) noexcept;
+  reloco::local_task<void> delay_ms(unsigned ms) noexcept;
 };
 ```
 

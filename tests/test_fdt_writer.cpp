@@ -23,8 +23,8 @@ uint32_t read_be32(span<const std::byte> blob, std::size_t offset) {
 // NUL terminator no further than `blob`'s own end (never past it, unlike
 // a raw reinterpret_cast<const char *> + strcmp/strlen would), returning
 // a string_view over just the bytes actually scanned. Mirrors
-// `structo::fdt::detail::read_cstring`'s own pointer-arithmetic + explicit
-// unsafe-buffer-usage opt-out, since the bound (`i - offset`, computed by
+// `structo::fdt::detail::read_cstring`'s own pointer-arithmetic in an
+// unsafe block, since the bound (`i - offset`, computed by
 // the preceding bounds-checked scan) is already proven safe.
 reloco::string_view read_cstring(span<const std::byte> blob, std::size_t offset) {
   std::size_t i = offset;

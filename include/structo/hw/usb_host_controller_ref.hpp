@@ -24,7 +24,7 @@
  *   static reloco::result<structo::hw::usb_port_status> port_status(my_hcd &, unsigned port) noexcept;
  *   // Resets the port (>= 50 ms, then the 10 ms recovery time) and completes with the port enabled
  *   // and its speed known. A task because the reset takes time: use your timer interrupt to resume it.
- *   static reloco::task<void> reset_port(my_hcd &, unsigned port) noexcept;
+ *   static reloco::local_task<void> reset_port(my_hcd &, unsigned port) noexcept;
  *   // Queues `t` on the schedule. Return an error (e.g. error::not_found for a gone device) if it
  *   // cannot be queued. Later, from the IRQ handler (or inline for an immediate completion), call
  *   // t.complete(status, actual). `t` stays valid until complete() or cancel().
@@ -217,7 +217,7 @@ public:
   struct vtable {
     unsigned (*port_count)(void *ctx) noexcept {};
     reloco::result<usb_port_status> (*port_status)(void *ctx, unsigned port) noexcept {};
-    reloco::task<void> (*reset_port)(void *ctx, unsigned port) noexcept {};
+    reloco::local_task<void> (*reset_port)(void *ctx, unsigned port) noexcept {};
     reloco::result<void> (*submit)(void *ctx, usb_transfer &t) noexcept {};
     void (*cancel)(void *ctx, usb_transfer &t) noexcept {};
     void (*reset_data_toggle)(void *ctx, const usb_pipe &p) noexcept {};
@@ -286,7 +286,7 @@ public:
   }
 
   /** @brief Resets a root port; completes once it is enabled and `port_status()` reports its speed. */
-  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::task<void> reset_port(unsigned port) const noexcept {
+  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::local_task<void> reset_port(unsigned port) const noexcept {
     if (vtbl_ == nullptr)
       return fail_void();
     return vtbl_->reset_port(ctx_, port);
@@ -336,7 +336,7 @@ public:
   }
 
 private:
-  static reloco::task<void> fail_void() noexcept { co_await reloco::unexpected(reloco::error::unsupported_operation); }
+  static reloco::local_task<void> fail_void() noexcept { co_await reloco::unexpected(reloco::error::unsupported_operation); }
 
   template <typename Backend> static unsigned port_count_entry(void *c) noexcept {
     return usb_host_traits<Backend>::port_count(*static_cast<Backend *>(c));
@@ -344,7 +344,7 @@ private:
   template <typename Backend> static reloco::result<usb_port_status> port_status_entry(void *c, unsigned p) noexcept {
     return usb_host_traits<Backend>::port_status(*static_cast<Backend *>(c), p);
   }
-  template <typename Backend> RELOCO_CORO_WRAPPER static reloco::task<void> reset_port_entry(void *c, unsigned p) noexcept {
+  template <typename Backend> RELOCO_CORO_WRAPPER static reloco::local_task<void> reset_port_entry(void *c, unsigned p) noexcept {
     return usb_host_traits<Backend>::reset_port(*static_cast<Backend *>(c), p);
   }
   template <typename Backend> static reloco::result<void> submit_entry(void *c, usb_transfer &t) noexcept {

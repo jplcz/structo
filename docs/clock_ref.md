@@ -16,7 +16,7 @@ wrapping samples into monotonic time (`clock_reader`, single owner, and
 
 `timer_ref` arms and waits; `clock_ref` only answers "what is the counter
 now". It is the *reading* primitive for code that just needs elapsed time
-(bootloader scheduler, boot prompt, PPP timers). It is simpler than
+(boot prompt, PPP timers, a board's reactor clock). It is simpler than
 [`time_source_ref`](time_manager.md) + `time_manager`, which exist to
 publish wall-clock/monotonic time to a vDSO page; use `clock_ref` when you
 only need a monotonic "now" and a counter width.
@@ -24,7 +24,7 @@ only need a monotonic "now" and a counter width.
 > **C++ standard:** `clock_ref.hpp` itself (`clock_ref`, `clock_reader`,
 > `atomic_clock_reader`, `reader_now_ms`) builds as C++17. The consumers in
 > [Plugging into the bootloader and network code](#plugging-into-the-bootloader-and-network-code)
-> that are coroutine-based -- `bootldr::scheduler` and `hw::ppp_device` --
+> that are coroutine-based -- `hw::ppp_device` --
 > require **C++20**. `bootldr::boot_prompt` is plain synchronous code and
 > works in C++17.
 
@@ -130,7 +130,7 @@ auto t = shared.now();                        // shared monotonic instant
 
 ## Plugging into the bootloader and network code
 
-(`scheduler` and `ppp_device` need C++20; `boot_prompt` and the readers do not.)
+(`ppp_device` needs C++20; `boot_prompt` and the readers do not.)
 
 The bootloader and network code take plain `uint64_t (*)(void *)`
 millisecond clocks. `reader_now_ms<Reader>` adapts a reader to that shape
@@ -141,14 +141,13 @@ returns the last known time), and these APIs accept a reader directly:
 structo::hw::atomic_clock_reader clock{clk};   // or clock_reader on a single CPU
 clock.reset();
 
-structo::bootldr::scheduler sched;
-sched.set_clock(clock);                         // drives now_ms(), sleeps, DHCP/TFTP/ARP timers
-
 auto r = structo::bootldr::boot_prompt(uart, clock);    // boot-prompt timeout
 
 structo::hw::ppp_device<1500> ppp{uart, clock};         // PPP retransmit timers
 ```
 
-Only genuine clock reads use a reader. Sleeping and retry deadlines still
-work through the scheduler's `now_ms()`; the network code itself only takes a
+Only genuine clock reads use a reader. The boot loader's reactor takes its
+time from its platform: with `structo::io::bare_metal_platform<board_os>`,
+`board_os::now()` can return `reloco::instant` built from the same counter
+(sleeps and DHCP/TFTP timers use it); the network code itself only takes a
 `now_ms` argument and needs no change.

@@ -98,7 +98,7 @@ bool open_tty(linux_uart &u, const char *path, char *slave_out, std::size_t slav
 }
 
 // Echo task: every datagram sent to our port goes straight back to its sender.
-reloco::task<void> echo_task(bootldr::udp_socket &s) noexcept {
+reloco::local_task<void> echo_task(bootldr::udp_socket &s) noexcept {
   reloco::array<std::uint8_t, 512> buf{};
   for (;;) {
     auto rx = co_await s.receive_from(reloco::span<std::uint8_t>(buf));
@@ -247,14 +247,14 @@ template <class Dev> int run(Dev &dev, linux_uart &uart, bool ppp, net::ipv4_con
   hw::polled_net_device<logging_device<Dev>> pnd{logged};
   hw::net_device_ref nic{pnd};
 
-  bootldr::scheduler sched;
-  sched.set_clock(now_ms, nullptr);
-  sched.set_idle(idle, &uart);
+  bootldr::reactor r;
+  if (!r.open())
+    return 1;
 
   bootldr::netstack_config cfg;
   if (!ppp)
     cfg.static_ip = static_ip;
-  bootldr::netstack<mtu> net{sched, nic, cfg};
+  bootldr::netstack<mtu> net{r, nic, cfg};
   if (!net.poll_with(pnd))
     return 1;
   if constexpr (requires { dev.link(); })
@@ -268,17 +268,21 @@ template <class Dev> int run(Dev &dev, linux_uart &uart, bool ppp, net::ipv4_con
     logger.error("bind failed");
     return 1;
   }
-  if (!sched.spawn(echo_task(sock)))
+  bootldr::task_handle<> echo(r); // ends the task before `sock` goes
+  if (!echo.spawn(echo_task(sock)))
     return 1;
 
+  // Every round: report, then sleep until the line has data (or 5 ms) instead of spinning.
   reporter rep{&net};
-  if (!sched.add_poller(report, &rep))
-    return 1;
-
-  while (!stop_requested) {
-    sched.run_once();
+  bootldr::reactor::poller each_round;
+  each_round.on_poll([&r, &rep, &uart](const bootldr::reactor::poller &) noexcept {
+    report(&rep);
     idle(&uart);
-  }
+    if (stop_requested)
+      r.stop();
+  });
+  each_round.start(r);
+  (void)r.run();
   logger.info("bye");
   net.stop();
   return 0;
@@ -336,7 +340,6 @@ int main(int argc, char **argv) {
   ::close(uart.fd);
   return rc;
 }
-
 
 #else
 

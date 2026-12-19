@@ -10,10 +10,10 @@
  *
  * It uses the stack's UDP socket (heap-allocated queue and packets, ephemeral local port), so any number
  * of other sockets and the ping responder keep working during a transfer. A transfer is a task: spawn it
- * on the scheduler, or `co_await` it from another task. One transfer at a time per client object;
+ * on the reactor (`reloco::io::spawn`), or `co_await` it from another task. One transfer at a time per client object;
  * use several clients for parallel transfers.
  *
- * Timing uses the scheduler clock (`scheduler::set_clock`, via the timed `udp_socket::receive_from`): the last packet
+ * Timing uses the reactor clock (via the timed `udp_socket::receive_from`): the last packet
  * is retransmitted after `tftp_options::timeout_ms` of silence, `max_retries` times, then the transfer fails with
  * `error::timed_out`. Received data is handed over per block, so a bootloader can write it to flash
  * as it arrives, or use the `span` overloads to read into / send from a memory region.
@@ -23,10 +23,10 @@
  * destination memory is too small; `invalid_state` if the stack has no address yet.
  *
  * @code
- * structo::bootldr::netstack<1006> net{sched, nic, cfg};   // a started stack with an address (static, DHCP or PPP)
+ * structo::bootldr::netstack<1006> net{r, nic, cfg};         // a started stack with an address (static, DHCP or PPP)
  * structo::bootldr::tftp_client tftp{net};                 // uses the stack's UDP; default options
  *
- * reloco::task<void> load_kernel(structo::bootldr::tftp_client &tftp, std::uint8_t *dst, std::size_t cap) {
+ * reloco::local_task<void> load_kernel(structo::bootldr::tftp_client &tftp, std::uint8_t *dst, std::size_t cap) {
  *   // Download "boot.bin" from the server 192.168.7.1 (port 69) straight into memory at `dst`.
  *   // Inner co_await: run the transfer and get a result; outer co_await: unwrap it (the task ends with the error
  * otherwise). std::size_t size = co_await co_await tftp.get({192, 168, 7, 1}, "boot.bin", {dst, cap});
@@ -78,8 +78,8 @@ public:
   [[nodiscard]] bool busy() const noexcept { return busy_; }
 
   /** @brief Downloads `filename`, calling `sink` per block; completes with the total size. */
-  [[nodiscard]] reloco::task<std::size_t> get(net::ipv4_address server, reloco::string_view filename, sink_fn sink,
-                                              void *ctx) noexcept {
+  [[nodiscard]] reloco::local_task<std::size_t> get(net::ipv4_address server, reloco::string_view filename,
+                                                    sink_fn sink, void *ctx) noexcept {
     if (busy_)
       co_await reloco::unexpected(reloco::error::busy);
     const busy_guard guard{busy_};
@@ -109,7 +109,7 @@ public:
     unsigned retries = 0;
 
     co_await co_await sock_.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
-    std::uint64_t deadline = stack_->sched().now_ms() + opts_.timeout_ms;
+    std::uint64_t deadline = now_ms(stack_->io()) + opts_.timeout_ms;
     for (;;) {
       auto r = co_await wait_datagram(reloco::span<std::uint8_t>(rx), deadline);
       if (!r) {
@@ -117,7 +117,7 @@ public:
           co_await reloco::unexpected(r.error());
         // Silence: repeat our last packet (the request, or the latest ACK).
         co_await co_await sock_.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
-        deadline = stack_->sched().now_ms() + opts_.timeout_ms;
+        deadline = now_ms(stack_->io()) + opts_.timeout_ms;
         continue;
       }
       if (r->source != server || r->truncated || (tid_known && r->source_port != peer_port))
@@ -147,25 +147,25 @@ public:
         co_await co_await sock_.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
         if (p->data.size() < net::tftp_block_size)
           co_return transferred_;
-        deadline = stack_->sched().now_ms() + opts_.timeout_ms;
+        deadline = now_ms(stack_->io()) + opts_.timeout_ms;
       } else if (p->block == block && block != 0) {
         // The server did not see our ACK: send it again.
         co_await co_await sock_.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
-        deadline = stack_->sched().now_ms() + opts_.timeout_ms;
+        deadline = now_ms(stack_->io()) + opts_.timeout_ms;
       }
     }
   }
 
   /** @brief Downloads `filename` into `dst` (`error::out_of_range` if it does not fit); completes with the size. */
-  [[nodiscard]] reloco::task<std::size_t> get(net::ipv4_address server, reloco::string_view filename,
-                                              reloco::span<std::uint8_t> dst) noexcept {
+  [[nodiscard]] reloco::local_task<std::size_t> get(net::ipv4_address server, reloco::string_view filename,
+                                                    reloco::span<std::uint8_t> dst) noexcept {
     mem_sink ms{dst, 0};
     co_return co_await co_await get(server, filename, &mem_sink::put, &ms);
   }
 
   /** @brief Uploads to `filename`, pulling blocks from `source`; completes with the total size. */
-  [[nodiscard]] reloco::task<std::size_t> put(net::ipv4_address server, reloco::string_view filename, source_fn source,
-                                              void *ctx) noexcept {
+  [[nodiscard]] reloco::local_task<std::size_t> put(net::ipv4_address server, reloco::string_view filename,
+                                                    source_fn source, void *ctx) noexcept {
     if (busy_)
       co_await reloco::unexpected(reloco::error::busy);
     const busy_guard guard{busy_};
@@ -198,14 +198,14 @@ public:
     unsigned retries = 0;
 
     co_await co_await sock_.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
-    std::uint64_t deadline = stack_->sched().now_ms() + opts_.timeout_ms;
+    std::uint64_t deadline = now_ms(stack_->io()) + opts_.timeout_ms;
     for (;;) {
       auto r = co_await wait_datagram(reloco::span<std::uint8_t>(rx), deadline);
       if (!r) {
         if (r.error() != reloco::error::timed_out || ++retries > opts_.max_retries)
           co_await reloco::unexpected(r.error());
         co_await co_await sock_.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
-        deadline = stack_->sched().now_ms() + opts_.timeout_ms;
+        deadline = now_ms(stack_->io()) + opts_.timeout_ms;
         continue;
       }
       if (r->source != server || r->truncated || (tid_known && r->source_port != peer_port))
@@ -241,13 +241,13 @@ public:
       tx_len = *d;
       retries = 0;
       co_await co_await sock_.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
-      deadline = stack_->sched().now_ms() + opts_.timeout_ms;
+      deadline = now_ms(stack_->io()) + opts_.timeout_ms;
     }
   }
 
   /** @brief Uploads `src` as `filename`; completes with its size. */
-  [[nodiscard]] reloco::task<std::size_t> put(net::ipv4_address server, reloco::string_view filename,
-                                              reloco::span<const std::uint8_t> src) noexcept {
+  [[nodiscard]] reloco::local_task<std::size_t> put(net::ipv4_address server, reloco::string_view filename,
+                                                    reloco::span<const std::uint8_t> src) noexcept {
     mem_source ms{src, 0};
     co_return co_await co_await put(server, filename, &mem_source::get, &ms);
   }
@@ -311,8 +311,8 @@ private:
   }
 
   // Awaits one datagram until `deadline_ms`; `error::timed_out` afterwards.
-  reloco::task<udp_received> wait_datagram(reloco::span<std::uint8_t> buf, std::uint64_t deadline_ms) noexcept {
-    const std::uint64_t now = stack_->sched().now_ms();
+  reloco::local_task<udp_received> wait_datagram(reloco::span<std::uint8_t> buf, std::uint64_t deadline_ms) noexcept {
+    const std::uint64_t now = now_ms(stack_->io());
     co_return co_await co_await sock_.receive_from(buf, deadline_ms > now ? deadline_ms - now : 0);
   }
 

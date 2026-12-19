@@ -45,11 +45,11 @@ std::uint64_t now_ms(void *) noexcept;                // monotonic ms clock; dri
 structo::hw::ethernet_device<1500, 8> eth{raw, now_ms, nullptr};
 structo::hw::net_device_ref ip_side{eth};             // what the netstack/ipv4_node consumes
 
-structo::bootldr::scheduler sched;
-sched.set_clock(now_ms, nullptr);
+structo::bootldr::reactor r;                          // the build's reactor; see netstack_bootloader.md
+(void)r.open();
 structo::bootldr::netstack_config cfg;                // leave static_ip empty to use DHCP
-structo::bootldr::netstack<1500> net{sched, ip_side, cfg};
-(void)net.poll_with(pnd);                             // pump the NIC every scheduler round
+structo::bootldr::netstack<1500> net{r, ip_side, cfg};
+(void)net.poll_with(pnd);                             // pump the NIC every reactor round
 net.use_ethernet(eth);                                // each tick: push address/netmask/gateway (static or DHCP) into eth
                                                       // and run its ARP service (replies, announcements, retries)
 (void)net.start();

@@ -41,7 +41,7 @@ public:
   /** @brief Largest single READ/WRITE(10) data stage. */
   static constexpr std::size_t max_chunk_bytes = 16384;
 
-  [[nodiscard]] reloco::task<void> attach(usb_device &dev) noexcept {
+  [[nodiscard]] reloco::local_task<void> attach(usb_device &dev) noexcept {
     const auto itf = dev.config().find_interface(usb_class::mass_storage, subclass_scsi, protocol_bot);
     if (!itf)
       co_await reloco::unexpected(itf.error());
@@ -70,18 +70,18 @@ public:
   [[nodiscard]] std::uint64_t block_count() const noexcept { return block_count_; }
   void detach() noexcept { ready_ = false; }
 
-  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::task<void> read_blocks(std::uint64_t lba, reloco::span<std::uint8_t> dst) noexcept {
+  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::local_task<void> read_blocks(std::uint64_t lba, reloco::span<std::uint8_t> dst) noexcept {
     return transfer_blocks(0x28, lba, dst, true);
   }
 
-  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::task<void> write_blocks(std::uint64_t lba, reloco::span<const std::uint8_t> src) noexcept {
+  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::local_task<void> write_blocks(std::uint64_t lba, reloco::span<const std::uint8_t> src) noexcept {
     // const_cast to feed a read-only span into a shared transfer path that never writes through it.
     return transfer_blocks(0x2A, lba, reloco::span<std::uint8_t>(const_cast<std::uint8_t *>(src.data()), src.size()),
                             false);
   }
 
   /** @brief SYNCHRONIZE CACHE(10): flush the device's write cache. */
-  [[nodiscard]] reloco::task<void> flush() noexcept {
+  [[nodiscard]] reloco::local_task<void> flush() noexcept {
     if (!ready_)
       co_await reloco::unexpected(reloco::error::not_initialized);
     const reloco::array<std::uint8_t, 10> cdb{0x35};
@@ -91,7 +91,7 @@ public:
   }
 
 private:
-  [[nodiscard]] reloco::task<void> init() noexcept {
+  [[nodiscard]] reloco::local_task<void> init() noexcept {
     bool ok = false;
     for (int attempt = 0; attempt < 5 && !ok; ++attempt) {
       const reloco::array<std::uint8_t, 6> tur{0x00};
@@ -123,7 +123,7 @@ private:
     block_size_ = bs;
   }
 
-  [[nodiscard]] reloco::task<void> transfer_blocks(std::uint8_t opcode, std::uint64_t lba,
+  [[nodiscard]] reloco::local_task<void> transfer_blocks(std::uint8_t opcode, std::uint64_t lba,
                                                    reloco::span<std::uint8_t> buf, bool in) noexcept {
     const std::size_t len = buf.size();
     if (!ready_)
@@ -161,7 +161,7 @@ private:
   }
 
   /** @brief One BOT command: CBW, optional data stage (`data`, may be empty), CSW. `cdb` (<= 16 bytes) is copied. */
-  [[nodiscard]] reloco::task<void> command(reloco::span<const std::uint8_t> cdb, reloco::span<std::uint8_t> data,
+  [[nodiscard]] reloco::local_task<void> command(reloco::span<const std::uint8_t> cdb, reloco::span<std::uint8_t> data,
                                            bool in) noexcept {
     const std::size_t len = data.size();
     const auto &hc = dev_->controller();
@@ -238,7 +238,7 @@ private:
   }
 
   /** @brief BOT reset recovery: class RESET request, then clear both bulk halts. */
-  [[nodiscard]] reloco::task<void> reset_recovery() noexcept {
+  [[nodiscard]] reloco::local_task<void> reset_recovery() noexcept {
     const hw::usb_setup_packet s{request_type::class_out_interface, 0xFF, 0, iface_, 0};
     (void)co_await dev_->control(s);
     (void)co_await dev_->clear_halt(in_);
@@ -271,7 +271,7 @@ public:
 
   [[nodiscard]] mass_storage &storage() const && = delete;
 
-  reloco::result<void> run(reloco::task<void> t) noexcept {
+  reloco::result<void> run(reloco::local_task<void> t) noexcept {
     t.resume();
     for (std::size_t i = 0; !t.done() && i < max_pumps_; ++i)
       pump_(ctx_);

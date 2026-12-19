@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "bootldr_test_reactor.hpp"
 #include <structo/bootldr/usb_stack.hpp>
 #include <structo/hw/block_device_ref.hpp>
 #include <structo/hw/net_device_ref.hpp>
@@ -186,7 +188,7 @@ template <> struct structo::hw::usb_host_traits<fake_hcd> {
     h.changed = false;
     return s;
   }
-  static reloco::task<void> reset_port(fake_hcd &h, unsigned) noexcept {
+  static reloco::local_task<void> reset_port(fake_hcd &h, unsigned) noexcept {
     h.reset_done = true;
     ++h.resets;
     co_return;
@@ -221,7 +223,7 @@ template <> struct structo::hw::usb_host_traits<fake_hcd> {
 namespace {
 
 // Drives a top-level task to completion, pumping the controller between resumes.
-template <typename T> reloco::result<T> run(fake_hcd &h, reloco::task<T> t) {
+template <typename T> reloco::result<T> run(fake_hcd &h, reloco::local_task<T> t) {
   t.resume();
   for (int i = 0; i < 1000 && !t.done(); ++i)
     h.pump();
@@ -495,7 +497,7 @@ TEST(UsbCdcAcm, ReceiveThroughUart) {
   EXPECT_EQ(f.hcd.pending_count(), 1u); // re-armed
 
   // Destroying the pump cancels the pending transfer at the controller.
-  rx = reloco::task<void>{};
+  rx = reloco::local_task<void>{};
   EXPECT_EQ(f.hcd.cancels, 1u);
   EXPECT_EQ(f.hcd.pending_count(), 0u);
 }
@@ -1007,7 +1009,7 @@ namespace {
 struct stack_env {
   fake_hcd hcd;
   std::uint64_t now = 0;
-  bootldr::scheduler sched;
+  bootldr_test::loop io;
   usb_host_controller_ref ref{hcd};
   bootldr::usb_stack stack;
   unsigned attached = 0, unclaimed = 0, detached = 0, failed = 0;
@@ -1025,9 +1027,8 @@ struct stack_env {
     return c;
   }
 
-  explicit stack_env(std::size_t cfg_bytes = 1024) : stack(sched, ref, config(cfg_bytes)) {
-    sched.set_clock(&clock, this);
-    EXPECT_TRUE(sched.add_poller(&service, this).has_value());
+  explicit stack_env(std::size_t cfg_bytes = 1024) : stack(io.r, ref, config(cfg_bytes)) {
+    EXPECT_TRUE(stack.poll_with([this]() noexcept { service(this); }).has_value());
     stack.set_event_handler(&on_event, this);
   }
 
@@ -1035,6 +1036,7 @@ struct stack_env {
   static void service(void *c) noexcept {
     auto *e = static_cast<stack_env *>(c);
     e->now += 10;
+    e->io.advance_ms(10);
     e->hcd.pump();
   }
   static void on_event(void *c, bootldr::usb_event_kind k, unsigned, bootldr::usb_attached_device *,
@@ -1060,7 +1062,7 @@ struct stack_env {
 
   void rounds(int n) {
     for (int i = 0; i < n; ++i)
-      sched.run_once();
+      (void)io.r.poll();
   }
 
   void plug(sim_device &d) {
@@ -1079,7 +1081,7 @@ bool match_acm(void *, const usb::usb_device &d) noexcept {
 }
 
 // Driver coroutine: blocks on a bulk IN (NAKed by the fake device), so an unplug must fail it.
-reloco::task<void> acm_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
+reloco::local_task<void> acm_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
   auto *e = static_cast<stack_env *>(ctx);
   ++e->started;
   e->last_address = dev->device().address();
@@ -1093,7 +1095,7 @@ reloco::task<void> acm_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb
   if (again.status != usb_status::disconnected)
     --e->saw_disconnect;
   e->gone_flag_at_cleanup = dev->gone();
-  co_await dev->gone_event().wait();
+  (void)co_await reloco::io::wait_event(stack.io(), dev->gone_event());
   ++e->cleaned;
   (void)stack;
 }
@@ -1228,7 +1230,7 @@ TEST(UsbEvent, NotifyBeforeWaitIsRemembered) {
   usb::event e;
   e.notify();
   int stage = 0;
-  auto t = [](usb::event &ev, int &s) -> reloco::task<void> {
+  auto t = [](usb::event &ev, int &s) -> reloco::local_task<void> {
     co_await ev.wait();
     s = 1;
     co_await ev.wait();

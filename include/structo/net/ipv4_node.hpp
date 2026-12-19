@@ -12,7 +12,7 @@
  * `receive()` awaits the next datagram addressed to this node. Echo requests
  * (ping) are answered internally; malformed packets, fragments, packets for
  * other hosts and other ICMP types are dropped silently. `send()` builds and
- * transmits a datagram. Both are `reloco::task`s, so they suspend while the
+ * transmits a datagram. Both are `reloco::local_task`s, so they suspend while the
  * device has nothing to deliver / no room to send and are resumed by whoever
  * drives the device (`polled_net_device::poll()` or an IRQ handler).
  *
@@ -36,7 +36,7 @@
  * structo::hw::net_device_ref nic{pnd};
  * structo::net::ipv4_node<1006> ip{nic, {192, 168, 7, 2}}; // our address
  *
- * reloco::task<void> app(structo::net::ipv4_node<1006> &ip) {
+ * reloco::local_task<void> app(structo::net::ipv4_node<1006> &ip) {
  *   for (;;) {
  *     // Inner co_await suspends until a datagram for us arrives (pings are
  *     // answered meanwhile); outer one unwraps the result or ends the task on error.
@@ -82,7 +82,7 @@ public:
   void configure(const ipv4_config &cfg) noexcept { cfg_ = cfg; }
 
   /** @brief Awaits the next valid datagram for this node (see file docs for what is consumed). */
-  [[nodiscard]] reloco::task<ipv4_packet> receive() noexcept {
+  [[nodiscard]] reloco::local_task<ipv4_packet> receive() noexcept {
     if (rx_busy_)
       co_await reloco::unexpected(error::busy);
     flag_guard guard{rx_busy_};
@@ -108,7 +108,7 @@ public:
   }
 
   /** @brief Builds and sends one datagram to `dst`; completes once the device accepted it. */
-  [[nodiscard]] reloco::task<void> send(std::uint8_t protocol, ipv4_address dst,
+  [[nodiscard]] reloco::local_task<void> send(std::uint8_t protocol, ipv4_address dst,
                                         span<const std::uint8_t> payload) noexcept {
     if (tx_busy_)
       co_await reloco::unexpected(error::busy);
@@ -138,7 +138,7 @@ private:
   };
 
   // The echo data views rx_ while the reply is built into tx_, so they never overlap.
-  reloco::task<void> reply_echo(ipv4_address to, icmp_echo req) noexcept {
+  reloco::local_task<void> reply_echo(ipv4_address to, icmp_echo req) noexcept {
     if (tx_busy_)
       co_await reloco::unexpected(error::busy);
     flag_guard guard{tx_busy_};

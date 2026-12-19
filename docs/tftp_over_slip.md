@@ -98,13 +98,13 @@ MTU of at least 544 works; the node's buffers are `Mtu` bytes each.
 TFTP needs two things running at once: a **receive task** that is always
 parked in `ip.receive()` (it sees the server's replies), and a **send pump**
 that transmits the request, ACKs and retransmissions. Both are lazy
-`reloco::task`s, driven from your main loop together with `pnd.poll()`.
+`reloco::local_task`s, driven from your main loop together with `pnd.poll()`.
 
 ```cpp
 // Receive side: loops until the transfer ends. The inner co_await suspends
 // until a datagram for us arrives; the outer one unwraps the result (or ends
 // the task with the error, e.g. error::busy if receive() is already running).
-reloco::task<void> receive_loop(net::ipv4_node<mtu> &ip, net::tftp_client &tftp) {
+reloco::local_task<void> receive_loop(net::ipv4_node<mtu> &ip, net::tftp_client &tftp) {
   while (!tftp.finished() && !tftp.failed()) {
     auto pkt = co_await co_await ip.receive();
     // `ignored` means the datagram isn't part of the transfer; `data` means one new block.
@@ -121,7 +121,7 @@ bool download(reloco::string_view name) {
 
   auto rx = receive_loop(ip, tftp);
   rx.resume();           // runs until it parks in ip.receive()
-  reloco::task<void> tx; // current send attempt (empty task = idle)
+  reloco::local_task<void> tx; // current send attempt (empty task = idle)
 
   while (!rx.done()) {
     slip.service(); // keeps the UART TX FIFO fed and drains RX bytes
@@ -166,7 +166,7 @@ Same two tasks, but the receive side provides data on demand:
 
 ```cpp
 // `src` is your data source; read() fills up to 512 bytes and returns the count.
-reloco::task<void> upload_receive_loop(net::ipv4_node<mtu> &ip, net::tftp_client &tftp, source &src) {
+reloco::local_task<void> upload_receive_loop(net::ipv4_node<mtu> &ip, net::tftp_client &tftp, source &src) {
   while (!tftp.finished() && !tftp.failed()) {
     auto pkt = co_await co_await ip.receive();
     // need_data: the server acknowledged the WRQ or the previous block.

@@ -9,6 +9,8 @@
 // allocations (freed memory is poisoned and any access to it is counted in `violations`).
 
 #include <gtest/gtest.h>
+
+#include "bootldr_test_reactor.hpp"
 #include <structo/bootldr/usb_stack.hpp>
 #include <structo/hw/xhci_hcd.hpp>
 #include <structo/usb/usb_host.hpp>
@@ -139,7 +141,7 @@ struct sim_env {
   std::uint32_t read32(std::size_t off) noexcept { return reg_read(off); }
   void write32(std::size_t off, std::uint32_t v) noexcept { reg_write(off, v); }
   void barrier() noexcept {}
-  reloco::task<void> delay_ms(unsigned ms) noexcept {
+  reloco::local_task<void> delay_ms(unsigned ms) noexcept {
     tick_ms(ms);
     step();
     co_return;
@@ -1079,7 +1081,7 @@ protected:
     env.step();
     hcd.irq();
   }
-  template <typename T> reloco::result<T> run(reloco::task<T> t) {
+  template <typename T> reloco::result<T> run(reloco::local_task<T> t) {
     t.resume();
     for (int i = 0; i < 5000 && !t.done(); ++i)
       pump();
@@ -1672,7 +1674,7 @@ struct stack_fixture {
   sim_env env{false};
   test_hcd hcd{env};
   std::uint64_t now = 0;
-  bootldr::scheduler sched;
+  bootldr_test::loop io;
   usb_host_controller_ref ref{hcd};
   bootldr::usb_stack stack;
   unsigned attached = 0, detached = 0, started = 0, saw_disconnect = 0, cleaned = 0;
@@ -1685,9 +1687,8 @@ struct stack_fixture {
     return c;
   }
 
-  stack_fixture() : stack(sched, ref, config()) {
-    sched.set_clock(&clock, this);
-    EXPECT_TRUE(sched.add_poller(&service, this).has_value());
+  stack_fixture() : stack(io.r, ref, config()) {
+    EXPECT_TRUE(stack.poll_with([this]() noexcept { service(this); }).has_value());
     stack.set_event_handler(&on_event, this);
   }
   ~stack_fixture() {
@@ -1700,6 +1701,7 @@ struct stack_fixture {
   static void service(void *c) noexcept {
     auto *e = static_cast<stack_fixture *>(c);
     e->now += 10;
+    e->io.advance_ms(10);
     e->env.tick_ms(10);
     e->env.step();
     e->hcd.irq();
@@ -1714,13 +1716,13 @@ struct stack_fixture {
   }
   void rounds(int n) {
     for (int i = 0; i < n; ++i)
-      sched.run_once();
+      (void)io.r.poll();
   }
 };
 
 bool match_any(void *, const usb::usb_device &) noexcept { return true; }
 
-reloco::task<void> blocked_driver(void *ctx, bootldr::usb_stack &, bootldr::usb_device_ptr dev) noexcept {
+reloco::local_task<void> blocked_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
   auto *e = static_cast<stack_fixture *>(ctx);
   ++e->started;
   const usb_pipe in{dev->device().address(), 1, usb_direction::in, usb_transfer_type::bulk, 64, usb_speed::full, 0};
@@ -1728,7 +1730,7 @@ reloco::task<void> blocked_driver(void *ctx, bootldr::usb_stack &, bootldr::usb_
   usb_completion c = co_await dev->device().controller().in(in, reloco::span<std::uint8_t>(buf));
   if (c.status == usb_status::disconnected)
     ++e->saw_disconnect;
-  co_await dev->gone_event().wait();
+  (void)co_await reloco::io::wait_event(stack.io(), dev->gone_event());
   ++e->cleaned;
 }
 

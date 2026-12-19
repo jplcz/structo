@@ -33,7 +33,7 @@ public:
   /** @brief Receive buffers must hold a full frame: 14-byte header + MTU. */
   static constexpr std::size_t frame_overhead = 14;
 
-  [[nodiscard]] reloco::task<void> attach(usb_device &dev) noexcept {
+  [[nodiscard]] reloco::local_task<void> attach(usb_device &dev) noexcept {
     const config_view cfg = dev.config();
     auto comm = cfg.find_interface(usb_class::cdc, cdc::subclass_ecm);
     if (!comm)
@@ -95,7 +95,7 @@ public:
   [[nodiscard]] std::size_t mtu() const noexcept { return mtu_; }
   [[nodiscard]] hw::net_mac_address mac() const noexcept { return mac_; }
 
-  [[nodiscard]] reloco::task<void> send(reloco::span<const std::uint8_t> frame) noexcept {
+  [[nodiscard]] reloco::local_task<void> send(reloco::span<const std::uint8_t> frame) noexcept {
     if (!attached_)
       co_await reloco::unexpected(reloco::error::not_initialized);
     if (frame.size() > mtu_ + frame_overhead)
@@ -117,7 +117,7 @@ public:
   }
 
   /** @brief Receives one frame (a short packet ends it). `dst` should be at least `mtu() + 14` bytes. */
-  [[nodiscard]] reloco::task<std::size_t> receive(reloco::span<std::uint8_t> dst) noexcept {
+  [[nodiscard]] reloco::local_task<std::size_t> receive(reloco::span<std::uint8_t> dst) noexcept {
     if (!attached_)
       co_return reloco::unexpected(reloco::error::not_initialized);
     const hw::usb_completion c = co_await dev_->controller().in(in_, dst);
@@ -157,8 +157,8 @@ template <> struct net_device_traits<usb::cdc_ecm> {
   static std::size_t mtu(const usb::cdc_ecm &d) noexcept { return d.mtu(); }
   static reloco::result<bool> link_up(usb::cdc_ecm &d) noexcept { return d.attached(); }
   static reloco::result<net_mac_address> mac_address(usb::cdc_ecm &d) noexcept { return d.mac(); }
-  RELOCO_CORO_WRAPPER static reloco::task<void> send(usb::cdc_ecm &d, reloco::span<const std::uint8_t> f) noexcept { return d.send(f); }
-  RELOCO_CORO_WRAPPER static reloco::task<std::size_t> receive(usb::cdc_ecm &d, reloco::span<std::uint8_t> dst) noexcept {
+  RELOCO_CORO_WRAPPER static reloco::local_task<void> send(usb::cdc_ecm &d, reloco::span<const std::uint8_t> f) noexcept { return d.send(f); }
+  RELOCO_CORO_WRAPPER static reloco::local_task<std::size_t> receive(usb::cdc_ecm &d, reloco::span<std::uint8_t> dst) noexcept {
     return d.receive(dst);
   }
 };

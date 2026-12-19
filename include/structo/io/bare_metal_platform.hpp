@@ -34,7 +34,8 @@
  * Or make it the default reactor of the build, so code written for `reloco::io::reactor` (microview's `io_driver`
  * and `application::run`, say) runs on the board unchanged:
  * `-DRELOCO_IO_PLATFORM=structo::io::bare_metal_platform<board_os>`, with `board_os` declared before
- * `<reloco/io/platform.hpp>` is included.
+ * `<reloco/io/platform.hpp>` is included: `-DRELOCO_IO_PLATFORM_HEADER='"board_os.hpp"'` has it include the header
+ * that declares it (which includes this one). structo's boot loader components run on that reactor.
  *
  * ## The OS traits
  *

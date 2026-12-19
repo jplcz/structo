@@ -1,6 +1,6 @@
 # Linux demo: the bootloader network stack on your host
 
-`examples/netstack_linux_demo.cpp` runs `bootldr::netstack` (scheduler, SLIP or
+`examples/netstack_linux_demo.cpp` runs `bootldr::netstack` (epoll reactor, SLIP or
 PPP, ICMP, UDP socket) as a normal Linux process. Instead of a hardware UART
 it uses a pseudo-terminal, so the Linux kernel can be hooked to the other end
 and treat the demo as a machine on a point-to-point link. The demo

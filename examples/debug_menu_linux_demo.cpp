@@ -33,14 +33,8 @@ struct tty_uart {
   std::uint8_t byte = 0;
 };
 
-std::uint64_t now_ms(void *) noexcept {
-  timespec ts{};
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return static_cast<std::uint64_t>(ts.tv_sec) * 1000u + static_cast<std::uint64_t>(ts.tv_nsec) / 1000000u;
-}
-
-// Sleeps until a key arrives (or 20 ms passed) instead of spinning.
-void idle(void *) noexcept {
+// Sleeps until a key arrives (or 20 ms passed) instead of spinning: the menu polls the terminal.
+void idle() noexcept {
   pollfd p{STDIN_FILENO, POLLIN, 0};
   (void)::poll(&p, 1, 20);
 }
@@ -72,23 +66,23 @@ template <> struct structo::hw::uart_traits<tty_uart> {
 
 namespace {
 
-// Shows the scheduler clock; `ctx` is unused here.
-reloco::task<void> item_uptime(menu_context &c) noexcept {
-  (void)c.print("uptime: {} ms\n", c.sched().now_ms());
+// Shows the reactor clock; `ctx` is unused here.
+reloco::local_task<void> item_uptime(menu_context &c) noexcept {
+  (void)c.print("uptime: {} ms\n", now_ms(c.io()));
   co_return;
 }
 
-// A slow item: counts down on the scheduler clock; other tasks would keep running meanwhile.
-reloco::task<void> item_countdown(menu_context &c) noexcept {
+// A slow item: counts down on the reactor clock; other tasks would keep running meanwhile.
+reloco::local_task<void> item_countdown(menu_context &c) noexcept {
   for (int i = 3; i > 0; --i) {
     (void)c.print("{}...\n", i);
-    co_await co_await c.sched().sleep_for(500);
+    co_await co_await reloco::io::sleep_for(c.io(), reloco::duration::from_millis(500));
   }
   (void)c.write("liftoff\n");
 }
 
 // An interactive item: reads keys itself until Enter.
-reloco::task<void> item_keys(menu_context &c) noexcept {
+reloco::local_task<void> item_keys(menu_context &c) noexcept {
   (void)c.write("press keys, Enter to finish\n");
   for (;;) {
     auto k = co_await c.read_key();
@@ -104,12 +98,12 @@ reloco::task<void> item_keys(menu_context &c) noexcept {
 }
 
 // Failing item: the menu prints the error and waits for a key.
-reloco::task<void> item_fail(menu_context &) noexcept {
+reloco::local_task<void> item_fail(menu_context &) noexcept {
   co_await reloco::unexpected(reloco::error::unsupported_operation);
 }
 
 // Submenu item: `ctx` is the nested debug_menu, which runs until the user presses `q` in it.
-reloco::task<void> item_submenu(menu_context &c) noexcept {
+reloco::local_task<void> item_submenu(menu_context &c) noexcept {
   (void)co_await debug_menu::run(*static_cast<debug_menu *>(c.ctx()));
 }
 
@@ -118,9 +112,9 @@ struct outcome {
 };
 
 // Boot flow: enter the menu only if the space bar is pressed within two seconds.
-reloco::task<void> boot_task(scheduler &sched, tty_uart &uart, debug_menu &menu, outcome &out) noexcept {
+reloco::local_task<void> boot_task(const reactor &r, tty_uart &uart, debug_menu &menu, outcome &out) noexcept {
   (void)hw::uart_ref(uart).write_string("Press SPACE within 2 s for the debug menu...\n");
-  auto pressed = co_await wait_for_key(sched, hw::uart_ref(uart), 2000, ' ');
+  auto pressed = co_await wait_for_key(r, hw::uart_ref(uart), 2000, ' ');
   if (pressed && *pressed)
     (void)co_await debug_menu::run(menu);
   else
@@ -131,8 +125,9 @@ reloco::task<void> boot_task(scheduler &sched, tty_uart &uart, debug_menu &menu,
 } // namespace
 
 int main() {
-  scheduler sched;
-  sched.set_clock(now_ms, nullptr);
+  reactor r;
+  if (!r.open())
+    return 1;
 
   termios saved{};
   if (::tcgetattr(STDIN_FILENO, &saved) != 0) {
@@ -144,9 +139,9 @@ int main() {
   (void)::tcsetattr(STDIN_FILENO, TCSANOW, &raw);
 
   tty_uart uart;
-  debug_menu menu{sched, hw::uart_ref(uart), "structo debug menu"};
-  debug_menu tools{sched, hw::uart_ref(uart), "Tools"};
-  menu_item uptime{"Uptime", "show the scheduler clock", item_uptime};
+  debug_menu menu{r, hw::uart_ref(uart), "structo debug menu"};
+  debug_menu tools{r, hw::uart_ref(uart), "Tools"};
+  menu_item uptime{"Uptime", "show the reactor clock", item_uptime};
   menu_item countdown{"Countdown", "slow item using sleep_for", item_countdown};
   menu_item keys{"Keys", "interactive key reader", item_keys};
   menu_item fail{"Failing item", "returns an error", item_fail};
@@ -160,17 +155,17 @@ int main() {
   (void)tools.add(t1);
 
   outcome out;
-  if (sched.spawn(boot_task(sched, uart, menu, out))) {
-    while (!out.done) {
-      sched.run_once();
-      idle(nullptr);
-    }
-  }
+  reactor::poller wait_for_input;
+  wait_for_input.on_poll([](const reactor::poller &) noexcept { idle(); });
+  wait_for_input.start(r);
+  if (reloco::io::spawn(r, boot_task(r, uart, menu, out), [&wait_for_input](reloco::result<void> &&) noexcept {
+        (void)wait_for_input.stop(); // nothing left to wait for: run() returns
+      }))
+    (void)r.run();
 
   (void)::tcsetattr(STDIN_FILENO, TCSANOW, &saved);
   return 0;
 }
-
 
 #else
 

@@ -136,7 +136,7 @@ private:
 
 // --- UDP services ------------------------------------------------------------------------------------
 
-reloco::task<void> echo_task(bootldr::udp_socket &s) noexcept {
+reloco::local_task<void> echo_task(bootldr::udp_socket &s) noexcept {
   reloco::array<std::uint8_t, 512> buf{};
   for (;;) {
     auto rx = co_await s.receive_from(reloco::span<std::uint8_t>(buf));
@@ -146,7 +146,7 @@ reloco::task<void> echo_task(bootldr::udp_socket &s) noexcept {
   }
 }
 
-reloco::task<void> upper_task(bootldr::udp_socket &s) noexcept {
+reloco::local_task<void> upper_task(bootldr::udp_socket &s) noexcept {
   reloco::array<std::uint8_t, 512> buf{};
   for (;;) {
     auto rx = co_await s.receive_from(reloco::span<std::uint8_t>(buf));
@@ -161,26 +161,22 @@ reloco::task<void> upper_task(bootldr::udp_socket &s) noexcept {
 
 // Common tail of both drivers: bind the UDP services to the stack and park until the cable is pulled.
 template <std::size_t Mtu>
-reloco::task<void> serve_until_gone(bootldr::netstack<Mtu> &net, bootldr::scheduler &sched,
-                                    bootldr::usb_attached_device &dev, std::uint16_t port) noexcept {
+reloco::local_task<void> serve_until_gone(bootldr::netstack<Mtu> &net, const bootldr::reactor &io,
+                                          bootldr::usb_attached_device &dev, std::uint16_t port) noexcept {
   bootldr::udp_socket echo_sock{net};
   bootldr::udp_socket upper_sock{net};
   if (!echo_sock.bind(port) || !upper_sock.bind(static_cast<std::uint16_t>(port + 1))) {
     logger.error("cannot bind UDP ports {}/{}", port, port + 1);
     co_return;
   }
-  auto echo = sched.spawn(echo_task(echo_sock));
-  auto upper = sched.spawn(upper_task(upper_sock));
+  // Declared after the sockets: the handles end the tasks before the sockets are destroyed.
+  bootldr::task_handle<> echo(io), upper(io);
+  (void)echo.spawn(echo_task(echo_sock));
+  (void)upper.spawn(upper_task(upper_sock));
   logger.info("UDP echo on {}, upper-case on {}", port, port + 1);
 
   // The device's gone_event is set on unplug; every transfer of this device fails from then on.
-  co_await dev.gone_event().wait();
-
-  // Tasks that reference the sockets must be gone before the sockets are destroyed.
-  if (echo)
-    (void)sched.cancel(*echo);
-  if (upper)
-    (void)sched.cancel(*upper);
+  (void)co_await reloco::io::wait_event(io, dev.gone_event());
 }
 
 void announce(bootldr::usb_attached_device &dev, const char *what) {
@@ -196,7 +192,7 @@ bool match_ecm(void *, const usb::usb_device &d) noexcept {
 
 // Spawned by the usb_stack when an ECM adapter shows up. Everything it owns lives in this coroutine
 // frame, so returning (after the unplug) tears the whole network down.
-reloco::task<void> ecm_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
+reloco::local_task<void> ecm_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
   const auto &app = *static_cast<const app_config *>(ctx);
   usb::cdc_ecm ecm;
   if (auto r = co_await ecm.attach(dev->device()); !r) {
@@ -214,7 +210,7 @@ reloco::task<void> ecm_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb
 
   bootldr::netstack_config cfg;
   cfg.static_ip = net::ipv4_config::make_static(app.ip, net::ipv4_address{255, 255, 255, 0}, {});
-  bootldr::netstack<ip_mtu> net{stack.sched(), ip_side, cfg};
+  bootldr::netstack<ip_mtu> net{stack.io(), ip_side, cfg};
   net.use_ethernet(eth);
   if (!net.start()) {
     ecm.detach();
@@ -222,7 +218,7 @@ reloco::task<void> ecm_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb
   }
   logger.info("address {}.{}.{}.{}", app.ip.octets[0], app.ip.octets[1], app.ip.octets[2], app.ip.octets[3]);
 
-  (void)co_await serve_until_gone(net, stack.sched(), *dev, app.port);
+  (void)co_await serve_until_gone(net, stack.io(), *dev, app.port);
 
   logger.info("USB Ethernet gone, shutting the network down");
   net.stop();
@@ -235,24 +231,18 @@ bool match_acm(void *, const usb::usb_device &d) noexcept {
   return d.config().find_interface(usb::usb_class::cdc, usb::cdc::subclass_acm).has_value();
 }
 
-template <class P> reloco::task<void> poll_loop(P &pnd, bootldr::scheduler &sched) noexcept {
-  for (;;) {
-    pnd.poll(); // retries parked sends/receives of the polled device
-    co_await sched.yield();
-  }
-}
-
-reloco::task<void> ppp_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
+reloco::local_task<void> ppp_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
   const auto &app = *static_cast<const app_config *>(ctx);
-  auto &sched = stack.sched();
+  const bootldr::reactor &io = stack.io();
   usb::cdc_acm<512, 512> acm;
   if (auto r = co_await acm.attach(dev->device()); !r) {
     logger.error("ACM attach failed: error {}", static_cast<int>(r.error()));
     co_return;
   }
   // The pumps move bytes between the bulk endpoints and the UART rings; they end when `acm` is detached.
-  auto rx = sched.spawn(acm.run_rx(), bootldr::spawn_mode::joinable);
-  auto tx = sched.spawn(acm.run_tx(), bootldr::spawn_mode::joinable);
+  bootldr::task_handle<> rx(io), tx(io);
+  (void)rx.spawn(acm.run_rx());
+  (void)tx.spawn(acm.run_tx());
   logger.info("USB serial up, starting PPP");
 
   {
@@ -266,23 +256,19 @@ reloco::task<void> ppp_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb
     hw::polled_net_device<logging_device<hw::ppp_device<ip_mtu>>> pnd{logged};
     hw::net_device_ref nic{pnd};
 
-    bootldr::netstack<ip_mtu> net{sched, nic};
+    bootldr::netstack<ip_mtu> net{io, nic};
     net.use_ppp(ppp.link()); // address and gateway come from IPCP
-    auto poller = sched.spawn(poll_loop(pnd, sched));
-    if (poller && net.start()) {
-      (void)co_await serve_until_gone(net, sched, *dev, app.port);
+    // pnd.poll() every round retries parked sends/receives of the polled device.
+    if (net.poll_with(pnd) && net.start()) {
+      (void)co_await serve_until_gone(net, io, *dev, app.port);
       logger.info("USB serial gone, shutting the network down");
     }
     net.stop();
-    if (poller)
-      (void)sched.cancel(*poller);
   }
 
   acm.detach(); // wakes the pumps; they must finish before `acm` is destroyed
-  if (rx)
-    (void)co_await sched.join(*rx);
-  if (tx)
-    (void)co_await sched.join(*tx);
+  (void)co_await rx.join();
+  (void)co_await tx.join();
 }
 
 // --- demo plumbing -----------------------------------------------------------------------------------
@@ -421,7 +407,7 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  // Declaration order matters: the controller and device must outlive the scheduler (whose coroutines
+  // Declaration order matters: the controller and device must outlive the reactor (whose coroutines
   // still reference them) and the stack.
   usbfake::ecm_device ecm_dev{fd, "025354555342", &log_eth_frame};
   usbfake::acm_device acm_dev{fd};
@@ -429,19 +415,19 @@ int main(int argc, char **argv) {
   usbfake::hcd hcd;
   hw::usb_host_controller_ref hcd_ref{hcd};
 
-  bootldr::scheduler sched;
-  sched.set_clock(usbfake::now_ms, nullptr);
-  sched.set_idle(usbfake::wait_readable, &fd);
+  bootldr::reactor r;
+  if (!r.open())
+    return 1;
 
   bootldr::usb_stack_config ucfg;
   ucfg.poll_ms = 20;
   ucfg.debounce_ms = 50;
-  bootldr::usb_stack stack{sched, hcd_ref, ucfg};
+  bootldr::usb_stack stack{r, hcd_ref, ucfg};
   stack.set_event_handler(&on_usb_event, nullptr);
   board brd{&hcd, &dev, cycle_s * 1000u, usbfake::now_ms(nullptr) + cycle_s * 1000u};
   if (!stack.add_driver({&match_ecm, &ecm_driver, nullptr, &app}) ||
-      !stack.add_driver({&match_acm, &ppp_driver, nullptr, &app}) || !stack.poll_with(&service, &brd) ||
-      !stack.start()) {
+      !stack.add_driver({&match_acm, &ppp_driver, nullptr, &app}) ||
+      !stack.poll_with([&brd]() noexcept { service(&brd); }) || !stack.start()) {
     logger.error("cannot start the USB stack");
     logger.flush();
     return 1;
@@ -469,15 +455,22 @@ int main(int argc, char **argv) {
   logger.flush();
   hcd.plug(dev);
 
-  while (!stop_requested) {
-    sched.run_once();
+  // Every round: sleep until the host side has data (or a few ms) instead of spinning.
+  bootldr::reactor::poller each_round;
+  each_round.on_poll([&r, &fd](const bootldr::reactor::poller &) noexcept {
     usbfake::wait_readable(&fd);
-  }
+    if (stop_requested)
+      r.stop();
+  });
+  each_round.start(r);
+  (void)r.run();
+  (void)each_round.stop();
 
   // Detach everything and give the driver coroutines a few rounds to clean up before the objects they use go away.
   stack.stop();
+  r.restart();
   for (int i = 0; i < 50; ++i)
-    sched.run_once();
+    (void)r.poll();
   logger.info("bye");
   logger.flush();
   ::close(fd);

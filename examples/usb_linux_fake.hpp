@@ -361,7 +361,7 @@ template <> struct structo::hw::usb_host_traits<usbfake::hcd> {
     h.changed_ = false; // reading clears the change flag
     return s;
   }
-  static reloco::task<void> reset_port(usbfake::hcd &h, unsigned) noexcept {
+  static reloco::local_task<void> reset_port(usbfake::hcd &h, unsigned) noexcept {
     h.reset_done_ = true;
     co_return;
   }

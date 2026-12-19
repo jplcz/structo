@@ -15,7 +15,7 @@
  * structo::usb::cdc_acm<256, 256> serial;       // 256-byte RX and TX rings (powers of two)
  * co_await serial.attach(dev);                  // dev: a configured usb_device exposing a CDC-ACM function
  * structo::hw::uart_ref uart{serial};           // use as any UART (console, logger sink ...)
- * auto rx = serial.run_rx();                    // pump tasks: start them on your scheduler / resume() them
+ * auto rx = serial.run_rx();                    // pump tasks: spawn them on your reactor (reloco::io::spawn)
  * auto tx = serial.run_tx();                    // from your executor; they finish after detach()
  * (void)uart.configure({.baud_rate = 9600});    // sent to the device as SET_LINE_CODING
  * uart.write_string("hello\r\n");               // queued, sent by run_tx
@@ -43,7 +43,7 @@ public:
   static constexpr std::size_t max_packet_limit = 512;
 
   /** @brief Finds the comm + data interfaces, asserts DTR/RTS and sends the current line coding. */
-  [[nodiscard]] reloco::task<void> attach(usb_device &dev) noexcept {
+  [[nodiscard]] reloco::local_task<void> attach(usb_device &dev) noexcept {
     config_view cfg = dev.config();
     auto comm = cfg.find_interface(usb_class::cdc, cdc::subclass_acm);
     if (!comm)
@@ -83,7 +83,7 @@ public:
   }
 
   /** @brief Receive pump: bulk IN -> RX ring. Reads only when the ring can take a whole packet. */
-  [[nodiscard]] reloco::task<void> run_rx() noexcept {
+  [[nodiscard]] reloco::local_task<void> run_rx() noexcept {
     while (attached()) {
       if (rx_.free() < in_.max_packet) {
         co_await rx_space_.wait();
@@ -104,7 +104,7 @@ public:
   }
 
   /** @brief Transmit pump: line-coding updates and TX ring -> bulk OUT. */
-  [[nodiscard]] reloco::task<void> run_tx() noexcept {
+  [[nodiscard]] reloco::local_task<void> run_tx() noexcept {
     while (attached()) {
       if (line_dirty_.exchange(false, std::memory_order_acq_rel)) {
         reloco::array<std::uint8_t, 7> lc = encode_line_coding(line_);

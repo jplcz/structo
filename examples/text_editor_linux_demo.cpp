@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 // Linux demo of bootldr::edit_text: the terminal you run it in becomes the "UART" and the editor
-// runs as a scheduler task. Ctrl-S saves, Ctrl-X cancels; the resulting text is printed on exit.
+// runs as a task on the reactor. Ctrl-S saves, Ctrl-X cancels; the resulting text is printed on exit.
 //
 //   text_editor_linux_demo [FILE]     (FILE is only read, never written)
 
@@ -34,14 +34,8 @@ struct tty_uart {
   std::uint8_t byte = 0;
 };
 
-std::uint64_t now_ms(void *) noexcept {
-  timespec ts{};
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return static_cast<std::uint64_t>(ts.tv_sec) * 1000u + static_cast<std::uint64_t>(ts.tv_nsec) / 1000000u;
-}
-
-// Sleeps until a key arrives (or 20 ms passed) instead of spinning.
-void idle(void *) noexcept {
+// Sleeps until a key arrives (or 20 ms passed) instead of spinning: the editor polls the terminal.
+void idle() noexcept {
   pollfd p{STDIN_FILENO, POLLIN, 0};
   (void)::poll(&p, 1, 20);
 }
@@ -79,8 +73,9 @@ struct outcome {
 };
 
 // Wraps edit_text so main can see when the editor has finished.
-reloco::task<void> editor_task(bootldr::scheduler &sched, tty_uart &uart, reloco::string &text, outcome &out) noexcept {
-  auto r = co_await bootldr::edit_text(sched, hw::uart_ref(uart), text);
+reloco::local_task<void> editor_task(const bootldr::reactor &io, tty_uart &uart, reloco::string &text,
+                                     outcome &out) noexcept {
+  auto r = co_await bootldr::edit_text(io, hw::uart_ref(uart), text);
   out.saved = r && *r;
   out.done = true;
 }
@@ -88,11 +83,11 @@ reloco::task<void> editor_task(bootldr::scheduler &sched, tty_uart &uart, reloco
 } // namespace
 
 int main(int argc, char **argv) {
-  bootldr::scheduler sched;
-  sched.set_clock(now_ms, nullptr);
-  sched.set_idle(idle, nullptr);
+  bootldr::reactor r;
+  if (!r.open())
+    return 1;
 
-  reloco::string text(sched.allocator());
+  reloco::string text(reloco::default_allocator());
   if (argc > 1) {
     if (FILE *f = std::fopen(argv[1], "rb")) {
       char chunk[256];
@@ -123,21 +118,22 @@ int main(int argc, char **argv) {
 
   tty_uart uart;
   outcome out;
-  if (!sched.spawn(editor_task(sched, uart, text, out))) {
+  bootldr::reactor::poller wait_for_input;
+  wait_for_input.on_poll([](const bootldr::reactor::poller &) noexcept { idle(); });
+  wait_for_input.start(r);
+  if (!reloco::io::spawn(r, editor_task(r, uart, text, out), [&wait_for_input](reloco::result<void> &&) noexcept {
+        (void)wait_for_input.stop(); // nothing left to wait for: run() returns
+      })) {
     (void)::tcsetattr(STDIN_FILENO, TCSANOW, &saved);
     return 1;
   }
-  while (!out.done) {
-    sched.run_once();
-    idle(nullptr);
-  }
+  (void)r.run();
 
   (void)::tcsetattr(STDIN_FILENO, TCSANOW, &saved);
   std::printf("\x1b[2J\x1b[H%s; %zu bytes:\n%.*s", out.saved ? "saved" : "cancelled", text.size(),
               static_cast<int>(text.size()), text.view().data());
   return 0;
 }
-
 
 #else
 

@@ -13,7 +13,7 @@
  *    Backspace, Delete, arrows, Home/End, PageUp/PageDown and the Ctrl commands below).
  *  - `text_editor` (sans-IO apart from `render`): the cursor, the edit operations on the string,
  *    scrolling, and `render()` which redraws the visible part on a `hw::uart_ref`. C++17 compatible.
- *  - `edit_text()` (C++20): a coroutine that runs the editor on a `bootldr::scheduler`, polling the
+ *  - `edit_text()` (C++20): a coroutine that runs the editor on the boot loader's reactor, polling the
  *    UART and yielding between keys so other tasks (netstack, ...) keep running.
  *
  * Keys: arrows/Home/End/PageUp/PageDown (also Ctrl-A = Home, Ctrl-E = End), Backspace, Delete,
@@ -22,13 +22,13 @@
  *
  * ```cpp
  * // The text to edit lives on the heap in a reloco::string, e.g. a boot script.
- * reloco::string script(sched.allocator());
+ * reloco::string script(reloco::default_allocator());
  * (void)script.try_assign("tftp kernel.bin 0x80000\ngo 0x80000\n");
  *
  * // A command handler (or any task) can then co_await the editor; the arguments are the
- * // scheduler that runs it, the console and the text.
+ * // reactor that runs it, the console and the text.
  * structo::bootldr::editor_options opt;     // 24 rows x 80 columns, tab width 2 by default
- * auto saved = co_await structo::bootldr::edit_text(sched, uart, script, opt);
+ * auto saved = co_await structo::bootldr::edit_text(r, uart, script, opt);
  * if (saved && *saved) {
  *   // true: the user pressed Ctrl-S, `script` holds the new text
  * } else {
@@ -37,7 +37,7 @@
  * ```
  */
 
-#include <structo/bootldr/scheduler.hpp>
+#include <structo/bootldr/reactor.hpp>
 #include <structo/hw/uart_ref.hpp>
 
 #include <microfmt/microfmt.hpp>
@@ -535,11 +535,11 @@ struct editor_options {
 /**
  * @brief Runs the editor on `uart` until the user saves or cancels. Resolves to `true` after Ctrl-S
  * (the string holds the edited text) and `false` after a confirmed Ctrl-X (the string is restored to
- * its original text). Fails with the UART's or the allocator's error. Other scheduler tasks keep
+ * its original text). Fails with the UART's or the allocator's error. Other tasks keep
  * running between keys. The caller must not use the UART or touch `buf` meanwhile.
  */
-[[nodiscard]] inline reloco::task<bool> edit_text(scheduler &sched, hw::uart_ref uart, reloco::string &buf,
-                                                  const editor_options &opt = {}) noexcept {
+[[nodiscard]] inline reloco::local_task<bool> edit_text(const reactor &io, hw::uart_ref uart, reloco::string &buf,
+                                                        const editor_options &opt = {}) noexcept {
   reloco::string original(buf.get_allocator()); // to restore on cancel
   if (auto r = original.try_assign(buf.view()); !r)
     co_await reloco::unexpected(r.error());
@@ -562,7 +562,7 @@ struct editor_options {
           co_await reloco::unexpected(r.error());
         dirty = false;
       }
-      co_await sched.yield();
+      co_await reloco::io::schedule(io);
       continue;
     }
 

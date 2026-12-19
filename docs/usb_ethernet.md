@@ -48,9 +48,9 @@ bool match_ecm(void * /*ctx*/, const structo::usb::usb_device &d) noexcept {
 constexpr std::size_t ip_mtu = 1500;   // largest IPv4 packet the Ethernet layer and the netstack buffer (Ethernet = 1500)
 
 // usb_stack spawns this when match_ecm() returned true. `ctx` is the pointer given to add_driver (your settings),
-// `stack` gives access to the scheduler, and `dev` is a shared pointer that keeps the device object alive for as
+// `stack` gives access to the reactor, and `dev` is a shared pointer that keeps the device object alive for as
 // long as this coroutine holds it.
-reloco::task<void> ecm_driver(void *ctx, structo::bootldr::usb_stack &stack,
+reloco::local_task<void> ecm_driver(void *ctx, structo::bootldr::usb_stack &stack,
                               structo::bootldr::usb_device_ptr dev) noexcept {
   const auto &app = *static_cast<const app_settings *>(ctx);
 
@@ -73,23 +73,22 @@ reloco::task<void> ecm_driver(void *ctx, structo::bootldr::usb_stack &stack,
   structo::bootldr::netstack_config cfg;
   cfg.static_ip = structo::net::ipv4_config::make_static(app.ip, app.netmask, app.gateway);
   // cfg.dhcp = true;                            // ...or ask the network for an address instead
-  structo::bootldr::netstack<ip_mtu> net{stack.sched(), ip_side, cfg};
+  structo::bootldr::netstack<ip_mtu> net{stack.io(), ip_side, cfg};
   net.use_ethernet(eth);                         // lets the netstack tell ARP which IP is ours
   if (!net.start()) {                            // spawns the receive and timer tasks
     ecm.detach();
     co_return;
   }
 
-  // 5. Your application: sockets bound to ports. Tasks using a socket must be cancelled before the socket dies.
+  // 5. Your application: sockets bound to ports. Tasks using a socket must end before the socket dies: the handle,
+  //    declared after the socket, ends its task first.
   structo::bootldr::udp_socket sock{net};
   if (sock.bind(app.port)) {
-    auto echo = stack.sched().spawn(echo_task(sock));   // example service, see below
+    structo::bootldr::task_handle<> echo(stack.io());
+    (void)echo.spawn(echo_task(sock));           // example service, see below
 
     // The device's gone_event is set when the cable is unplugged; every transfer fails from then on.
-    co_await dev->gone_event().wait();
-
-    if (echo)
-      (void)stack.sched().cancel(*echo);
+    (void)co_await reloco::io::wait_event(stack.io(), dev->gone_event());
   }
 
   // 6. Teardown in reverse order, so nothing references a destroyed object.
@@ -98,7 +97,7 @@ reloco::task<void> ecm_driver(void *ctx, structo::bootldr::usb_stack &stack,
 }
 
 // A tiny UDP echo: receive a datagram into `buf`, then send the same bytes back to whoever sent it.
-reloco::task<void> echo_task(structo::bootldr::udp_socket &s) noexcept {
+reloco::local_task<void> echo_task(structo::bootldr::udp_socket &s) noexcept {
   reloco::array<std::uint8_t, 512> buf{};
   for (;;) {
     auto rx = co_await s.receive_from(reloco::span<std::uint8_t>(buf));   // fails once the socket/stack stops
@@ -112,26 +111,25 @@ reloco::task<void> echo_task(structo::bootldr::udp_socket &s) noexcept {
 ## Step 3: register everything with the stack
 
 ```cpp
-structo::bootldr::scheduler sched;
-sched.set_clock(&now_ms, nullptr);                  // required: usb_stack, ethernet_device and netstack all sleep
+structo::bootldr::reactor r;                        // the build's reactor: its clock drives every sleep and timeout
+(void)r.open();
 
 structo::hw::usb_host_controller_ref hcd_ref{hcd};  // from ohci_hcd / ehci_hcd / xhci_hcd / dwc2_hcd
 
 structo::bootldr::usb_stack_config ucfg;
 ucfg.poll_ms = 20;                                  // how often each root port is checked for connect/disconnect
 ucfg.debounce_ms = 50;                              // how long a connection must be stable before enumeration
-structo::bootldr::usb_stack usb{sched, hcd_ref, ucfg};
+structo::bootldr::usb_stack usb{r, hcd_ref, ucfg};
 
 app_settings app{/* ip, netmask, gateway, port */};
 (void)usb.add_driver({&match_ecm, &ecm_driver, nullptr, &app});   // {match, run, match ctx, run ctx}
-(void)usb.poll_with(&service_hcd, &hcd);            // calls hcd.poll() once per scheduler round, before the tasks
+(void)usb.poll_with([&hcd]() noexcept { hcd.poll(); }); // every round of the reactor
 (void)usb.start();                                  // one watcher task per root port
-sched.run();                                        // plug the adapter: the network comes up by itself
+(void)r.run();                                      // plug the adapter: the network comes up by itself
 ```
 
-`service_hcd` is a one-liner that calls `poll()` on the controller (or `irq()` for a controller flagged by an
-interrupt, but never from the real interrupt context: the scheduler has no locking and completions resume
-coroutines inline).
+The poller calls `poll()` on the controller (or `irq()` for a controller flagged by an interrupt, but never from the
+real interrupt context: completions resume coroutines inline).
 
 ## Talking to it from a PC
 
@@ -162,4 +160,4 @@ echo hi | nc -u -w1 192.168.78.2 7                 # answered by echo_task
   it in `attach`; some devices need a few hundred ms after SET_INTERFACE).
 - Works once, not after replug: something still references objects from the old coroutine; make sure sockets and
   tasks are cancelled before `net.stop()` and that `ecm.detach()` runs before `ecm` is destroyed.
-- No packets at all: the scheduler's clock is not set, or `poll()` is not called regularly.
+- No packets at all: the reactor's clock does not advance (the board's `now()`), or `poll()` is not called regularly.

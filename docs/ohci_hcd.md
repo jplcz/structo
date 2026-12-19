@@ -47,8 +47,10 @@ struct my_usb_env {
   void barrier() noexcept { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
 
   // Waits `ms` milliseconds without burning the CPU. reset_port() uses it for the >= 50 ms USB reset and the 10 ms
-  // recovery time. Return a task that completes when the time has passed, e.g. `co_await sched.sleep_for(ms)`.
-  reloco::task<void> delay_ms(unsigned ms) noexcept { co_await my_sched.sleep_for(ms); }
+  // recovery time. Return a task that completes when the time has passed, e.g. a sleep on the reactor.
+  reloco::local_task<void> delay_ms(unsigned ms) noexcept {
+    (void)co_await reloco::io::sleep_for(my_reactor, reloco::duration::from_millis(ms));
+  }
 };
 ```
 
@@ -79,12 +81,13 @@ change (a faster hot-plug reaction than the periodic `port_status()` poll).
 ## With `bootldr::usb_stack`
 
 ```cpp
-bootldr::scheduler sched;
-bootldr::usb_stack stack{sched, ref, {}};          // the hot-plug manager: polls port_status(), reset_port(), enumerates
+bootldr::reactor r;
+(void)r.open();
+bootldr::usb_stack stack{r, ref, {}};              // the hot-plug manager: polls port_status(), reset_port(), enumerates
 stack.add_driver({&match, &driver_task, nullptr, nullptr});
-sched.add_poller([](void *c) noexcept { static_cast<decltype(hcd) *>(c)->poll(); }, &hcd); // no IRQ: poll each round
+stack.poll_with([&hcd]() noexcept { hcd.poll(); }); // no IRQ: poll each round
 stack.start();
-sched.run();
+(void)r.run();
 ```
 
 `usb_stack` cancels the transfers of an unplugged device. Without it, a transfer to a device that disappeared completes
