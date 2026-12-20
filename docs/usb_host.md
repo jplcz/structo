@@ -88,15 +88,16 @@ host.release(dev);                                      // after disconnect: rec
 ```cpp
 structo::usb::cdc_acm<256, 256> serial;       // RX and TX ring sizes (powers of two)
 co_await serial.attach(dev);                  // finds comm + data interfaces, asserts DTR/RTS
-structo::hw::uart_ref uart{serial};           // any code written against uart_ref now talks USB
-auto rx = serial.run_rx();                    // pump coroutines: spawn them on your reactor;
-auto tx = serial.run_tx();                    // they end after detach() or a fatal transfer error
-(void)uart.configure({.baud_rate = 9600});    // sent as SET_LINE_CODING by run_tx
-uart.write_string("hello\r\n");               // queued in the TX ring, sent by run_tx
+auto parts = serial.split();                  // lent out as the RX pump, the TX pump and the port
+structo::hw::uart_ref uart{parts.port};       // any code written against uart_ref now talks USB
+auto rx = parts.rx.run();                     // pump coroutines: spawn them on your reactor;
+auto tx = parts.tx.run();                     // they end after parts.port.detach() or a fatal transfer error
+(void)uart.configure({.baud_rate = 9600});    // sent as SET_LINE_CODING by the TX pump
+uart.write_string("hello\r\n");               // queued in the TX ring, sent by the TX pump
 ```
 
-`uart_ref`'s non-blocking operations are safe from any context: they only touch lock-free rings.
-`run_rx` only issues an IN transfer when the RX ring has room for a whole packet, so a slow reader
+The port's non-blocking operations only touch lock-free rings; each of the three handles reaches only its own
+side of them, so the pumps and the port never share a `&mut`. The RX pump only issues an IN transfer when the RX ring has room for a whole packet, so a slow reader
 back-pressures the device instead of dropping bytes.
 
 ## CDC-ECM Ethernet
@@ -169,7 +170,7 @@ struct usb_port_manager {
         continue;
 
       if (present && !st->connected) {            // ---- unplug ----
-        serial.detach();                          // lets run_rx/run_tx finish
+        serial.detach();                          // lets the pumps finish
         msc.detach();                             // later calls fail with not_initialized
         host.release(dev);                        // address goes back to the pool
         present = false;
@@ -190,11 +191,12 @@ struct usb_port_manager {
       auto cfgv = dev.config();
       if (cfgv.find_interface(structo::usb::usb_class::cdc, structo::usb::cdc::subclass_acm)) {
         if (co_await serial.attach(dev)) {
-          pumps[0] = serial.run_rx();             // tasks are lazy: resume() starts them; from then
-          pumps[1] = serial.run_tx();             // on the controller IRQ drives them
+          auto parts = serial.split();
+          pumps[0] = parts.rx.run();              // tasks are lazy: resume() starts them; from then
+          pumps[1] = parts.tx.run();              // on the controller IRQ drives them
           pumps[0].resume();
           pumps[1].resume();
-          // Use it from anywhere: structo::hw::uart_ref{serial}.write_string("hello\r\n");
+          // Write through the port: structo::hw::uart_ref{parts.port}.write_string("hello\r\n");
         }
       } else if (cfgv.find_interface(structo::usb::usb_class::mass_storage, 0x06, 0x50)) {
         if (co_await msc.attach(dev)) {

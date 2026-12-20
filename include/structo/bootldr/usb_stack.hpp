@@ -32,12 +32,13 @@
  *   structo::usb::cdc_acm<256, 256> serial;
  *   if (!co_await serial.attach(dev->device()))              // any transfer error: give up
  *     co_return;
+ *   auto parts = serial.split();                              // the two pumps and the port
  *   structo::bootldr::task_handle<> rx(stack.io()), tx(stack.io());
- *   (void)rx.spawn(serial.run_rx());                          // pumps end by themselves
- *   (void)tx.spawn(serial.run_tx());                          // when transfers fail
- *   // ... use structo::hw::uart_ref{serial} while the device is present ...
+ *   (void)rx.spawn(parts.rx.run());                           // pumps end by themselves
+ *   (void)tx.spawn(parts.tx.run());                           // when transfers fail
+ *   // ... use structo::hw::uart_ref{parts.port} while the device is present ...
  *   (void)co_await reloco::io::wait_event(stack.io(), dev->gone_event()); // set when the device is unplugged
- *   serial.detach();                                          // wake the pumps...
+ *   parts.port.detach();                                      // wake the pumps...
  *   (void)co_await rx.join();                                 // ...and wait for them before `serial` dies
  *   (void)co_await tx.join();
  * }
@@ -90,7 +91,8 @@ public:
   }
   void reset_data_toggle(const hw::usb_pipe &p) const noexcept { real_.reset_data_toggle(p); }
 
-  reloco::result<void> submit(hw::usb_transfer &t) noexcept {
+  // t keeps a hook back to the gate (done_hook) while it is in flight.
+  reloco::result<void> submit(hw::usb_transfer &t) noexcept RELOCO_LIFETIME_CAPTURE_BY(t) {
     if (gone_)
       return reloco::unexpected(reloco::error::not_found);
     // Room first, then the hook: once registered, the gate holds t (Rust's `&mut`) and t is reached only through

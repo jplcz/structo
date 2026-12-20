@@ -240,10 +240,12 @@ reloco::local_task<void> ppp_driver(void *ctx, bootldr::usb_stack &stack, bootld
     logger.error("ACM attach failed: error {}", static_cast<int>(r.error()));
     co_return;
   }
-  // The pumps move bytes between the bulk endpoints and the UART rings; they end when `acm` is detached.
+  // Lent out as two pumps and the port: the pumps move bytes between the bulk endpoints and the UART rings and
+  // end when the port detaches; PPP runs over the port.
+  auto parts = acm.split();
   bootldr::task_handle<> rx(io), tx(io);
-  (void)rx.spawn(acm.run_rx());
-  (void)tx.spawn(acm.run_tx());
+  (void)rx.spawn(parts.rx.run());
+  (void)tx.spawn(parts.tx.run());
   logger.info("USB serial up, starting PPP");
 
   {
@@ -252,7 +254,7 @@ reloco::local_task<void> ppp_driver(void *ctx, bootldr::usb_stack &stack, bootld
     net::ppp_config pcfg;
     pcfg.restart_ms = 1000;
     pcfg.max_configure = ~0u;
-    hw::ppp_device<ip_mtu> ppp{hw::uart_ref{acm}, usbfake::now_ms, nullptr, pcfg};
+    hw::ppp_device<ip_mtu> ppp{hw::uart_ref{parts.port}, usbfake::now_ms, nullptr, pcfg};
     logging_device<hw::ppp_device<ip_mtu>> logged{ppp};
     hw::polled_net_device<logging_device<hw::ppp_device<ip_mtu>>> pnd{logged};
     hw::net_device_ref nic{pnd};
@@ -267,7 +269,7 @@ reloco::local_task<void> ppp_driver(void *ctx, bootldr::usb_stack &stack, bootld
     net.stop();
   }
 
-  acm.detach(); // wakes the pumps; they must finish before `acm` is destroyed
+  parts.port.detach(); // wakes the pumps; they must finish before `acm` is destroyed
   (void)co_await rx.join();
   (void)co_await tx.join();
 }
@@ -423,9 +425,10 @@ int main(int argc, char **argv) {
   bootldr::usb_stack_config ucfg;
   ucfg.poll_ms = 20;
   ucfg.debounce_ms = 50;
+  // The board (the cable and the controller's IRQ) before the stack that polls it.
+  board brd{&hcd, &dev, cycle_s * 1000u, usbfake::now_ms(nullptr) + cycle_s * 1000u};
   bootldr::usb_stack stack{r, hcd_ref, ucfg};
   stack.set_event_handler(&on_usb_event, nullptr);
-  board brd{&hcd, &dev, cycle_s * 1000u, usbfake::now_ms(nullptr) + cycle_s * 1000u};
   if (!stack.add_driver({&match_ecm, &ecm_driver, nullptr, &app}) ||
       !stack.add_driver({&match_acm, &ppp_driver, nullptr, &app}) ||
       !stack.poll_with([&brd]() noexcept { service(&brd); }) || !stack.start()) {
@@ -454,7 +457,7 @@ int main(int argc, char **argv) {
   logger.info("plugging the fake USB {} adapter (kill -USR1 {} toggles the cable)", ppp ? "serial" : "Ethernet",
               ::getpid());
   logger.flush();
-  hcd.plug(dev);
+  toggle_requested = 1; // the board plugs the cable on its next round (the stack holds the controller)
 
   // Every round: sleep until the host side has data (or a few ms) instead of spinning.
   bootldr::reactor::poller each_round;

@@ -278,8 +278,8 @@ public:
    * handlers, and enabling a source enables its identity in the calling hart's file.
    */
   template <typename Imsic>
-  [[nodiscard]] reloco::result<void>
-  connect(Imsic &imsic RELOCO_LIFETIME_CAPTURE_BY_THIS RELOCO_LIFETIMEBOUND) noexcept {
+  [[nodiscard]] reloco::result<void> connect(Imsic &imsic RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
+      RELOCO_LIFETIME_CAPTURE_BY(imsic) {
     RELOCO_RETURN_IF_ERROR(ready());
     if (!msi_mode())
       return reloco::unexpected(reloco::error::invalid_state);

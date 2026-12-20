@@ -7,24 +7,30 @@
 /** @file cdc_acm.hpp
  * @brief USB CDC-ACM (virtual serial port) host driver exposed as a `hw::uart_ref` backend. C++20 only.
  *
- * `cdc_acm` buffers bytes in two lock-free rings, so `uart_ref`'s non-blocking `try_put_byte` /
- * `try_get_byte` work from any context, while two long-running coroutines (`run_rx`, `run_tx`) move
- * data over the bulk endpoints.
+ * `cdc_acm` buffers bytes in two lock-free rings, so the port's non-blocking `try_put_byte` /
+ * `try_get_byte` work while two long-running coroutines (the RX and TX pumps) move data over the bulk endpoints.
+ *
+ * Once attached, `split()` lends the device out as three handles (as embassy's `CdcAcmClass::split()`): the RX
+ * pump, the TX pump and the port (the UART side). Each reaches only its own side of the rings, so the pump tasks
+ * and the code using the port run side by side without sharing a `&mut`.
  *
  * @code
  * structo::usb::cdc_acm<256, 256> serial;       // 256-byte RX and TX rings (powers of two)
  * co_await serial.attach(dev);                  // dev: a configured usb_device exposing a CDC-ACM function
- * structo::hw::uart_ref uart{serial};           // use as any UART (console, logger sink ...)
- * auto rx = serial.run_rx();                    // pump tasks: spawn them on your reactor (reloco::io::spawn)
- * auto tx = serial.run_tx();                    // from your executor; they finish after detach()
+ * auto parts = serial.split();
+ * auto rx = parts.rx.run();                     // pump tasks: spawn them on your reactor (reloco::io::spawn);
+ * auto tx = parts.tx.run();                     // they finish after detach()
+ * structo::hw::uart_ref uart{parts.port};       // use as any UART (console, logger sink ...)
  * (void)uart.configure({.baud_rate = 9600});    // sent to the device as SET_LINE_CODING
- * uart.write_string("hello\r\n");               // queued, sent by run_tx
+ * uart.write_string("hello\r\n");               // queued, sent by the TX pump
  * @endcode
  */
 
 #include "../hw/uart_ref.hpp"
 #include "event.hpp"
 #include "usb_host.hpp"
+
+#include <reloco/value_ptr.hpp>
 
 #if RELOCO_HAS_COROUTINES
 
@@ -37,6 +43,17 @@ inline constexpr std::uint8_t req_set_line_coding = 0x20;
 inline constexpr std::uint8_t req_set_control_line_state = 0x22;
 inline constexpr std::uint8_t req_set_ethernet_packet_filter = 0x43;
 } // namespace cdc
+
+template <std::size_t RxCap, std::size_t TxCap> class cdc_acm_rx_pump;
+template <std::size_t RxCap, std::size_t TxCap> class cdc_acm_tx_pump;
+template <std::size_t RxCap, std::size_t TxCap> class cdc_acm_port;
+
+/** @brief The three handles `cdc_acm::split()` lends the device out as. */
+template <std::size_t RxCap, std::size_t TxCap> struct cdc_acm_parts {
+  cdc_acm_rx_pump<RxCap, TxCap> rx;
+  cdc_acm_tx_pump<RxCap, TxCap> tx;
+  cdc_acm_port<RxCap, TxCap> port;
+};
 
 template <std::size_t RxCap = 256, std::size_t TxCap = 256> class RELOCO_POINTER cdc_acm {
 public:
@@ -75,14 +92,30 @@ public:
 
   [[nodiscard]] bool attached() const noexcept { return attached_.load(std::memory_order_acquire); }
 
-  /** @brief Marks the device gone and lets `run_rx`/`run_tx` finish. */
+  /** @brief Lends the device out as the RX pump, the TX pump and the port; it stays borrowed while they live. */
+  [[nodiscard]] cdc_acm_parts<RxCap, TxCap> split() & noexcept RELOCO_LIFETIMEBOUND;
+
+  /** @brief Marks the device gone and lets the pumps finish (also `port.detach()` once split). */
   void detach() noexcept {
     attached_.store(false, std::memory_order_release);
     tx_kick_.notify();
     rx_space_.notify();
   }
 
-  /** @brief Receive pump: bulk IN -> RX ring. Reads only when the ring can take a whole packet. */
+  /** @brief CDC PSTN line coding: dwDTERate, bCharFormat, bParityType, bDataBits. */
+  [[nodiscard]] static reloco::array<std::uint8_t, 7> encode_line_coding(const hw::uart_config &c) noexcept {
+    return {static_cast<std::uint8_t>(c.baud_rate),       static_cast<std::uint8_t>(c.baud_rate >> 8),
+            static_cast<std::uint8_t>(c.baud_rate >> 16), static_cast<std::uint8_t>(c.baud_rate >> 24),
+            static_cast<std::uint8_t>(c.stop_bits),       static_cast<std::uint8_t>(c.parity),
+            static_cast<std::uint8_t>(c.data_bits)};
+  }
+
+private:
+  friend class cdc_acm_rx_pump<RxCap, TxCap>;
+  friend class cdc_acm_tx_pump<RxCap, TxCap>;
+  friend class cdc_acm_port<RxCap, TxCap>;
+
+  // Receive pump: bulk IN -> RX ring. Reads only when the ring can take a whole packet.
   [[nodiscard]] reloco::local_task<void> run_rx() noexcept {
     while (attached()) {
       if (rx_.free() < in_.max_packet) {
@@ -103,7 +136,7 @@ public:
     detach();
   }
 
-  /** @brief Transmit pump: line-coding updates and TX ring -> bulk OUT. */
+  // Transmit pump: line-coding updates and TX ring -> bulk OUT.
   [[nodiscard]] reloco::local_task<void> run_tx() noexcept {
     while (attached()) {
       if (line_dirty_.exchange(false, std::memory_order_acq_rel)) {
@@ -133,7 +166,7 @@ public:
     detach();
   }
 
-  // --- uart_traits plumbing (non-blocking, any context) ---
+  // The port's side (non-blocking).
 
   reloco::result<void> configure(const hw::uart_config &cfg) noexcept {
     line_ = cfg;
@@ -157,15 +190,6 @@ public:
     return b;
   }
 
-  /** @brief CDC PSTN line coding: dwDTERate, bCharFormat, bParityType, bDataBits. */
-  [[nodiscard]] static reloco::array<std::uint8_t, 7> encode_line_coding(const hw::uart_config &c) noexcept {
-    return {static_cast<std::uint8_t>(c.baud_rate),       static_cast<std::uint8_t>(c.baud_rate >> 8),
-            static_cast<std::uint8_t>(c.baud_rate >> 16), static_cast<std::uint8_t>(c.baud_rate >> 24),
-            static_cast<std::uint8_t>(c.stop_bits),       static_cast<std::uint8_t>(c.parity),
-            static_cast<std::uint8_t>(c.data_bits)};
-  }
-
-private:
   usb_device *dev_ = nullptr;
   hw::usb_pipe in_{};
   hw::usb_pipe out_{};
@@ -181,12 +205,92 @@ private:
   reloco::array<std::uint8_t, max_packet_limit> tx_buf_{};
 };
 
+/** @brief The RX pump of a split `cdc_acm`: `run()` moves bulk IN packets into the RX ring. */
+template <std::size_t RxCap, std::size_t TxCap> class RELOCO_POINTER cdc_acm_rx_pump {
+public:
+  /** @brief The pump task; it borrows the device and ends after `detach()` or a fatal transfer error. */
+  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::local_task<void> run() const noexcept {
+    RELOCO_UNSAFE("acm_ is the device split() borrowed, which outlives this handle; the RX pump alone fills the RX "
+                  "ring and uses the IN pipe and its buffer") {
+      return acm_->run_rx();
+    }
+  }
+
+private:
+  friend class cdc_acm<RxCap, TxCap>;
+  explicit cdc_acm_rx_pump(cdc_acm<RxCap, TxCap> &acm RELOCO_LIFETIMEBOUND) noexcept : acm_(&acm) {}
+  reloco::value_ptr<cdc_acm<RxCap, TxCap>> acm_;
+};
+
+/** @brief The TX pump of a split `cdc_acm`: `run()` sends line-coding updates and the TX ring over bulk OUT. */
+template <std::size_t RxCap, std::size_t TxCap> class RELOCO_POINTER cdc_acm_tx_pump {
+public:
+  /** @brief The pump task; it borrows the device and ends after `detach()` or a fatal transfer error. */
+  RELOCO_CORO_WRAPPER [[nodiscard]] reloco::local_task<void> run() const noexcept {
+    RELOCO_UNSAFE("acm_ is the device split() borrowed, which outlives this handle; the TX pump alone drains the TX "
+                  "ring and uses the OUT pipe and its buffer; it reads the line coding only after the port published "
+                  "it (line_dirty_, acquire)") {
+      return acm_->run_tx();
+    }
+  }
+
+private:
+  friend class cdc_acm<RxCap, TxCap>;
+  explicit cdc_acm_tx_pump(cdc_acm<RxCap, TxCap> &acm RELOCO_LIFETIMEBOUND) noexcept : acm_(&acm) {}
+  reloco::value_ptr<cdc_acm<RxCap, TxCap>> acm_;
+};
+
+/** @brief The port of a split `cdc_acm`: the UART side (a `hw::uart_ref` backend). */
+template <std::size_t RxCap, std::size_t TxCap> class RELOCO_POINTER cdc_acm_port {
+public:
+  [[nodiscard]] bool attached() const noexcept {
+    RELOCO_UNSAFE("acm_ is the device split() borrowed, which outlives this handle; attached_ is atomic") {
+      return acm_->attached();
+    }
+  }
+  /** @brief Marks the device gone and lets the pumps finish. */
+  void detach() noexcept {
+    RELOCO_UNSAFE("acm_ is the device split() borrowed, which outlives this handle; detach stores an atomic and "
+                  "wakes the pumps") {
+      acm_->detach();
+    }
+  }
+  reloco::result<void> configure(const hw::uart_config &cfg) noexcept {
+    RELOCO_UNSAFE("acm_ is the device split() borrowed; the port alone writes the line coding, published to the TX "
+                  "pump through line_dirty_ (release)") {
+      return acm_->configure(cfg);
+    }
+  }
+  [[nodiscard]] bool tx_ready() const noexcept {
+    RELOCO_UNSAFE("acm_ is the device split() borrowed; reads the TX ring's fill level") { return acm_->tx_ready(); }
+  }
+  [[nodiscard]] bool rx_ready() const noexcept {
+    RELOCO_UNSAFE("acm_ is the device split() borrowed; reads the RX ring's fill level") { return acm_->rx_ready(); }
+  }
+  reloco::result<void> put(std::uint8_t b) noexcept {
+    RELOCO_UNSAFE("acm_ is the device split() borrowed; the port alone fills the TX ring") { return acm_->put(b); }
+  }
+  reloco::result<std::uint8_t> get() noexcept {
+    RELOCO_UNSAFE("acm_ is the device split() borrowed; the port alone drains the RX ring") { return acm_->get(); }
+  }
+
+private:
+  friend class cdc_acm<RxCap, TxCap>;
+  explicit cdc_acm_port(cdc_acm<RxCap, TxCap> &acm RELOCO_LIFETIMEBOUND) noexcept : acm_(&acm) {}
+  reloco::value_ptr<cdc_acm<RxCap, TxCap>> acm_;
+};
+
+template <std::size_t RxCap, std::size_t TxCap> cdc_acm_parts<RxCap, TxCap> cdc_acm<RxCap, TxCap>::split() & noexcept {
+  return {cdc_acm_rx_pump<RxCap, TxCap>(*this), cdc_acm_tx_pump<RxCap, TxCap>(*this),
+          cdc_acm_port<RxCap, TxCap>(*this)};
+}
+
 } // namespace structo::usb
 
 namespace structo::hw {
 
-template <std::size_t RxCap, std::size_t TxCap> struct uart_traits<usb::cdc_acm<RxCap, TxCap>> {
-  using port = usb::cdc_acm<RxCap, TxCap>;
+template <std::size_t RxCap, std::size_t TxCap> struct uart_traits<usb::cdc_acm_port<RxCap, TxCap>> {
+  using port = usb::cdc_acm_port<RxCap, TxCap>;
   static reloco::result<void> configure(port &p, const uart_config &c) noexcept { return p.configure(c); }
   static reloco::result<bool> tx_ready(port &p) noexcept { return p.tx_ready(); }
   static reloco::result<bool> rx_ready(port &p) noexcept { return p.rx_ready(); }

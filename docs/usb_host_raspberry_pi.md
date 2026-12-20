@@ -137,12 +137,13 @@ reloco::local_task<void> serial_task(void *, structo::bootldr::usb_stack &stack,
   structo::usb::cdc_acm<256, 256> serial;
   if (!co_await serial.attach(dev->device()))
     co_return;
+  auto parts = serial.split(); // the two pumps and the port
   structo::bootldr::task_handle<> rx(stack.io()), tx(stack.io());
-  (void)rx.spawn(serial.run_rx());
-  (void)tx.spawn(serial.run_tx());
-  // ... use structo::hw::uart_ref{serial}, e.g. as a console, while the device is present ...
+  (void)rx.spawn(parts.rx.run());
+  (void)tx.spawn(parts.tx.run());
+  // ... use structo::hw::uart_ref{parts.port}, e.g. as a console, while the device is present ...
   (void)co_await reloco::io::wait_event(stack.io(), dev->gone_event());
-  serial.detach();
+  parts.port.detach();
   (void)co_await rx.join();
   (void)co_await tx.join();
 }

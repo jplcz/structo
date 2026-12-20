@@ -158,7 +158,8 @@ public:
   }
 
   /** @brief Adds the protection filter to @p b (all of its mappings). Fails with the bus's own error. */
-  template <std::size_t M, std::size_t F> [[nodiscard]] reloco::result<void> attach(bus<M, F> &b) noexcept {
+  template <std::size_t M, std::size_t F>
+  [[nodiscard]] reloco::result<void> attach(bus<M, F> &b) noexcept RELOCO_LIFETIME_CAPTURE_BY(b) {
     return b.try_add_filter(&bus_filter, this);
   }
 

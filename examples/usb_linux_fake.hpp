@@ -315,7 +315,7 @@ class hcd {
 public:
   static constexpr std::size_t slots = 8;
 
-  void plug(device &d) noexcept {
+  void plug(device &d RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     dev_ = &d;
     d.on_plug();
     reset_done_ = false;

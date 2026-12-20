@@ -216,10 +216,10 @@ TEST_F(Netstack, UdpSocketQueueLimitTruncationAndBind) {
   EXPECT_EQ(a.pending(), 2u);
   EXPECT_EQ(a.dropped(), 1u);
 
-  auto r = a.try_receive_from(small);
-  ASSERT_TRUE(r.has_value());
-  EXPECT_EQ(r->size, 2u);
-  EXPECT_TRUE(r->truncated);
+  auto got = a.try_receive_from(small);
+  ASSERT_TRUE(got.has_value());
+  EXPECT_EQ(got->size, 2u);
+  EXPECT_TRUE(got->truncated);
   EXPECT_EQ(small[0], 0);
   ASSERT_TRUE(a.try_receive_from(small).has_value());
   EXPECT_EQ(a.try_receive_from(small).error(), reloco::error::try_again);

@@ -52,9 +52,10 @@ reloco::local_task<void> ppp_driver(void *ctx, structo::bootldr::usb_stack &stac
   structo::usb::cdc_acm<512, 512> acm;
   if (auto r = co_await acm.attach(dev->device()); !r)
     co_return;
+  auto parts = acm.split(); // the two pumps and the port (the UART the link runs over)
   structo::bootldr::task_handle<> rx(r), tx(r);
-  (void)rx.spawn(acm.run_rx());
-  (void)tx.spawn(acm.run_tx());
+  (void)rx.spawn(parts.rx.run());
+  (void)tx.spawn(parts.tx.run());
 
   {
     // 2. PPP settings. The board is usually up long before pppd is started on the host, so keep sending
@@ -67,7 +68,7 @@ reloco::local_task<void> ppp_driver(void *ctx, structo::bootldr::usb_stack &stac
 
     // 3. PPP over the serial line. Arguments: the UART (hw::uart_ref of the ACM device), a millisecond clock for the
     //    protocol timers + its context pointer (nullptr = none). It starts negotiating immediately.
-    structo::hw::ppp_device<ip_mtu> ppp{structo::hw::uart_ref{acm}, &now_ms, nullptr, pcfg};
+    structo::hw::ppp_device<ip_mtu> ppp{structo::hw::uart_ref{parts.port}, &now_ms, nullptr, pcfg};
     structo::hw::polled_net_device<decltype(ppp)> pnd{ppp};   // adds coroutine send/receive to the polled device
     structo::hw::net_device_ref nic{pnd};                     // what the IP stack consumes
 
@@ -89,7 +90,7 @@ reloco::local_task<void> ppp_driver(void *ctx, structo::bootldr::usb_stack &stac
   }
 
   // 6. Wake the pumps and wait for them BEFORE `acm` is destroyed.
-  acm.detach();
+  parts.port.detach();
   (void)co_await rx.join();
   (void)co_await tx.join();
 }
@@ -128,14 +129,15 @@ reloco::local_task<void> slip_driver(void *ctx, structo::bootldr::usb_stack &sta
   structo::usb::cdc_acm<512, 512> acm;
   if (auto r = co_await acm.attach(dev->device()); !r)
     co_return;
+  auto parts = acm.split(); // the two pumps and the port (the UART the link runs over)
   structo::bootldr::task_handle<> rx(r), tx(r);
-  (void)rx.spawn(acm.run_rx());
-  (void)tx.spawn(acm.run_tx());
+  (void)rx.spawn(parts.rx.run());
+  (void)tx.spawn(parts.tx.run());
 
   {
     // 2. SLIP framing over the serial line. The template argument is the largest frame: 1006 bytes is the RFC 1055
     //    limit (the Linux default MTU of a SLIP interface is 296: use it if the host side does not set mtu).
-    structo::hw::slip_device<1006> slip{structo::hw::uart_ref{acm}};
+    structo::hw::slip_device<1006> slip{structo::hw::uart_ref{parts.port}};
     structo::hw::polled_net_device<decltype(slip)> pnd{slip};
     structo::hw::net_device_ref nic{pnd};
 
@@ -165,7 +167,7 @@ reloco::local_task<void> slip_driver(void *ctx, structo::bootldr::usb_stack &sta
   }
 
   // 5. Same shutdown order as PPP.
-  acm.detach();
+  parts.port.detach();
   (void)co_await rx.join();
   (void)co_await tx.join();
 }

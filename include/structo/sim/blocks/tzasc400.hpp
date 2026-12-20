@@ -180,7 +180,7 @@ public:
   /** @brief Adds this controller's filter @p filter to @p b (all mappings of that bus are protected); blocked
    * accesses end in `bus_status::denied`. `invalid_argument` for a bad filter, else the bus's own error. */
   template <std::size_t M, std::size_t F>
-  [[nodiscard]] reloco::result<void> attach(bus<M, F> &b, unsigned filter = 0) noexcept {
+  [[nodiscard]] reloco::result<void> attach(bus<M, F> &b, unsigned filter = 0) noexcept RELOCO_LIFETIME_CAPTURE_BY(b) {
     if (filter >= cfg_.filters)
       return reloco::unexpected(reloco::error::invalid_argument);
     return b.try_add_filter(&bus_filter, &ports_[filter]);

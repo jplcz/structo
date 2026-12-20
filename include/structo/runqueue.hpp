@@ -147,7 +147,7 @@ public:
   /** @brief Enqueues @p entry at the tail. O(1). */
   RELOCO_UNSAFE("callers pass an entry linked into no queue, which stays alive and in place until it is dequeued or "
                 "removed")
-  void enqueue(Entry &entry) & noexcept {
+  void enqueue(Entry &entry RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
     queue_.push_back(entry);
     ++size_;
   }
@@ -218,7 +218,7 @@ public:
    */
   RELOCO_UNSAFE("callers pass an entry linked into no queue, which stays alive and in place until it is dequeued or "
                 "removed")
-  void enqueue(Entry &entry) & noexcept {
+  void enqueue(Entry &entry RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
     for (auto &existing : queue_) {
       if (entry.*Priority < existing.*Priority) {
         queue_.insert_before(existing, entry);
@@ -308,7 +308,7 @@ public:
    */
   RELOCO_UNSAFE("callers pass an entry linked into no queue, which stays alive and in place until it is dequeued or "
                 "removed")
-  void enqueue(Entry &entry) & noexcept {
+  void enqueue(Entry &entry RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
     const std::size_t prio = static_cast<std::size_t>(entry.*Priority);
     RELOCO_ASSERT(prio < NumPriorities, "priority_bucket_runqueue: priority out of range");
     buckets_[prio].push_back(entry);
@@ -395,7 +395,6 @@ private:
     }
     return nullopt;
   }
-
 
   reloco::array<c_tailq<Entry, Hook>, NumPriorities> buckets_{};
   reloco::array<std::uint64_t, word_count> bitmap_{};

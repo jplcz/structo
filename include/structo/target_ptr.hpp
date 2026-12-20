@@ -97,9 +97,9 @@
 #include <reloco/detail/assert.hpp>
 #include <reloco/detail/compat.hpp>
 #include <reloco/error.hpp>
+#include <reloco/from_bytes.hpp>
 #include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
-#include <reloco/from_bytes.hpp>
 #include <reloco/span.hpp>
 #include <reloco/unique_ptr.hpp>
 #include <type_traits>
@@ -501,7 +501,7 @@ public:
 
   /** @brief Copies `sizeof(T)` bytes into a fresh, immutable `bytes` snapshot. */
   template <typename U = T, typename = std::enable_if_t<!std::is_void_v<U>>>
-  result<bytes> try_as_bytes(allocator_ref alloc = default_allocator()) const noexcept {
+  result<bytes> try_as_bytes(allocator_ref alloc RELOCO_LIFETIMEBOUND = default_allocator()) const noexcept {
     return with_scratch_buffer(sizeof(U), [this, alloc](span<std::byte> storage) -> result<bytes> {
       if (auto res = materialize_bytes<false>(storage); !res)
         return reloco::unexpected(res.error());

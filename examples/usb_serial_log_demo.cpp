@@ -41,9 +41,9 @@ const std::uint64_t boot_ms = usbfake::now_ms(nullptr);
 
 class uart_log_sink {
 public:
-  explicit uart_log_sink(structo::hw::uart_ref uart) noexcept : uart_(uart) {}
+  explicit uart_log_sink(structo::hw::uart_ref uart RELOCO_LIFETIMEBOUND) noexcept : uart_(uart) {}
 
-  [[nodiscard]] microfmt::log::log_sink as_sink() noexcept;
+  [[nodiscard]] microfmt::log::log_sink as_sink() noexcept RELOCO_LIFETIMEBOUND;
   void log_impl(const microfmt::log::log_msg &msg) noexcept;
 
 private:
@@ -104,13 +104,15 @@ reloco::local_task<void> console_driver(void *ctx, bootldr::usb_stack &stack, bo
     logger.error("ACM attach failed: error {}", static_cast<int>(r.error()));
     co_return;
   }
-  // The pumps move bytes between the bulk endpoints and the UART rings; they end when `serial` is detached.
+  // Lent out as two pumps and the port: the pumps move bytes between the bulk endpoints and the UART rings and
+  // end when the port detaches; the log sink writes to the port.
+  auto parts = serial.split();
   bootldr::task_handle<> rx(io), tx(io);
-  (void)rx.spawn(serial.run_rx());
-  (void)tx.spawn(serial.run_tx());
+  (void)rx.spawn(parts.rx.run());
+  (void)tx.spawn(parts.tx.run());
 
   {
-    hw::uart_ref uart{serial};
+    hw::uart_ref uart{parts.port};
     uart_log_sink sink{uart};
     microfmt::log::basic_local_logger<1, 512> board("board", sink.as_sink());
 
@@ -140,7 +142,7 @@ reloco::local_task<void> console_driver(void *ctx, bootldr::usb_stack &stack, bo
     logger.info("USB console gone after {} heartbeats", n);
   }
 
-  serial.detach(); // wakes the pumps; they must finish before `serial` is destroyed
+  parts.port.detach(); // wakes the pumps; they must finish before `serial` is destroyed
   (void)co_await rx.join();
   (void)co_await tx.join();
 }
@@ -251,9 +253,10 @@ int main(int argc, char **argv) {
   bootldr::usb_stack_config ucfg;
   ucfg.poll_ms = 20;
   ucfg.debounce_ms = 50;
+  // The board (the cable and the controller's IRQ) before the stack that polls it.
+  board_env env{&hcd, &dev, cycle_s * 1000u, usbfake::now_ms(nullptr) + cycle_s * 1000u};
   bootldr::usb_stack stack{r, hcd_ref, ucfg};
   stack.set_event_handler(&on_usb_event, nullptr);
-  board_env env{&hcd, &dev, cycle_s * 1000u, usbfake::now_ms(nullptr) + cycle_s * 1000u};
   if (!stack.add_driver({&match_acm, &console_driver, nullptr, &app}) ||
       !stack.poll_with([&env]() noexcept { service(&env); }) || !stack.start()) {
     logger.error("cannot start the USB stack");
@@ -271,7 +274,7 @@ int main(int argc, char **argv) {
   logger.info("============================================================");
   logger.info("plugging the fake USB serial device (kill -USR1 {} toggles the cable)", ::getpid());
   logger.flush();
-  hcd.plug(dev);
+  toggle_requested = 1; // the board plugs the cable on its next round (the stack holds the controller)
 
   // Every round: sleep until the host side has data (or a few ms) instead of spinning.
   bootldr::reactor::poller each_round;

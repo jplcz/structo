@@ -312,7 +312,8 @@ public:
    * (without touching @p holder's backref) if `Container::insert` does;
    * `RELOCO_ASSERT`s @p holder was not already attached elsewhere.
    */
-  reloco::result<void> attach(owner_type &self, holder_type &holder RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
+  reloco::result<void> attach(owner_type &self RELOCO_LIFETIME_CAPTURE_BY(holder),
+                              holder_type &holder RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
     auto r = container_.lock()->insert(holder); // the registry guard is released at the end of this statement
     if (!r.has_value())
       return r;
@@ -326,7 +327,7 @@ public:
    * `error::busy` if this registry's own lock is currently held
    * elsewhere (`Container::insert`'s own failure modes still apply
    * otherwise). */
-  reloco::result<void> try_attach(owner_type &self, holder_type &holder) & noexcept {
+  reloco::result<void> try_attach(owner_type &self RELOCO_LIFETIME_CAPTURE_BY(holder), holder_type &holder) & noexcept {
     auto r = try_with([&](Container &c) noexcept { return c.insert(holder); });
     if (!r.has_value())
       return r;
@@ -470,8 +471,8 @@ public:
    * `try_migrate_to` call affecting the same @p holder, nor with
    * `detach_all()` on either registry.
    */
-  reloco::result<void> migrate_to(backref_owner &target, owner_type &new_owner,
-                                  holder_type &holder RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
+  reloco::result<void> migrate_to(backref_owner &target, owner_type &new_owner RELOCO_LIFETIME_CAPTURE_BY(holder),
+                                  holder_type &holder RELOCO_LIFETIME_CAPTURE_BY_THIS_AND(target)) & noexcept {
     auto guard = (holder.*BackrefField).lock();
 
     container_.lock()->remove(holder);
@@ -489,7 +490,8 @@ public:
   /** @brief Non-blocking counterpart to `migrate_to()`; fails with
    * `error::busy` if @p holder's own `Cell` lock or either registry's
    * own lock is currently held elsewhere (rolling back as needed). */
-  reloco::result<void> try_migrate_to(backref_owner &target, owner_type &new_owner, holder_type &holder) & noexcept {
+  reloco::result<void> try_migrate_to(backref_owner &target, owner_type &new_owner,
+                                      holder_type &holder RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
     auto guard_result = (holder.*BackrefField).try_lock();
     if (!guard_result.has_value())
       return reloco::unexpected(guard_result.error());

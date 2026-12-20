@@ -9,6 +9,8 @@
 #include <structo/runtime/stack_protector.hpp>
 #include <structo/runtime/ubsan.hpp>
 
+#include <reloco/guarded_mutex.hpp>
+
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -50,29 +52,31 @@ const type_desc array_type = make_type(0xFFFF, 0, "'int[4]'");
 
 constexpr const char *test_file = "kernel/sched.cpp";
 
-struct recorder {
-  // The runtime reports on the thread whose check failed (Rust's thread_local!).
-  static inline thread_local std::string last;
-  static inline thread_local int reports = 0;
-  static inline thread_local bool enabled_flag = true;
-  static inline thread_local rt::ubsan_report last_report{};
+struct recorder_state {
+  std::string last;
+  int reports = 0;
+  bool enabled_flag = true;
+  rt::ubsan_report last_report{};
 };
+// The traits are stateless, so what they record lives in one static: behind a lock, as Rust's `static M: Mutex<_>`.
+const reloco::guarded_mutex<recorder_state> recorder;
 
 void append(std::string &out, reloco::string_view sv) noexcept { out += sv.to_std(); }
 
 /** @brief Report-only traits: no halt(), no enabled(). Fatal paths would trap, so tests only drive recoverable ones. */
 struct basic_traits {
   static void report(const rt::ubsan_report &r) noexcept {
-    recorder::last.clear();
-    microfmt::format_to(microfmt::sink::to<&append>(recorder::last), "{}", r);
-    recorder::last_report = r;
-    ++recorder::reports;
+    auto rec = recorder.lock();
+    rec->last.clear();
+    microfmt::format_to(microfmt::sink::to<&append>(rec->last), "{}", r);
+    rec->last_report = r;
+    ++rec->reports;
   }
 };
 
 /** @brief Adds the optional enabled() gate. */
 struct gated_traits : basic_traits {
-  static bool enabled() noexcept { return recorder::enabled_flag; }
+  static bool enabled() noexcept { return recorder.lock()->enabled_flag; }
 };
 
 static_assert(!d::ubsan_has_enabled<basic_traits>::value);
@@ -81,11 +85,7 @@ static_assert(!d::ubsan_has_halt<basic_traits>::value);
 
 class UbsanRuntimeTest : public ::testing::Test {
 protected:
-  void SetUp() override {
-    recorder::last.clear();
-    recorder::reports = 0;
-    recorder::enabled_flag = true;
-  }
+  void SetUp() override { *recorder.lock() = recorder_state{}; }
 
   static d::ubsan_raw_location loc(std::uint32_t line, std::uint32_t column) noexcept {
     RELOCO_UNSAFE("test_file is a static NUL-terminated string, as the compiler's file names are") {
@@ -101,13 +101,13 @@ TEST_F(UbsanRuntimeTest, SignedAddOverflowMatchesCompilerRtWording) {
                 "outlives the call") {
     d::ubsan_overflow_data data{loc(12, 7), as_desc(int_type)};
     runtime::add_overflow(&data, 2147483647U, 1U, false, 0x1234);
-    EXPECT_EQ(recorder::last,
+    EXPECT_EQ(recorder.lock()->last,
               "kernel/sched.cpp:12:7: runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in "
               "type 'int'");
-    EXPECT_EQ(recorder::last_report.check, rt::ubsan_check::add_overflow);
-    EXPECT_EQ(recorder::last_report.location.line, 12U);
-    EXPECT_EQ(recorder::last_report.return_address, 0x1234U);
-    EXPECT_FALSE(recorder::last_report.fatal);
+    EXPECT_EQ(recorder.lock()->last_report.check, rt::ubsan_check::add_overflow);
+    EXPECT_EQ(recorder.lock()->last_report.location.line, 12U);
+    EXPECT_EQ(recorder.lock()->last_report.return_address, 0x1234U);
+    EXPECT_FALSE(recorder.lock()->last_report.fatal);
   }
 }
 
@@ -116,8 +116,9 @@ TEST_F(UbsanRuntimeTest, NegativeInlineValuesAreSignExtended) {
                 "outlives the call") {
     d::ubsan_overflow_data data{loc(1, 1), as_desc(int_type)};
     runtime::sub_overflow(&data, static_cast<std::uint32_t>(-2147483647 - 1), 1U, false, 0);
-    EXPECT_EQ(recorder::last, "kernel/sched.cpp:1:1: runtime error: signed integer overflow: -2147483648 - 1 cannot be "
-                              "represented in type 'int'");
+    EXPECT_EQ(recorder.lock()->last,
+              "kernel/sched.cpp:1:1: runtime error: signed integer overflow: -2147483648 - 1 cannot be "
+              "represented in type 'int'");
   }
 }
 
@@ -126,7 +127,7 @@ TEST_F(UbsanRuntimeTest, UnsignedOverflowSaysUnsigned) {
                 "outlives the call") {
     d::ubsan_overflow_data data{loc(1, 2), as_desc(uint_type)};
     runtime::mul_overflow(&data, 4000000000U, 2U, false, 0);
-    EXPECT_EQ(recorder::last,
+    EXPECT_EQ(recorder.lock()->last,
               "kernel/sched.cpp:1:2: runtime error: unsigned integer overflow: 4000000000 * 2 cannot be "
               "represented in type 'unsigned int'");
   }
@@ -138,7 +139,7 @@ TEST_F(UbsanRuntimeTest, RepeatedLocationIsReportedOnce) {
     d::ubsan_overflow_data data{loc(5, 9), as_desc(int_type)};
     runtime::add_overflow(&data, 1, 2, false, 0);
     runtime::add_overflow(&data, 1, 2, false, 0);
-    EXPECT_EQ(recorder::reports, 1);
+    EXPECT_EQ(recorder.lock()->reports, 1);
   }
 }
 
@@ -158,8 +159,9 @@ TEST_F(UbsanRuntimeTest, SixtyFourBitValuesAreReadThroughThePointerOn32BitTarget
     }
     d::ubsan_overflow_data data{loc(2, 3), as_desc(i64_type)};
     runtime::add_overflow(&data, lhs_handle, rhs_handle, false, 0);
-    EXPECT_EQ(recorder::last, "kernel/sched.cpp:2:3: runtime error: signed integer overflow: 9223372036854775807 + 1 "
-                              "cannot be represented in type 'long long'");
+    EXPECT_EQ(recorder.lock()->last,
+              "kernel/sched.cpp:2:3: runtime error: signed integer overflow: 9223372036854775807 + 1 "
+              "cannot be represented in type 'long long'");
   }
 }
 
@@ -178,8 +180,9 @@ TEST_F(UbsanRuntimeTest, WideInt128ValuesFallBackToHex) {
     d::ubsan_overflow_data data{loc(3, 4), as_desc(i128_type)};
     runtime::mul_overflow(&data, reinterpret_cast<std::uintptr_t>(big.data()),
                           reinterpret_cast<std::uintptr_t>(small.data()), false, 0);
-    EXPECT_EQ(recorder::last, "kernel/sched.cpp:3:4: runtime error: signed integer overflow: 0x1fffffffffffffffc * 3 "
-                              "cannot be represented in type '__int128'");
+    EXPECT_EQ(recorder.lock()->last,
+              "kernel/sched.cpp:3:4: runtime error: signed integer overflow: 0x1fffffffffffffffc * 3 "
+              "cannot be represented in type '__int128'");
   }
 }
 
@@ -188,12 +191,12 @@ TEST_F(UbsanRuntimeTest, DivisionByZeroAndByMinusOne) {
                 "outlives the call") {
     d::ubsan_overflow_data zero{loc(4, 1), as_desc(int_type)};
     runtime::divrem_overflow(&zero, 7, 0, false, 0);
-    EXPECT_EQ(recorder::last, "kernel/sched.cpp:4:1: runtime error: division by zero");
+    EXPECT_EQ(recorder.lock()->last, "kernel/sched.cpp:4:1: runtime error: division by zero");
 
     d::ubsan_overflow_data minus_one{loc(4, 2), as_desc(int_type)};
     runtime::divrem_overflow(&minus_one, static_cast<std::uint32_t>(INT32_MIN), static_cast<std::uint32_t>(-1), false,
                              0);
-    EXPECT_EQ(recorder::last,
+    EXPECT_EQ(recorder.lock()->last,
               "kernel/sched.cpp:4:2: runtime error: division of -2147483648 by -1 cannot be represented "
               "in type 'int'");
   }
@@ -204,21 +207,22 @@ TEST_F(UbsanRuntimeTest, ShiftMessages) {
                 "outlives the call") {
     d::ubsan_shift_data too_large{loc(6, 1), as_desc(int_type), as_desc(int_type)};
     runtime::shift_out_of_bounds(&too_large, 1, 40, false, 0);
-    EXPECT_EQ(recorder::last,
+    EXPECT_EQ(recorder.lock()->last,
               "kernel/sched.cpp:6:1: runtime error: shift exponent 40 is too large for 32-bit type 'int'");
 
     d::ubsan_shift_data negative{loc(6, 2), as_desc(int_type), as_desc(int_type)};
     runtime::shift_out_of_bounds(&negative, 1, static_cast<std::uint32_t>(-1), false, 0);
-    EXPECT_EQ(recorder::last, "kernel/sched.cpp:6:2: runtime error: shift exponent -1 is negative");
+    EXPECT_EQ(recorder.lock()->last, "kernel/sched.cpp:6:2: runtime error: shift exponent -1 is negative");
 
     d::ubsan_shift_data negative_lhs{loc(6, 3), as_desc(int_type), as_desc(int_type)};
     runtime::shift_out_of_bounds(&negative_lhs, static_cast<std::uint32_t>(-1), 1, false, 0);
-    EXPECT_EQ(recorder::last, "kernel/sched.cpp:6:3: runtime error: left shift of negative value -1");
+    EXPECT_EQ(recorder.lock()->last, "kernel/sched.cpp:6:3: runtime error: left shift of negative value -1");
 
     d::ubsan_shift_data overflow{loc(6, 4), as_desc(int_type), as_desc(int_type)};
     runtime::shift_out_of_bounds(&overflow, 2147483647U, 2, false, 0);
-    EXPECT_EQ(recorder::last, "kernel/sched.cpp:6:4: runtime error: left shift of 2147483647 by 2 places cannot be "
-                              "represented in type 'int'");
+    EXPECT_EQ(recorder.lock()->last,
+              "kernel/sched.cpp:6:4: runtime error: left shift of 2147483647 by 2 places cannot be "
+              "represented in type 'int'");
   }
 }
 
@@ -227,7 +231,7 @@ TEST_F(UbsanRuntimeTest, IndexOutOfBounds) {
                 "outlives the call") {
     d::ubsan_out_of_bounds_data data{loc(7, 5), as_desc(array_type), as_desc(int_type)};
     runtime::out_of_bounds(&data, 5, false, 0);
-    EXPECT_EQ(recorder::last, "kernel/sched.cpp:7:5: runtime error: index 5 out of bounds for type 'int[4]'");
+    EXPECT_EQ(recorder.lock()->last, "kernel/sched.cpp:7:5: runtime error: index 5 out of bounds for type 'int[4]'");
   }
 }
 
@@ -236,17 +240,18 @@ TEST_F(UbsanRuntimeTest, TypeMismatchNullMisalignedAndInsufficientSpace) {
                 "outlives the call") {
     d::ubsan_type_mismatch_data null_load{loc(8, 1), as_desc(int_type), 2, 0};
     runtime::type_mismatch(&null_load, 0, false, 0);
-    EXPECT_EQ(recorder::last, "kernel/sched.cpp:8:1: runtime error: load of null pointer of type 'int'");
+    EXPECT_EQ(recorder.lock()->last, "kernel/sched.cpp:8:1: runtime error: load of null pointer of type 'int'");
 
     d::ubsan_type_mismatch_data misaligned{loc(8, 2), as_desc(int_type), 2, 1};
     runtime::type_mismatch(&misaligned, 0x1001, false, 0);
-    EXPECT_EQ(recorder::last, "kernel/sched.cpp:8:2: runtime error: store to misaligned address 0x1001 for type 'int', "
-                              "which requires 4 byte alignment");
+    EXPECT_EQ(recorder.lock()->last,
+              "kernel/sched.cpp:8:2: runtime error: store to misaligned address 0x1001 for type 'int', "
+              "which requires 4 byte alignment");
 
     d::ubsan_type_mismatch_data small{loc(8, 3), as_desc(int_type), 2, 3};
     runtime::type_mismatch(&small, 0x1000, false, 0);
-    EXPECT_EQ(recorder::last, "kernel/sched.cpp:8:3: runtime error: member access within address 0x1000 with "
-                              "insufficient space for an object of type 'int'");
+    EXPECT_EQ(recorder.lock()->last, "kernel/sched.cpp:8:3: runtime error: member access within address 0x1000 with "
+                                     "insufficient space for an object of type 'int'");
   }
 }
 
@@ -255,11 +260,11 @@ TEST_F(UbsanRuntimeTest, PointerOverflowVariants) {
                 "outlives the call") {
     d::ubsan_location_data a{loc(9, 1)};
     runtime::pointer_overflow(&a, 0, 0, false, 0);
-    EXPECT_EQ(recorder::last, "kernel/sched.cpp:9:1: runtime error: applying zero offset to null pointer");
+    EXPECT_EQ(recorder.lock()->last, "kernel/sched.cpp:9:1: runtime error: applying zero offset to null pointer");
 
     d::ubsan_location_data b{loc(9, 2)};
     runtime::pointer_overflow(&b, 0xfffffff0U, 0x10, false, 0);
-    EXPECT_EQ(recorder::last,
+    EXPECT_EQ(recorder.lock()->last,
               "kernel/sched.cpp:9:2: runtime error: pointer index expression with base 0xfffffff0 overflowed to 0x10");
   }
 }
@@ -276,8 +281,9 @@ TEST_F(UbsanRuntimeTest, FloatValuesArePrintedAsBits) {
       handle = reinterpret_cast<std::uintptr_t>(&bits);
     }
     runtime::float_cast_overflow(&data, handle, false, 0);
-    EXPECT_EQ(recorder::last, "kernel/sched.cpp:10:1: runtime error: 0x4415af1d78b58c40 (bits of a 64-bit float) is "
-                              "outside the range of representable values of type 'int'");
+    EXPECT_EQ(recorder.lock()->last,
+              "kernel/sched.cpp:10:1: runtime error: 0x4415af1d78b58c40 (bits of a 64-bit float) is "
+              "outside the range of representable values of type 'int'");
   }
 }
 
@@ -287,14 +293,14 @@ TEST_F(UbsanRuntimeTest, ImplicitConversionAndInvalidValues) {
     const type_desc uchar_type = make_type(0, 3U << 1, "'unsigned char'");
     d::ubsan_implicit_conversion_data conv{loc(11, 1), as_desc(int_type), as_desc(uchar_type), 1, 0};
     runtime::implicit_conversion(&conv, 300, 44, false, 0);
-    EXPECT_EQ(recorder::last,
+    EXPECT_EQ(recorder.lock()->last,
               "kernel/sched.cpp:11:1: runtime error: implicit conversion from type 'int' of value 300 to "
               "type 'unsigned char' changed the value to 44 (truncation)");
 
     const type_desc bool_type = make_type(0, 3U << 1, "'bool'");
     d::ubsan_typed_data invalid{loc(11, 2), as_desc(bool_type)};
     runtime::load_invalid_value(&invalid, 7, false, 0);
-    EXPECT_EQ(recorder::last,
+    EXPECT_EQ(recorder.lock()->last,
               "kernel/sched.cpp:11:2: runtime error: load of value 7, which is not a valid value for type 'bool'");
   }
 }
@@ -304,15 +310,16 @@ TEST_F(UbsanRuntimeTest, NonnullArgumentAndReturn) {
                 "outlives the call") {
     d::ubsan_nonnull_arg_data arg{loc(12, 1), loc(1, 1), 2};
     runtime::nonnull_arg(&arg, false, 0);
-    EXPECT_EQ(recorder::last,
+    EXPECT_EQ(recorder.lock()->last,
               "kernel/sched.cpp:12:1: runtime error: null pointer passed as argument 2, which is declared to never be "
               "null");
 
     d::ubsan_nonnull_return_data ret{loc(1, 1)};
     d::ubsan_raw_location at = loc(12, 9);
     runtime::nonnull_return(&ret, &at, false, 0);
-    EXPECT_EQ(recorder::last, "kernel/sched.cpp:12:9: runtime error: null pointer returned from function declared to "
-                              "never return null");
+    EXPECT_EQ(recorder.lock()->last,
+              "kernel/sched.cpp:12:9: runtime error: null pointer returned from function declared to "
+              "never return null");
   }
 }
 
@@ -321,7 +328,7 @@ TEST_F(UbsanRuntimeTest, InvalidBuiltin) {
                 "outlives the call") {
     d::ubsan_invalid_builtin_data data{loc(13, 1), 1};
     runtime::invalid_builtin(&data, false, 0);
-    EXPECT_EQ(recorder::last,
+    EXPECT_EQ(recorder.lock()->last,
               "kernel/sched.cpp:13:1: runtime error: passing zero to clz(), which is not a valid argument");
   }
 }
@@ -332,30 +339,31 @@ TEST_F(UbsanRuntimeTest, AlignmentAssumptionsNameWhereTheyWereMade) {
     const type_desc ptr_type = make_type(0xFFFF, 0, "'char *'");
     d::ubsan_alignment_assumption_data data{loc(15, 1), loc(14, 2), as_desc(ptr_type)};
     runtime::alignment_assumption(&data, 0x1001, 32, 0, false, 0);
-    EXPECT_EQ(recorder::last,
+    EXPECT_EQ(recorder.lock()->last,
               "kernel/sched.cpp:15:1: runtime error: assumption of 32 byte alignment for pointer of type "
               "'char *' failed: address 0x1001 (assumption specified at kernel/sched.cpp:14:2)");
 
     d::ubsan_return_alignment_assumption_data ret{loc(2, 16), as_desc(ptr_type)};
     d::ubsan_raw_location at = loc(2, 58);
     runtime::return_alignment_assumption(&ret, &at, 0x1001, 64, 8, false, 0);
-    EXPECT_EQ(recorder::last, "kernel/sched.cpp:2:58: runtime error: assumption of 64 byte alignment (with offset of 8 "
-                              "byte) for pointer of type 'char *' failed: address 0x1001 (assumption specified at "
-                              "kernel/sched.cpp:2:16)");
+    EXPECT_EQ(recorder.lock()->last,
+              "kernel/sched.cpp:2:58: runtime error: assumption of 64 byte alignment (with offset of 8 "
+              "byte) for pointer of type 'char *' failed: address 0x1001 (assumption specified at "
+              "kernel/sched.cpp:2:16)");
   }
 }
 
 TEST_F(UbsanRuntimeTest, LocalBoundsHasNoLocationSoItNamesTheAddress) {
   runtime::local_out_of_bounds(false, 0x4242);
   runtime::local_out_of_bounds(false, 0x4242);
-  EXPECT_EQ(recorder::last, "runtime error: access out of bounds at pc 0x4242");
-  EXPECT_EQ(recorder::reports, 2); // nothing to de-duplicate on
+  EXPECT_EQ(recorder.lock()->last, "runtime error: access out of bounds at pc 0x4242");
+  EXPECT_EQ(recorder.lock()->reports, 2); // nothing to de-duplicate on
 }
 
 TEST_F(UbsanRuntimeTest, MinimalRuntimeReportsCheckAndAddress) {
   runtime::minimal(rt::ubsan_check::shift_out_of_bounds, false, 0xabc);
-  EXPECT_EQ(recorder::last, "runtime error: shift-out-of-bounds at pc 0xabc");
-  EXPECT_TRUE(recorder::last_report.minimal);
+  EXPECT_EQ(recorder.lock()->last, "runtime error: shift-out-of-bounds at pc 0xabc");
+  EXPECT_TRUE(recorder.lock()->last_report.minimal);
 }
 
 TEST_F(UbsanRuntimeTest, DisabledTraitsSkipReportsWithoutClaimingTheLocation) {
@@ -363,16 +371,16 @@ TEST_F(UbsanRuntimeTest, DisabledTraitsSkipReportsWithoutClaimingTheLocation) {
                 "outlives the call") {
     using gated = rt::ubsan_runtime<gated_traits>;
     d::ubsan_overflow_data data{loc(14, 3), as_desc(int_type)};
-    recorder::enabled_flag = false;
+    recorder.lock()->enabled_flag = false;
     gated::add_overflow(&data, 1, 2, false, 0);
     gated::minimal(rt::ubsan_check::add_overflow, false, 0);
-    EXPECT_EQ(recorder::reports, 0);
+    EXPECT_EQ(recorder.lock()->reports, 0);
     EXPECT_EQ(data.loc.column, 3U); // not claimed: it reports once enabled
 
-    recorder::enabled_flag = true;
+    recorder.lock()->enabled_flag = true;
     gated::add_overflow(&data, 1, 2, false, 0);
-    EXPECT_EQ(recorder::reports, 1);
-    EXPECT_EQ(recorder::last_report.location.column, 3U);
+    EXPECT_EQ(recorder.lock()->reports, 1);
+    EXPECT_EQ(recorder.lock()->last_report.location.column, 3U);
   }
 }
 
@@ -508,25 +516,26 @@ TEST_F(UbsanVptrTest, ReportNamesBothTypes) {
     };
     r.payload = payload({0x1000, reinterpret_cast<std::uintptr_t>(typeid(vptr::Base).name()), 0});
     basic_traits::report(r);
-    const bool demangled = recorder::last.find("'(anonymous namespace)::vptr::Base'") != std::string::npos;
-    const bool raw = recorder::last.find(typeid(vptr::Base).name()) != std::string::npos;
-    EXPECT_TRUE(demangled || raw) << recorder::last;
-    EXPECT_EQ(recorder::last.rfind("kernel/sched.cpp:20:5: runtime error: downcast of address 0x1000 which does not "
-                                   "point to an object of type 'vptr::Derived'; object is of type '",
-                                   0),
-              0U)
-        << recorder::last;
+    const bool demangled = recorder.lock()->last.find("'(anonymous namespace)::vptr::Base'") != std::string::npos;
+    const bool raw = recorder.lock()->last.find(typeid(vptr::Base).name()) != std::string::npos;
+    EXPECT_TRUE(demangled || raw) << recorder.lock()->last;
+    EXPECT_EQ(
+        recorder.lock()->last.rfind("kernel/sched.cpp:20:5: runtime error: downcast of address 0x1000 which does not "
+                                    "point to an object of type 'vptr::Derived'; object is of type '",
+                                    0),
+        0U)
+        << recorder.lock()->last;
 
     r.payload = payload({0x1000, reinterpret_cast<std::uintptr_t>(typeid(vptr::Base).name()),
                          static_cast<std::uintptr_t>(std::intptr_t{16})});
     basic_traits::report(r);
-    EXPECT_NE(recorder::last.find("; object is base class subobject at offset 16 within object of type '"),
+    EXPECT_NE(recorder.lock()->last.find("; object is base class subobject at offset 16 within object of type '"),
               std::string::npos)
-        << recorder::last;
+        << recorder.lock()->last;
 
     r.payload = payload({0x1000, 0, 0});
     basic_traits::report(r);
-    EXPECT_NE(recorder::last.find("; object has invalid vptr"), std::string::npos) << recorder::last;
+    EXPECT_NE(recorder.lock()->last.find("; object has invalid vptr"), std::string::npos) << recorder.lock()->last;
   }
 }
 

@@ -582,6 +582,9 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         # reloco makes arithmetic UB trap (JPLCZ_RELOCO_TRAP_UB); this test needs those checks to reach the handlers.
         set_source_files_properties(tests/test_ubsan_runtime_integration.cpp PROPERTIES
             COMPILE_OPTIONS "-fsanitize=undefined,vptr;-fno-sanitize-recover=unreachable;$<$<CXX_COMPILER_ID:Clang,AppleClang>:-fno-sanitize-trap=all>;$<$<CXX_COMPILER_ID:GNU>:-fno-sanitize-undefined-trap-on-error>")
+        # The handler file defines the __ubsan_handle_* ABI, so it is built without -fsanitize, reloco's trap flags
+        # included: under any -fsanitize GCC predeclares those functions as builtins, with other parameter types.
+        set_source_files_properties(tests/runtime/ubsan_handlers.cpp PROPERTIES COMPILE_OPTIONS "-fno-sanitize=all")
         gtest_discover_tests(jplcz_structo_ubsan_runtime_tests TEST_PREFIX "UbsanRuntime.")
 
         include(CheckCXXCompilerFlag)
@@ -614,6 +617,8 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
             target_include_directories(jplcz_structo_kasan_runtime_tests PRIVATE tests)
             target_link_libraries(jplcz_structo_kasan_runtime_tests PRIVATE
                 jplcz_structo jplcz_structo_warnings GTest::gtest_main)
+            # The handler file defines the __asan_* ABI: no -fsanitize, as for ubsan_handlers.cpp above.
+            set_source_files_properties(tests/runtime/kasan_handlers.cpp PROPERTIES COMPILE_OPTIONS "-fno-sanitize=all")
             set_source_files_properties(tests/runtime/kasan_targets_outline.cpp PROPERTIES
                 COMPILE_OPTIONS "${_kasan};${_kasan_outline}")
             set_source_files_properties(tests/runtime/kasan_targets_inline.cpp PROPERTIES

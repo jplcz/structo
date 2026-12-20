@@ -31,9 +31,7 @@ using net_test::push;
 namespace {
 
 // The data stage buffer of a transfer as a span.
-reloco::span<std::uint8_t> xfer_buf(const usb_transfer &t) noexcept {
-  return t.buffer;
-}
+reloco::span<std::uint8_t> xfer_buf(const usb_transfer &t) noexcept { return t.buffer; }
 
 struct reply {
   bool nak = false; // device has nothing yet: the controller keeps polling
@@ -435,7 +433,8 @@ TEST(UsbCdcAcm, AttachSetsControlLinesAndLineCoding) {
   EXPECT_TRUE(acm.attached());
   EXPECT_EQ(d.control_line_state, 3);
 
-  auto tx = acm.run_tx();
+  auto parts = acm.split();
+  auto tx = parts.tx.run();
   tx.resume();
   ASSERT_EQ(d.line_coding.size(), 7u);
   EXPECT_EQ(d.line_coding[0], 0x00); // 115200 = 0x0001C200
@@ -446,12 +445,12 @@ TEST(UsbCdcAcm, AttachSetsControlLinesAndLineCoding) {
   hw::uart_config cfg;
   cfg.baud_rate = 9600;
   cfg.parity = hw::uart_parity::even;
-  hw::uart_ref uart{acm};
+  hw::uart_ref uart{parts.port};
   ASSERT_TRUE(uart.configure(cfg).has_value());
   EXPECT_EQ(d.line_coding[0], 0x80); // 9600 = 0x2580
   EXPECT_EQ(d.line_coding[1], 0x25);
   EXPECT_EQ(d.line_coding[5], 2); // even parity
-  acm.detach();
+  parts.port.detach();
   EXPECT_TRUE(tx.done());
 }
 
@@ -461,13 +460,14 @@ TEST(UsbCdcAcm, TransmitThroughUart) {
   ASSERT_TRUE(f.enumerate(d));
   usb::cdc_acm<256, 256> acm;
   ASSERT_TRUE(run(f.hcd, acm.attach(f.dev)).has_value());
-  auto tx = acm.run_tx();
+  auto parts = acm.split();
+  auto tx = parts.tx.run();
   tx.resume();
-  hw::uart_ref uart{acm};
+  hw::uart_ref uart{parts.port};
   ASSERT_TRUE(uart.write_string("hello").has_value());
   const bytes expect = make_bytes({'h', 'e', 'l', 'l', 'o'});
   EXPECT_TRUE(net_test::bytes_equal(d.received, expect));
-  acm.detach();
+  parts.port.detach();
   EXPECT_TRUE(tx.done());
 }
 
@@ -477,15 +477,16 @@ TEST(UsbCdcAcm, ReceiveThroughUart) {
   ASSERT_TRUE(f.enumerate(d));
   usb::cdc_acm<256, 256> acm;
   ASSERT_TRUE(run(f.hcd, acm.attach(f.dev)).has_value());
-  auto rx = acm.run_rx();
+  auto parts = acm.split();
+  auto rx = parts.rx.run();
   rx.resume();
   EXPECT_EQ(f.hcd.pending_count(), 1u); // IN transfer waiting for data
-  hw::uart_ref uart{acm};
-  EXPECT_FALSE(acm.rx_ready());
+  hw::uart_ref uart{parts.port};
+  EXPECT_FALSE(parts.port.rx_ready());
 
   ASSERT_TRUE(d.to_host.try_push_back(make_bytes({'o', 'k', '!'})).has_value());
   f.hcd.pump();
-  ASSERT_TRUE(acm.rx_ready());
+  ASSERT_TRUE(parts.port.rx_ready());
   auto a = uart.get_byte(1);
   auto b = uart.get_byte(1);
   auto c = uart.get_byte(1);
@@ -493,7 +494,7 @@ TEST(UsbCdcAcm, ReceiveThroughUart) {
   EXPECT_EQ(*a, 'o');
   EXPECT_EQ(*b, 'k');
   EXPECT_EQ(*c, '!');
-  EXPECT_FALSE(acm.rx_ready());
+  EXPECT_FALSE(parts.port.rx_ready());
   EXPECT_EQ(f.hcd.pending_count(), 1u); // re-armed
 
   // Destroying the pump cancels the pending transfer at the controller.
@@ -508,14 +509,15 @@ TEST(UsbCdcAcm, ReceiveBackpressureWhenRingFull) {
   ASSERT_TRUE(f.enumerate(d));
   usb::cdc_acm<64, 64> acm; // ring holds exactly one packet
   ASSERT_TRUE(run(f.hcd, acm.attach(f.dev)).has_value());
-  auto rx = acm.run_rx();
+  auto parts = acm.split();
+  auto rx = parts.rx.run();
   rx.resume();
   ASSERT_TRUE(d.to_host.try_push_back(make_bytes(64, 0x55)).has_value());
   f.hcd.pump();
   EXPECT_EQ(f.hcd.pending_count(), 0u); // ring full: no new IN is issued
   EXPECT_EQ(d.to_host.size(), 0u);
   std::uint8_t b = 0;
-  hw::uart_ref uart{acm};
+  hw::uart_ref uart{parts.port};
   auto g = uart.get_byte(1);
   ASSERT_TRUE(g.has_value());
   b = *g;
@@ -524,7 +526,7 @@ TEST(UsbCdcAcm, ReceiveBackpressureWhenRingFull) {
   for (int i = 0; i < 63; ++i)
     ASSERT_TRUE(uart.get_byte(1).has_value());
   EXPECT_EQ(f.hcd.pending_count(), 1u); // drained: reading resumed
-  acm.detach();
+  parts.port.detach();
 }
 
 TEST(UsbCdcAcm, AttachFailsWithoutAcmFunction) {
@@ -786,7 +788,8 @@ struct msc_device : sim_device {
   reply bulk(usb_transfer &t) override {
     const auto buf = xfer_buf(t);
     if (t.pipe.endpoint == 2 && !t.is_in()) {
-      if (state == st::idle && t.buffer.size() == 31 && buf[0] == 'U' && buf[1] == 'S' && buf[2] == 'B' && buf[3] == 'C') {
+      if (state == st::idle && t.buffer.size() == 31 && buf[0] == 'U' && buf[1] == 'S' && buf[2] == 'B' &&
+          buf[3] == 'C') {
         tag = static_cast<std::uint32_t>(buf[4] | buf[5] << 8 | buf[6] << 16 | buf[7] << 24);
         execute(buf.subspan(15), 0, (buf[12] & 0x80) != 0);
         return {false, usb_status::ok, t.buffer.size()};

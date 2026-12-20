@@ -35,7 +35,7 @@ protected:
     ubsan_test::clear_log();
     ubsan_test::reports.enable();
   }
-  static std::string log() { return std::string(ubsan_test::log().to_std()); }
+  static std::string log() { return ubsan_test::log(); }
 };
 
 TEST_F(UbsanIntegrationTest, InstrumentedOverflowReachesTraits) {
@@ -96,7 +96,7 @@ struct Unrelated {
 __attribute__((noinline)) int call_value(const Base &b) { return b.value(); }
 __attribute__((noinline)) int read_extra(const Base &b) {
   RELOCO_UNSAFE("deliberately unchecked: the vptr check under test reports a wrong dynamic type") {
-    return static_cast<const Derived &>(b).extra;
+    return static_cast<const Derived *>(&b)->extra; // a pointer downcast: GCC checks it as a downcast
   }
 }
 
@@ -116,7 +116,8 @@ TEST_F(UbsanIntegrationTest, VptrCheckReportsWrongDynamicType) {
   Unrelated unrelated;
   volatile int r = read_extra(base);
   RELOCO_UNSAFE("deliberately the wrong type: the vptr check under test reports it before the call") {
-    r = call_value(*reinterpret_cast<const Base *>(&unrelated));
+    const void *raw = &unrelated; // through void*: GCC's -Wstrict-aliasing rejects the direct pun
+    r = call_value(*static_cast<const Base *>(raw));
   }
   static_cast<void>(r);
   EXPECT_NE(log().find("downcast of address 0x"), std::string::npos) << log();

@@ -711,7 +711,7 @@ private:
     return false;
   }
 
-  [[nodiscard]] bool alloc(dma_block &b, std::size_t size, std::size_t align) noexcept {
+  [[nodiscard]] bool alloc(dma_block &b, std::size_t size, std::size_t align) noexcept RELOCO_LIFETIME_CAPTURE_BY(b) {
     if (!b.allocate(env_, size, align))
       return false;
     if (!ac64_ && ((b.phys() + size - 1) >> 32) != 0) { // 32-bit controller: the memory must be below 4 GiB
@@ -945,7 +945,8 @@ private:
   }
 
   [[nodiscard]] reloco::optional<endpoint_state &> alloc_ep(slot_state &sl, unsigned dci, const usb_pipe &p,
-                                                            bool in) & noexcept RELOCO_LIFETIMEBOUND {
+                                                            bool in) & noexcept RELOCO_LIFETIMEBOUND
+      RELOCO_LIFETIME_CAPTURE_BY(sl) {
     for (auto &e : sl.eps) {
       if (e.dci != 0)
         continue;
@@ -1241,9 +1242,9 @@ private:
     unsigned first = 0;
     unsigned count = 0;
     // Captures only the ring (Rust 2021 captures the field): the rest of ep is read between the calls.
-    auto &ring = ep.tr;
-    auto put = [&ring, &count, &first](std::uint64_t param, std::uint32_t status, std::uint32_t control_bits) {
-      const unsigned idx = ring.push(param, status, control_bits, count == 0);
+    auto &tr_ring = ep.tr;
+    auto put = [&tr_ring, &count, &first](std::uint64_t param, std::uint32_t status, std::uint32_t control_bits) {
+      const unsigned idx = tr_ring.push(param, status, control_bits, count == 0);
       if (count++ == 0)
         first = idx;
     };

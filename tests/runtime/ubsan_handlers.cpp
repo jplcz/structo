@@ -14,14 +14,14 @@
 namespace ubsan_test {
 
 structo::rt::ubsan_switch reports;
-thread_local reloco::array<char, 4096> log_storage{};
-thread_local std::size_t log_size = 0;
+const reloco::guarded_mutex<log_buffer> log_state;
 
 namespace {
 void append(void *, microfmt::string_view sv) noexcept {
+  auto l = log_state.lock();
   for (char c : sv) {
-    if (log_size + 1 < log_storage.size()) {
-      log_storage[log_size++] = c;
+    if (l->size + 1 < l->storage.size()) {
+      l->storage[l->size++] = c;
     }
   }
 }
