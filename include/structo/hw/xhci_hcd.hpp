@@ -81,6 +81,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 namespace structo::hw {
 
@@ -315,7 +316,7 @@ public:
       auto &e = table_[i];
       if (e.busy()) {
         pending[n++] = e.transfer();
-        table_.release(e);
+        e.release();
       }
     }
     release_all();
@@ -494,7 +495,7 @@ public:
         start_resync(*ep);
       }
     }
-    table_.release(*e);
+    e->release();
     kick();
   }
 
@@ -623,7 +624,8 @@ private:
 
     [[nodiscard]] bool init(Env &e RELOCO_LIFETIME_CAPTURE_BY_THIS, unsigned trbs) noexcept {
       env = e;
-      if (!mem.allocate(e, trbs * sizeof(trb), trbs * sizeof(trb)))
+      // e is env's from here on: reach it through env (Rust's `self.env.as_mut()`).
+      if (!mem.allocate(*env, trbs * sizeof(trb), trbs * sizeof(trb)))
         return false;
       size = trbs;
       enq = 0;
@@ -961,38 +963,33 @@ private:
     return reloco::nullopt;
   }
 
-  [[nodiscard]] unsigned max_dci(const slot_state &sl, unsigned include, unsigned exclude) const noexcept {
+  // Static over the parts of a slot they use: a slot's endpoint may be borrowed while its contexts are written.
+  [[nodiscard]] static unsigned max_dci(const reloco::array<endpoint_state, max_endpoints> &eps, unsigned include,
+                                        unsigned exclude) noexcept {
     unsigned m = include;
-    for (const auto &e : sl.eps)
+    for (const auto &e : eps)
       if (e.dci != 0 && e.dci != exclude && (e.configured || e.dci == include) && e.dci > m)
         m = e.dci;
     return m < 1 ? 1 : m;
   }
 
-  [[nodiscard]] xhci_detail::input_control_context &in_ctrl(slot_state &sl) const & noexcept RELOCO_LIFETIMEBOUND {
-    return sl.in_ctx.template at<xhci_detail::input_control_context>(0);
+  [[nodiscard]] static xhci_detail::input_control_context &in_ctrl(dma_block &in_ctx RELOCO_LIFETIMEBOUND) noexcept {
+    return in_ctx.template at<xhci_detail::input_control_context>(0);
+  }
+  [[nodiscard]] static xhci_detail::slot_context &in_slot(dma_block &in_ctx RELOCO_LIFETIMEBOUND,
+                                                          std::size_t ctx_size) noexcept {
+    return in_ctx.template at<xhci_detail::slot_context>(ctx_size);
+  }
+  [[nodiscard]] static xhci_detail::endpoint_context &in_ep(dma_block &in_ctx RELOCO_LIFETIMEBOUND,
+                                                            std::size_t ctx_size, unsigned dci) noexcept {
+    return in_ctx.template at<xhci_detail::endpoint_context>((dci + 1u) * ctx_size);
+  }
+  [[nodiscard]] static xhci_detail::endpoint_context &out_ep(dma_block &dev_ctx RELOCO_LIFETIMEBOUND,
+                                                             std::size_t ctx_size, unsigned dci) noexcept {
+    return dev_ctx.template at<xhci_detail::endpoint_context>(dci * ctx_size);
   }
 
-  [[nodiscard]] xhci_detail::input_control_context &in_ctrl(slot_state &sl) const && = delete;
-  [[nodiscard]] xhci_detail::slot_context &in_slot(slot_state &sl) const & noexcept RELOCO_LIFETIMEBOUND {
-    return sl.in_ctx.template at<xhci_detail::slot_context>(ctx_size_);
-  }
-
-  [[nodiscard]] xhci_detail::slot_context &in_slot(slot_state &sl) const && = delete;
-  [[nodiscard]] xhci_detail::endpoint_context &in_ep(slot_state &sl,
-                                                     unsigned dci) const & noexcept RELOCO_LIFETIMEBOUND {
-    return sl.in_ctx.template at<xhci_detail::endpoint_context>((dci + 1u) * ctx_size_);
-  }
-
-  [[nodiscard]] xhci_detail::endpoint_context &in_ep(slot_state &sl, unsigned dci) const && = delete;
-  [[nodiscard]] xhci_detail::endpoint_context &out_ep(slot_state &sl,
-                                                      unsigned dci) const & noexcept RELOCO_LIFETIMEBOUND {
-    return sl.dev_ctx.template at<xhci_detail::endpoint_context>(dci * ctx_size_);
-  }
-
-  [[nodiscard]] xhci_detail::endpoint_context &out_ep(slot_state &sl, unsigned dci) const && = delete;
-
-  void fill_endpoint_context(xhci_detail::endpoint_context &c, const endpoint_state &ep) const noexcept {
+  static void fill_endpoint_context(xhci_detail::endpoint_context &c, const endpoint_state &ep) noexcept {
     using namespace xhci_detail;
     c = endpoint_context{};
     const std::uint32_t avg = ep.type == ep_type_control
@@ -1006,8 +1003,8 @@ private:
     c.dw4 = avg | ((esit & 0xFFFFu) << 16);
   }
 
-  void set_slot_entries(slot_state &sl, unsigned entries) const noexcept {
-    xhci_detail::slot_context &c = in_slot(sl);
+  static void set_slot_entries(dma_block &in_ctx, std::size_t ctx_size, unsigned entries) noexcept {
+    xhci_detail::slot_context &c = in_slot(in_ctx, ctx_size);
     c.dw0 = (c.dw0 & ~(0x1Fu << 27)) | (entries << 27);
   }
 
@@ -1068,7 +1065,7 @@ private:
         if (reloco::optional<endpoint_state &> ep = find_ep(sl, e.st.dci))
           ep->active.clear(); // bounce stays until the slot is freed
       done[n++] = e.transfer();
-      table_.release(e);
+      e.release();
     }
     for (std::size_t i = 0; i < n; ++i)
       done[i]->complete(status, 0);
@@ -1080,7 +1077,7 @@ private:
 
   void fail_entry(entry &e, usb_status status) noexcept {
     usb_transfer &t = e.transfer();
-    table_.release(e);
+    e.release();
     t.complete(status, 0);
   }
 
@@ -1091,7 +1088,7 @@ private:
       auto &e = table_[i];
       if (e.busy() && e.st.phase == xphase::queued && e.st.dci == dci && e.st.slot == s) {
         done[n++] = e.transfer();
-        table_.release(e);
+        e.release();
       }
     }
     for (std::size_t i = 0; i < n; ++i)
@@ -1109,16 +1106,18 @@ private:
       progress = false;
       std::uint32_t last = 0;
       for (;;) {
-        reloco::optional<entry &> best{};
+        // The oldest queued transfer, by index: the scan only reads the table.
+        std::size_t best = MaxTransfers;
         for (std::size_t i = 0; i < MaxTransfers; ++i) {
-          auto &e = table_[i];
-          if (e.busy() && e.st.phase == xphase::queued && e.st.seq > last && (!best || e.st.seq < best->st.seq))
-            best = e;
+          const auto &e = std::as_const(table_)[i];
+          if (e.busy() && e.st.phase == xphase::queued && e.st.seq > last &&
+              (best == MaxTransfers || e.st.seq < std::as_const(table_)[best].st.seq))
+            best = i;
         }
-        if (!best)
+        if (best == MaxTransfers)
           break;
-        last = best->st.seq;
-        if (try_start(*best))
+        last = std::as_const(table_)[best].st.seq;
+        if (try_start(table_[best]))
           progress = true;
       }
     }
@@ -1128,8 +1127,8 @@ private:
   /** @brief True if something changed (started, failed, or a plan was begun). */
   [[nodiscard]] bool try_start(entry &e) noexcept {
     using namespace xhci_detail;
+    usb_transfer &t = e.transfer(); // before st borrows e.st mutably
     xfer_state &st = e.st;
-    usb_transfer &t = e.transfer();
     if (st.addr0) {
       st.slot = port_slot_[st.port];
       if (st.slot == 0) {
@@ -1241,8 +1240,10 @@ private:
     const bool cycle0 = ep.tr.pcs;
     unsigned first = 0;
     unsigned count = 0;
-    auto put = [&ep, &count, &first](std::uint64_t param, std::uint32_t status, std::uint32_t control_bits) {
-      const unsigned idx = ep.tr.push(param, status, control_bits, count == 0);
+    // Captures only the ring (Rust 2021 captures the field): the rest of ep is read between the calls.
+    auto &ring = ep.tr;
+    auto put = [&ring, &count, &first](std::uint64_t param, std::uint32_t status, std::uint32_t control_bits) {
+      const unsigned idx = ring.push(param, status, control_bits, count == 0);
       if (count++ == 0)
         first = idx;
     };
@@ -1434,7 +1435,7 @@ private:
       ep.bounce.copy_out(0, xfer_span(t, actual < t.buffer.size() ? actual : t.buffer.size()));
     ep.bounce.reset();
     ep.active.clear();
-    table_.release(e);
+    e.release();
     if (status != usb_status::ok)
       start_resync(ep);
     t.complete(status, status == usb_status::ok ? actual : 0);
@@ -1478,15 +1479,17 @@ private:
       slot_state &sl = slots_[s];
       if (sl.phase != slot_phase::default_state && sl.phase != slot_phase::addressed)
         continue;
-      for (auto &ep : sl.eps) {
+      // By index: issue_ep_command writes the controller, so no borrow of the slot is held across it.
+      for (std::size_t i = 0; i < max_endpoints; ++i) {
+        endpoint_state &ep = slots_[s].eps[i];
         if (ep.dci != 0 && ep.plan == ep_plan::none && ep.toggle_reset_req && !ep.active.busy() && ep.configured) {
           ep.toggle_reset_req = false;
           ep.plan = ep_plan::toggle;
           ep.plan_step = 0;
           ep.attempts = 0;
         }
-        while (ep.dci != 0 && ep.plan != ep_plan::none && !ep.sent) {
-          if (issue_ep_command(s, sl, ep))
+        while (needs_command(std::as_const(slots_)[s].eps[i])) {
+          if (issue_ep_command(s, i))
             return;
         }
       }
@@ -1501,85 +1504,106 @@ private:
       if (sl.phase != slot_phase::need_address)
         continue;
       sl.phase = slot_phase::addressing;
-      endpoint_state &e0 = sl.eps[0];
-      input_control_context &c = in_ctrl(sl);
+      input_control_context &c = in_ctrl(sl.in_ctx);
       c = input_control_context{};
       c.add_flags = 0x3; // A0 (slot) | A1 (EP0)
-      slot_context &sc = in_slot(sl);
+      slot_context &sc = in_slot(sl.in_ctx, ctx_size_);
       sc = slot_context{};
       sc.dw0 = (1u << 27) | (static_cast<std::uint32_t>(sl.speed_id) << 20);
       sc.dw1 = static_cast<std::uint32_t>(sl.port) << 16;
-      fill_endpoint_context(in_ep(sl, 1), e0);
+      fill_endpoint_context(in_ep(sl.in_ctx, ctx_size_, 1), sl.eps[0]);
+      // Read before issue(), which writes the controller (the slots included).
+      const std::uint64_t in_phys = sl.in_ctx.phys();
+      const bool bsr = sl.addr_bsr;
       env_.barrier();
-      issue(cmd_kind::address_device, s, 1, sl.in_ctx.phys(), 0,
-            (trb_cmd_address_device << 10) | (sl.addr_bsr ? trb_bsr : 0u) | (s << 24));
+      issue(cmd_kind::address_device, s, 1, in_phys, 0,
+            (trb_cmd_address_device << 10) | (bsr ? trb_bsr : 0u) | (s << 24));
       return;
     }
   }
 
-  /** @brief Sends the next command of an endpoint plan; false if the plan completed without one. */
-  [[nodiscard]] bool issue_ep_command(unsigned s, slot_state &sl, endpoint_state &ep) noexcept {
-    using namespace xhci_detail;
-    const unsigned dci = ep.dci;
-    switch (ep.plan) {
-    case ep_plan::configure:
-    case ep_plan::toggle: {
-      const bool drop = ep.plan == ep_plan::toggle && ep.plan_step == 0;
-      input_control_context &c = in_ctrl(sl);
-      c = input_control_context{};
-      if (drop) {
-        c.drop_flags = 1u << dci;
-        c.add_flags = 1;
-        set_slot_entries(sl, max_dci(sl, 1, dci));
-      } else {
-        c.add_flags = 1u | (1u << dci);
-        set_slot_entries(sl, max_dci(sl, dci, 0));
-        fill_endpoint_context(in_ep(sl, dci), ep);
-      }
-      env_.barrier();
-      ep.sent = true;
-      issue(cmd_kind::configure_endpoint, s, dci, sl.in_ctx.phys(), 0, (trb_cmd_configure_endpoint << 10) | (s << 24));
-      return true;
-    }
-    case ep_plan::evaluate: {
-      input_control_context &c = in_ctrl(sl);
-      c = input_control_context{};
-      c.add_flags = 0x3;
-      fill_endpoint_context(in_ep(sl, 1), ep);
-      env_.barrier();
-      ep.sent = true;
-      issue(cmd_kind::evaluate_context, s, dci, sl.in_ctx.phys(), 0, (trb_cmd_evaluate_context << 10) | (s << 24));
-      return true;
-    }
-    case ep_plan::resync: {
-      env_.barrier();
-      const std::uint32_t state = out_ep(sl, dci).dw0 & 7u;
-      const std::uint32_t ids = (dci << 16) | (s << 24);
-      if (state == ep_state_running) {
-        ep.sent = true;
-        issue(cmd_kind::stop_endpoint, s, dci, 0, 0, (trb_cmd_stop_endpoint << 10) | ids);
-        return true;
-      }
-      if (state == ep_state_halted) {
-        ep.sent = true;
-        issue(cmd_kind::reset_endpoint, s, dci, 0, 0, (trb_cmd_reset_endpoint << 10) | ids);
-        return true;
-      }
-      if ((state == ep_state_stopped || state == ep_state_error) && !ep.deq_done) {
-        ep.sent = true;
-        issue(cmd_kind::set_tr_dequeue, s, dci, ep.tr.dequeue_ptr(), 0, (trb_cmd_set_tr_dequeue << 10) | ids);
-        return true;
-      }
-      plan_finished(sl, ep); // recovered (or the endpoint is gone)
-      return false;
-    }
-    case ep_plan::none:
-      break;
-    }
-    return false;
+  [[nodiscard]] static bool needs_command(const endpoint_state &ep) noexcept {
+    return ep.dci != 0 && ep.plan != ep_plan::none && !ep.sent;
   }
 
-  void plan_finished(slot_state &, endpoint_state &ep) noexcept {
+  /** @brief Sends the next command of endpoint @p ei's plan on slot @p s; false if the plan completed without one.
+   * The command is worked out while the slot is borrowed, then issued: issue() writes the controller, the slots
+   * included, so the slot's borrow ends first (Rust's split of `&mut self`). */
+  [[nodiscard]] bool issue_ep_command(unsigned s, std::size_t ei) noexcept {
+    using namespace xhci_detail;
+    const std::size_t cs = ctx_size_;
+    cmd_kind kind = cmd_kind::none;
+    std::uint64_t param = 0;
+    std::uint32_t control = 0;
+    unsigned dci = 0;
+    {
+      slot_state &sl = slots_[s];
+      dci = sl.eps[ei].dci;
+      switch (sl.eps[ei].plan) {
+      case ep_plan::configure:
+      case ep_plan::toggle: {
+        const bool drop = sl.eps[ei].plan == ep_plan::toggle && sl.eps[ei].plan_step == 0;
+        const unsigned entries = drop ? max_dci(sl.eps, 1, dci) : max_dci(sl.eps, dci, 0);
+        input_control_context &c = in_ctrl(sl.in_ctx);
+        c = input_control_context{};
+        if (drop) {
+          c.drop_flags = 1u << dci;
+          c.add_flags = 1;
+        } else {
+          c.add_flags = 1u | (1u << dci);
+        }
+        set_slot_entries(sl.in_ctx, cs, entries);
+        if (!drop)
+          fill_endpoint_context(in_ep(sl.in_ctx, cs, dci), sl.eps[ei]);
+        sl.eps[ei].sent = true;
+        kind = cmd_kind::configure_endpoint;
+        param = sl.in_ctx.phys();
+        control = (trb_cmd_configure_endpoint << 10) | (s << 24);
+        break;
+      }
+      case ep_plan::evaluate: {
+        input_control_context &c = in_ctrl(sl.in_ctx);
+        c = input_control_context{};
+        c.add_flags = 0x3;
+        fill_endpoint_context(in_ep(sl.in_ctx, cs, 1), sl.eps[ei]);
+        sl.eps[ei].sent = true;
+        kind = cmd_kind::evaluate_context;
+        param = sl.in_ctx.phys();
+        control = (trb_cmd_evaluate_context << 10) | (s << 24);
+        break;
+      }
+      case ep_plan::resync: {
+        env_.barrier();
+        const std::uint32_t state = out_ep(sl.dev_ctx, cs, dci).dw0 & 7u;
+        const std::uint32_t ids = (dci << 16) | (s << 24);
+        endpoint_state &ep = sl.eps[ei];
+        if (state == ep_state_running) {
+          kind = cmd_kind::stop_endpoint;
+          control = (trb_cmd_stop_endpoint << 10) | ids;
+        } else if (state == ep_state_halted) {
+          kind = cmd_kind::reset_endpoint;
+          control = (trb_cmd_reset_endpoint << 10) | ids;
+        } else if ((state == ep_state_stopped || state == ep_state_error) && !ep.deq_done) {
+          kind = cmd_kind::set_tr_dequeue;
+          param = ep.tr.dequeue_ptr();
+          control = (trb_cmd_set_tr_dequeue << 10) | ids;
+        } else {
+          plan_finished(ep); // recovered (or the endpoint is gone)
+          return false;
+        }
+        ep.sent = true;
+        break;
+      }
+      case ep_plan::none:
+        return false;
+      }
+    }
+    env_.barrier(); // the contexts written above reach memory before the controller reads them
+    issue(kind, s, dci, param, 0, control);
+    return true;
+  }
+
+  static void plan_finished(endpoint_state &ep) noexcept {
     ep.plan = ep_plan::none;
     ep.sent = false;
     if (!ep.active.busy())
@@ -1652,11 +1676,11 @@ private:
         ep->sent = false;
       } else {
         ep->configured = true;
-        plan_finished(sl, *ep);
+        plan_finished(*ep);
       }
       break;
     case cmd_kind::evaluate_context:
-      plan_finished(sl, *ep); // on failure the old packet size stays in the context; the transfer is tried anyway
+      plan_finished(*ep); // on failure the old packet size stays in the context; the transfer is tried anyway
       break;
     case cmd_kind::stop_endpoint:
     case cmd_kind::reset_endpoint:
@@ -1696,7 +1720,7 @@ private:
       usb_transfer &t = sl.addr_xfer.transfer();
       sl.addr_xfer.clear();
       if (reloco::optional<entry &> e = table_.find(t)) {
-        table_.release(*e);
+        e->release();
         t.complete(usb_status::ok, 0);
       }
     }
@@ -1709,7 +1733,7 @@ private:
       auto &e = table_[i];
       if (e.busy() && e.st.addr0 && e.st.slot == 0 && e.st.port == port) {
         done[n++] = e.transfer();
-        table_.release(e);
+        e.release();
       }
     }
     for (std::size_t i = 0; i < n; ++i)

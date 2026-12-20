@@ -342,7 +342,7 @@ public:
       resource &r = res_[c];
       if (r.stage == chan_stage::active) {
         usb_transfer &t = r.slot->transfer();
-        table_.release(*r.slot);
+        r.slot->release();
         r = resource{};
         t.complete(usb_status::cancelled, 0);
       } else {
@@ -435,7 +435,7 @@ public:
   [[nodiscard]] reloco::result<void> submit(usb_transfer &t RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (!started_ || dead_)
       return reloco::unexpected(reloco::error::invalid_state);
-    const usb_pipe &p = t.pipe;
+    const usb_pipe p = t.pipe; // a copy: t is handed to the transfer table below
     if (p.type == usb_transfer_type::isochronous)
       return reloco::unexpected(reloco::error::unsupported_operation);
     if (p.address > 127 || p.endpoint > 15 || p.max_packet == 0 || p.max_packet > 1024 ||
@@ -461,29 +461,31 @@ public:
     reloco::optional<table_slot &> slot = table_.acquire(t);
     if (!slot)
       return reloco::unexpected(reloco::error::try_again);
+    // The table holds the transfer from here on (Rust's `&mut`): it is reached through its slot.
+    usb_transfer &tx = slot->transfer();
 
     resource &r = res_[c];
     const std::size_t hdr = (mps + 63u) & ~std::size_t{63};
-    const std::size_t data_bytes = in ? ((t.buffer.size() + mps - 1) / mps) * mps : t.buffer.size();
+    const std::size_t data_bytes = in ? ((tx.buffer.size() + mps - 1) / mps) * mps : tx.buffer.size();
     const std::size_t total = hdr + data_bytes;
     if (!r.bounce.allocate(env_, total, 64) || r.bounce.phys_at(total - 1) >= 0x1'0000'0000ull) {
       r.bounce.reset();
-      table_.release(*slot);
+      slot->release();
       return reloco::unexpected(reloco::error::allocation_failed);
     }
     if (ctl) {
-      const auto setup_bytes = t.setup.to_bytes();
+      const auto setup_bytes = tx.setup.to_bytes();
       r.bounce.copy_in(0, setup_bytes.as_span());
     }
-    if (!in && t.buffer.size() != 0)
-      r.bounce.copy_in(hdr, reloco::span<const std::uint8_t>(t.buffer));
+    if (!in && tx.buffer.size() != 0)
+      r.bounce.copy_in(hdr, reloco::span<const std::uint8_t>(tx.buffer));
 
     slot->st.chan = static_cast<std::uint8_t>(c);
     r.stage = chan_stage::active;
     r.slot = slot;
     r.ctl = ctl;
     r.in = in;
-    r.status_in = !(in && t.buffer.size() != 0);
+    r.status_in = !(in && tx.buffer.size() != 0);
     r.hs = p.speed == usb_speed::high;
     r.ls = p.speed == usb_speed::low;
     r.type = p.type;
@@ -492,7 +494,7 @@ public:
     r.mps = static_cast<std::uint16_t>(mps);
     r.hdr = hdr;
     r.key = key;
-    r.length = t.buffer.size();
+    r.length = tx.buffer.size();
     r.moved = 0;
     r.tog = ctl ? true : get_toggle(key);
     begin_phase(r, ctl ? phase::setup : phase::data);
@@ -509,7 +511,7 @@ public:
     const std::size_t c = slot->st.chan;
     resource &r = res_[c];
     r.slot.reset();
-    table_.release(*slot);
+    slot->release();
     r.stage = chan_stage::halting;
     if (halt_channel(c))
       finish_zombie(c);
@@ -917,7 +919,7 @@ private:
       set_toggle(r.key, r.tog);
     else if (status == usb_status::ok)
       observe_control(t.pipe.address, t.setup);
-    table_.release(*r.slot);
+    r.slot->release();
     r = resource{};
     t.complete(status, actual);
   }
@@ -954,7 +956,7 @@ private:
         // The channel did not halt in time: the transfer ends, the channel and its memory become a zombie.
         usb_transfer &t = r.slot->transfer();
         const std::size_t actual = r.moved;
-        table_.release(*r.slot);
+        r.slot->release();
         r.slot.reset();
         r.stage = chan_stage::halting;
         t.complete(status, actual);

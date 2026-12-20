@@ -223,6 +223,13 @@ public:
   /** @brief One registration: a transfer in flight and the driver's state for it. */
   struct slot : registered_transfer {
     State st{};
+
+    /** @brief Frees the slot (the state is reset). A slot method, not the table's: releasing one slot borrows only
+     * it (Rust rejects `table.release(&mut table[i])`). */
+    void release() noexcept {
+      clear();
+      st = State{};
+    }
   };
 
   [[nodiscard]] static constexpr std::size_t capacity() noexcept { return N; }
@@ -247,13 +254,8 @@ public:
     return reloco::nullopt;
   }
 
-  /** @brief Frees the slot (the state is reset). */
-  void release(slot &s) noexcept {
-    s.clear();
-    s.st = State{};
-  }
-
   [[nodiscard]] slot &operator[](std::size_t i) & noexcept RELOCO_LIFETIMEBOUND { return slots_[i]; }
+  [[nodiscard]] const slot &operator[](std::size_t i) const & noexcept RELOCO_LIFETIMEBOUND { return slots_[i]; }
   [[nodiscard]] std::size_t in_use() const noexcept {
     std::size_t n = 0;
     for (const auto &s : slots_)

@@ -414,7 +414,7 @@ public:
   [[nodiscard]] reloco::result<void> submit(usb_transfer &t RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (!started_ || dead_)
       return reloco::unexpected(reloco::error::invalid_state);
-    const usb_pipe &p = t.pipe;
+    const usb_pipe p = t.pipe; // a copy: t is handed to the transfer table below
     if (p.type == usb_transfer_type::isochronous)
       return reloco::unexpected(reloco::error::unsupported_operation);
     if (p.address > 127 || p.endpoint > 15 || p.max_packet == 0 || p.max_packet > 1023)
@@ -448,19 +448,21 @@ public:
     reloco::optional<table_slot &> slot = table_.acquire(t);
     if (!slot)
       return reloco::unexpected(reloco::error::try_again);
+    // The table holds the transfer from here on (Rust's `&mut`): it is reached through its slot.
+    usb_transfer &tx = slot->transfer();
 
     resource &r = res_[ri];
-    if (t.buffer.size() != 0) {
+    if (tx.buffer.size() != 0) {
       const std::size_t align =
-          t.buffer.size() > 4096 ? 4096 : std::bit_ceil(t.buffer.size() < 16 ? std::size_t{16} : t.buffer.size());
-      if (!r.bounce.allocate(env_, t.buffer.size(), align) ||
-          r.bounce.phys_at(t.buffer.size() - 1) >= 0x1'0000'0000ull) {
+          tx.buffer.size() > 4096 ? 4096 : std::bit_ceil(tx.buffer.size() < 16 ? std::size_t{16} : tx.buffer.size());
+      if (!r.bounce.allocate(env_, tx.buffer.size(), align) ||
+          r.bounce.phys_at(tx.buffer.size() - 1) >= 0x1'0000'0000ull) {
         r.bounce.reset();
-        table_.release(*slot);
+        slot->release();
         return reloco::unexpected(reloco::error::allocation_failed);
       }
       if (!in)
-        r.bounce.copy_in(0, reloco::span<const std::uint8_t>(t.buffer));
+        r.bounce.copy_in(0, reloco::span<const std::uint8_t>(tx.buffer));
     }
 
     r.stage = removal::active;
@@ -472,7 +474,7 @@ public:
     r.key = key;
     r.mps = static_cast<std::uint16_t>(mps);
     r.toggle0 = ctl ? false : get_toggle(key);
-    build_tds(r, ri, t, chunk, n_data);
+    build_tds(r, ri, tx, chunk, n_data);
 
     const std::size_t edi = res_ed_base + ri;
     ohci::ed &e = ed_at(edi);
@@ -511,7 +513,7 @@ public:
     const std::size_t ri = slot->st.res;
     resource &r = res_[ri];
     r.slot.reset();
-    table_.release(*slot);
+    slot->release();
     begin_removal(r, ri);
   }
 
@@ -844,7 +846,7 @@ private:
     } else if (o.status == usb_status::ok) {
       observe_control(t.pipe.address, t.setup);
     }
-    table_.release(*r.slot);
+    r.slot->release();
     r.slot.reset();
     begin_removal(r, ri);
     t.complete(o.status, o.actual);
@@ -937,7 +939,7 @@ private:
         return;
       resource &r = res_[ri];
       usb_transfer &t = r.slot->transfer();
-      table_.release(*r.slot);
+      r.slot->release();
       r.slot.reset();
       r.bounce.reset();
       r.stage = removal::free;

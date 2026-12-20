@@ -249,9 +249,10 @@ reloco::result<void> bare_metal_platform<OsTraits>::attach(backend_type &, Watch
   if (!source) {
     return reloco::unexpected(reloco::error::invalid_argument);
   }
+  reloco::io::watch_base *const self = std::addressof(static_cast<reloco::io::watch_base &>(w)); // before d borrows w
   watch_data &d = w.platform_data();
   const detail::irq_mask<OsTraits> masked;
-  d.watch = std::addressof(static_cast<reloco::io::watch_base &>(w));
+  d.watch = self;
   d.source = source;
   d.wanted = what;
   source->hook(d);

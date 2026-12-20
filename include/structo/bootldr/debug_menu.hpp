@@ -165,8 +165,8 @@ public:
       return reloco::unexpected(reloco::error::invalid_state);
     if (item.label_.empty())
       return reloco::unexpected(reloco::error::invalid_argument);
+    item.menu_ = this; // before the list holds item
     items_.push_back(item);
-    item.menu_ = this;
     ++count_;
     return {};
   }

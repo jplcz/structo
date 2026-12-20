@@ -95,7 +95,7 @@ public:
       closer &operator=(const closer &) = delete;
       closer(closer &&) = delete;
       closer &operator=(closer &&) = delete;
-    } const close_on_exit{sock_};
+    } const close_on_exit{sock_}; // the socket is reached through it from here on
 
     reloco::array<std::uint8_t, net::tftp_max_packet> tx{};
     reloco::array<std::uint8_t, net::tftp_max_packet + 8> rx{};
@@ -108,7 +108,7 @@ public:
     bool tid_known = false;
     unsigned retries = 0;
 
-    co_await co_await sock_.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
+    co_await co_await close_on_exit.s.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
     std::uint64_t deadline = now_ms(stack_->io()) + opts_.timeout_ms;
     for (;;) {
       auto r = co_await wait_datagram(reloco::span<std::uint8_t>(rx), deadline);
@@ -116,7 +116,8 @@ public:
         if (r.error() != reloco::error::timed_out || ++retries > opts_.max_retries)
           co_await reloco::unexpected(r.error());
         // Silence: repeat our last packet (the request, or the latest ACK).
-        co_await co_await sock_.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
+        co_await co_await close_on_exit.s.send_to(server, peer_port,
+                                                  reloco::span<const std::uint8_t>(tx.data(), tx_len));
         deadline = now_ms(stack_->io()) + opts_.timeout_ms;
         continue;
       }
@@ -144,13 +145,15 @@ public:
         auto ack = net::build_tftp_ack(block, reloco::span<std::uint8_t>(tx));
         tx_len = *ack;
         retries = 0;
-        co_await co_await sock_.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
+        co_await co_await close_on_exit.s.send_to(server, peer_port,
+                                                  reloco::span<const std::uint8_t>(tx.data(), tx_len));
         if (p->data.size() < net::tftp_block_size)
           co_return transferred_;
         deadline = now_ms(stack_->io()) + opts_.timeout_ms;
       } else if (p->block == block && block != 0) {
         // The server did not see our ACK: send it again.
-        co_await co_await sock_.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
+        co_await co_await close_on_exit.s.send_to(server, peer_port,
+                                                  reloco::span<const std::uint8_t>(tx.data(), tx_len));
         deadline = now_ms(stack_->io()) + opts_.timeout_ms;
       }
     }
@@ -181,7 +184,7 @@ public:
       closer &operator=(const closer &) = delete;
       closer(closer &&) = delete;
       closer &operator=(closer &&) = delete;
-    } const close_on_exit{sock_};
+    } const close_on_exit{sock_}; // the socket is reached through it from here on
 
     reloco::array<std::uint8_t, net::tftp_max_packet> tx{};
     reloco::array<std::uint8_t, net::tftp_max_packet + 8> rx{};
@@ -197,14 +200,15 @@ public:
     bool tid_known = false;
     unsigned retries = 0;
 
-    co_await co_await sock_.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
+    co_await co_await close_on_exit.s.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
     std::uint64_t deadline = now_ms(stack_->io()) + opts_.timeout_ms;
     for (;;) {
       auto r = co_await wait_datagram(reloco::span<std::uint8_t>(rx), deadline);
       if (!r) {
         if (r.error() != reloco::error::timed_out || ++retries > opts_.max_retries)
           co_await reloco::unexpected(r.error());
-        co_await co_await sock_.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
+        co_await co_await close_on_exit.s.send_to(server, peer_port,
+                                                  reloco::span<const std::uint8_t>(tx.data(), tx_len));
         deadline = now_ms(stack_->io()) + opts_.timeout_ms;
         continue;
       }
@@ -240,7 +244,7 @@ public:
                                     reloco::span<std::uint8_t>(tx));
       tx_len = *d;
       retries = 0;
-      co_await co_await sock_.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
+      co_await co_await close_on_exit.s.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
       deadline = now_ms(stack_->io()) + opts_.timeout_ms;
     }
   }

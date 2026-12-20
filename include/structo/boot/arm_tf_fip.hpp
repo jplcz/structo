@@ -218,12 +218,13 @@ public:
   /** @brief First entry with UUID @p id; `error::not_found` if absent, or the error of a malformed entry
    * encountered first. */
   [[nodiscard]] result<fip_entry> find(const uuid &id) const noexcept {
+    // next(), not a range-for: an entry carries what the iterator does (the FIP), not a borrow of the iterator.
     auto it = entries();
-    for (auto e : it) {
-      if (!e)
-        return e;
-      if (e->id == id)
-        return e;
+    while (auto e = it.next()) {
+      if (!*e)
+        return *e;
+      if ((*e)->id == id)
+        return *e;
     }
     return reloco::unexpected(error::not_found);
   }

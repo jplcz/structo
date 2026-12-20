@@ -274,7 +274,7 @@ private:
         release_ref(L_, hooks_[i].on_write);
       }
       for (std::size_t i = 0; i < MaxTimers; ++i)
-        release_timer(timer_cbs_[i]);
+        release_timer(L_, timer_cbs_[i]);
       release_ref(L_, names_ref_);
       release_ref(L_, reset_ref_);
       release_ref(L_, self_ref_);
@@ -471,7 +471,7 @@ private:
       // Hardware reset cancels pending timers and drops the interrupt line before the script observes it.
       timers_.reset();
       for (std::size_t i = 0; i < MaxTimers; ++i)
-        release_timer(timer_cbs_[i]);
+        release_timer(L_, timer_cbs_[i]);
       irq_.set(false);
       if (!loaded_ || reset_ref_ == LUA_NOREF)
         return;
@@ -481,9 +481,10 @@ private:
     }
   }
 
-  void release_timer(timer_cb &cb) noexcept {
-    if (L_ != nullptr)
-      release_ref(L_, cb.ref);
+  // Static, given the state: releasing one slot borrows only it, not the whole block it is part of.
+  static void release_timer(lua_State *L, timer_cb &cb) noexcept {
+    if (L != nullptr)
+      release_ref(L, cb.ref);
     cb.used = false;
     cb.periodic = false;
   }
@@ -521,7 +522,7 @@ private:
       (void)blk.call(2, 0);
       // The callback may have cancelled (and even re-used) this slot; only retire a one-shot we still own.
       if (!periodic && cb.used && cb.ref == ref)
-        blk.release_timer(cb);
+        release_timer(blk.L_, cb);
     }
   }
 
@@ -655,7 +656,7 @@ private:
       }
       timer_cb &cb = b.timer_cbs_[static_cast<std::size_t>(to_u64(slot))];
       const bool ok = static_cast<bool>(b.timers_.cancel(cb.handle));
-      b.release_timer(cb);
+      release_timer(b.L_, cb);
       lua_pushboolean(L, ok ? 1 : 0);
       return 1;
     }
@@ -677,6 +678,5 @@ private:
   unsigned errors_ = 0;
   bool loaded_ = false;
 };
-
 
 } // namespace structo::sim::lua

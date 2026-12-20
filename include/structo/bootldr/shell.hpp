@@ -76,6 +76,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 #if RELOCO_HAS_COROUTINES
 
@@ -187,8 +188,8 @@ public:
         return reloco::unexpected(reloco::error::invalid_argument);
     if (find(n) != nullptr)
       return reloco::unexpected(reloco::error::already_exists);
+    cmd.shell_ = this; // before the list holds cmd
     commands_.push_back(cmd);
-    cmd.shell_ = this;
     return {};
   }
 
@@ -559,17 +560,18 @@ public:
   [[nodiscard]] static reloco::local_task<void> execute_script(shell &sh, reloco::string_view script) noexcept {
     if (sh.busy_ || !sh.line_.empty())
       co_await reloco::unexpected(reloco::error::busy);
-    const busy_guard guard{sh.busy_};
-    co_await co_await sh.run_script(script);
+    const busy_guard guard{sh};
+    co_await co_await guard.sh.run_script(script);
   }
 
 private:
+  // Marks the shell busy for its life and is the way to it meanwhile (Rust: a guard holding the `&mut`).
   struct RELOCO_POINTER busy_guard {
-    bool &flag;
-    explicit busy_guard(bool &f RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : flag(f) {
-      flag = true;
+    shell &sh;
+    explicit busy_guard(shell &s RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : sh(s) {
+      sh.busy_ = true;
     }
-    ~busy_guard() { flag = false; }
+    ~busy_guard() { sh.busy_ = false; }
     busy_guard(const busy_guard &) = delete;
     busy_guard &operator=(const busy_guard &) = delete;
     busy_guard(busy_guard &&) = delete;
@@ -578,9 +580,11 @@ private:
 
   // Runs line_ as one statement (busy_ keeps execute() out meanwhile), then empties it.
   static reloco::local_task<void> run_line(shell &sh) noexcept {
-    const busy_guard guard{sh.busy_};
-    auto r = co_await sh.run_statements(sh.line_.view());
-    sh.line_.clear();
+    const busy_guard guard{sh};
+    // The line is taken out first: the statements run on the shell, so they cannot also be a view of its buffer.
+    const reloco::inline_string<line_capacity> line = std::exchange(guard.sh.line_, {});
+    auto r = co_await guard.sh.run_statements(line.view());
+    guard.sh.line_.clear();
     if (!r)
       co_await reloco::unexpected(r.error());
   }

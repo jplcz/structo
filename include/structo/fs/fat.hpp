@@ -387,11 +387,13 @@ private:
         // 8.3 name: base and extension, space padded; bits 3/4 of byte 12 request lower case (NT convention).
         const bool lower_base = (static_cast<std::uint8_t>(e[12]) & 0x08) != 0;
         const bool lower_ext = (static_cast<std::uint8_t>(e[12]) & 0x10) != 0;
-        const auto put = [&e, &out](std::size_t i, bool lower) {
+        // Every character goes through emit, the one closure writing out (Rust: one `&mut out` at a time).
+        const auto emit = [&out](char ch) { out.name[out.name_length++] = ch; };
+        const auto put = [&e, &emit](std::size_t i, bool lower) {
           char ch = static_cast<char>(e[i]);
           if (lower && ch >= 'A' && ch <= 'Z')
             ch = static_cast<char>(ch - 'A' + 'a');
-          out.name[out.name_length++] = ch;
+          emit(ch);
         };
         std::size_t base_len = 8;
         while (base_len > 0 && static_cast<char>(e[base_len - 1]) == ' ')
@@ -402,12 +404,12 @@ private:
         // 0x05 stands in for a leading 0xE5 byte.
         for (std::size_t i = 0; i < base_len; ++i) {
           if (i == 0 && first == 0x05)
-            out.name[out.name_length++] = static_cast<char>(0xE5);
+            emit(static_cast<char>(0xE5));
           else
             put(i, lower_base);
         }
         if (ext_len != 0) {
-          out.name[out.name_length++] = '.';
+          emit('.');
           for (std::size_t i = 0; i < ext_len; ++i)
             put(8 + i, lower_ext);
         }
@@ -549,7 +551,8 @@ template <> struct filesystem_traits<fat_filesystem> {
     auto si = f.index_of(h, false);
     if (!si)
       return reloco::unexpected(si.error());
-    auto &s = f.slots_[*si];
+    // A copy, its chain hint written back below: next_cluster borrows the whole filesystem, slots_ included.
+    const auto s = f.slots_[*si];
     if (offset >= s.size || dst.empty())
       return std::size_t{0};
     const std::size_t want = static_cast<std::size_t>(std::min<std::uint64_t>(dst.size(), s.size - offset));
@@ -581,8 +584,8 @@ template <> struct filesystem_traits<fat_filesystem> {
       if (!r)
         return reloco::unexpected(r.error());
       done += n;
-      s.hint_index = idx;
-      s.hint_cluster = cl;
+      f.slots_[*si].hint_index = idx;
+      f.slots_[*si].hint_cluster = cl;
       if (done < want) {
         auto next = f.next_cluster(cl);
         if (!next)

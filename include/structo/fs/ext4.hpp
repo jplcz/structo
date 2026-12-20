@@ -624,9 +624,12 @@ template <> struct filesystem_traits<ext4_filesystem> {
     auto si = f.index_of(h, true);
     if (!si)
       return reloco::unexpected(si.error());
-    auto &s = f.slots_[*si];
+    // Copies, then written back: next_dirent borrows the whole filesystem, slots_ included.
+    const auto dir = f.slots_[*si].inode;
+    std::uint64_t pos = f.slots_[*si].dir_pos;
     ext4_filesystem::found e;
-    auto more = f.next_dirent(s.inode, s.dir_pos, e);
+    auto more = f.next_dirent(dir, pos, e);
+    f.slots_[*si].dir_pos = pos;
     if (!more)
       return reloco::unexpected(more.error());
     if (!*more)

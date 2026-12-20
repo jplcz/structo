@@ -93,15 +93,22 @@ public:
   reloco::result<void> submit(hw::usb_transfer &t) noexcept {
     if (gone_)
       return reloco::unexpected(reloco::error::not_found);
-    hw::registered_transfer reg;
-    reg.bind(t);
-    if (const auto r = pending_.try_push_back(reg); !r)
+    // Room first, then the hook: once registered, the gate holds t (Rust's `&mut`) and t is reached only through
+    // its registration in pending_.
+    if (const auto r = pending_.try_reserve(pending_.size() + 1); !r)
       return r;
     t.done_hook = reloco::function_ref<void(hw::usb_transfer &)>(reloco::nontype<&usb_device_gate::on_done>, *this);
-    const auto r = real_.submit(t);
+    hw::registered_transfer reg;
+    reg.bind(t);
+    const auto pushed = pending_.try_push_back(reg);
+    RELOCO_ASSERT(pushed.has_value(), "usb_device_gate: room was reserved above");
+    (void)pushed;
+    const std::size_t at = pending_.size() - 1;
+    const auto r = real_.submit(pending_[at].transfer());
     if (!r) {
-      forget(t);
-      t.done_hook = reloco::nullopt;
+      // Not submitted, so nothing completed it: its registration is still the last one.
+      pending_[at].transfer().done_hook = reloco::nullopt;
+      (void)pending_.try_erase_at(at);
     }
     return r;
   }
@@ -327,9 +334,8 @@ private:
     port_state &ps = ports_[port];
     if (!ps.dev)
       return;
-    const usb_device_ptr dev = std::move(ps.dev);
+    const usb_device_ptr dev = std::exchange(ps.dev, usb_device_ptr{});
     const reloco::optional<std::size_t> drv = ps.driver.take();
-    ps.dev = usb_device_ptr{};
     host_.release(dev->device()); // the address is free for the next device right away
     if (drv) {
       const usb_driver &d = drivers_[*drv];
@@ -402,15 +408,15 @@ private:
     emit(usb_event_kind::unclaimed, port, dev.get(), {});
   }
 
-  // reloco-borrow-check: `ps` is a slot of the fixed ports_ array; emit() and detach_port() never resize it.
   static reloco::local_task<void> port_loop(usb_stack &s, unsigned port) noexcept {
     for (;;) {
       auto st = s.hcd_.port_status(port);
       if (st) {
-        port_state &ps = s.ports_[port];
         // A change flag while a device is present means unplug (maybe followed by a quick re-plug).
-        if (ps.dev && (!st->connected || st->changed))
+        if (s.ports_[port].dev && (!st->connected || st->changed))
           s.detach_port(port);
+        // Looked up after detach_port, which writes the stack: a reference held across it would alias it.
+        port_state &ps = s.ports_[port];
         if (!st->connected)
           ps.failed = false;
         if (st->connected && !ps.dev && !ps.failed) {

@@ -112,7 +112,9 @@ public:
       this->dev->rx_ = this;
       return true;
     }
-    result<std::size_t> await_resume() noexcept { return std::move(res_); }
+    result<std::size_t> await_resume() noexcept {
+      return std::exchange(res_, reloco::unexpected(reloco::error::invalid_state));
+    }
 
   private:
     friend class polled_net_device;

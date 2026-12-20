@@ -130,6 +130,9 @@ public:
     return q_->try_push_used(c, written);
   }
 
+  /** @brief The queue: the view holds its only borrow while it lives (Rust's `&mut`). */
+  [[nodiscard]] Queue &queue() noexcept RELOCO_LIFETIMEBOUND { return *q_; }
+
 private:
   Queue *q_;
   Mem *mem_;
@@ -183,10 +186,10 @@ public:
     reloco::result<void> r = reloco::unexpected(reloco::error::invalid_state);
     if (st.q.has_value()) {
       mmio_queue_view<queue, Mem, true> view(*st.q, *mem_, has_feature(driver_features_, feature_ring_indirect_desc));
-      r = service(qidx, *st.q, view);
+      r = service(*fn_, *mem_, irq_status_, qidx, view);
     } else if (st.pq.has_value()) {
       mmio_queue_view<packed_queue, Mem, false> view(*st.pq, *mem_, false);
-      r = service(qidx, *st.pq, view);
+      r = service(*fn_, *mem_, irq_status_, qidx, view);
     } else {
       return r;
     }
@@ -237,20 +240,22 @@ private:
 
   // Drains the queue, re-enables kicks, drains once more to close the race with
   // a kick that arrived in between, then raises the used-buffer interrupt if wanted.
-  template <typename Q, typename View>
-  [[nodiscard]] reloco::result<void> service(std::uint32_t qidx, Q &q, View &view) noexcept {
-    if (auto r = fn_->process(*mem_, qidx, view); !r)
+  // Static, given what it uses: the view borrows one of this transport's queues meanwhile, and reaches it.
+  template <typename View>
+  [[nodiscard]] static reloco::result<void> service(Function &fn, Mem &mem, std::uint32_t &irq_status,
+                                                    std::uint32_t qidx, View &view) noexcept {
+    if (auto r = fn.process(mem, qidx, view); !r)
       return r;
-    if (auto r = q.try_set_notify_enabled(true); !r)
+    if (auto r = view.queue().try_set_notify_enabled(true); !r)
       return r;
     smp_virtq_barriers::mb();
-    if (auto r = fn_->process(*mem_, qidx, view); !r)
+    if (auto r = fn.process(mem, qidx, view); !r)
       return r;
-    auto irq = q.should_interrupt();
+    auto irq = view.queue().should_interrupt();
     if (!irq)
       return reloco::unexpected(irq.error());
     if (*irq)
-      irq_status_ |= mmio_reg::irq_used_buffer;
+      irq_status |= mmio_reg::irq_used_buffer;
     return {};
   }
 

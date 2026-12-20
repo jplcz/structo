@@ -564,11 +564,12 @@ public:
     auto props = try_properties(index);
     if (!props)
       return reloco::unexpected(props.error());
-    for (auto prop : *props) {
-      if (!prop)
-        return reloco::unexpected(prop.error());
-      if (prop->name == name)
-        return optional<fdt_property_view>(*prop);
+    // next(), not a range-for: a property carries what the iterator does (the blob), not a borrow of it.
+    while (auto prop = props->next()) {
+      if (!*prop)
+        return reloco::unexpected(prop->error());
+      if ((*prop)->name == name)
+        return optional<fdt_property_view>(**prop);
     }
     return optional<fdt_property_view>(nullopt);
   }
