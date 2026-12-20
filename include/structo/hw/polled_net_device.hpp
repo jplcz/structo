@@ -170,12 +170,12 @@ public:
   [[nodiscard]] Backend &backend() const && = delete;
 
   /** @brief Awaits one received frame copied into `buf` (must stay valid until resumed). */
-  [[nodiscard]] receive_awaiter receive(span<std::uint8_t> buf RELOCO_LIFETIMEBOUND) noexcept {
+  [[nodiscard]] receive_awaiter receive(span<std::uint8_t> buf RELOCO_LIFETIMEBOUND) noexcept RELOCO_LIFETIMEBOUND {
     return receive_awaiter(*this, buf);
   }
 
   /** @brief Awaits queueing of one frame (`frame` must stay valid until resumed). */
-  [[nodiscard]] send_awaiter send(span<const std::uint8_t> frame RELOCO_LIFETIMEBOUND) noexcept {
+  [[nodiscard]] send_awaiter send(span<const std::uint8_t> frame RELOCO_LIFETIMEBOUND) noexcept RELOCO_LIFETIMEBOUND {
     return send_awaiter(*this, frame);
   }
 

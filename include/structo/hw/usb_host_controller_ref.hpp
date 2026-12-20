@@ -300,8 +300,9 @@ public:
   }
 
   /** @brief Control transfer; the data stage direction comes from `setup`, `data` is its buffer (may be empty). */
-  [[nodiscard]] transfer_awaiter control(const usb_pipe &pipe, const usb_setup_packet &setup,
-                                         reloco::span<std::uint8_t> data RELOCO_LIFETIMEBOUND = {}) const noexcept {
+  [[nodiscard]] transfer_awaiter
+  control(const usb_pipe &pipe, const usb_setup_packet &setup,
+          reloco::span<std::uint8_t> data RELOCO_LIFETIMEBOUND = {}) const noexcept RELOCO_LIFETIMEBOUND {
     usb_pipe p = pipe;
     p.type = usb_transfer_type::control;
     p.endpoint = 0;
@@ -309,16 +310,17 @@ public:
   }
 
   /** @brief Bulk/interrupt IN transfer into `buf`; ends on a short packet or when `buf` is full. */
-  [[nodiscard]] transfer_awaiter in(const usb_pipe &pipe,
-                                    reloco::span<std::uint8_t> buf RELOCO_LIFETIMEBOUND) const noexcept {
+  [[nodiscard]] transfer_awaiter
+  in(const usb_pipe &pipe, reloco::span<std::uint8_t> buf RELOCO_LIFETIMEBOUND) const noexcept RELOCO_LIFETIMEBOUND {
     usb_pipe p = pipe;
     p.direction = usb_direction::in;
     return transfer_awaiter{*this, p, usb_setup_packet{}, buf};
   }
 
   /** @brief Bulk/interrupt OUT transfer of `buf` (may be empty: a zero-length packet). */
-  [[nodiscard]] transfer_awaiter out(const usb_pipe &pipe,
-                                     reloco::span<const std::uint8_t> buf RELOCO_LIFETIMEBOUND) const noexcept {
+  [[nodiscard]] transfer_awaiter
+  out(const usb_pipe &pipe,
+      reloco::span<const std::uint8_t> buf RELOCO_LIFETIMEBOUND) const noexcept RELOCO_LIFETIMEBOUND {
     usb_pipe p = pipe;
     p.direction = usb_direction::out;
     return transfer_awaiter{*this, p, usb_setup_packet{}, writable_view(buf)};
