@@ -154,12 +154,11 @@ int main() {
     return 1;
   }
   auto accel = std::move(accel_maker.value());
-  mmio_device_ref accel_control(accel);
 
   bool running = true;
   double t = 0.0;
   while (running) {
-    SDL_Event ev;
+    SDL_Event ev{};
     while (SDL_PollEvent(&ev)) {
       if (ev.type == SDL_EVENT_QUIT || (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE)) {
         running = false;
@@ -172,11 +171,15 @@ int main() {
     // ... then trigger their synchronous execution with a single trapped MMIO write to the `execute`
     // doorbell register, exactly as a real guest driver would.
     std::byte doorbell[4] = {};
-    (void)accel_control.try_write(mmio_gpu_command_buffer_device::control_off_execute,
-                                  reloco::span<const std::byte>(doorbell, 4));
+    // The MMIO view borrows `accel` mutably, so it is made for this access only (lent per call): the commands
+    // above were staged through `accel` itself.
+    (void)mmio_device_ref(accel).try_write(mmio_gpu_command_buffer_device::control_off_execute,
+                                           reloco::span<const std::byte>(doorbell, 4));
 
-    auto pixels = fb.pixels().raw();
-    (void)SDL_UpdateTexture(texture, nullptr, pixels.data(), static_cast<int>(fb.pixels().stride_bytes()));
+    RELOCO_UNSAFE("SDL copies the pixels during the call, and nothing draws into the surface until it returns") {
+      const auto pixels = fb.pixels().raw();
+      (void)SDL_UpdateTexture(texture, nullptr, pixels.data(), static_cast<int>(fb.pixels().stride_bytes()));
+    }
     SDL_RenderClear(renderer);
     SDL_RenderTexture(renderer, texture, nullptr, nullptr);
     SDL_RenderPresent(renderer);
@@ -191,4 +194,3 @@ int main() {
   SDL_Quit();
   return 0;
 }
-

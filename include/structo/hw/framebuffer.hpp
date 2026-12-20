@@ -66,6 +66,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <reloco/array.hpp>
+#include <reloco/cell.hpp>
 #include <reloco/error.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
@@ -217,6 +219,10 @@ struct gray8 {
 /**
  * @brief Non-owning, allocation-free wrapper over a linear pixel buffer,
  * plus bounds-checked single-pixel access and clipped 2D drawing helpers.
+ *
+ * The buffer is shared: a framebuffer views it as cells (Rust's `&[Cell<u8>]`), so drawing is `const` and any
+ * number of views -- a console, a display, an accelerator, the host reading the scanout -- may hold and draw into
+ * one surface. Copies are views of the same pixels. Single-threaded, as `reloco::cell`.
  * @tparam PixelFormat One of `rgb888`/`bgr888`/`xrgb8888`/`rgba8888`/
  * `rgb565`/`gray8`, or a caller-supplied type with the same
  * `bytes_per_pixel`/`encode`/`decode` members.
@@ -241,6 +247,13 @@ public:
    */
   [[nodiscard]] static result<framebuffer> try_create(span<std::byte> buffer RELOCO_LIFETIMEBOUND, std::size_t width,
                                                       std::size_t height, std::size_t stride_bytes) noexcept {
+    return try_create(reloco::cells_of(buffer), width, height, stride_bytes);
+  }
+
+  /** @brief As above, over memory already shared as cells (another view's `cells()`, a guest memory window). */
+  [[nodiscard]] static result<framebuffer> try_create(span<const reloco::cell<std::byte>> buffer RELOCO_LIFETIMEBOUND,
+                                                      std::size_t width, std::size_t height,
+                                                      std::size_t stride_bytes) noexcept {
     if (width == 0 || height == 0 || stride_bytes < width * bytes_per_pixel) {
       return reloco::unexpected(error::invalid_argument);
     }
@@ -254,21 +267,38 @@ public:
   [[nodiscard]] constexpr std::size_t height() const noexcept { return height_; }
   [[nodiscard]] constexpr std::size_t stride_bytes() const noexcept { return stride_bytes_; }
 
-  /** @brief The raw backing buffer this framebuffer was bound to. */
-  [[nodiscard]] constexpr span<std::byte> raw() const & noexcept RELOCO_LIFETIMEBOUND { return buffer_; }
+  /** @brief The backing buffer this framebuffer was bound to, as the shared cells every view draws into. */
+  [[nodiscard]] constexpr span<const reloco::cell<std::byte>> cells() const & noexcept RELOCO_LIFETIMEBOUND {
+    return buffer_;
+  }
 
-  [[nodiscard]] constexpr span<std::byte> raw() const && = delete;
+  [[nodiscard]] constexpr span<const reloco::cell<std::byte>> cells() const && = delete;
+
+  /**
+   * @brief The backing buffer as plain bytes, to hand to a C API (a texture upload, a DMA descriptor). The bytes
+   * stay shared: a draw through any view changes them, so the span must not be held across one (Rust's
+   * `Cell::as_ptr`, read in unsafe code).
+   */
+  RELOCO_UNSAFE("the bytes are shared cells: the caller must not hold the span across a draw through any view")
+  [[nodiscard]] span<const std::byte> raw() const & noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE(
+        "cell<std::byte> is laid out as one std::byte (reloco::cells_of checks it): the cells are the bytes") {
+      return span<const std::byte>(reinterpret_cast<const std::byte *>(buffer_.data()), buffer_.size());
+    }
+  }
+
+  span<const std::byte> raw() const && = delete;
 
   /**
    * @brief Writes @p color at (@p x, @p y).
    * @return `error::out_of_bounds` if (@p x, @p y) falls outside
    * `[0, width()) x [0, height())`.
    */
-  result<void> put_pixel(std::size_t x, std::size_t y, rgb_color color) noexcept {
+  result<void> put_pixel(std::size_t x, std::size_t y, rgb_color color) const noexcept {
     if (x >= width_ || y >= height_) {
       return reloco::unexpected(error::out_of_bounds);
     }
-    PixelFormat::encode(pixel_ptr(x, y), color);
+    store(x, y, color);
     return {};
   }
 
@@ -281,39 +311,39 @@ public:
     if (x >= width_ || y >= height_) {
       return reloco::unexpected(error::out_of_bounds);
     }
-    return PixelFormat::decode(pixel_ptr(x, y));
+    return load(x, y);
   }
 
   /** @brief Fills every pixel with @p color. */
-  void clear(rgb_color color) noexcept { fill_rect(0, 0, width_, height_, color); }
+  void clear(rgb_color color) const noexcept { fill_rect(0, 0, width_, height_, color); }
 
   /** @brief Fills the `w x h` rectangle at (@p x, @p y) with @p color,
    * clipped to the framebuffer's bounds (a fully offscreen rectangle is
    * a no-op). */
-  void fill_rect(std::size_t x, std::size_t y, std::size_t w, std::size_t h, rgb_color color) noexcept {
+  void fill_rect(std::size_t x, std::size_t y, std::size_t w, std::size_t h, rgb_color color) const noexcept {
     auto [x0, y0, x1, y1] = clip_rect(x, y, w, h);
     for (std::size_t py = y0; py < y1; ++py) {
       for (std::size_t px = x0; px < x1; ++px) {
-        PixelFormat::encode(pixel_ptr(px, py), color);
+        store(px, py, color);
       }
     }
   }
 
   /** @brief Draws a horizontal run of @p length pixels starting at
    * (@p x, @p y), clipped to the framebuffer's bounds. */
-  void draw_hline(std::size_t x, std::size_t y, std::size_t length, rgb_color color) noexcept {
+  void draw_hline(std::size_t x, std::size_t y, std::size_t length, rgb_color color) const noexcept {
     fill_rect(x, y, length, 1, color);
   }
 
   /** @brief Draws a vertical run of @p length pixels starting at
    * (@p x, @p y), clipped to the framebuffer's bounds. */
-  void draw_vline(std::size_t x, std::size_t y, std::size_t length, rgb_color color) noexcept {
+  void draw_vline(std::size_t x, std::size_t y, std::size_t length, rgb_color color) const noexcept {
     fill_rect(x, y, 1, length, color);
   }
 
   /** @brief Draws the 1-pixel-wide outline of the `w x h` rectangle at
    * (@p x, @p y), clipped to the framebuffer's bounds. */
-  void draw_rect(std::size_t x, std::size_t y, std::size_t w, std::size_t h, rgb_color color) noexcept {
+  void draw_rect(std::size_t x, std::size_t y, std::size_t w, std::size_t h, rgb_color color) const noexcept {
     if (w == 0 || h == 0) {
       return;
     }
@@ -327,7 +357,8 @@ public:
    * (Bresenham's algorithm), clipping any portion outside the
    * framebuffer's bounds pixel-by-pixel. Coordinates are signed so a
    * line may start/end offscreen in any direction. */
-  void draw_line(std::ptrdiff_t x0, std::ptrdiff_t y0, std::ptrdiff_t x1, std::ptrdiff_t y1, rgb_color color) noexcept {
+  void draw_line(std::ptrdiff_t x0, std::ptrdiff_t y0, std::ptrdiff_t x1, std::ptrdiff_t y1,
+                 rgb_color color) const noexcept {
     std::ptrdiff_t dx = (x1 > x0) ? (x1 - x0) : (x0 - x1);
     std::ptrdiff_t sx = (x0 < x1) ? 1 : -1;
     std::ptrdiff_t dy = -((y1 > y0) ? (y1 - y0) : (y0 - y1));
@@ -336,7 +367,7 @@ public:
 
     for (;;) {
       if (x0 >= 0 && y0 >= 0 && static_cast<std::size_t>(x0) < width_ && static_cast<std::size_t>(y0) < height_) {
-        PixelFormat::encode(pixel_ptr(static_cast<std::size_t>(x0), static_cast<std::size_t>(y0)), color);
+        store(static_cast<std::size_t>(x0), static_cast<std::size_t>(y0), color);
       }
       if (x0 == x1 && y0 == y1) {
         break;
@@ -362,7 +393,7 @@ public:
    */
   template <typename SrcPixelFormat>
   void blit(std::size_t dst_x, std::size_t dst_y, const framebuffer<SrcPixelFormat> &src, std::size_t src_x,
-            std::size_t src_y, std::size_t w, std::size_t h) noexcept {
+            std::size_t src_y, std::size_t w, std::size_t h) const noexcept {
     if (src_x >= src.width() || src_y >= src.height()) {
       return;
     }
@@ -375,26 +406,36 @@ public:
         std::size_t sx = src_x + (px - dst_x);
         std::size_t sy = src_y + (py - dst_y);
         auto src_pixel = src.get_pixel(sx, sy);
-        PixelFormat::encode(pixel_ptr(px, py), *src_pixel);
+        store(px, py, *src_pixel);
       }
     }
   }
 
 private:
-  constexpr framebuffer(span<std::byte> buffer RELOCO_LIFETIMEBOUND, std::size_t width, std::size_t height,
-                        std::size_t stride_bytes) noexcept
+  constexpr framebuffer(span<const reloco::cell<std::byte>> buffer RELOCO_LIFETIMEBOUND, std::size_t width,
+                        std::size_t height, std::size_t stride_bytes) noexcept
       : buffer_(buffer), width_(width), height_(height), stride_bytes_(stride_bytes) {}
 
-  // Callers bounds-check (x, y) against width_/height_ before computing a pointer.
-  [[nodiscard]] std::byte *pixel_ptr(std::size_t x, std::size_t y) & noexcept RELOCO_LIFETIMEBOUND {
-    return buffer_.data() + (y * stride_bytes_) + (x * bytes_per_pixel);
+  // Callers bounds-check (x, y) against width_/height_; the cell span checks the bytes again.
+  [[nodiscard]] std::size_t offset(std::size_t x, std::size_t y) const noexcept {
+    return (y * stride_bytes_) + (x * bytes_per_pixel);
   }
 
-  [[nodiscard]] const std::byte *pixel_ptr(std::size_t x, std::size_t y) const & noexcept RELOCO_LIFETIMEBOUND {
-    return buffer_.data() + (y * stride_bytes_) + (x * bytes_per_pixel);
+  void store(std::size_t x, std::size_t y, rgb_color color) const noexcept {
+    reloco::array<std::byte, bytes_per_pixel> px{};
+    RELOCO_UNSAFE("encode writes bytes_per_pixel bytes, the array's size") { PixelFormat::encode(px.data(), color); }
+    const std::size_t at = offset(x, y);
+    for (std::size_t i = 0; i < bytes_per_pixel; ++i)
+      buffer_[at + i].set(px[i]);
   }
 
-  [[nodiscard]] const std::byte *pixel_ptr(std::size_t x, std::size_t y) const && = delete;
+  [[nodiscard]] rgb_color load(std::size_t x, std::size_t y) const noexcept {
+    reloco::array<std::byte, bytes_per_pixel> px{};
+    const std::size_t at = offset(x, y);
+    for (std::size_t i = 0; i < bytes_per_pixel; ++i)
+      px[i] = buffer_[at + i].get();
+    RELOCO_UNSAFE("decode reads bytes_per_pixel bytes, the array's size") { return PixelFormat::decode(px.data()); }
+  }
 
   struct clipped_rect {
     std::size_t x0, y0, x1, y1;
@@ -411,7 +452,7 @@ private:
     return {x0, y0, x1, y1};
   }
 
-  span<std::byte> buffer_;
+  span<const reloco::cell<std::byte>> buffer_;
   std::size_t width_ = 0;
   std::size_t height_ = 0;
   std::size_t stride_bytes_ = 0;

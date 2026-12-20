@@ -48,6 +48,7 @@
 #include <unistd.h>
 
 #include <reloco/atomic_ring_buffer.hpp>
+#include <reloco/cell.hpp>
 #include <reloco/function.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
@@ -65,28 +66,35 @@ constexpr std::size_t window_width = 1024;
 constexpr std::size_t window_height = 768;
 
 // The input backend: SDL pumps events into this queue; the input_device_ref side polls it.
-struct sdl_keyboard {
-  std::deque<hw::input_event> queue;
-  bool quit = false;
+// What SDL delivers, shared by the UI loop (which feeds it) and the input device (which drains it): both hold it
+// by shared reference, so the queue is a ref_cell (Rust's `&RefCell<VecDeque<_>>`), the quit flag a cell.
+struct sdl_events {
+  reloco::ref_cell<std::deque<hw::input_event>> queue;
+  reloco::cell<bool> quit{false};
   float cell_width = 8; // glyph size in pixels, set by main() from the selected font
   float cell_height = 16;
 
+  void push(const hw::input_event &e) const {
+    auto q = queue.borrow_mut();
+    q->push_back(e);
+  }
+
   // Translates one SDL event; keyboard, mouse and window-close are handled, everything else is ignored.
-  void feed(const SDL_Event &ev) {
+  void feed(const SDL_Event &ev) const {
     if (ev.type == SDL_EVENT_QUIT) {
-      quit = true;
+      quit.set(true);
     } else if (ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_KEY_UP) {
       const auto sc = static_cast<std::uint16_t>(ev.key.scancode);
       if (sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_RGUI) { // the HID keyboard usage block (0x04..0xE7)
         const auto state = ev.type == SDL_EVENT_KEY_UP ? hw::input_key_state::released
                            : ev.key.repeat             ? hw::input_key_state::repeat
                                                        : hw::input_key_state::pressed;
-        queue.push_back(hw::make_key_event(sc, state));
-        queue.push_back({hw::input_event_type::sync, 0, 0, 0});
+        push(hw::make_key_event(sc, state));
+        push({hw::input_event_type::sync, 0, 0, 0});
       }
     } else if (ev.type == SDL_EVENT_MOUSE_MOTION) {
       point_at(ev.motion.x, ev.motion.y);
-      queue.push_back(hw::make_sync_event());
+      push(hw::make_sync_event());
     } else if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP) {
       hw::input_button button;
       switch (ev.button.button) {
@@ -103,23 +111,28 @@ struct sdl_keyboard {
         return;
       }
       point_at(ev.button.x, ev.button.y);
-      queue.push_back(hw::make_button_event(button, ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN));
-      queue.push_back(hw::make_sync_event());
+      push(hw::make_button_event(button, ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN));
+      push(hw::make_sync_event());
     } else if (ev.type == SDL_EVENT_MOUSE_WHEEL && ev.wheel.y != 0.0f) {
       point_at(ev.wheel.mouse_x, ev.wheel.mouse_y);
       // Positive = scrolled up/away from the user, one notch per event whatever its size.
-      queue.push_back(hw::make_rel_event(hw::input_axis::wheel, ev.wheel.y > 0 ? 1 : -1));
-      queue.push_back(hw::make_sync_event());
+      push(hw::make_rel_event(hw::input_axis::wheel, ev.wheel.y > 0 ? 1 : -1));
+      push(hw::make_sync_event());
     }
   }
 
   // Pointer positions go to the input framework in character cells (what `console_uart` reports to programs).
-  void point_at(float px, float py) {
+  void point_at(float px, float py) const {
     const auto cx = static_cast<std::int32_t>(px / cell_width);
     const auto cy = static_cast<std::int32_t>(py / cell_height);
-    queue.push_back(hw::make_abs_event(hw::input_axis::x, cx));
-    queue.push_back(hw::make_abs_event(hw::input_axis::y, cy));
+    push(hw::make_abs_event(hw::input_axis::x, cx));
+    push(hw::make_abs_event(hw::input_axis::y, cy));
   }
+};
+
+// The input device: drains the shared queue.
+struct RELOCO_POINTER sdl_keyboard {
+  const sdl_events &events;
 };
 
 } // namespace
@@ -128,12 +141,16 @@ template <> struct structo::hw::input_traits<sdl_keyboard> {
   static input_capabilities capabilities(const sdl_keyboard &) noexcept {
     return {input_class::keyboard | input_class::tablet};
   }
-  static reloco::result<bool> event_ready(sdl_keyboard &b) noexcept { return !b.queue.empty(); }
+  static reloco::result<bool> event_ready(sdl_keyboard &b) noexcept {
+    const auto q = b.events.queue.borrow();
+    return !q->empty();
+  }
   static reloco::result<input_event> try_read_event(sdl_keyboard &b) noexcept {
-    if (b.queue.empty())
+    auto q = b.events.queue.borrow_mut();
+    if (q->empty())
       return reloco::unexpected(reloco::error::try_again);
-    auto e = b.queue.front();
-    b.queue.pop_front();
+    auto e = q->front();
+    q->pop_front();
     return e;
   }
 };
@@ -200,13 +217,13 @@ template <typename Font> int run() {
   auto console = std::move(console_maker.value());
 
   // The adapters: keyboard -> input_device_ref, screen -> console_ref, both bridged into one uart_ref.
-  sdl_keyboard keyboard;
-  keyboard.cell_width = static_cast<float>(Font::glyph_width);
-  keyboard.cell_height = static_cast<float>(Font::glyph_height);
+  sdl_events sdl;
+  sdl.cell_width = static_cast<float>(Font::glyph_width);
+  sdl.cell_height = static_cast<float>(Font::glyph_height);
+  sdl_keyboard keyboard{sdl};
   hw::input_device_ref input(keyboard);
   hw::console_ref screen(console);
   hw::console_uart bridge(input, screen);
-  hw::uart_ref uart(bridge);
 
   // Terminal events detected in the shell's output: title, bell and the answers to queries
   // (cursor position, device attributes) that programs expect to read back from the terminal.
@@ -229,6 +246,8 @@ template <typename Font> int run() {
   // Storage that lets full-screen programs use the alternate screen (CSI ? 1049 h/l).
   std::vector<hw::console_cell> alt_screen(cols * rows);
   bridge.terminal().set_alternate_screen_storage(reloco::span<hw::console_cell>(alt_screen.data(), alt_screen.size()));
+  // Made once the bridge is set up: from here on it borrows the bridge mutably.
+  hw::uart_ref uart(bridge);
 
   // Shell output pump: a reloco::thread blocks in poll(2) on the pty master (reloco has no poll wrapper, so
   // this is plain libc) and hands bytes to the UI thread through a lock-free SPSC ring. It posts an SDL user
@@ -284,12 +303,12 @@ template <typename Font> int run() {
     return 1;
   }
 
-  while (!keyboard.quit) {
+  while (!sdl.quit.get()) {
     // Sleep until input, shell output (wake event) or ~8 ms; then handle everything pending.
-    SDL_Event ev;
+    SDL_Event ev{};
     if (SDL_WaitEventTimeout(&ev, 8)) {
       do {
-        keyboard.feed(ev);
+        sdl.feed(ev);
       } while (SDL_PollEvent(&ev));
     }
     wake_pending.store(false);
@@ -321,8 +340,10 @@ template <typename Font> int run() {
     if (drained && pty_eof.load())
       break; // shell exited and everything it printed has been shown
 
-    auto pixels = fb.pixels().raw();
-    (void)SDL_UpdateTexture(texture, nullptr, pixels.data(), static_cast<int>(fb.pixels().stride_bytes()));
+    RELOCO_UNSAFE("SDL copies the pixels during the call, and nothing draws into the surface until it returns") {
+      const auto pixels = fb.pixels().raw();
+      (void)SDL_UpdateTexture(texture, nullptr, pixels.data(), static_cast<int>(fb.pixels().stride_bytes()));
+    }
     SDL_RenderClear(renderer);
     SDL_RenderTexture(renderer, texture, nullptr, nullptr);
     SDL_RenderPresent(renderer);
@@ -347,4 +368,3 @@ int main(int argc, char **argv) {
   return structo::examples::fonts::select_font(argc, argv,
                                                [](auto tag) { return run<typename decltype(tag)::type>(); });
 }
-

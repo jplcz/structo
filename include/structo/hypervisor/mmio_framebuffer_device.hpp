@@ -277,7 +277,6 @@ public:
   /** @brief The underlying pixel buffer: both the hypervisor-side rendering surface (every `hw::framebuffer`
    * drawing helper works directly on it) and, for the owned-allocation path, the span the embedding
    * hypervisor should map directly into guest physical memory. */
-  [[nodiscard]] hw::framebuffer<PixelFormat> &pixels() & noexcept RELOCO_LIFETIMEBOUND { return fb_; }
   [[nodiscard]] const hw::framebuffer<PixelFormat> &pixels() const & noexcept RELOCO_LIFETIMEBOUND { return fb_; }
 
   [[nodiscard]] const hw::framebuffer<PixelFormat> &pixels() const && = delete;

@@ -57,6 +57,9 @@ template <> struct structo::hw::gpu_accel_traits<my_backend> {
 };
 ```
 
+A `hw::framebuffer` binds shared (`gpu_accel_ref(const framebuffer<P> &)`): its
+drawing is `const`, so a display or the host may hold the same surface.
+
 Optionally, also `draw_rect(Backend &, x, y, w, h, rgb_color)` and
 `put_pixel(Backend &, x, y, rgb_color) -> result<void>` -- detected via
 SFINAE, the same optional-member idiom `console_traits`'s

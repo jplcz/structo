@@ -216,7 +216,7 @@ inline void execute_gpu_command(hw::gpu_accel_ref &target, const gpu_command &cm
  * synchronously executes a batch of queued commands against a bound `hw::gpu_accel_ref` target on a single
  * MMIO write. See the @file-level docs above. Move-only.
  */
-class mmio_gpu_command_buffer_device {
+class RELOCO_OWNER mmio_gpu_command_buffer_device {
 public:
   /** @brief Bytes per command slot: six packed 4-byte fields (opcode, x0, y0, x1, y1, color); see @ref
    * gpu_command/@ref decode_gpu_command. */

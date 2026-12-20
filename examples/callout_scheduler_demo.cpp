@@ -24,10 +24,11 @@
 
 #include <structo/callout.hpp>
 
+#include <microfmt/sinks/stdio.hpp>
+#include <reloco/cell.hpp>
 #include <reloco/intrusive_c_tailq.hpp>
 
 #include <cstdint>
-#include <cstdio>
 
 namespace {
 
@@ -64,29 +65,38 @@ public:
   // `callout<toy_callout_scheduler, N>` wraps; `self.hook()` is reachable
   // only from here (`friend Traits` in `async_kernel_object.hpp`).
   template <typename Obj> static result<void> submit(Obj &self, duration period) noexcept {
-    hook_type &h = self.hook();
-    h.obj = &self;
-    h.fire = [](void *ctx) noexcept { static_cast<Obj *>(ctx)->fire(); };
-    h.deadline = now_ + period;
+    RELOCO_UNSAFE("callout.hpp's contract: self is not queued and stays in place until it fires or is cancelled, "
+                  "so the hook may link it and point back at it; only the one timer context touches the queue") {
+      // The type-erased owner first: `self.hook()` then borrows `self` until the hook is filled in (as Rust's
+      // `let obj = self as *mut _ as *mut c_void; let h = self.hook();`).
+      void *const obj = &self;
+      hook_type &h = self.hook();
+      h.obj = obj;
+      h.fire = [](void *ctx) noexcept { static_cast<Obj *>(ctx)->fire(); };
+      h.deadline = now_ + period;
 
-    // Keep the queue sorted ascending by deadline (an O(n) insertion
-    // scan -- a real timer wheel would bucket by deadline instead of
-    // sorting a flat list): splice `h` in right before the first entry
-    // due no earlier than it.
-    for (auto &existing : pending_) {
-      if (h.deadline < existing.deadline) {
-        pending_.insert_before(existing, h);
-        return {};
+      // Keep the queue sorted ascending by deadline (an O(n) insertion
+      // scan -- a real timer wheel would bucket by deadline instead of
+      // sorting a flat list): splice `h` in right before the first entry
+      // due no earlier than it.
+      for (auto &existing : pending_) {
+        if (h.deadline < existing.deadline) {
+          pending_.insert_before(existing, h);
+          return {};
+        }
       }
+      pending_.push_back(h);
     }
-    pending_.push_back(h);
     return {};
   }
 
   template <typename Obj> static result<void> cancel(Obj &self) noexcept {
     // O(1): `TAILQ_REMOVE`-equivalent, no scan needed -- the whole point
     // of an intrusive link over the flat-array/pointer-scan alternative.
-    pending_.remove(self.hook());
+    RELOCO_UNSAFE("callout.hpp cancels only a submitted entry, which is linked into this queue; only the one timer "
+                  "context touches the queue") {
+      pending_.remove(self.hook());
+    }
     return {};
   }
 
@@ -98,10 +108,13 @@ public:
   // `callout::reset_periodic`) safely re-inserts the same, already-
   // unlinked `hook_type` rather than racing this loop.
   static void advance_to(duration now) noexcept {
-    now_ = now;
-    while (!pending_.empty() && pending_.front()->deadline <= now_) {
-      hook_type *h = pending_.pop_front();
-      h->fire(h->obj);
+    RELOCO_UNSAFE("queued hooks belong to live, pinned callouts (submit's contract), and obj/fire were set together "
+                  "for the owner's type; only the one timer context touches the queue") {
+      now_ = now;
+      while (!pending_.empty() && pending_.front()->deadline <= now_) {
+        hook_type *h = pending_.pop_front();
+        h->fire(h->obj);
+      }
     }
   }
 
@@ -115,30 +128,32 @@ using toy_callout = structo::callout<toy_callout_scheduler>;
 } // namespace
 
 int main() {
+  // Declared first, so it outlives the callout whose callback counts into it; a cell, so the callback and main
+  // share it (Rust's `Cell<i32>` behind `&`).
+  const reloco::cell<int> heartbeat_count{0};
   toy_callout heartbeat;
   toy_callout one_shot;
-  int heartbeat_count = 0;
 
   // Periodic: re-arms itself every 10ms until `stop()`/`deactivate()`.
   (void)heartbeat.reset_periodic(duration::from_millis(10), [&heartbeat_count](toy_callout &) noexcept {
-    ++heartbeat_count;
-    std::printf("heartbeat #%d\n", heartbeat_count);
+    heartbeat_count.set(heartbeat_count.get() + 1);
+    microfmt::println("heartbeat #{}", heartbeat_count.get());
   });
 
   // One-shot: fires exactly once, then stays idle (not re-armed).
-  (void)one_shot.reset(duration::from_millis(25), [](toy_callout &) noexcept { std::printf("one-shot fired\n"); });
+  (void)one_shot.reset(duration::from_millis(25), [](toy_callout &) noexcept { microfmt::println("one-shot fired"); });
 
   // Drive the simulated clock forward in 5ms steps, standing in for
   // whatever real timer interrupt would call `advance_to()` on actual
   // hardware.
   for (std::uint64_t ms = 5; ms <= 40; ms += 5) {
-    std::printf("-- t=%llums --\n", static_cast<unsigned long long>(ms));
+    microfmt::println("-- t={}ms --", ms);
     toy_callout_scheduler::advance_to(duration::from_millis(ms));
   }
 
   (void)heartbeat.drain(); // safe to let `heartbeat`/`one_shot` go out of scope afterwards
   (void)one_shot.drain();
 
-  std::printf("total heartbeats: %d\n", heartbeat_count);
+  microfmt::println("total heartbeats: {}", heartbeat_count.get());
   return 0;
 }

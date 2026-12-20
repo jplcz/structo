@@ -64,9 +64,9 @@
  * @endcode
  */
 
-#include <structo/detail/erased_context.hpp>
 #include <reloco/static_ref.hpp>
 #include <reloco/value_ptr.hpp>
+#include <structo/detail/erased_context.hpp>
 #include <structo/hw/framebuffer.hpp>
 
 #include <cstddef>
@@ -122,23 +122,32 @@ struct gpu_accel_has_put_pixel<Traits, std::void_t<decltype(Traits::put_pixel)>>
 template <typename PixelFormat> struct gpu_accel_traits<framebuffer<PixelFormat>> {
   using backend = framebuffer<PixelFormat>;
 
+  // A framebuffer is shared (its drawing is const), so each operation takes it by shared reference.
   static std::size_t width(const backend &b) noexcept { return b.width(); }
   static std::size_t height(const backend &b) noexcept { return b.height(); }
-  static void clear(backend &b, rgb_color c) noexcept { b.clear(c); }
-  static void fill_rect(backend &b, std::size_t x, std::size_t y, std::size_t w, std::size_t h, rgb_color c) noexcept {
+  static void clear(const backend &b, rgb_color c) noexcept { b.clear(c); }
+  static void fill_rect(const backend &b, std::size_t x, std::size_t y, std::size_t w, std::size_t h,
+                        rgb_color c) noexcept {
     b.fill_rect(x, y, w, h, c);
   }
-  static void draw_rect(backend &b, std::size_t x, std::size_t y, std::size_t w, std::size_t h, rgb_color c) noexcept {
+  static void draw_rect(const backend &b, std::size_t x, std::size_t y, std::size_t w, std::size_t h,
+                        rgb_color c) noexcept {
     b.draw_rect(x, y, w, h, c);
   }
-  static void draw_line(backend &b, std::ptrdiff_t x0, std::ptrdiff_t y0, std::ptrdiff_t x1, std::ptrdiff_t y1,
+  static void draw_line(const backend &b, std::ptrdiff_t x0, std::ptrdiff_t y0, std::ptrdiff_t x1, std::ptrdiff_t y1,
                         rgb_color c) noexcept {
     b.draw_line(x0, y0, x1, y1, c);
   }
-  static result<void> put_pixel(backend &b, std::size_t x, std::size_t y, rgb_color c) noexcept {
+  static result<void> put_pixel(const backend &b, std::size_t x, std::size_t y, rgb_color c) noexcept {
     return b.put_pixel(x, y, c);
   }
 };
+
+namespace detail {
+// A framebuffer binds shared (the const constructor below), never through the generic mutable one.
+template <typename T> struct is_framebuffer : std::false_type {};
+template <typename PixelFormat> struct is_framebuffer<framebuffer<PixelFormat>> : std::true_type {};
+} // namespace detail
 
 // ============================================================================
 // Type-Erased 2D Drawing Handle
@@ -179,9 +188,24 @@ public:
    * of it. Marked `explicit`: binding a backend is always a deliberate
    * step, never an implicit conversion.
    */
-  template <typename Backend, std::enable_if_t<detail::has_gpu_accel_traits<Backend>::value, int> = 0>
+  template <typename Backend,
+            std::enable_if_t<detail::has_gpu_accel_traits<Backend>::value && !detail::is_framebuffer<Backend>::value,
+                             int> = 0>
   constexpr explicit gpu_accel_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
       : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
+
+  /**
+   * @brief Binds this ref to a shared framebuffer: its drawing is const, so the ref borrows it shared and other
+   * views (a display, the host reading the scanout) may hold it too.
+   */
+  template <typename PixelFormat>
+  explicit gpu_accel_ref(
+      const framebuffer<PixelFormat> &fb RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
+      : vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<framebuffer<PixelFormat>>>()) {
+    RELOCO_UNSAFE("the framebuffer's traits call only its const members through the erased pointer") {
+      ctx_ = const_cast<framebuffer<PixelFormat> *>(std::addressof(fb));
+    }
+  }
 
   /** @brief Rejects rvalue/temporary backend bindings. */
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>

@@ -35,8 +35,9 @@ SDL_UnlockTexture(texture);
 
 ## Two address ranges, one device (again)
 
-- `pixels()` returns the underlying `hw::framebuffer<PixelFormat>` directly:
-  the embedding hypervisor maps its `raw()` bytes straight into the guest's
+- `pixels()` returns the underlying, shared `hw::framebuffer<PixelFormat>`
+  (`const&`: drawing into it is `const`): the embedding hypervisor maps its
+  `raw()` bytes straight into the guest's
   physical address space (stage-2/EPT, out of this header's scope), so
   guest pixel writes land in memory with no VM exit, and the *hypervisor*
   can call every `framebuffer` drawing helper (`put_pixel`/`fill_rect`/
@@ -107,8 +108,8 @@ project-specific id instead of the generic "custom" fallback.
 - `static result<mmio_framebuffer_device> try_allocate(allocator_ref alloc, std::size_t width, std::size_t height, std::size_t page_size = default_page_size) noexcept`
 - `static result<mmio_framebuffer_device> try_create(std::size_t width, std::size_t height, std::size_t page_size = default_page_size) noexcept`
 - `static result<mmio_framebuffer_device> try_bind_external(span<std::byte> external_memory, std::size_t width, std::size_t height, std::size_t stride_bytes, std::size_t offset_bytes = 0) noexcept`
-- `width()`/`height()`/`stride_bytes()`, `pixels()` (mutable and `const`
-  overloads, returning `hw::framebuffer<PixelFormat>&`), `owns_allocation()`.
+- `width()`/`height()`/`stride_bytes()`, `pixels()` (returning the shared
+  `const hw::framebuffer<PixelFormat>&`), `owns_allocation()`.
 - `take_dirty()` -- reports then clears the present flag; `mark_dirty()`
   -- sets it from the hypervisor side without going through the MMIO
   window.

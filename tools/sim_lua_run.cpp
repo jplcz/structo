@@ -48,6 +48,21 @@ const char *status_name(bus_status s) noexcept {
   return "?";
 }
 
+using block = lua::lua_block<64, 16>;
+
+/**
+ * @brief Runs @p f on a bus with @p blk mapped at kBase. The mapping borrows blk's registers mutably while it lives,
+ * and the other commands use blk directly, so the bus is built for each access (lent per call) instead of kept.
+ */
+template <typename F> bool on_bus(block &blk, F &&f) noexcept {
+  bus<2> fabric;
+  const device dev = blk.make_device(0x10000, "scripted");
+  if (!fabric.try_map(kBase, dev.size(), dev))
+    return false;
+  f(fabric);
+  return true;
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -65,15 +80,13 @@ int main(int argc, char **argv) {
     return 2;
   }
 
-  lua::lua_block<64, 16> blk;
+  block blk;
   if (!blk.try_load(reloco::string_view(source.data(), len), "=block")) {
     const auto err = blk.last_error();
     std::fprintf(stderr, "load failed: %.*s\n", static_cast<int>(err.size()), err.data());
     return 1;
   }
-  bus<2> fabric;
-  const device dev = blk.make_device(0x10000, "scripted");
-  if (!fabric.try_map(kBase, dev.size(), dev)) {
+  if (!on_bus(blk, [](bus<2> &) noexcept {})) {
     std::fprintf(stderr, "map failed\n");
     return 1;
   }
@@ -88,7 +101,8 @@ int main(int argc, char **argv) {
     reloco::array<char, 32> a2{};
     reloco::array<char, 32> a3{};
     reloco::array<char, 32> a4{};
-    const int n = std::sscanf(line.data(), "%15s %31s %31s %31s %31s", cmd.data(), a1.data(), a2.data(), a3.data(), a4.data());
+    const int n =
+        std::sscanf(line.data(), "%15s %31s %31s %31s %31s", cmd.data(), a1.data(), a2.data(), a3.data(), a4.data());
     if (n < 1)
       continue;
     const auto num = [](const char *s) { return std::strtoull(s, nullptr, 0); };
@@ -98,14 +112,21 @@ int main(int argc, char **argv) {
     if (std::strcmp(cmd.data(), "r") == 0 && n >= 2) {
       const unsigned size = n >= 3 && a2[0] >= '0' && a2[0] <= '9' ? static_cast<unsigned>(num(a2.data())) : 4u;
       const security_state st = state_of(n >= 4 ? a3.data() : a2.data());
-      const auto r = fabric.read(kBase + num(a1.data()), size, st);
-      std::printf("%s 0x%llx\n", status_name(r.status), static_cast<unsigned long long>(r.value));
+      const std::uint64_t at = kBase + num(a1.data());
+      (void)on_bus(blk, [&](bus<2> &fabric) noexcept {
+        const auto r = fabric.read(at, size, st);
+        std::printf("%s 0x%llx\n", status_name(r.status), static_cast<unsigned long long>(r.value));
+      });
     } else if (std::strcmp(cmd.data(), "w") == 0 && n >= 3) {
       const unsigned size = n >= 4 && a3[0] >= '0' && a3[0] <= '9' ? static_cast<unsigned>(num(a3.data())) : 4u;
       const security_state st = state_of(n >= 5 ? a4.data() : a3.data());
-      std::printf("%s\n", status_name(fabric.write(kBase + num(a1.data()), size, num(a2.data()), st)));
+      const std::uint64_t at = kBase + num(a1.data());
+      const std::uint64_t value = num(a2.data());
+      (void)on_bus(
+          blk, [&](bus<2> &fabric) noexcept { std::printf("%s\n", status_name(fabric.write(at, size, value, st))); });
     } else if (std::strcmp(cmd.data(), "t") == 0 && n >= 2) {
-      std::printf("fired %zu, now %llu\n", blk.advance(num(a1.data())), static_cast<unsigned long long>(blk.timers().now()));
+      std::printf("fired %zu, now %llu\n", blk.advance(num(a1.data())),
+                  static_cast<unsigned long long>(blk.timers().now()));
     } else if (std::strcmp(cmd.data(), "reset") == 0) {
       blk.reset();
     } else if (std::strcmp(cmd.data(), "dump") == 0) {

@@ -127,7 +127,7 @@ template <typename Font> int run() {
   std::uint64_t tick = 0;
   std::uint64_t last_tick_ms = 0;
   while (running) {
-    SDL_Event ev;
+    SDL_Event ev{};
     while (SDL_PollEvent(&ev)) {
       if (ev.type == SDL_EVENT_QUIT || (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE)) {
         running = false;
@@ -148,8 +148,10 @@ template <typename Font> int run() {
       ++tick;
     }
 
-    auto pixels = fb.pixels().raw();
-    (void)SDL_UpdateTexture(texture, nullptr, pixels.data(), static_cast<int>(fb.pixels().stride_bytes()));
+    RELOCO_UNSAFE("SDL copies the pixels during the call, and nothing draws into the surface until it returns") {
+      const auto pixels = fb.pixels().raw();
+      (void)SDL_UpdateTexture(texture, nullptr, pixels.data(), static_cast<int>(fb.pixels().stride_bytes()));
+    }
     SDL_RenderClear(renderer);
     SDL_RenderTexture(renderer, texture, nullptr, nullptr);
     SDL_RenderPresent(renderer);
@@ -170,4 +172,3 @@ int main(int argc, char **argv) {
   return structo::examples::fonts::select_font(argc, argv,
                                                [](auto tag) { return run<typename decltype(tag)::type>(); });
 }
-

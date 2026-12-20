@@ -83,13 +83,18 @@ using device_t = virtio_mmio_device<guest_space, gmem, gpu_t>;
 
 // Guest RAM; shared by the device (which reads the guest's buffers through `mem`) and the guest driver.
 struct guest_ram {
+  guest_ram() = default;
+  // `mem` views `bytes` of this same object: a copy would still view the original's.
+  guest_ram(const guest_ram &) = delete;
+  guest_ram &operator=(const guest_ram &) = delete;
+
   std::vector<std::byte> bytes{ram_size};
   gmem mem{bytes.data(), bytes.size(), gaddr{ram_base}};
 };
 
-class guest {
+class RELOCO_POINTER guest {
 public:
-  guest(device_t &dev, guest_ram &ram) : dev_(dev), ram_(ram) {}
+  guest(device_t &dev RELOCO_LIFETIMEBOUND, guest_ram &ram RELOCO_LIFETIMEBOUND) : dev_(dev), ram_(ram) {}
 
   // Brings the device up the way a driver would: features, one ring per queue, DRIVER_OK.
   void probe() {
@@ -158,7 +163,7 @@ public:
   gpu::extent display_info() {
     if (command(gpu::cmd_get_display_info, {}, gpu::header_size + 16 * 24) != gpu::resp_ok_display_info)
       die("GET_DISPLAY_INFO");
-    std::uint32_t e[6];
+    std::uint32_t e[6] = {};
     std::memcpy(e, ptr(resp_buf) + gpu::header_size, sizeof e);
     return gpu::extent{e[2], e[3]};
   }
@@ -204,7 +209,7 @@ public:
   }
 
 private:
-  std::uint8_t *ptr(std::uint64_t addr) {
+  std::uint8_t *ptr(std::uint64_t addr) RELOCO_LIFETIMEBOUND {
     return reinterpret_cast<std::uint8_t *>(ram_.bytes.data()) + (addr - ram_base);
   }
 
@@ -301,7 +306,7 @@ int main(int argc, char **argv) {
   bool running = true;
   long frame = 0;
   while (running && (max_frames < 0 || frame < max_frames)) {
-    SDL_Event ev;
+    SDL_Event ev{};
     while (SDL_PollEvent(&ev))
       if (ev.type == SDL_EVENT_QUIT || (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE))
         running = false;
@@ -326,8 +331,10 @@ int main(int argc, char **argv) {
     drv.present(gpu::rect{x0, y0, x1 - x0, y1 - y0});
     prev = cur;
 
-    const auto pixels = screen->pixels().raw();
-    (void)SDL_UpdateTexture(texture, nullptr, pixels.data(), static_cast<int>(screen->pixels().stride_bytes()));
+    RELOCO_UNSAFE("SDL copies the pixels during the call, and nothing draws into the surface until it returns") {
+      const auto pixels = screen->pixels().raw();
+      (void)SDL_UpdateTexture(texture, nullptr, pixels.data(), static_cast<int>(screen->pixels().stride_bytes()));
+    }
     SDL_RenderClear(renderer);
     SDL_RenderTexture(renderer, texture, nullptr, nullptr);
     SDL_RenderPresent(renderer);
@@ -353,4 +360,3 @@ int main(int argc, char **argv) {
   SDL_Quit();
   return picture_ok ? 0 : 1;
 }
-

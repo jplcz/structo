@@ -34,7 +34,7 @@ namespace structo::virtio {
 template <typename PixelFormat>
 class RELOCO_POINTER framebuffer_accel_display : public framebuffer_display<PixelFormat> {
 public:
-  framebuffer_accel_display(hw::framebuffer<PixelFormat> &fb RELOCO_LIFETIMEBOUND,
+  framebuffer_accel_display(const hw::framebuffer<PixelFormat> &fb RELOCO_LIFETIMEBOUND,
                             hw::gpu_accel_ref accel RELOCO_LIFETIMEBOUND) noexcept
       : framebuffer_display<PixelFormat>(fb), fb_(fb), accel_(accel) {}
 
@@ -48,7 +48,7 @@ public:
   }
 
 private:
-  hw::framebuffer<PixelFormat> &fb_;
+  const hw::framebuffer<PixelFormat> &fb_; // shared with accel_'s backend: drawing into it is const
   hw::gpu_accel_ref accel_;
 };
 

@@ -31,7 +31,7 @@ namespace structo::virtio {
 
 template <typename PixelFormat> class RELOCO_POINTER framebuffer_display {
 public:
-  explicit framebuffer_display(hw::framebuffer<PixelFormat> &fb RELOCO_LIFETIMEBOUND) noexcept : fb_(fb) {}
+  explicit framebuffer_display(const hw::framebuffer<PixelFormat> &fb RELOCO_LIFETIMEBOUND) noexcept : fb_(fb) {}
 
   [[nodiscard]] reloco::result<gpu::extent> try_display_size(std::uint32_t scanout) noexcept {
     if (scanout != 0)
@@ -64,7 +64,7 @@ public:
   }
 
 private:
-  hw::framebuffer<PixelFormat> &fb_;
+  const hw::framebuffer<PixelFormat> &fb_; // shared: drawing into it is const
 };
 
 } // namespace structo::virtio

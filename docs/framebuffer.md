@@ -77,8 +77,12 @@ independent of any particular `PixelFormat`'s in-memory encoding, with
   the framebuffer. Fails with `error::invalid_argument` if `width`/
   `height` are zero or `stride_bytes` is too small for `width`;
   `error::out_of_range` if `buffer` is smaller than `stride_bytes * height`.
-- `width()`/`height()`/`stride_bytes()`/`raw()` report geometry and the
-  bound backing buffer.
+- `width()`/`height()`/`stride_bytes()` report geometry; `cells()` is the
+  bound backing buffer as shared `reloco::cell<std::byte>`s, and `raw()`
+  (unsafe) the same bytes for a C API, not to be held across a draw.
+- The buffer is shared (Rust's `&[Cell<u8>]`): drawing is `const`, so a
+  console, a display, a `gpu_accel_ref` and the host may all hold one
+  surface. Copies view the same pixels. Single-threaded.
 - `put_pixel(x, y, color)`/`get_pixel(x, y)` are bounds-checked,
   failing with `error::out_of_bounds` if `(x, y)` falls outside
   `[0, width()) x [0, height())`.
