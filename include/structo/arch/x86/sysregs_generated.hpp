@@ -108,52 +108,52 @@ struct cr0 {
   };
 
   [[nodiscard]] constexpr bool pe() const noexcept { return bits::pe::test(raw); }
-  constexpr auto &set_pe(bool value) noexcept {
+  constexpr auto &set_pe(bool value) & noexcept {
     raw = bits::pe::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool mp() const noexcept { return bits::mp::test(raw); }
-  constexpr auto &set_mp(bool value) noexcept {
+  constexpr auto &set_mp(bool value) & noexcept {
     raw = bits::mp::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool em() const noexcept { return bits::em::test(raw); }
-  constexpr auto &set_em(bool value) noexcept {
+  constexpr auto &set_em(bool value) & noexcept {
     raw = bits::em::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ts() const noexcept { return bits::ts::test(raw); }
-  constexpr auto &set_ts(bool value) noexcept {
+  constexpr auto &set_ts(bool value) & noexcept {
     raw = bits::ts::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ne() const noexcept { return bits::ne::test(raw); }
-  constexpr auto &set_ne(bool value) noexcept {
+  constexpr auto &set_ne(bool value) & noexcept {
     raw = bits::ne::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool wp() const noexcept { return bits::wp::test(raw); }
-  constexpr auto &set_wp(bool value) noexcept {
+  constexpr auto &set_wp(bool value) & noexcept {
     raw = bits::wp::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool am() const noexcept { return bits::am::test(raw); }
-  constexpr auto &set_am(bool value) noexcept {
+  constexpr auto &set_am(bool value) & noexcept {
     raw = bits::am::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool nw() const noexcept { return bits::nw::test(raw); }
-  constexpr auto &set_nw(bool value) noexcept {
+  constexpr auto &set_nw(bool value) & noexcept {
     raw = bits::nw::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool cd() const noexcept { return bits::cd::test(raw); }
-  constexpr auto &set_cd(bool value) noexcept {
+  constexpr auto &set_cd(bool value) & noexcept {
     raw = bits::cd::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool pg() const noexcept { return bits::pg::test(raw); }
-  constexpr auto &set_pg(bool value) noexcept {
+  constexpr auto &set_pg(bool value) & noexcept {
     raw = bits::pg::set_bit(raw, value);
     return *this;
   }
@@ -161,7 +161,7 @@ struct cr0 {
 
 #if defined(__i386__)
   [[nodiscard]] static cr0 read() noexcept {
-    std::uint32_t value;
+    std::uint32_t value = {};
     asm volatile("mov %%cr0, %0" : "=r"(value));
     return cr0{value};
   }
@@ -187,7 +187,7 @@ struct cr2 {
 
 #if defined(__i386__)
   [[nodiscard]] static cr2 read() noexcept {
-    std::uint32_t value;
+    std::uint32_t value = {};
     asm volatile("mov %%cr2, %0" : "=r"(value));
     return cr2{value};
   }
@@ -247,17 +247,17 @@ struct cr3 {
   };
 
   [[nodiscard]] constexpr bool pwt() const noexcept { return bits::pwt::test(raw); }
-  constexpr auto &set_pwt(bool value) noexcept {
+  constexpr auto &set_pwt(bool value) & noexcept {
     raw = bits::pwt::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool pcd() const noexcept { return bits::pcd::test(raw); }
-  constexpr auto &set_pcd(bool value) noexcept {
+  constexpr auto &set_pcd(bool value) & noexcept {
     raw = bits::pcd::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint32_t base_addr() const noexcept { return bits::base_addr::get(raw); }
-  constexpr auto &set_base_addr(std::uint32_t value) noexcept {
+  constexpr auto &set_base_addr(std::uint32_t value) & noexcept {
     raw = bits::base_addr::set(raw, value);
     return *this;
   }
@@ -265,7 +265,7 @@ struct cr3 {
 
 #if defined(__i386__)
   [[nodiscard]] static cr3 read() noexcept {
-    std::uint32_t value;
+    std::uint32_t value = {};
     asm volatile("mov %%cr3, %0" : "=r"(value));
     return cr3{value};
   }
@@ -340,32 +340,32 @@ struct cr4 {
   };
 
   [[nodiscard]] constexpr bool pae() const noexcept { return bits::pae::test(raw); }
-  constexpr auto &set_pae(bool value) noexcept {
+  constexpr auto &set_pae(bool value) & noexcept {
     raw = bits::pae::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool pge() const noexcept { return bits::pge::test(raw); }
-  constexpr auto &set_pge(bool value) noexcept {
+  constexpr auto &set_pge(bool value) & noexcept {
     raw = bits::pge::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool pcide() const noexcept { return bits::pcide::test(raw); }
-  constexpr auto &set_pcide(bool value) noexcept {
+  constexpr auto &set_pcide(bool value) & noexcept {
     raw = bits::pcide::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool smep() const noexcept { return bits::smep::test(raw); }
-  constexpr auto &set_smep(bool value) noexcept {
+  constexpr auto &set_smep(bool value) & noexcept {
     raw = bits::smep::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool smap() const noexcept { return bits::smap::test(raw); }
-  constexpr auto &set_smap(bool value) noexcept {
+  constexpr auto &set_smap(bool value) & noexcept {
     raw = bits::smap::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool la57() const noexcept { return bits::la57::test(raw); }
-  constexpr auto &set_la57(bool value) noexcept {
+  constexpr auto &set_la57(bool value) & noexcept {
     raw = bits::la57::set_bit(raw, value);
     return *this;
   }
@@ -373,7 +373,7 @@ struct cr4 {
 
 #if defined(__i386__)
   [[nodiscard]] static cr4 read() noexcept {
-    std::uint32_t value;
+    std::uint32_t value = {};
     asm volatile("mov %%cr4, %0" : "=r"(value));
     return cr4{value};
   }
@@ -423,7 +423,7 @@ struct dr0 {
 
 #if defined(__i386__)
   [[nodiscard]] static dr0 read() noexcept {
-    std::uint32_t value;
+    std::uint32_t value = {};
     asm volatile("mov %%dr0, %0" : "=r"(value));
     return dr0{value};
   }
@@ -449,7 +449,7 @@ struct dr1 {
 
 #if defined(__i386__)
   [[nodiscard]] static dr1 read() noexcept {
-    std::uint32_t value;
+    std::uint32_t value = {};
     asm volatile("mov %%dr1, %0" : "=r"(value));
     return dr1{value};
   }
@@ -475,7 +475,7 @@ struct dr2 {
 
 #if defined(__i386__)
   [[nodiscard]] static dr2 read() noexcept {
-    std::uint32_t value;
+    std::uint32_t value = {};
     asm volatile("mov %%dr2, %0" : "=r"(value));
     return dr2{value};
   }
@@ -501,7 +501,7 @@ struct dr3 {
 
 #if defined(__i386__)
   [[nodiscard]] static dr3 read() noexcept {
-    std::uint32_t value;
+    std::uint32_t value = {};
     asm volatile("mov %%dr3, %0" : "=r"(value));
     return dr3{value};
   }
@@ -527,7 +527,7 @@ struct dr6 {
 
 #if defined(__i386__)
   [[nodiscard]] static dr6 read() noexcept {
-    std::uint32_t value;
+    std::uint32_t value = {};
     asm volatile("mov %%dr6, %0" : "=r"(value));
     return dr6{value};
   }
@@ -655,7 +655,7 @@ struct eflags {
 
 #if defined(__i386__)
   [[nodiscard]] static eflags read() noexcept {
-    std::uint32_t value;
+    std::uint32_t value = {};
     asm volatile("pushfd\n\tpop %0" : "=r"(value)::"memory");
     return eflags{value};
   }

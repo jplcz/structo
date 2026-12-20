@@ -97,14 +97,14 @@ def emit_bitfield_members(fields: list[str], int_type: str) -> str:
         if length == 1:
             lines.append(f"  [[nodiscard]] constexpr bool {field_name}() const noexcept {{ return bits::{field_name}::test(raw); }}")
             lines.append(
-                f"  constexpr auto &set_{field_name}(bool value) noexcept {{ raw = bits::{field_name}::set_bit(raw, value); return *this; }}"
+                f"  constexpr auto &set_{field_name}(bool value) & noexcept {{ raw = bits::{field_name}::set_bit(raw, value); return *this; }}"
             )
         else:
             lines.append(
                 f"  [[nodiscard]] constexpr {int_type} {field_name}() const noexcept {{ return bits::{field_name}::get(raw); }}"
             )
             lines.append(
-                f"  constexpr auto &set_{field_name}({int_type} value) noexcept "
+                f"  constexpr auto &set_{field_name}({int_type} value) & noexcept "
                 f"{{ raw = bits::{field_name}::set(raw, value); return *this; }}"
             )
     lines.append("")
@@ -125,7 +125,7 @@ struct {name} {{
 
 {bitfields}#if defined(__aarch64__)
   [[nodiscard]] static {name} read() noexcept {{
-    std::uint64_t value;
+    std::uint64_t value = {{}};
     asm volatile("mrs %0, {sysreg}" : "=r"(value));
     return {name}{{value}};
   }}
@@ -146,7 +146,7 @@ struct {name} {{
 
 {bitfields}#if defined(__arm__) && !defined(__aarch64__)
   [[nodiscard]] static {name} read() noexcept {{
-    std::uint32_t value;
+    std::uint32_t value = {{}};
     asm volatile("mrc {coproc}, {opc1}, %0, c{crn}, c{crm}, {opc2}" : "=r"(value));
     return {name}{{value}};
   }}
@@ -172,7 +172,7 @@ struct {name} {{
 
 {bitfields}#if defined(__arm__) && !defined(__aarch64__)
   [[nodiscard]] static {name} read() noexcept {{
-    std::uint64_t value;
+    std::uint64_t value = {{}};
     asm volatile("mrrc {coproc}, {opc1}, %Q0, %R0, c{crm}" : "=r"(value));
     return {name}{{value}};
   }}
@@ -202,7 +202,7 @@ struct {name} {{
 
 {bitfields}#if defined(__arm__) && !defined(__aarch64__)
   [[nodiscard]] static {name} read() noexcept {{
-    std::uint32_t value;
+    std::uint32_t value = {{}};
     asm volatile(".arch_extension virt\\n\\t"
                  "mrs %0, {reg}" : "=r"(value));
     return {name}{{value}};
@@ -227,7 +227,7 @@ struct {name} {{
 
 {bitfields}#if defined(__arm__) && !defined(__aarch64__)
   [[nodiscard]] static {name} read() noexcept {{
-    std::uint32_t value;
+    std::uint32_t value = {{}};
     asm volatile("mrs %0, {reg}" : "=r"(value));
     return {name}{{value}};
   }}
@@ -247,7 +247,7 @@ struct {name} {{
 
 {bitfields}#if defined(__riscv)
   [[nodiscard]] static {name} read() noexcept {{
-    std::uint64_t value;
+    std::uint64_t value = {{}};
     asm volatile("csrr %0, {hex(addr)}" : "=r"(value));
     return {name}{{value}};
   }}
@@ -261,7 +261,7 @@ def _x86_cr_body(name: str, reg: str, int_type: str, guard: str) -> str:
     return f"""\
 #if defined({guard})
   [[nodiscard]] static {name} read() noexcept {{
-    {int_type} value;
+    {int_type} value = {{}};
     asm volatile("mov %%{reg}, %0" : "=r"(value));
     return {name}{{value}};
   }}
@@ -333,7 +333,7 @@ def cpp_struct_x86(name: str, entries_by_width: dict[int, dict]) -> str:
             body = f"""\
 #if {guard}
   [[nodiscard]] static {name} read() noexcept {{
-    std::uint32_t lo, hi;
+    std::uint32_t lo = {{}}, hi = {{}};
     asm volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"({hex(msr)}));
     return {name}{{(static_cast<std::uint64_t>(hi) << 32) | lo}};
   }}
@@ -349,7 +349,7 @@ def cpp_struct_x86(name: str, entries_by_width: dict[int, dict]) -> str:
             body = f"""\
 #if {guard}
   [[nodiscard]] static {name} read() noexcept {{
-    std::uint32_t lo, hi;
+    std::uint32_t lo = {{}}, hi = {{}};
     asm volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"({hex(xcr)}));
     return {name}{{(static_cast<std::uint64_t>(hi) << 32) | lo}};
   }}
@@ -375,7 +375,7 @@ def cpp_struct_x86(name: str, entries_by_width: dict[int, dict]) -> str:
                 body = f"""\
 #if defined({guard})
   [[nodiscard]] static {name} read() noexcept {{
-    {int_type} value;
+    {int_type} value = {{}};
     asm volatile("pushf{suffix}\\n\\tpop %0" : "=r"(value) :: "memory");
     return {name}{{value}};
   }}

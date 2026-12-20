@@ -38,6 +38,11 @@ jobs:
       - name: Regenerate headers
         run: python3 scripts/sysregs/gen_sysreg_headers.py
 
+      # The committed headers are clang-formatted: format the generator's output the same way, or every run
+      # reports the formatting as drift.
+      - name: Format headers
+        run: clang-format -i include/structo/arch/*/sysregs_generated.hpp
+
       - name: Open pull request if headers changed
         uses: peter-evans/create-pull-request@v6
         with:
