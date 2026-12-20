@@ -47,12 +47,17 @@
  * plain C API in `reloco_ipc_ring.h` is `static inline`, hence internal
  * linkage per TU, and is safe to mix.)
  */
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/int_ops.hpp>
+#include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
 #include <reloco/span.hpp>
 #include <type_traits>
+#include <utility>
 
 // Pulled in here, before the code below, so reloco_ipc_ring.h's own
 // conditional `#include "fault_injection.hpp"` becomes a no-op
@@ -103,6 +108,21 @@
 
 namespace reloco {
 
+namespace detail {
+// Whether @p mapping can hold a page with @p capacity payload bytes: big enough, and aligned like the page.
+inline bool ipc_mapping_fits(span<uint8_t> mapping, uint32_t capacity) noexcept {
+  constexpr std::size_t header = offsetof(reloco_ipc_spsc_page, payload);
+  if (mapping.size() < header || mapping.size() - header < capacity) {
+    return false;
+  }
+  std::uintptr_t at = 0;
+  RELOCO_UNSAFE("reads the address only, to check its alignment") {
+    at = reinterpret_cast<std::uintptr_t>(mapping.data());
+  }
+  return at % alignof(reloco_ipc_spsc_page) == 0;
+}
+} // namespace detail
+
 // =========================================================================
 // IPC PRODUCER (Writer Domain)
 // =========================================================================
@@ -117,12 +137,30 @@ public:
   using size_type = uint32_t;
 
   /**
-   * @brief Mounts a shared memory page for writing.
-   * @param mapped_page Raw pointer to the shared memory region.
-   * @param expected_capacity_bytes The capacity verified by the OS mapping size.
-   * @return expected containing the mounted producer, or an error on ABI/tampering mismatch.
+   * @brief Mounts the shared memory page @p mapping for writing; the producer borrows it.
+   * @param mapping The whole mapping: the page header followed by @p expected_capacity_bytes of payload, aligned
+   * like `reloco_ipc_spsc_page`.
+   * @return The mounted producer; `invalid_argument` when the mapping is too small or misaligned, or its header
+   * does not match (ABI or tampering).
    */
-  [[nodiscard]] static result<ipc_producer> create(void *mapped_page, uint32_t expected_capacity_bytes) noexcept {
+  [[nodiscard]] static result<ipc_producer> create(span<uint8_t> mapping RELOCO_LIFETIMEBOUND,
+                                                   uint32_t expected_capacity_bytes) noexcept {
+    if (!detail::ipc_mapping_fits(mapping, expected_capacity_bytes)) {
+      return reloco::unexpected(error::invalid_argument);
+    }
+    RELOCO_UNSAFE("the mapping was checked to hold an aligned page header and its payload, and the result borrows it") {
+      return unsafe_create(mapping.data(), expected_capacity_bytes);
+    }
+  }
+
+  /**
+   * @brief Mounts the page at @p mapped_page for writing (Rust's `from_raw`).
+   * @param mapped_page The shared memory region: an aligned page header followed by @p expected_capacity_bytes of
+   * payload, mapped for as long as the producer is used.
+   */
+  RELOCO_UNSAFE("mapped_page must hold the page and its payload while the producer lives")
+  [[nodiscard]] static result<ipc_producer> unsafe_create(void *mapped_page RELOCO_LIFETIMEBOUND,
+                                                          uint32_t expected_capacity_bytes) noexcept {
     ipc_producer p;
     if (reloco_ipc_producer_init(&p.ctx_, static_cast<reloco_ipc_spsc_page *>(mapped_page), expected_capacity_bytes) !=
         0) {
@@ -154,7 +192,10 @@ public:
     if (!len) {
       return reloco::unexpected(error::invalid_argument); // larger than any ring can hold
     }
-    const reloco_ipc_ssize_t rc = reloco_ipc_try_write(&ctx_, data.data(), *len);
+    reloco_ipc_ssize_t rc = 0;
+    RELOCO_UNSAFE("ctx_ was mounted on a page that outlives this; data holds len bytes") {
+      rc = reloco_ipc_try_write(&ctx_, data.data(), *len);
+    }
     const auto written = checked_cast<size_type>(rc);
     if (rc < 0 || !written) {
       return reloco::unexpected(error::security_violation);
@@ -166,11 +207,11 @@ public:
 
   /** @brief RAII zero-copy transaction for writing one IPC message. */
   class RELOCO_POINTER RELOCO_CONSUMABLE(unconsumed) write_tx {
-    ipc_producer *p_{};
+    reloco::optional<ipc_producer &> p_;
     std::pair<span<uint8_t>, span<uint8_t>> spans_;
 
     friend class ipc_producer;
-    write_tx(ipc_producer *p RELOCO_LIFETIMEBOUND,
+    write_tx(ipc_producer &p RELOCO_LIFETIMEBOUND,
              std::pair<span<uint8_t>, span<uint8_t>> spans RELOCO_LIFETIMEBOUND) noexcept
         RELOCO_RETURN_TYPESTATE(unconsumed)
         : p_(p), spans_(spans) {}
@@ -178,12 +219,11 @@ public:
   public:
     write_tx(const write_tx &) = delete;
     write_tx &operator=(const write_tx &) = delete;
-    write_tx(write_tx &&other) noexcept RELOCO_RETURN_TYPESTATE(unconsumed) : p_(other.p_), spans_(other.spans_) {
-      other.p_ = nullptr;
-    }
+    write_tx(write_tx &&other) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
+        : p_(std::exchange(other.p_, reloco::nullopt)), spans_(other.spans_) {}
 
     [[nodiscard]] constexpr explicit operator bool() const noexcept RELOCO_TEST_TYPESTATE(unconsumed) {
-      return p_ != nullptr && (!spans_.first.empty());
+      return p_.has_value() && !spans_.first.empty();
     }
 
     [[nodiscard]] span<uint8_t> chunk1() const noexcept RELOCO_LIFETIMEBOUND RELOCO_CALLABLE_WHEN(unconsumed) {
@@ -194,9 +234,8 @@ public:
     }
 
     void commit(size_type bytes) noexcept RELOCO_SET_TYPESTATE(consumed) {
-      if (p_ != nullptr) {
-        p_->commit(bytes);
-        p_ = nullptr;
+      if (const reloco::optional<ipc_producer &> p = std::exchange(p_, reloco::nullopt)) {
+        p->commit(bytes);
       }
     }
   };
@@ -206,7 +245,7 @@ public:
     if (!slices) {
       return reloco::unexpected(slices.error());
     }
-    return write_tx(this, *slices);
+    return write_tx(*this, *slices);
   }
 
 private:
@@ -219,13 +258,14 @@ private:
    */
   [[nodiscard]] result<std::pair<span<uint8_t>, span<uint8_t>>>
   write_slices(size_type min_bytes) & noexcept RELOCO_LIFETIMEBOUND {
-    const uint64_t w = RELOCO_IPC_LOAD_RELAXED(&ctx_.page->write_idx);
+    reloco_ipc_spsc_page &page = this->page();
+    const uint64_t w = RELOCO_IPC_LOAD_RELAXED(&page.write_idx);
     uint64_t r = ctx_.cached_read_idx;
     const uint32_t cap = ctx_.capacity;
     uint64_t in_use = w - r;
 
     if (in_use >= cap || cap - in_use < min_bytes) {
-      RELOCO_IPC_LOAD_ACQUIRE_FAULT(&ctx_.page->read_idx, producer_read_idx_refresh, r);
+      RELOCO_IPC_LOAD_ACQUIRE_FAULT(&page.read_idx, producer_read_idx_refresh, r);
       ctx_.cached_read_idx = r;
       in_use = w - r;
     }
@@ -249,16 +289,27 @@ private:
     const uint32_t physical_w = reloco_ipc_offset_in_page(w, cap);
     const uint32_t first_chunk = reloco_ipc_first_chunk_len(physical_w, cap, available);
 
-    uint8_t *payload = ctx_.page->payload;
-    const span<uint8_t> s1(payload + physical_w, first_chunk);
+    const span<uint8_t> payload = this->payload();
+    const span<uint8_t> s1 = payload.subspan(physical_w, first_chunk);
     span<uint8_t> s2;
     if (first_chunk < available) {
-      s2 = span<uint8_t>(payload, available - first_chunk);
+      s2 = payload.first(available - first_chunk);
     }
     return std::pair<span<uint8_t>, span<uint8_t>>{s1, s2};
   }
 
-  void commit(size_type bytes) & noexcept { RELOCO_IPC_FETCH_ADD_RELEASE(&ctx_.page->write_idx, bytes); }
+  void commit(size_type bytes) & noexcept { RELOCO_IPC_FETCH_ADD_RELEASE(&page().write_idx, bytes); }
+
+  // The mounted page: create() checked it, and the producer borrows its mapping.
+  [[nodiscard]] reloco_ipc_spsc_page &page() const noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("ctx_.page is the page mounted by create, whose mapping outlives this") { return *ctx_.page; }
+  }
+  // The page's payload: capacity bytes after the header (create checked the mapping holds them).
+  [[nodiscard]] span<uint8_t> payload() const noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("the mapping holds capacity payload bytes after the header (checked by create)") {
+      return span<uint8_t>(ctx_.page->payload, ctx_.capacity);
+    }
+  }
 };
 
 // =========================================================================
@@ -275,8 +326,21 @@ class RELOCO_POINTER ipc_consumer {
 public:
   using size_type = uint32_t;
 
-  [[nodiscard]] static expected<ipc_consumer, error> create(void *mapped_page,
-                                                            uint32_t expected_capacity_bytes) noexcept {
+  /** @brief Mounts the shared memory page @p mapping for reading; see `ipc_producer::create`. */
+  [[nodiscard]] static result<ipc_consumer> create(span<uint8_t> mapping RELOCO_LIFETIMEBOUND,
+                                                   uint32_t expected_capacity_bytes) noexcept {
+    if (!detail::ipc_mapping_fits(mapping, expected_capacity_bytes)) {
+      return reloco::unexpected(error::invalid_argument);
+    }
+    RELOCO_UNSAFE("the mapping was checked to hold an aligned page header and its payload, and the result borrows it") {
+      return unsafe_create(mapping.data(), expected_capacity_bytes);
+    }
+  }
+
+  /** @brief Mounts the page at @p mapped_page for reading (Rust's `from_raw`); see `ipc_producer::unsafe_create`. */
+  RELOCO_UNSAFE("mapped_page must hold the page and its payload while the consumer lives")
+  [[nodiscard]] static result<ipc_consumer> unsafe_create(void *mapped_page RELOCO_LIFETIMEBOUND,
+                                                          uint32_t expected_capacity_bytes) noexcept {
     ipc_consumer c;
     if (reloco_ipc_consumer_init(&c.ctx_, static_cast<reloco_ipc_spsc_page *>(mapped_page), expected_capacity_bytes) !=
         0) {
@@ -308,7 +372,10 @@ public:
     if (!len) {
       return reloco::unexpected(error::invalid_argument); // larger than any ring can hold
     }
-    const reloco_ipc_ssize_t rc = reloco_ipc_try_read(&ctx_, dest.data(), *len);
+    reloco_ipc_ssize_t rc = 0;
+    RELOCO_UNSAFE("ctx_ was mounted on a page that outlives this; dest holds len bytes") {
+      rc = reloco_ipc_try_read(&ctx_, dest.data(), *len);
+    }
     const auto read = checked_cast<size_type>(rc);
     if (rc < 0 || !read) {
       return reloco::unexpected(error::security_violation);
@@ -320,11 +387,11 @@ public:
 
   /** @brief RAII zero-copy transaction for reading one IPC message. */
   class RELOCO_POINTER RELOCO_CONSUMABLE(unconsumed) read_tx {
-    ipc_consumer *c_{};
+    reloco::optional<ipc_consumer &> c_;
     std::pair<span<const uint8_t>, span<const uint8_t>> spans_;
 
     friend class ipc_consumer;
-    read_tx(ipc_consumer *c RELOCO_LIFETIMEBOUND,
+    read_tx(ipc_consumer &c RELOCO_LIFETIMEBOUND,
             std::pair<span<const uint8_t>, span<const uint8_t>> spans RELOCO_LIFETIMEBOUND) noexcept
         RELOCO_RETURN_TYPESTATE(unconsumed)
         : c_(c), spans_(spans) {}
@@ -332,12 +399,11 @@ public:
   public:
     read_tx(const read_tx &) = delete;
     read_tx &operator=(const read_tx &) = delete;
-    read_tx(read_tx &&other) noexcept RELOCO_RETURN_TYPESTATE(unconsumed) : c_(other.c_), spans_(other.spans_) {
-      other.c_ = nullptr;
-    }
+    read_tx(read_tx &&other) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
+        : c_(std::exchange(other.c_, reloco::nullopt)), spans_(other.spans_) {}
 
     [[nodiscard]] constexpr explicit operator bool() const noexcept RELOCO_TEST_TYPESTATE(unconsumed) {
-      return c_ != nullptr && (!spans_.first.empty());
+      return c_.has_value() && !spans_.first.empty();
     }
 
     [[nodiscard]] span<const uint8_t> chunk1() const noexcept RELOCO_LIFETIMEBOUND RELOCO_CALLABLE_WHEN(unconsumed) {
@@ -348,9 +414,8 @@ public:
     }
 
     void consume(size_type bytes) noexcept RELOCO_SET_TYPESTATE(consumed) {
-      if (c_ != nullptr) {
-        c_->consume(bytes);
-        c_ = nullptr;
+      if (const reloco::optional<ipc_consumer &> c = std::exchange(c_, reloco::nullopt)) {
+        c->consume(bytes);
       }
     }
   };
@@ -360,7 +425,7 @@ public:
     if (!slices) {
       return reloco::unexpected(slices.error());
     }
-    return read_tx(this, *slices);
+    return read_tx(*this, *slices);
   }
 
 private:
@@ -373,13 +438,14 @@ private:
    */
   [[nodiscard]] result<std::pair<span<const uint8_t>, span<const uint8_t>>>
   read_slices(size_type min_bytes) & noexcept RELOCO_LIFETIMEBOUND {
-    const uint64_t r = RELOCO_IPC_LOAD_RELAXED(&ctx_.page->read_idx);
+    reloco_ipc_spsc_page &page = this->page();
+    const uint64_t r = RELOCO_IPC_LOAD_RELAXED(&page.read_idx);
     uint64_t w = ctx_.cached_write_idx;
     const uint32_t cap = ctx_.capacity;
     uint64_t available = w - r;
 
     if (available < min_bytes) {
-      RELOCO_IPC_LOAD_ACQUIRE_FAULT(&ctx_.page->write_idx, consumer_write_idx_refresh, w);
+      RELOCO_IPC_LOAD_ACQUIRE_FAULT(&page.write_idx, consumer_write_idx_refresh, w);
       ctx_.cached_write_idx = w;
       available = w - r;
     }
@@ -408,16 +474,27 @@ private:
     const uint32_t physical_r = reloco_ipc_offset_in_page(r, cap);
     const uint32_t first_chunk = reloco_ipc_first_chunk_len(physical_r, cap, available32);
 
-    const uint8_t *payload = ctx_.page->payload;
-    const span<const uint8_t> s1(payload + physical_r, first_chunk);
+    const span<const uint8_t> payload = this->payload();
+    const span<const uint8_t> s1 = payload.subspan(physical_r, first_chunk);
     span<const uint8_t> s2;
     if (first_chunk < available32) {
-      s2 = span<const uint8_t>(payload, available32 - first_chunk);
+      s2 = payload.first(available32 - first_chunk);
     }
     return std::pair<span<const uint8_t>, span<const uint8_t>>{s1, s2};
   }
 
-  void consume(size_type bytes) & noexcept { RELOCO_IPC_FETCH_ADD_RELEASE(&ctx_.page->read_idx, bytes); }
+  void consume(size_type bytes) & noexcept { RELOCO_IPC_FETCH_ADD_RELEASE(&page().read_idx, bytes); }
+
+  // The mounted page: create() checked it, and the consumer borrows its mapping.
+  [[nodiscard]] reloco_ipc_spsc_page &page() const noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("ctx_.page is the page mounted by create, whose mapping outlives this") { return *ctx_.page; }
+  }
+  // The page's payload: capacity bytes after the header (create checked the mapping holds them).
+  [[nodiscard]] span<const uint8_t> payload() const noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("the mapping holds capacity payload bytes after the header (checked by create)") {
+      return span<const uint8_t>(ctx_.page->payload, ctx_.capacity);
+    }
+  }
 };
 
 } // namespace reloco

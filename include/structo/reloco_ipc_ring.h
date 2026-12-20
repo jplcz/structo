@@ -238,9 +238,15 @@ RELOCO_FAULT_TAG(consumer_write_idx_refresh);
 extern "C" {
 #endif
 
-/* Plain C shared with kernels: raw pointers, C arrays and non-noexcept functions are the ABI. Opt out of reloco-tidy
- * (raw pragmas, because this header cannot include reloco). Bounds are validated on every untrusted index. */
-#pragma region reloco_unsafe_begin
+/* Plain C shared with kernels: raw pointers, C arrays and non-noexcept functions are the ABI. Each function taking raw
+ * pointers is unsafe for C++ callers (Rust's `unsafe extern "C" fn`) and says what it relies on; C++ code goes through
+ * reloco_ipc_ring.hpp. This header cannot include reloco, so it spells RELOCO_UNSAFE's attribute itself. Bounds are
+ * validated on every untrusted index. */
+#if defined(__cplusplus) && defined(__clang__)
+#define RELOCO_IPC_UNSAFE(reason) [[clang::annotate("reloco_unsafe", reason)]]
+#else
+#define RELOCO_IPC_UNSAFE(reason)
+#endif
 
 #define RELOCO_IPC_MAGIC 0x524C434F /* 'RLCO' */
 #define RELOCO_IPC_VERSION 1
@@ -284,6 +290,7 @@ struct reloco_ipc_spsc_page {
 
   /* ---- CACHE LINE 3+: PAYLOAD ---- */
   RELOCO_IPC_ALIGN(RELOCO_IPC_CACHE_LINE)
+  RELOCO_IPC_UNSAFE("the payload's size is untrusted_capacity, known only to whoever mapped the page")
   uint8_t payload[];
 };
 
@@ -297,6 +304,7 @@ struct reloco_ipc_spsc_page {
  * @brief Validates the memory page.
  * @return 0 on success, -1 on fatal mismatch.
  */
+RELOCO_IPC_UNSAFE("page is null or points at a mapped reloco_ipc_spsc_page header")
 static inline int reloco_ipc_validate_mount(const struct reloco_ipc_spsc_page *page, uint32_t expected_capacity) {
   if (page == nullptr)
     return -1;
@@ -445,6 +453,7 @@ struct reloco_ipc_producer {
 /**
  * @brief Mounts the page for writing.
  */
+RELOCO_IPC_UNSAFE("p is writable; page is a mapping of capacity payload bytes that outlives p")
 static inline int reloco_ipc_producer_init(struct reloco_ipc_producer *p, struct reloco_ipc_spsc_page *page,
                                            const uint32_t expected_capacity) {
   if (reloco_ipc_validate_mount(page, expected_capacity) != 0)
@@ -464,6 +473,7 @@ static inline int reloco_ipc_producer_init(struct reloco_ipc_producer *p, struct
  * spoofed/corrupted (the security boundary tripped) -- treat the ring as
  * compromised and stop using it, do not retry.
  */
+RELOCO_IPC_UNSAFE("p was mounted by reloco_ipc_producer_init; data points at count readable bytes")
 static inline reloco_ipc_ssize_t reloco_ipc_try_write(struct reloco_ipc_producer *p, const void *data, uint32_t count) {
   struct reloco_ipc_spsc_page *page = p->page;
   const uint64_t w = RELOCO_IPC_LOAD_RELAXED(&page->write_idx);
@@ -530,6 +540,7 @@ struct reloco_ipc_consumer {
 /**
  * @brief Mounts the page for reading.
  */
+RELOCO_IPC_UNSAFE("c is writable; page is a mapping of capacity payload bytes that outlives c")
 static inline int reloco_ipc_consumer_init(struct reloco_ipc_consumer *c, struct reloco_ipc_spsc_page *page,
                                            uint32_t expected_capacity) {
   if (reloco_ipc_validate_mount(page, expected_capacity) != 0)
@@ -551,6 +562,7 @@ static inline int reloco_ipc_consumer_init(struct reloco_ipc_consumer *c, struct
  * was found to be spoofed/corrupted (the security boundary tripped) --
  * treat the ring as compromised and stop using it, do not retry.
  */
+RELOCO_IPC_UNSAFE("c was mounted by reloco_ipc_consumer_init; dest points at max_count writable bytes")
 static inline reloco_ipc_ssize_t reloco_ipc_try_read(struct reloco_ipc_consumer *c, void *dest, uint32_t max_count) {
   struct reloco_ipc_spsc_page *page = c->page;
   const uint64_t r = RELOCO_IPC_LOAD_RELAXED(&page->read_idx);
@@ -598,8 +610,6 @@ static inline reloco_ipc_ssize_t reloco_ipc_try_read(struct reloco_ipc_consumer 
   RELOCO_IPC_STORE_RELEASE(&page->read_idx, r + max_count);
   return (reloco_ipc_ssize_t)max_count;
 }
-
-#pragma endregion reloco_unsafe_end
 
 #ifdef __cplusplus
 }

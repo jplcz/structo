@@ -49,8 +49,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The C declarations below are the C ABI: raw pointers and plain structs are required by FreeBSD's layout, so
- * reloco-tidy's memory-safety rules are switched off for them (the C++ API at the end is checked). */
+/* The C declarations below are the C ABI: raw pointers and plain structs are required by FreeBSD's layout. Its
+ * functions are unsafe for C++ callers (kobj_c.cpp says what each relies on); the C++ API at the end is checked. */
 #if defined(__cplusplus) && !defined(STRUCTO_KOBJ_NO_RELOCO)
 #include <reloco/lifetime.hpp>
 #define STRUCTO_KOBJ_ABI_BEGIN
@@ -59,12 +59,15 @@
 #define STRUCTO_KOBJ_FREES(n) RELOCO_FREES(n)
 #define STRUCTO_KOBJ_LT_INNER(name) RELOCO_LT_INNER(name)
 #define STRUCTO_KOBJ_LT_RETURN(name) RELOCO_LT_RETURN(name)
+/* A C ABI declaration that only the C caller can use soundly (RELOCO_UNSAFE); nothing in C. */
+#define STRUCTO_KOBJ_UNSAFE(reason) RELOCO_UNSAFE(reason)
 #else
 #define STRUCTO_KOBJ_ABI_BEGIN
 #define STRUCTO_KOBJ_ABI_END
 #define STRUCTO_KOBJ_FREES(n)
 #define STRUCTO_KOBJ_LT_INNER(name)
 #define STRUCTO_KOBJ_LT_RETURN(name)
+#define STRUCTO_KOBJ_UNSAFE(reason)
 #endif
 
 STRUCTO_KOBJ_ABI_BEGIN
@@ -104,6 +107,7 @@ struct kobjop_desc {
 
 /** Per-class lookup cache, shared by all instances (`kobj_t->ops`). */
 struct kobj_ops {
+  STRUCTO_KOBJ_UNSAFE("FreeBSD's layout: the cache is indexed by descriptor id modulo KOBJ_CACHE_SIZE")
   kobj_method_t *cache[KOBJ_CACHE_SIZE];
   kobj_class_t cls;
 };
@@ -249,7 +253,7 @@ public:
   }
   void reset(::kobj_t obj RELOCO_LIFETIME_CAPTURE_BY_THIS = nullptr) noexcept {
     if (obj_ != nullptr)
-      unsafe_destroy(obj_);
+      RELOCO_UNSAFE("obj_ came from unsafe_create and this owner is its only holder") { unsafe_destroy(obj_); }
     obj_ = obj;
   }
   [[nodiscard]] explicit operator bool() const noexcept { return obj_ != nullptr; }
@@ -260,12 +264,16 @@ private:
 
 /// Allocates an instance of `cls` with `alloc` (which must outlive it); empty on failure.
 [[nodiscard]] inline object_ptr create(::kobj_class &cls, reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND) noexcept {
-  return object_ptr(unsafe_create(&cls, alloc));
+  RELOCO_UNSAFE("cls is a live class; the object is owned by the object_ptr, which destroys it") {
+    return object_ptr(unsafe_create(&cls, alloc));
+  }
 }
 
 /// Compiles `cls` with `alloc` unless it is compiled already; returns 0 or an errno value.
 inline int class_compile(::kobj_class &cls, reloco::allocator_ref alloc) noexcept {
-  return unsafe_class_compile(&cls, alloc);
+  RELOCO_UNSAFE("cls is a live class; its compiled cache is freed only by kobj_class_free") {
+    return unsafe_class_compile(&cls, alloc);
+  }
 }
 
 } // namespace structo::kobj

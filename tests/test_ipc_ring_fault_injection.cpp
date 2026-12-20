@@ -127,8 +127,8 @@ TEST(IpcRingFaultInjectionTest, CApiConsumerRejectsSpoofedWriteIdxDuringLegitima
 TEST(IpcRingFaultInjectionTest, CppZeroCopyProducerRejectsSpoofedReadIdxDuringLegitimateCatchUp) {
   SharedMemorySim sim;
   format_shared_page(sim.data(), 16);
-  auto p = reloco::ipc_producer::create(sim.data(), 16).value();
-  auto c = reloco::ipc_consumer::create(sim.data(), 16).value();
+  auto p = reloco::ipc_producer::create(sim.memory, 16).value();
+  auto c = reloco::ipc_consumer::create(sim.memory, 16).value();
 
   uint8_t fill[15] = {0};
   ASSERT_EQ(15, p.try_write(reloco::span<const uint8_t>(fill, 15)).value());
@@ -149,8 +149,8 @@ TEST(IpcRingFaultInjectionTest, CppZeroCopyProducerRejectsSpoofedReadIdxDuringLe
 TEST(IpcRingFaultInjectionTest, CppZeroCopyConsumerRejectsSpoofedWriteIdxDuringLegitimateCatchUp) {
   SharedMemorySim sim;
   format_shared_page(sim.data(), 16);
-  auto p = reloco::ipc_producer::create(sim.data(), 16).value();
-  auto c = reloco::ipc_consumer::create(sim.data(), 16).value();
+  auto p = reloco::ipc_producer::create(sim.memory, 16).value();
+  auto c = reloco::ipc_consumer::create(sim.memory, 16).value();
 
   uint8_t fill[10] = {0};
   ASSERT_EQ(10, p.try_write(reloco::span<const uint8_t>(fill, 10)).value()); // real write_idx=10
@@ -242,8 +242,8 @@ TEST(IpcRingFaultInjectionTest, CppZeroCopyProducerSurvivesSingleBitFlipOnRefres
   for (int bit = 0; bit < 64; ++bit) {
     SharedMemorySim sim;
     format_shared_page(sim.data(), kCap);
-    auto p = reloco::ipc_producer::create(sim.data(), kCap).value();
-    auto c = reloco::ipc_consumer::create(sim.data(), kCap).value();
+    auto p = reloco::ipc_producer::create(sim.memory, kCap).value();
+    auto c = reloco::ipc_consumer::create(sim.memory, kCap).value();
 
     uint8_t fill[15] = {0};
     ASSERT_EQ(15, p.try_write(reloco::span<const uint8_t>(fill, 15)).value());
@@ -273,8 +273,8 @@ TEST(IpcRingFaultInjectionTest, CppZeroCopyConsumerSurvivesSingleBitFlipOnRefres
   for (int bit = 0; bit < 64; ++bit) {
     SharedMemorySim sim;
     format_shared_page(sim.data(), kCap);
-    auto p = reloco::ipc_producer::create(sim.data(), kCap).value();
-    auto c = reloco::ipc_consumer::create(sim.data(), kCap).value();
+    auto p = reloco::ipc_producer::create(sim.memory, kCap).value();
+    auto c = reloco::ipc_consumer::create(sim.memory, kCap).value();
 
     uint8_t fill[10] = {0};
     ASSERT_EQ(10, p.try_write(reloco::span<const uint8_t>(fill, 10)).value()); // real write_idx=10

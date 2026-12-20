@@ -54,15 +54,20 @@ side and from ordinary userspace processes on the other.
 layer:
 
 ```cpp
-void *mapped_page = mmap(...); // shared between the two processes/domains
-auto producer = reloco::ipc_producer::create(mapped_page, capacity_bytes);
-if (!producer) { /* ABI mismatch or tampered page: producer.error() */ }
+reloco::span<uint8_t> mapping = ...; // the whole mapping shared between the two processes/domains
+auto producer = reloco::ipc_producer::create(mapping, capacity_bytes);
+if (!producer) { /* too small, misaligned, ABI mismatch or tampered page: producer.error() */ }
 ```
 
 `ipc_producer::create()`/`ipc_consumer::create()` are the fallible
-mounting tier, returning `result<ipc_producer>`/`expected<ipc_consumer,
-error>` and failing with `error::invalid_argument` on any
-`reloco_ipc_validate_mount()` rejection. `try_write(span<const
+mounting tier, returning `result<ipc_producer>`/`result<ipc_consumer>`.
+They take the whole mapping as a span, which the ring then borrows. They
+fail with `error::invalid_argument` when the mapping cannot hold the page
+header plus `capacity_bytes` of payload, when it is not aligned like
+`reloco_ipc_spsc_page`, or on any `reloco_ipc_validate_mount()` rejection.
+`unsafe_create(void *, capacity_bytes)` mounts a raw address instead (Rust's
+`from_raw`): the caller promises that the mapping holds the page and outlives
+the ring. `try_write(span<const
 uint8_t>)`/`try_read(span<uint8_t>)` mirror the C API's all-or-nothing
 byte transfer directly over a `span`, returning `result<size_type>`: `Ok`
 holding the transferred count (`data.size()`/`dest.size()` on success, or
