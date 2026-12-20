@@ -426,7 +426,8 @@ public:
    * `migrate_to` of the same holder racing the use of the returned
    * reference (see this file's "Locking" doc section).
    */
-  template <typename K> [[nodiscard]] reloco::result<holder_type &> try_find(const K &key) & noexcept {
+  template <typename K>
+  [[nodiscard]] reloco::result<holder_type &> try_find(const K &key) & noexcept RELOCO_LIFETIMEBOUND {
     return container_.lock()->try_find(key);
   }
 
