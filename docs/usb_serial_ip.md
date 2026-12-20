@@ -71,14 +71,13 @@ reloco::local_task<void> ppp_driver(void *ctx, structo::bootldr::usb_stack &stac
     structo::hw::polled_net_device<decltype(ppp)> pnd{ppp};   // adds coroutine send/receive to the polled device
     structo::hw::net_device_ref nic{pnd};                     // what the IP stack consumes
 
-    // 4. IPv4 + UDP. No static address: it comes from IPCP once the link is open; use_ppp() connects the netstack
-    //    to the PPP link so it follows that address (and drops it when the link goes down).
+    // 4. IPv4 + UDP. No static address: it comes from IPCP once the link is open; the netstack finds the PPP link
+    //    through nic and follows that address (and drops it when the link goes down).
     structo::bootldr::netstack<ip_mtu> net{r, nic};
-    net.use_ppp(ppp.link());
 
-    // 5. Poll the device every round (retries parked sends/receives); then run your application until the cable
-    //    is pulled.
-    if (net.poll_with(pnd) && net.start()) {
+    // 5. start() polls the device every round (retries parked sends/receives); then run your application until the
+    //    cable is pulled.
+    if (net.start()) {
       structo::bootldr::udp_socket sock{net};
       if (sock.bind(app.port)) {
         structo::bootldr::task_handle<> echo(r);              // ends the task before the socket goes

@@ -83,8 +83,7 @@ int main() {
   // ... UART, slip_device, polled_net_device `pnd`, `nic`, the reactor `r`
   //     and `cfg` exactly as in netstack_bootloader.md ...
   bootldr::netstack<1006> net{r, nic, cfg};    // 1006 = link MTU, must match the host
-  (void)net.poll_with(pnd);                    // pnd.poll() runs every round of the reactor
-  if (!net.start())                            // spawns the rx + timer tasks
+  if (!net.start())                            // spawns the rx + timer tasks; polls pnd every round
     return boot_from_flash();                  // no network: fall back
 
   bootldr::tftp_options opt;

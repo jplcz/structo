@@ -279,8 +279,6 @@ TEST_F(EthernetDevice, NetstackPushesConfigAndAnnouncesOverEthernet) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(me, mask, gw);
   bootldr::netstack<1500> stack{io.r, ip_side, cfg};
-  ASSERT_TRUE(stack.poll_with(pnd).has_value());
-  stack.use_ethernet(dev);
   ASSERT_TRUE(stack.start().has_value());
 
   now += 100;

@@ -24,8 +24,8 @@
  *   answers/learns ARP, and delivers IPv4 payloads (padding trimmed with the
  *   datagram's own length). Other ethertypes are dropped.
  * - **ARP housekeeping**: replies, announcements and request retries are emitted
- *   by `service()`, which must run periodically (`bootldr::netstack::use_ethernet`
- *   does this from its timer task) and also runs after every received ARP frame.
+ *   by `service()`, which must run periodically (`bootldr::netstack` does this from its timer task, through the
+ *   device handle) and also runs after every received ARP frame.
  *
  * Addressing is pushed in with `configure()` (netstack does it when the static or
  * DHCP address changes). Unconfigured, only broadcast/multicast traffic can be
@@ -46,8 +46,7 @@
  * structo::hw::net_device_ref nic{eth};                 // IP datagrams in, IP datagrams out
  *
  * structo::bootldr::netstack<1500> net{sched, nic, cfg};
- * net.use_ethernet(eth);                                // push IP config into it, run its ARP service
- * net.poll_with(raw_pnd);                               // poll the real NIC every reactor round
+ * (void)net.start(); // through nic: polls raw_pnd every round, pushes the IP config and runs the ARP service
  * @endcode
  */
 
@@ -123,6 +122,8 @@ public:
 
   [[nodiscard]] std::size_t mtu() const noexcept { return Mtu; }
   [[nodiscard]] result<bool> link_up() noexcept { return raw_.link_up(); }
+  /** @brief The frame device beneath (polled through this layer's handle). */
+  [[nodiscard]] net_device_ref raw_device() const & noexcept RELOCO_LIFETIMEBOUND { return raw_; }
 
   /**
    * @brief Sends one IPv4 datagram (parked behind ARP resolution if needed). Fails with `error::invalid_argument`
@@ -315,6 +316,14 @@ template <std::size_t Mtu, std::size_t ArpSlots> struct net_device_traits<ethern
   static std::size_t mtu(const device &d) noexcept { return d.mtu(); }
   static result<bool> link_up(device &d) noexcept { return d.link_up(); }
   static result<net_mac_address> mac_address(device &d) noexcept { return d.mac(); }
+  // The stack reaches the frame device beneath through this one: polling it, and the ARP upkeep.
+  static void poll(device &d) noexcept { d.raw_device().poll(); }
+  static void configure_ipv4(device &d, const net::ipv4_config &c) noexcept {
+    const auto &cur = d.config();
+    if (cur.address != c.address || cur.netmask != c.netmask || cur.gateway != c.gateway)
+      d.configure(c);
+  }
+  RELOCO_CORO_WRAPPER static local_task<void> service(device &d RELOCO_LIFETIMEBOUND) noexcept { return d.service(); }
   RELOCO_CORO_WRAPPER static local_task<std::size_t> receive(device &d RELOCO_LIFETIMEBOUND,
                                                              span<std::uint8_t> dst RELOCO_LIFETIMEBOUND) noexcept {
     return d.receive(dst);

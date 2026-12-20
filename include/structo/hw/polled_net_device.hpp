@@ -67,6 +67,7 @@
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <utility>
 
 namespace structo::hw {
@@ -222,6 +223,13 @@ template <typename Backend> struct net_device_traits<polled_net_device<Backend>>
 
   static std::size_t mtu(const device &d) noexcept { return d.backend().mtu(); }
   static result<bool> link_up(device &d) noexcept { return d.backend().link_up(); }
+  // The stack polls the device through its handle every reactor round.
+  static void poll(device &d) noexcept { (void)d.poll(); }
+  // A backend over a PPP link (`ppp_device`, or a wrapper exposing its `link()`) lends it to the stack.
+  template <typename B = Backend>
+  static auto ppp_link(device &d) noexcept -> decltype(std::addressof(std::declval<B &>().link())) {
+    return std::addressof(d.backend().link());
+  }
   template <typename B = Backend>
   static auto mac_address(device &d) noexcept -> decltype(std::declval<B &>().mac_address()) {
     return d.backend().mac_address();

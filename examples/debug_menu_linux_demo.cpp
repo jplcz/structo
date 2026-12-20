@@ -104,7 +104,9 @@ reloco::local_task<void> item_fail(menu_context &) noexcept {
 
 // Submenu item: `ctx` is the nested debug_menu, which runs until the user presses `q` in it.
 reloco::local_task<void> item_submenu(menu_context &c) noexcept {
-  (void)co_await debug_menu::run(*static_cast<debug_menu *>(c.ctx()));
+  RELOCO_UNSAFE("ctx is the submenu given to the item's constructor in main(), which outlives the menus") {
+    (void)co_await debug_menu::run(*static_cast<debug_menu *>(c.ctx()), c.uart());
+  }
 }
 
 struct outcome {
@@ -116,7 +118,7 @@ reloco::local_task<void> boot_task(const reactor &r, tty_uart &uart, debug_menu 
   (void)hw::uart_ref(uart).write_string("Press SPACE within 2 s for the debug menu...\n");
   auto pressed = co_await wait_for_key(r, hw::uart_ref(uart), 2000, ' ');
   if (pressed && *pressed)
-    (void)co_await debug_menu::run(menu);
+    (void)co_await debug_menu::run(menu, hw::uart_ref(uart));
   else
     (void)hw::uart_ref(uart).write_string("booting...\n");
   out.done = true;
@@ -138,21 +140,22 @@ int main() {
   ::cfmakeraw(&raw);
   (void)::tcsetattr(STDIN_FILENO, TCSANOW, &raw);
 
+  // Items before the menus that link them (a menu borrows its items); the console is lent to each run.
   tty_uart uart;
-  debug_menu menu{r, hw::uart_ref(uart), "structo debug menu"};
-  debug_menu tools{r, hw::uart_ref(uart), "Tools"};
+  menu_item t1{"Uptime again", "same handler in the submenu", item_uptime};
+  debug_menu tools{r, "Tools"};
+  (void)tools.add(t1); // before `sub` borrows the submenu
   menu_item uptime{"Uptime", "show the reactor clock", item_uptime};
   menu_item countdown{"Countdown", "slow item using sleep_for", item_countdown};
   menu_item keys{"Keys", "interactive key reader", item_keys};
   menu_item fail{"Failing item", "returns an error", item_fail};
   menu_item sub{"Tools...", "open a submenu", item_submenu, &tools};
-  menu_item t1{"Uptime again", "same handler in the submenu", item_uptime};
+  debug_menu menu{r, "structo debug menu"};
   (void)menu.add(uptime);
   (void)menu.add(countdown);
   (void)menu.add(keys);
   (void)menu.add(fail);
   (void)menu.add(sub);
-  (void)tools.add(t1);
 
   outcome out;
   reactor::poller wait_for_input;

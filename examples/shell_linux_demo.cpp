@@ -101,22 +101,23 @@ int main() {
   ::cfmakeraw(&raw);
   (void)::tcsetattr(STDIN_FILENO, TCSANOW, &raw);
 
-  tty_uart uart;
-  shell sh{r, hw::uart_ref(uart)};
-
+  // Commands before the shell they are lent to: the shell borrows them, so they outlive it.
   generic_commands_hooks hooks;
   hooks.reset = [](void *) noexcept { g_quit = true; }; // "reset" just quits the demo
-  generic_commands cmds{sh, hooks};
-  (void)cmds.add_all();
-
+  generic_commands cmds{hooks};
   shell_command exit_command{"exit", "exit: leave the demo", exit_cmd};
+
+  tty_uart uart;
+  shell sh{r, hw::uart_ref(uart)};
+  (void)cmds.add_all(sh);
   (void)sh.add(exit_command);
 
   char addr[24];
   const auto n = std::snprintf(addr, sizeof addr, "%#lx", reinterpret_cast<unsigned long>(g_scratch));
   (void)sh.context().set("buf", reloco::string_view(addr, static_cast<std::size_t>(n)));
 
-  (void)hw::uart_ref(uart).write_string("structo shell demo; 'help' lists commands, $buf is a scratch buffer\n");
+  // The shell holds the console: write through it.
+  (void)sh.write("structo shell demo; 'help' lists commands, $buf is a scratch buffer\n");
   reactor::poller wait_for_input;
   wait_for_input.on_poll([&r](const reactor::poller &) noexcept {
     idle();

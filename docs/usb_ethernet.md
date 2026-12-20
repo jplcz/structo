@@ -74,7 +74,7 @@ reloco::local_task<void> ecm_driver(void *ctx, structo::bootldr::usb_stack &stac
   cfg.static_ip = structo::net::ipv4_config::make_static(app.ip, app.netmask, app.gateway);
   // cfg.dhcp = true;                            // ...or ask the network for an address instead
   structo::bootldr::netstack<ip_mtu> net{stack.io(), ip_side, cfg};
-  net.use_ethernet(eth);                         // lets the netstack tell ARP which IP is ours
+  // The netstack tells ARP which IP is ours through ip_side (eth's handle).
   if (!net.start()) {                            // spawns the receive and timer tasks
     ecm.detach();
     co_return;

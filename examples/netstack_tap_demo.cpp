@@ -114,9 +114,17 @@ void log_frame(const char *dir, reloco::span<const std::uint8_t> f) {
 struct tap_driver {
   static constexpr std::size_t max_frame_size = ip_mtu + net::ethernet_header_size;
 
-  int fd = -1;
+  int fd = -1; // owned: closed when the driver goes, after everything that uses it
   reloco::array<std::uint8_t, max_frame_size> rx_buf{};
   std::size_t rx_len = 0; // > 0: a frame is held for rx_peek()/rx_release()
+
+  tap_driver() noexcept = default;
+  tap_driver(const tap_driver &) = delete;
+  tap_driver &operator=(const tap_driver &) = delete;
+  ~tap_driver() {
+    if (fd >= 0)
+      ::close(fd);
+  }
 
   hw::net_mac_address read_mac() noexcept { return board_mac; }
   bool link_up() noexcept { return true; }
@@ -132,7 +140,7 @@ struct tap_driver {
   }
 
   // RX: view the oldest completed frame; stays valid until rx_release().
-  reloco::result<reloco::span<const std::uint8_t>> rx_peek() noexcept {
+  reloco::result<reloco::span<const std::uint8_t>> rx_peek() noexcept RELOCO_LIFETIMEBOUND {
     if (rx_len == 0) {
       const ssize_t n = ::read(fd, rx_buf.data(), rx_buf.size());
       if (n <= 0)
@@ -163,8 +171,9 @@ bool open_tap(tap_driver &nic, const char *name) {
 }
 
 // Sleeps until a frame arrives (or 5 ms passed: timers still need servicing).
-void idle(void *ctx) noexcept {
-  pollfd p{static_cast<tap_driver *>(ctx)->fd, POLLIN, 0};
+// Waits on the TAP descriptor (a copy of the number: the driver itself is lent to the NIC).
+void idle(int fd) noexcept {
+  pollfd p{fd, POLLIN, 0};
   (void)::poll(&p, 1, 5);
 }
 
@@ -294,10 +303,8 @@ int main(int argc, char **argv) {
   cfg.static_ip =
       net::ipv4_config::make_static(ip, net::ipv4_address{255, 255, 255, 0}, {}); // no gateway: same subnet only
   bootldr::netstack<ip_mtu> net{r, ip_side, cfg};
-  if (!net.poll_with(raw_pnd))
-    return 1;
-  net.use_ethernet(eth);
-  if (!net.start())
+  if (!net.start()) // polls raw_pnd and runs eth's ARP upkeep, both through ip_side
+
     return 1;
 
   bootldr::udp_socket echo_sock{net};
@@ -315,9 +322,9 @@ int main(int argc, char **argv) {
   // Every round: report, then sleep until a frame arrives (or 5 ms) instead of spinning.
   reporter rep{&net};
   bootldr::reactor::poller each_round;
-  each_round.on_poll([&r, &rep, &drv](const bootldr::reactor::poller &) noexcept {
+  each_round.on_poll([&r, &rep, fd = drv.fd](const bootldr::reactor::poller &) noexcept {
     report(&rep);
-    idle(&drv);
+    idle(fd);
     if (stop_requested)
       r.stop();
   });
@@ -332,9 +339,7 @@ int main(int argc, char **argv) {
   (void)r.run();
   logger.info("bye");
   logger.flush();
-  net.stop();
-  ::close(drv.fd);
-  return 0;
+  return 0; // net, eth, nic and then drv (closing the TAP) go in that order
 }
 
 #else

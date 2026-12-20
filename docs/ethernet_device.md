@@ -49,9 +49,8 @@ structo::bootldr::reactor r;                          // the build's reactor; se
 (void)r.open();
 structo::bootldr::netstack_config cfg;                // leave static_ip empty to use DHCP
 structo::bootldr::netstack<1500> net{r, ip_side, cfg};
-(void)net.poll_with(pnd);                             // pump the NIC every reactor round
-net.use_ethernet(eth);                                // each tick: push address/netmask/gateway (static or DHCP) into eth
-                                                      // and run its ARP service (replies, announcements, retries)
+// start() reaches everything through ip_side: it pumps the NIC every reactor round, and each tick pushes the
+// address/netmask/gateway (static or DHCP) into eth and runs its ARP service (replies, announcements, retries).
 (void)net.start();
 ```
 

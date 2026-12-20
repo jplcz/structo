@@ -302,8 +302,6 @@ TEST_F(Ppp, NetstackTakesPppAddress) {
   net_device_ref nic{pnd};
   bootldr_test::loop io;
   bootldr::netstack<mtu> stack{io.r, nic};
-  ASSERT_TRUE(stack.poll_with(pnd).has_value());
-  stack.use_ppp(dev.link());
   ASSERT_TRUE(stack.start().has_value());
 
   auto step = [&] {

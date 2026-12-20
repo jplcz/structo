@@ -25,8 +25,10 @@
  *   `error_backoff_ms` so a faulty link cannot starve other tasks.
  * - *timer*: every `tick_ms` lets the DHCP client retransmit/renew.
  *
- * The device itself still has to be polled: `poll_with()` polls a
- * `polled_net_device` every round of the reactor (an IRQ driven device needs none).
+ * The stack holds the one handle to the device and reaches its services through it: a `polled_net_device` is
+ * polled every round of the reactor, an `ethernet_device` gets the address in use and its ARP upkeep on each tick,
+ * and a PPP link's negotiated address is applied (see `net_device_traits`). Nothing else keeps a reference to the
+ * device, as Rust lends a `&mut` once.
  *
  * @code
  * structo::hw::slip_device<1006> slip{uart};
@@ -41,8 +43,7 @@
  * cfg.xid_seed = hw_random();            // makes DHCP transaction ids device-unique
  *
  * structo::bootldr::netstack<1006> net{r, nic, cfg}; // 1006 = max IP datagram size (SLIP MTU)
- * net.poll_with(pnd);                    // call pnd.poll() every round of the reactor
- * net.start();                           // spawn the rx and timer tasks
+ * net.start();                           // spawn the rx and timer tasks; pnd is polled every round
  *
  * // Other tasks may wait for the address before using the network.
  * reloco::local_task<void> app(const structo::bootldr::reactor &r, structo::bootldr::netstack<1006> &n) {
@@ -101,19 +102,15 @@ public:
   netstack &operator=(const netstack &) = delete;
   ~netstack() = default; // the task handles, declared last, end the tasks first
 
-  /** @brief Calls `pnd.poll()` every round of the reactor, until the netstack is destroyed. */
-  template <typename Backend>
-  [[nodiscard]] reloco::result<void>
-  poll_with(hw::polled_net_device<Backend> &pnd RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-    poller_.on_poll([&pnd]() noexcept { pnd.poll(); });
-    poller_.start(io());
-    return {};
-  }
-
-  /** @brief Spawns the rx and timer tasks. `error::invalid_state` if already started. */
+  /** @brief Spawns the rx and timer tasks, and polls a polled device every reactor round. `error::invalid_state` if
+   * already started. */
   [[nodiscard]] reloco::result<void> start() noexcept {
     if (rx_.running() || tick_.running())
       return reloco::unexpected(reloco::error::invalid_state);
+    if (const hw::net_device_ref dev = ip_.device(); dev.pollable()) {
+      poller_.on_poll([dev]() noexcept { dev.poll(); });
+      poller_.start(io());
+    }
     if (auto rx = rx_.spawn(rx_loop(*this)); !rx)
       return reloco::unexpected(rx.error());
     if (auto tick = tick_.spawn(timer_loop(*this)); !tick) {
@@ -127,30 +124,7 @@ public:
   void stop() noexcept {
     rx_.abort_now();
     tick_.abort_now();
-  }
-
-  /**
-   * @brief Takes the address (and gateway) from a PPP link: each timer tick the negotiated IPv4
-   * configuration is applied while `link.ip_up()`, and cleared when the link drops. The link must
-   * outlive the netstack (usually `ppp_device::link()`).
-   */
-  void use_ppp(net::ppp_link &link RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { ppp_ = &link; }
-
-  /**
-   * @brief Runs over an Ethernet layer: each timer tick the current IPv4 configuration (static or DHCP) is
-   * pushed into `eth` when it changed, and its ARP service (replies, announcements, retries, parked datagram)
-   * is run. `eth` must be the device the netstack was constructed with (`net_device_ref{eth}`) and outlive it.
-   */
-  template <std::size_t EMtu, std::size_t Slots>
-  void use_ethernet(hw::ethernet_device<EMtu, Slots> &eth RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-    eth_ = &eth;
-    eth_sync_ = [](void *e, const net::ipv4_config &c) noexcept {
-      auto &d = *static_cast<hw::ethernet_device<EMtu, Slots> *>(e);
-      const auto &cur = d.config();
-      if (cur.address != c.address || cur.netmask != c.netmask || cur.gateway != c.gateway)
-        d.configure(c);
-    };
-    eth_service_ = &service_ethernet<EMtu, Slots>;
+    (void)poller_.stop();
   }
 
   [[nodiscard]] bool running() const noexcept { return rx_.running() && tick_.running(); }
@@ -218,9 +192,9 @@ private:
   static reloco::local_task<void> timer_loop(netstack &n) noexcept {
     for (;;) {
       n.sync_ppp();
-      if (n.eth_ != nullptr) {
-        n.eth_sync_(n.eth_, n.ip_.config());
-        (void)co_await n.eth_service_(n.eth_);
+      if (const hw::net_device_ref dev = n.ip_.device(); dev.serviced()) {
+        dev.configure_ipv4(n.ip_.config()); // an Ethernet layer answers ARP for the address in use
+        (void)co_await dev.service();
       }
       if (n.cfg_.dhcp) {
         auto sent = co_await net::dhcp_send_due(n.ip_, n.dhcp_, now_ms(n.io()));
@@ -231,11 +205,14 @@ private:
     }
   }
 
+  // A PPP link's negotiated address (and gateway) is applied while it is up, and cleared when it drops.
   void sync_ppp() noexcept {
-    if (ppp_ == nullptr)
+    const hw::net_device_ref dev = ip_.device();
+    const auto link = dev.ppp_link();
+    if (!link)
       return;
-    if (ppp_->ip_up()) {
-      const auto want = ppp_->ipv4();
+    if (link->ip_up()) {
+      const auto want = link->ipv4();
       if (!ip_.configured() || ip_.config().address != want.address)
         ip_.configure(want);
       ppp_applied_ = true;
@@ -256,15 +233,6 @@ private:
   netstack_stats stats_{};
   packet_fn handler_ = nullptr;
   void *handler_ctx_ = nullptr;
-  net::ppp_link *ppp_ = nullptr;
-  void *eth_ = nullptr;
-  void (*eth_sync_)(void *, const net::ipv4_config &) noexcept = nullptr;
-  template <std::size_t EMtu, std::size_t Slots>
-  RELOCO_CORO_WRAPPER static reloco::local_task<void> service_ethernet(void *e RELOCO_LIFETIMEBOUND) noexcept {
-    return static_cast<hw::ethernet_device<EMtu, Slots> *>(e)->service();
-  }
-
-  reloco::local_task<void> (*eth_service_)(void *) noexcept = nullptr;
   bool ppp_applied_ = false;
   // Last: destroyed first, so the tasks end (and the poller stops) before the state they use goes.
   reactor::poller poller_{};

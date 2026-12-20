@@ -166,7 +166,6 @@ TEST_F(Netstack, UdpSocketReceivesAndRepliesUsingHeap) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
   bootldr::netstack<mtu> net{r, nic, cfg};
-  ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
 
   bootldr::udp_socket sock{net};
@@ -196,7 +195,6 @@ TEST_F(Netstack, UdpSocketQueueLimitTruncationAndBind) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
   bootldr::netstack<mtu> net{r, nic, cfg};
-  ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
 
   bootldr::udp_socket a{net, 2};
@@ -262,7 +260,6 @@ TEST_F(Netstack, StaticAddressIsReadyAndAnswersPing) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board, {255, 255, 255, 0}, host);
   bootldr::netstack<mtu> net{r, nic, cfg};
-  ASSERT_TRUE(net.poll_with(pnd).has_value());
   EXPECT_TRUE(net.ready());
   ASSERT_TRUE(net.start().has_value());
   EXPECT_TRUE(net.running());
@@ -288,7 +285,6 @@ TEST_F(Netstack, DhcpLeasesAddress) {
   cfg.mac = mac;
   cfg.xid_seed = 99;
   bootldr::netstack<mtu> net{r, nic, cfg};
-  ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   EXPECT_FALSE(net.ready());
 
@@ -322,7 +318,6 @@ TEST_F(Netstack, UnhandledDatagramsAreDroppedOrPassedToHandler) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
   bootldr::netstack<mtu> net{r, nic, cfg};
-  ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   step();
 
@@ -348,7 +343,6 @@ TEST_F(Netstack, UnhandledDatagramsAreDroppedOrPassedToHandler) {
 
 TEST_F(Netstack, StopCancelsTasksAndAllowsRestart) {
   bootldr::netstack<mtu> net{r, nic};
-  ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   step();
   net.stop();
@@ -440,7 +434,6 @@ TEST_F(Netstack, TftpDownloadsIntoMemory) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
   bootldr::netstack<mtu> net{r, nic, cfg};
-  ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   bootldr::tftp_client tftp{net};
 
@@ -482,7 +475,6 @@ TEST_F(Netstack, TftpDownloadReportsServerErrorAndSmallBuffer) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
   bootldr::netstack<mtu> net{r, nic, cfg};
-  ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   bootldr::tftp_client tftp{net};
 
@@ -516,7 +508,6 @@ TEST_F(Netstack, TftpIgnoresOtherHostsAndTimesOut) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
   bootldr::netstack<mtu> net{r, nic, cfg};
-  ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   bootldr::tftp_client tftp{net};
 
@@ -537,7 +528,6 @@ TEST_F(Netstack, TftpUploadsFromMemory) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
   bootldr::netstack<mtu> net{r, nic, cfg};
-  ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   bootldr::tftp_client tftp{net};
 
@@ -593,7 +583,6 @@ TEST_F(Netstack, UdpReceiveTimeout) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
   bootldr::netstack<mtu> net{r, nic, cfg};
-  ASSERT_TRUE(net.poll_with(pnd).has_value());
   ASSERT_TRUE(net.start().has_value());
   bootldr::udp_socket sock{net};
   ASSERT_TRUE(sock.bind(5000).has_value());

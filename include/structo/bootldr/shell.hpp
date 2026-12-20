@@ -177,7 +177,7 @@ public:
    * @brief Registers `cmd`. `error::invalid_state` if it is already registered (here or elsewhere),
    * `error::invalid_argument` for an empty name or one containing blanks, `error::already_exists` for a duplicate name.
    */
-  [[nodiscard]] reloco::result<void> add(shell_command &cmd) noexcept {
+  [[nodiscard]] reloco::result<void> add(shell_command &cmd RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (cmd.shell_ != nullptr)
       return reloco::unexpected(reloco::error::invalid_state);
     const reloco::string_view n = cmd.name_;

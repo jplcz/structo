@@ -81,8 +81,10 @@ hooks.reset = [](void *) noexcept { board_reset(); };                  // enable
 hooks.go = [](void *, std::uint64_t a) noexcept { jump_to(a); };       // enables "go <addr>"
 hooks.read_memory = probe_read; // optional fault-safe reader for md/cmp (microfmt::memory_reader_fn_t)
 
-structo::bootldr::generic_commands cmds{sh, hooks}; // owns the command objects; keep alive with `sh`
-(void)cmds.add_all();                               // echo sleep uptime md mw cp cmp fill [go] [reset]
+// Owns the command objects. Declare it before the shell: add_all lends them to the shell, which then borrows them.
+structo::bootldr::generic_commands cmds{hooks};
+// ... structo::bootldr::shell sh{r, uart}; ...
+(void)cmds.add_all(sh); // echo sleep uptime md mw cp cmp fill [go] [reset]
 ```
 
 | command | description |
@@ -100,7 +102,7 @@ structo::bootldr::generic_commands cmds{sh, hooks}; // owns the command objects;
 | `source <addr> [len]` | runs the script stored in memory (copied first); without `len` it ends at the first NUL |
 | `cmp <a> <b> <len>` | prints a microfmt `mem_diff` at the first difference and fails |
 
-`add_all()` also registers expression functions for `$((...))`: `peek8/16/32/64(addr)` (native-endian
+`add_all(sh)` also registers expression functions for `$((...))`: `peek8/16/32/64(addr)` (native-endian
 read through the `read_memory` hook; `out_of_bounds` on a fault), `bit(n)` and `mask(n)`; e.g.
 `set magic $((peek32(0x1000)))`.
 

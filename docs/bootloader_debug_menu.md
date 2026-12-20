@@ -18,20 +18,23 @@ static reloco::local_task<void> item_regs(structo::bootldr::menu_context &ctx) n
   co_return; // an error here (co_await reloco::unexpected(e)) is printed by the menu
 }
 
-// reactor, console, title (the title must outlive the menu).
-structo::bootldr::debug_menu menu{r, uart, "Bootloader debug"};
-// label, one-line help, handler; owned by you, unlinks itself when destroyed.
+// label, one-line help, handler; owned by you, unlinks itself when destroyed. Declared before the menu, which
+// borrows it once added.
 structo::bootldr::menu_item regs{"Registers", "dump CPU registers", item_regs};
+// reactor, title (the title must outlive the menu). The console is lent to each run.
+structo::bootldr::debug_menu menu{r, "Bootloader debug"};
 (void)menu.add(regs);
 
 // Enter only if SPACE is pressed within 2 s of boot; key 0 = any key.
 auto pressed = co_await structo::bootldr::wait_for_key(r, uart, 2000, ' ');
 if (pressed && *pressed)
-  (void)co_await structo::bootldr::debug_menu::run(menu); // or menu.start() to run it as a task
+  (void)co_await structo::bootldr::debug_menu::run(menu, uart); // or menu.start(uart) to run it as a task
 ```
 
 Keys: Up/Down/Home/End select, Enter runs the selected item, hotkeys `1`-`9` then `a`-`z` (without `q`)
 run an item directly, `q` or Ctrl-C leaves. After an item returns the menu prints any error, waits for a
-key and redraws. A submenu is an item that awaits `debug_menu::run()` of another menu.
+key and redraws. A submenu is an item that awaits `debug_menu::run(sub, ctx.uart())`: the menu does not keep the
+console, it lends it to each run and to its items (`menu_context::uart()`), so boot code, menus and submenus take
+turns on one UART.
 
 See `examples/debug_menu_linux_demo.cpp` and `tests/test_debug_menu.cpp`.

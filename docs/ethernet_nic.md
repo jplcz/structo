@@ -73,7 +73,7 @@ std::uint64_t now_ms(void *) noexcept;                  // monotonic ms clock fo
 structo::hw::ethernet_device<1500, 8> eth{raw, now_ms, nullptr}; // MAC comes from drv.read_mac()
 structo::hw::net_device_ref ip_side{eth};               // IPv4 datagrams, what netstack consumes
 
-// Then, as in ethernet_device.md: netstack{sched, ip_side, cfg}; net.poll_with(pnd); net.use_ethernet(eth);
+// Then, as in ethernet_device.md: netstack{sched, ip_side, cfg}; net.start() polls and services it through ip_side.
 ```
 
 Most MACs with an external PHY implement `link_up()` with [`mii_phy`](mii_phy.md)

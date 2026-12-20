@@ -112,11 +112,15 @@ void log_eth_frame(const char *dir, reloco::span<const std::uint8_t> f) {
 }
 
 // Wraps a polled backend (ppp_device) and logs the datagrams passing through it.
-template <class Dev> class logging_device {
+template <class Dev> class RELOCO_POINTER logging_device {
 public:
-  explicit logging_device(Dev &dev) noexcept : dev_(dev) {}
+  explicit logging_device(Dev &dev RELOCO_LIFETIMEBOUND) noexcept : dev_(dev) {}
   [[nodiscard]] std::size_t mtu() const noexcept { return dev_.mtu(); }
   [[nodiscard]] reloco::result<bool> link_up() noexcept { return dev_.link_up(); }
+  // A PPP device's link, forwarded so the netstack finds it through its one device handle.
+  template <class D = Dev> auto link() noexcept RELOCO_LIFETIMEBOUND -> decltype(std::declval<D &>().link()) {
+    return dev_.link();
+  }
   [[nodiscard]] reloco::result<void> try_send(reloco::span<const std::uint8_t> f) noexcept {
     auto r = dev_.try_send(f);
     if (r)
@@ -203,25 +207,22 @@ reloco::local_task<void> ecm_driver(void *ctx, bootldr::usb_stack &stack, bootld
   logger.info("USB Ethernet up, MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}", mac[0], mac[1], mac[2], mac[3], mac[4],
               mac[5]);
 
-  // Raw frames from the ECM adapter -> Ethernet layer (ARP, MAC filtering) -> IPv4 datagrams for the netstack.
-  hw::net_device_ref raw{ecm};
-  hw::ethernet_device<ip_mtu, 8> eth{raw, usbfake::now_ms, nullptr};
-  hw::net_device_ref ip_side{eth};
+  {
+    // Raw frames from the ECM adapter -> Ethernet layer (ARP, MAC filtering) -> IPv4 datagrams for the netstack.
+    // The scope lends ecm to the network; it is detached once the network is gone.
+    hw::net_device_ref raw{ecm};
+    hw::ethernet_device<ip_mtu, 8> eth{raw, usbfake::now_ms, nullptr};
+    hw::net_device_ref ip_side{eth};
 
-  bootldr::netstack_config cfg;
-  cfg.static_ip = net::ipv4_config::make_static(app.ip, net::ipv4_address{255, 255, 255, 0}, {});
-  bootldr::netstack<ip_mtu> net{stack.io(), ip_side, cfg};
-  net.use_ethernet(eth);
-  if (!net.start()) {
-    ecm.detach();
-    co_return;
+    bootldr::netstack_config cfg;
+    cfg.static_ip = net::ipv4_config::make_static(app.ip, net::ipv4_address{255, 255, 255, 0}, {});
+    bootldr::netstack<ip_mtu> net{stack.io(), ip_side, cfg};
+    if (net.start()) {
+      logger.info("address {}.{}.{}.{}", app.ip.octets[0], app.ip.octets[1], app.ip.octets[2], app.ip.octets[3]);
+      (void)co_await serve_until_gone(net, stack.io(), *dev, app.port);
+      logger.info("USB Ethernet gone, shutting the network down");
+    }
   }
-  logger.info("address {}.{}.{}.{}", app.ip.octets[0], app.ip.octets[1], app.ip.octets[2], app.ip.octets[3]);
-
-  (void)co_await serve_until_gone(net, stack.io(), *dev, app.port);
-
-  logger.info("USB Ethernet gone, shutting the network down");
-  net.stop();
   ecm.detach();
 }
 
@@ -257,9 +258,9 @@ reloco::local_task<void> ppp_driver(void *ctx, bootldr::usb_stack &stack, bootld
     hw::net_device_ref nic{pnd};
 
     bootldr::netstack<ip_mtu> net{io, nic};
-    net.use_ppp(ppp.link()); // address and gateway come from IPCP
     // pnd.poll() every round retries parked sends/receives of the polled device.
-    if (net.poll_with(pnd) && net.start()) {
+    // start() polls pnd every round and takes the address and gateway from IPCP, through nic.
+    if (net.start()) {
       (void)co_await serve_until_gone(net, io, *dev, app.port);
       logger.info("USB serial gone, shutting the network down");
     }

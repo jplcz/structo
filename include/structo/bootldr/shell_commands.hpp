@@ -27,7 +27,7 @@
  * `\n`, `;` separates statements); without `len` it ends at the first NUL | | `go <addr>` | jump to an address (only if
  * a `go` hook is provided) | | `reset` | restart the board (only if a `reset` hook is provided) |
  *
- * Expression functions (usable inside `$((...))`, registered by `add_all()`/`add_functions()` next to the
+ * Expression functions (usable inside `$((...))`, registered by `add_all(sh)`/`add_functions(sh)` next to the
  * built-in `min`/`max`/`align_up`/`align_down`):
  *
  * | function | value |
@@ -44,18 +44,17 @@
  * only as safe as the addresses you type; long copies/fills yield to other tasks every 4 KiB.
  *
  * ```cpp
- * structo::bootldr::shell sh{r, uart};
- *
  * // Platform hooks are optional; a command whose hook is null is not registered.
  * structo::bootldr::generic_commands_hooks hooks;
  * hooks.reset = [](void *) noexcept { board_reset(); };                    // "reset"
  * hooks.go = [](void *, std::uint64_t addr) noexcept { jump_to(addr); };   // "go <addr>"
- * hooks.read_memory = probe_read;   // optional fault-safe reader for md/cmp: size_t(void *, uintptr_t, uint8_t *,
- * size_t) hooks.ctx = nullptr;                                                     // passed back to the hooks and the
- * reader
+ * hooks.read_memory = probe_read; // optional fault-safe reader for md/cmp
+ * hooks.ctx = nullptr;              // passed back to the hooks and the reader
  *
- * structo::bootldr::generic_commands cmds{sh, hooks};   // owns the command objects; keep it alive as long as `sh`
- * (void)cmds.add_all();                                 // registers every command of the table above
+ * // Owns the command objects. Declared before the shell: add_all lends them to it, so they outlive it.
+ * structo::bootldr::generic_commands cmds{hooks};
+ * structo::bootldr::shell sh{r, uart};
+ * (void)cmds.add_all(sh); // registers every command of the table above
  * (void)sh.start();
  * ```
  */
@@ -92,12 +91,12 @@ struct RELOCO_POINTER generic_commands_hooks {
   void *ctx = nullptr; ///< first argument of the hooks and the reader
 };
 
-/** @brief The generic command set; owns its `shell_command` objects (unregistered on destruction). */
+/** @brief The generic command set; owns its `shell_command` objects. `add_all(sh)` lends them to a shell, which then
+ * borrows the set: the set outlives the shell (declare it first). */
 class RELOCO_POINTER generic_commands {
 public:
-  explicit generic_commands(shell_base &sh RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
-                            const generic_commands_hooks &hooks = {}) noexcept
-      : sh_(&sh), hooks_(hooks), echo_("echo", "echo [words...]: print the arguments", &echo_cmd),
+  explicit generic_commands(const generic_commands_hooks &hooks = {}) noexcept
+      : hooks_(hooks), echo_("echo", "echo [words...]: print the arguments", &echo_cmd),
         sleep_("sleep", "sleep <ms>: wait", &sleep_cmd),
         uptime_("uptime", "uptime: milliseconds on the reactor clock", &uptime_cmd),
         md_("md", "md <addr> [len=64]: hex dump memory", &md_cmd, this),
@@ -119,17 +118,13 @@ public:
 
   generic_commands(const generic_commands &) = delete;
   generic_commands &operator=(const generic_commands &) = delete;
-  ~generic_commands() {
-    for (const reloco::string_view n : function_names)
-      (void)sh_->context().remove_function(n);
-  }
 
   /**
-   * @brief Registers the expression functions `peek8/16/32/64`, `bit` and `mask` in the shell's context
-   * (unregistered on destruction). Calling it twice just replaces them.
+   * @brief Registers the expression functions `peek8/16/32/64`, `bit` and `mask` in `sh`'s context. Calling it
+   * twice just replaces them.
    */
-  [[nodiscard]] reloco::result<void> add_functions() noexcept {
-    shell_context &ctx = sh_->context();
+  [[nodiscard]] reloco::result<void> add_functions(shell_base &sh) noexcept {
+    shell_context &ctx = sh.context();
     constexpr reloco::array<shell_context::native_fn, 6> fns = {&peek8_fn,  &peek16_fn, &peek32_fn,
                                                                 &peek64_fn, &bit_fn,    &mask_fn};
     for (std::size_t i = 0; i < function_names.size(); ++i)
@@ -140,24 +135,31 @@ public:
 
   /** @brief Registers every command (hook-backed ones only if their hook is set) and the expression functions.
    * Stops at the first failure. */
-  [[nodiscard]] reloco::result<void> add_all() noexcept {
-    if (const auto r = add_functions(); !r)
+  [[nodiscard]] reloco::result<void> add_all(shell_base &sh) noexcept RELOCO_LIFETIME_CAPTURE_BY(sh) {
+    if (const auto r = add_functions(sh); !r)
       return r;
-    const reloco::array<shell_command *, 15> all{&echo_,   &sleep_, &uptime_, &md_,    &mw_,  &cp_, &cmp_,   &fill_,
-                                                 &source_, &crc32_, &find_,   &mtest_, &env_, &if_, &repeat_};
-    for (shell_command *c : all)
-      if (const auto r = sh_->add(*c); !r)
-        return r;
+    if (const auto r = add_each(sh, echo_, sleep_, uptime_, md_, mw_, cp_, cmp_, fill_, source_, crc32_, find_, mtest_,
+                                env_, if_, repeat_);
+        !r)
+      return r;
     if (hooks_.go != nullptr)
-      if (const auto r = sh_->add(go_); !r)
+      if (const auto r = sh.add(go_); !r)
         return r;
     if (hooks_.reset != nullptr)
-      if (const auto r = sh_->add(reset_); !r)
+      if (const auto r = sh.add(reset_); !r)
         return r;
     return {};
   }
 
 private:
+  // Registers each command in order, stopping at the first failure.
+  template <typename... Commands>
+  static reloco::result<void> add_each(shell_base &sh, Commands &...cmds RELOCO_LIFETIME_CAPTURE_BY(sh)) noexcept {
+    reloco::result<void> r{};
+    (void)((r = sh.add(cmds), r.has_value()) && ...);
+    return r;
+  }
+
   static constexpr std::size_t chunk = 4096;
   static constexpr std::uint64_t script_max = 64 * 1024;
   static constexpr reloco::array<reloco::string_view, 6> function_names{"peek8",  "peek16", "peek32",
@@ -624,7 +626,6 @@ private:
     co_return;
   }
 
-  shell_base *sh_{};
   generic_commands_hooks hooks_;
   shell_command echo_, sleep_, uptime_, md_, mw_, cp_, cmp_, fill_, source_, crc32_, find_, mtest_, env_, if_, repeat_,
       go_, reset_;

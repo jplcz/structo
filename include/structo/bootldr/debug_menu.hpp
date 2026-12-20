@@ -13,7 +13,10 @@
  * (1-9, then a-z; `q` is reserved). `q` or Ctrl-C leaves the menu. An item is a coroutine, so it can
  * `co_await` a TFTP download, a timer or the editor while the rest of the bootloader keeps running; when it
  * returns, the menu waits for a key and redraws. A menu item can run another `debug_menu` (a submenu) by
- * awaiting `debug_menu::run()`.
+ * awaiting `debug_menu::run(sub, ctx.uart())`.
+ *
+ * The menu does not keep the console: it is lent to each run (`run(menu, uart)`, `start(uart)`), and items reach
+ * it through `menu_context::uart()`, so boot code, menus and submenus take turns on one UART.
  *
  * `wait_for_key()` is the usual way to enter the menu from boot: wait a moment for a key and only then
  * show the menu.
@@ -26,14 +29,14 @@
  *   co_return; // the menu then asks "press any key" and redraws
  * }
  *
- * structo::bootldr::debug_menu menu{r, uart, "Bootloader debug"}; // reactor, console, title (must outlive it)
+ * structo::bootldr::debug_menu menu{r, "Bootloader debug"}; // reactor, title (must outlive it)
  * structo::bootldr::menu_item regs{"Registers", "dump CPU registers", item_regs}; // label, one-line help, handler
  * (void)menu.add(regs);                       // must outlive its registration
  *
  * // Enter the menu only if a key is pressed within 2 seconds of boot.
  * // 0 accepts any key; pass e.g. ' ' to require the space bar.
  * if (co_await co_await structo::bootldr::wait_for_key(r, uart, 2000, 0))
- *   co_await menu.run(menu);                  // or (void)menu.start() to run it as its own task
+ *   co_await debug_menu::run(menu, uart);     // or (void)menu.start(uart) to run it as its own task
  * ```
  */
 
@@ -137,9 +140,9 @@ private:
 class debug_menu {
 public:
   /** @param title shown on the first line; must outlive the menu. */
-  debug_menu(const reactor &r RELOCO_LIFETIMEBOUND, hw::uart_ref uart RELOCO_LIFETIMEBOUND,
+  debug_menu(const reactor &r RELOCO_LIFETIMEBOUND,
              reloco::string_view title RELOCO_LIFETIMEBOUND = "Debug menu") noexcept
-      : io_(&r), uart_(uart), title_(title), task_(r) {}
+      : io_(&r), title_(title), task_(r) {}
   debug_menu(const debug_menu &) = delete;
   debug_menu &operator=(const debug_menu &) = delete;
   ~debug_menu() {
@@ -160,7 +163,7 @@ public:
    * @brief Registers `item` at the end of the list. `error::invalid_state` if it is already registered
    * (here or elsewhere), `error::invalid_argument` for an empty label.
    */
-  [[nodiscard]] reloco::result<void> add(menu_item &item) noexcept {
+  [[nodiscard]] reloco::result<void> add(menu_item &item RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (item.menu_ != nullptr)
       return reloco::unexpected(reloco::error::invalid_state);
     if (item.label_.empty())
@@ -180,11 +183,12 @@ public:
     --count_;
   }
 
-  /** @brief Spawns the menu as a task. `error::invalid_state` if already running. */
-  [[nodiscard]] reloco::result<void> start() noexcept {
+  /** @brief Spawns the menu as a task on `uart`, which it holds until the task ends. `error::invalid_state` if
+   * already running. */
+  [[nodiscard]] reloco::result<void> start(hw::uart_ref uart RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (task_.running())
       return reloco::unexpected(reloco::error::invalid_state);
-    return task_.spawn(run_task(*this));
+    return task_.spawn(run_task(*this, uart));
   }
 
   /** @brief Ends the menu task at once (an item that is currently running is destroyed with it). Not from inside
@@ -194,20 +198,20 @@ public:
   [[nodiscard]] bool running() const noexcept { return task_.running(); }
 
   /**
-   * @brief Runs the menu until the user quits (`q`/Ctrl-C), for awaiting from another task (boot code, a
-   * parent menu's item). Fails with the UART's error. Do not run the same menu twice at once.
+   * @brief Runs the menu on `uart` until the user quits (`q`/Ctrl-C), for awaiting from another task (boot code,
+   * a parent menu's item with `ctx.uart()`). Fails with the UART's error. Do not run the same menu twice at once.
    */
-  [[nodiscard]] static reloco::local_task<void> run(debug_menu &m) noexcept {
+  [[nodiscard]] static reloco::local_task<void> run(debug_menu &m, hw::uart_ref uart) noexcept {
     key_decoder dec;
     std::size_t sel = 0;
     bool redraw = true;
     for (;;) {
       if (redraw) {
-        if (auto r = m.render(sel); !r)
+        if (auto r = m.render(uart, sel); !r)
           co_await reloco::unexpected(r.error());
         redraw = false;
       }
-      auto k = co_await read_key(m.io(), m.uart_, dec);
+      auto k = co_await read_key(m.io(), uart, dec);
       if (!k)
         co_await reloco::unexpected(k.error());
       const key_event ev = *k;
@@ -243,7 +247,7 @@ public:
         break;
       case key_code::character: {
         if (ev.ch == 'q' || ev.ch == 'Q') {
-          (void)m.uart_.write_string("\x1b[0m\x1b[2J\x1b[H\x1b[?25h");
+          (void)uart.write_string("\x1b[0m\x1b[2J\x1b[H\x1b[?25h");
           co_return;
         }
         for (std::size_t i = 0; i < m.count_; ++i) {
@@ -256,7 +260,7 @@ public:
         break;
       }
       case key_code::cancel: // Ctrl-C (mapped by read_key) or Ctrl-X
-        (void)m.uart_.write_string("\x1b[0m\x1b[2J\x1b[H\x1b[?25h");
+        (void)uart.write_string("\x1b[0m\x1b[2J\x1b[H\x1b[?25h");
         co_return;
       case key_code::none:
       case key_code::tab:
@@ -271,7 +275,7 @@ public:
       }
 
       if (run_idx != m.count_) {
-        co_await co_await run_item(m, run_idx, dec);
+        co_await co_await run_item(m, uart, run_idx, dec);
         redraw = true;
       }
     }
@@ -322,43 +326,48 @@ private:
     return nullptr;
   }
 
-  [[nodiscard]] reloco::result<void> render(std::size_t sel) noexcept {
-    if (const auto r = uart_.write_string("\x1b[0m\x1b[2J\x1b[H\x1b[?25l"); !r)
+  [[nodiscard]] reloco::result<void> render(hw::uart_ref uart, std::size_t sel) noexcept {
+    if (const auto r = uart.write_string("\x1b[0m\x1b[2J\x1b[H\x1b[?25l"); !r)
       return r;
-    if (const auto r = print("\x1b[1m{}\x1b[0m\n", title_); !r)
+    if (const auto r = print(uart, "\x1b[1m{}\x1b[0m\n", title_); !r)
       return r;
-    if (const auto r = write("------------------------------\n"); !r)
+    if (const auto r = write(uart, "------------------------------\n"); !r)
       return r;
     std::size_t idx = 0;
     for (menu_item &it : items_) {
       const char hk = hotkey(idx);
       const bool selected = idx == sel;
       if (selected)
-        (void)write("\x1b[7m");
-      const auto r = print(" {} {}  {}\x1b[0m\n", hk != 0 ? hk : ' ', it.label_, it.help_);
+        (void)write(uart, "\x1b[7m");
+      const auto r = print(uart, " {} {}  {}\x1b[0m\n", hk != 0 ? hk : ' ', it.label_, it.help_);
       if (!r)
         return r;
       ++idx;
     }
-    return write("\nUp/Down select, Enter run, hotkey run, q quit\n");
+    return write(uart, "\nUp/Down select, Enter run, hotkey run, q quit\n");
   }
 
   // Runs one item, then waits for a key so its output stays on screen.
   // Defined after menu_context, which it needs complete.
-  static inline reloco::local_task<void> run_item(debug_menu &m, std::size_t idx, key_decoder &dec) noexcept;
+  static inline reloco::local_task<void> run_item(debug_menu &m, hw::uart_ref uart, std::size_t idx,
+                                                  key_decoder &dec) noexcept;
 
-  static reloco::local_task<void> run_task(debug_menu &m) noexcept { co_await co_await run(m); }
+  static reloco::local_task<void> run_task(debug_menu &m, hw::uart_ref uart) noexcept {
+    co_await co_await run(m, uart);
+  }
 
-  [[nodiscard]] reloco::result<void> write(reloco::string_view text) const noexcept { return uart_.write_string(text); }
+  [[nodiscard]] static reloco::result<void> write(hw::uart_ref uart, reloco::string_view text) noexcept {
+    return uart.write_string(text);
+  }
 
   template <std::size_t PrintMax = 128, typename... Args>
-  [[nodiscard]] reloco::result<void> print(microfmt::string_view fmt, const Args &...args) const noexcept {
+  [[nodiscard]] static reloco::result<void> print(hw::uart_ref uart, microfmt::string_view fmt,
+                                                  const Args &...args) noexcept {
     const auto text = microfmt::format<PrintMax>(fmt, args...);
-    return uart_.write_string(text.view());
+    return uart.write_string(text.view());
   }
 
   reloco::value_ptr<const reactor> io_;
-  hw::uart_ref uart_;
   reloco::string_view title_;
   reloco::c_tailq<menu_item, &menu_item::link_> items_;
   std::size_t count_ = 0;
@@ -373,9 +382,9 @@ inline menu_item::~menu_item() {
 /** @brief What an item handler receives: console output, key input and its registration context. */
 class RELOCO_POINTER menu_context {
 public:
-  menu_context(debug_menu &m RELOCO_LIFETIMEBOUND, key_decoder &dec RELOCO_LIFETIMEBOUND,
-               void *ctx RELOCO_LIFETIMEBOUND) noexcept
-      : menu_(&m), dec_(&dec), ctx_(ctx) {}
+  menu_context(debug_menu &m RELOCO_LIFETIMEBOUND, hw::uart_ref uart RELOCO_LIFETIMEBOUND,
+               key_decoder &dec RELOCO_LIFETIMEBOUND, void *ctx RELOCO_LIFETIMEBOUND) noexcept
+      : menu_(&m), uart_(uart), dec_(&dec), ctx_(ctx) {}
 
   [[nodiscard]] debug_menu &menu() const & noexcept RELOCO_LIFETIMEBOUND { return *menu_; }
 
@@ -387,40 +396,48 @@ public:
   [[nodiscard]] void *ctx() const & noexcept RELOCO_LIFETIMEBOUND { return ctx_; }
 
   [[nodiscard]] void *ctx() const && = delete;
+  /** @brief The console the menu runs on, lent to the item (for a submenu: `debug_menu::run(sub, ctx.uart())`). */
+  [[nodiscard]] hw::uart_ref uart() const & noexcept RELOCO_LIFETIMEBOUND { return uart_; }
+
+  [[nodiscard]] hw::uart_ref uart() const && = delete;
 
   /** @brief Writes text to the console (`'\n'` becomes `"\r\n"`). */
-  [[nodiscard]] reloco::result<void> write(reloco::string_view text) const noexcept { return menu_->write(text); }
+  [[nodiscard]] reloco::result<void> write(reloco::string_view text) const noexcept {
+    return debug_menu::write(uart_, text);
+  }
   /** @brief Formats with microfmt and writes the result; output beyond `PrintMax` characters is truncated. */
   template <std::size_t PrintMax = 128, typename... Args>
   [[nodiscard]] reloco::result<void> print(microfmt::string_view fmt, const Args &...args) const noexcept {
-    return menu_->template print<PrintMax>(fmt, args...);
+    return debug_menu::template print<PrintMax>(uart_, fmt, args...);
   }
 
   /** @brief Waits for the next key (Ctrl-C arrives as `key_code::cancel`); other tasks run meanwhile. */
   RELOCO_CORO_WRAPPER [[nodiscard]] reloco::local_task<key_event> read_key() const noexcept {
-    return debug_menu::read_key(menu_->io(), menu_->uart_, *dec_);
+    return debug_menu::read_key(menu_->io(), uart_, *dec_);
   }
 
 private:
   debug_menu *menu_{};
+  hw::uart_ref uart_;
   key_decoder *dec_{};
   void *ctx_{};
 };
 
 // reloco-borrow-check: run_item holds `it` (an item linked into the menu) while printing through the menu; printing
 // never touches the item list.
-inline reloco::local_task<void> debug_menu::run_item(debug_menu &m, std::size_t idx, key_decoder &dec) noexcept {
+inline reloco::local_task<void> debug_menu::run_item(debug_menu &m, hw::uart_ref uart, std::size_t idx,
+                                                     key_decoder &dec) noexcept {
   menu_item *it = m.nth(idx);
   if (it == nullptr)
     co_return;
-  (void)m.write("\x1b[0m\x1b[2J\x1b[H\x1b[?25h");
-  (void)m.print("== {} ==\n\n", it->label_);
-  menu_context ctx{m, dec, it->ctx_};
+  (void)write(uart, "\x1b[0m\x1b[2J\x1b[H\x1b[?25h");
+  (void)print(uart, "== {} ==\n\n", it->label_);
+  menu_context ctx{m, uart, dec, it->ctx_};
   auto r = co_await it->handler_(ctx);
   if (!r)
-    (void)m.print("\nerror: {}\n", r.error());
-  (void)m.write("\n[press any key to return]");
-  auto k = co_await read_key(m.io(), m.uart_, dec);
+    (void)print(uart, "\nerror: {}\n", r.error());
+  (void)write(uart, "\n[press any key to return]");
+  auto k = co_await read_key(m.io(), uart, dec);
   if (!k)
     co_await reloco::unexpected(k.error());
 }

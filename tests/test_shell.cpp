@@ -376,11 +376,11 @@ std::uint64_t g_go = 0;
 
 class ShellCmds : public ::testing::Test {
 protected:
+  generic_commands_hooks hooks = make_hooks();
+  generic_commands cmds{hooks}; // before the shell it is lent to
   fake_uart dev;
   bootldr_test::loop io;
   shell sh{io.r, hw::uart_ref(dev)};
-  generic_commands_hooks hooks = make_hooks();
-  generic_commands cmds{sh, hooks};
   alignas(8) std::uint8_t mem[128]{};
   alignas(8) std::uint8_t mem2[128]{};
 
@@ -394,7 +394,7 @@ protected:
   void SetUp() override {
     g_resets = 0;
     g_go = 0;
-    ASSERT_TRUE(cmds.add_all().has_value());
+    ASSERT_TRUE(cmds.add_all(sh).has_value());
     ASSERT_TRUE(sh.start().has_value());
   }
 
@@ -581,15 +581,15 @@ TEST_F(ShellCmds, HooksAndHelp) {
 }
 
 TEST(ShellCmdsRegistration, HookCommandsAreOptional) {
+  generic_commands cmds;
   fake_uart dev;
   bootldr_test::loop io;
   shell sh{io.r, hw::uart_ref(dev)};
-  generic_commands cmds{sh};
-  ASSERT_TRUE(cmds.add_all().has_value());
+  ASSERT_TRUE(cmds.add_all(sh).has_value());
   EXPECT_NE(sh.find("md"), nullptr);
   EXPECT_EQ(sh.find("go"), nullptr);
   EXPECT_EQ(sh.find("reset"), nullptr);
-  EXPECT_EQ(cmds.add_all().error(), reloco::error::invalid_state);
+  EXPECT_EQ(cmds.add_all(sh).error(), reloco::error::invalid_state);
 }
 
 namespace {

@@ -65,14 +65,14 @@ protected:
   fake_uart dev;
   bootldr_test::loop io;
   int hits = 0;
-  debug_menu menu{io.r, hw::uart_ref(dev), "Test menu"};
+  debug_menu menu{io.r, "Test menu"};
   menu_item hello{"Hello", "say hello", item_hello, &hits};
   menu_item fail{"Fail", "always fails", item_fail};
 
   void SetUp() override {
     ASSERT_TRUE(menu.add(hello).has_value());
     ASSERT_TRUE(menu.add(fail).has_value());
-    ASSERT_TRUE(menu.start().has_value());
+    ASSERT_TRUE(menu.start(hw::uart_ref(dev)).has_value());
   }
   void run(unsigned rounds = 80) {
     for (unsigned i = 0; i < rounds; ++i)

@@ -219,11 +219,15 @@ void log_packet(const char *dir, reloco::span<const std::uint8_t> p) {
 }
 
 // Wraps a polled backend (slip_device/ppp_device) and logs the datagrams passing through it.
-template <class Dev> class logging_device {
+template <class Dev> class RELOCO_POINTER logging_device {
 public:
-  explicit logging_device(Dev &dev) noexcept : dev_(dev) {}
+  explicit logging_device(Dev &dev RELOCO_LIFETIMEBOUND) noexcept : dev_(dev) {}
   [[nodiscard]] std::size_t mtu() const noexcept { return dev_.mtu(); }
   [[nodiscard]] reloco::result<bool> link_up() noexcept { return dev_.link_up(); }
+  // A PPP device's link, forwarded so the netstack finds it through its one device handle.
+  template <class D = Dev> auto link() noexcept RELOCO_LIFETIMEBOUND -> decltype(std::declval<D &>().link()) {
+    return dev_.link();
+  }
   [[nodiscard]] reloco::result<void> try_send(reloco::span<const std::uint8_t> f) noexcept {
     auto r = dev_.try_send(f);
     if (r)
@@ -255,11 +259,8 @@ template <class Dev> int run(Dev &dev, linux_uart &uart, bool ppp, net::ipv4_con
   if (!ppp)
     cfg.static_ip = static_ip;
   bootldr::netstack<mtu> net{r, nic, cfg};
-  if (!net.poll_with(pnd))
-    return 1;
-  if constexpr (requires { dev.link(); })
-    net.use_ppp(dev.link());
-  if (!net.start())
+  if (!net.start()) // polls pnd every round; takes the PPP address from the link under it
+
     return 1;
 
   bootldr::udp_socket sock{net};
@@ -284,8 +285,7 @@ template <class Dev> int run(Dev &dev, linux_uart &uart, bool ppp, net::ipv4_con
   each_round.start(r);
   (void)r.run();
   logger.info("bye");
-  net.stop();
-  return 0;
+  return 0; // the netstack stops as it goes, after the socket and the echo task
 }
 
 } // namespace

@@ -91,9 +91,7 @@ int main() {
   // cfg.mac = {2, 0, 0, 0, 0, 1};                   // DHCP chaddr; SLIP has none, any local MAC works
 
   bootldr::netstack<mtu> net{r, nic, cfg};
-  if (!net.poll_with(pnd))                           // pnd.poll() runs every round of the reactor
-    return 1;
-  if (!net.start())                                  // spawns the rx and timer tasks
+  if (!net.start())                                  // spawns the rx and timer tasks; polls pnd every round
     return 1;
 
   // Your own work runs as further tasks on the same reactor.
@@ -233,15 +231,14 @@ structo::hw::polled_net_device<decltype(ppp)> pnd{ppp}; // coroutine send/receiv
 structo::hw::net_device_ref nic{pnd};                   // what the netstack consumes
 
 structo::bootldr::netstack<1500> net{r, nic};           // no static_ip/dhcp: the address comes from PPP
-(void)net.poll_with(pnd);                               // pump the device every reactor round (also drives PPP)
-net.use_ppp(ppp.link());                                // apply the negotiated address/gateway when IPCP opens, clear it when the link drops
-(void)net.start();
+(void)net.start(); // pumps pnd every reactor round (also drives PPP) and applies the negotiated address/gateway
+                   // when IPCP opens, clearing it when the link drops: all through `nic`
 
 (void)r.run();                                          // net.ready() becomes true once IPCP is open
 ```
 
 For a raw Ethernet NIC instead of a serial link, wrap it in
-`hw::ethernet_device` and call `net.use_ethernet(eth)`; see
+`hw::ethernet_device` and give the netstack a handle to it; see
 [`ethernet_device.md`](ethernet_device.md) (C++20 only).
 
 After `net.ready()` the board answers ping at the address

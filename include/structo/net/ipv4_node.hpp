@@ -156,6 +156,11 @@ private:
     co_await std::move(sent);
   }
 
+public:
+  /** @brief The device the node runs on: the one handle through which the stack also polls and services it. */
+  [[nodiscard]] hw::net_device_ref device() const & noexcept RELOCO_LIFETIMEBOUND { return dev_; }
+
+private:
   hw::net_device_ref dev_;
   ipv4_config cfg_;
   reloco::array<std::uint8_t, Mtu> rx_{};
