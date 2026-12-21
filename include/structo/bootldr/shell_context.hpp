@@ -260,10 +260,13 @@ public:
                                                   void *user RELOCO_LIFETIME_CAPTURE_BY_THIS = nullptr) noexcept {
     if (!valid_name(name))
       return reloco::unexpected(reloco::error::invalid_argument);
+    if (auto existing = natives_.try_at(name)) {
+      *existing = native_entry{fn, user};
+      return {};
+    }
     auto k = reloco::string::try_allocate(alloc_, name);
     if (!k)
-      return reloco::unexpected(k.error()); // an earlier function of that name stays
-    (void)natives_.try_remove(name);       // replaced: its slot takes the new entry, so the insert needs no memory
+      return reloco::unexpected(k.error());
     auto ins = natives_.try_insert(std::move(*k), native_entry{fn, user});
     if (!ins)
       return reloco::unexpected(ins.error());
