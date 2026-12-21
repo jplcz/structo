@@ -74,7 +74,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 
 #if RELOCO_HAS_COROUTINES
 
@@ -99,22 +98,23 @@ public:
       : hooks_(hooks), echo_("echo", "echo [words...]: print the arguments", &echo_cmd),
         sleep_("sleep", "sleep <ms>: wait", &sleep_cmd),
         uptime_("uptime", "uptime: milliseconds on the reactor clock", &uptime_cmd),
-        md_("md", "md <addr> [len=64]: hex dump memory", &md_cmd, this),
+        md_(shell_command::bind<&md_cmd>("md", "md <addr> [len=64]: hex dump memory", *this)),
         mw_("mw", "mw <addr> <value> [width=4]: write memory (width 1/2/4/8)", &mw_cmd),
         cp_("cp", "cp <dst> <src> <len>: copy memory", &cp_cmd),
-        cmp_("cmp", "cmp <a> <b> <len>: compare memory", &cmp_cmd, this),
+        cmp_(shell_command::bind<&cmp_cmd>("cmp", "cmp <a> <b> <len>: compare memory", *this)),
         fill_("fill", "fill <addr> <len> <byte>: fill memory", &fill_cmd),
-        source_("source", "source <addr> [len]: run the script (lines, ';'-separated statements) stored in memory",
-                &source_cmd, this),
-        crc32_("crc32", "crc32 <addr> <len> [var]: CRC-32 of memory, optionally stored in a variable", &crc32_cmd,
-               this),
-        find_("find", "find <addr> <len> <value> [width=1]: search memory for a value", &find_cmd, this),
+        source_(shell_command::bind<&source_cmd>(
+            "source", "source <addr> [len]: run the script (lines, ';'-separated statements) stored in memory", *this)),
+        crc32_(shell_command::bind<&crc32_cmd>(
+            "crc32", "crc32 <addr> <len> [var]: CRC-32 of memory, optionally stored in a variable", *this)),
+        find_(shell_command::bind<&find_cmd>("find", "find <addr> <len> <value> [width=1]: search memory for a value",
+                                             *this)),
         mtest_("mtest", "mtest <addr> <len>: destructive RAM test (word aligned)", &mtest_cmd),
         env_("env", "env [name]: list variables, or print one", &env_cmd),
         if_("if", "if <a> <op> <b> 'then' ['else']: op is == != < <= > >=", &if_cmd),
         repeat_("repeat", "repeat <n> 'script': run script n times, $i = 0..n-1", &repeat_cmd),
-        go_("go", "go <addr>: jump to an address", &go_cmd, this),
-        reset_("reset", "reset: restart the board", &reset_cmd, this) {}
+        go_(shell_command::bind<&go_cmd>("go", "go <addr>: jump to an address", *this)),
+        reset_(shell_command::bind<&reset_cmd>("reset", "reset: restart the board", *this)) {}
 
   generic_commands(const generic_commands &) = delete;
   generic_commands &operator=(const generic_commands &) = delete;
@@ -123,14 +123,16 @@ public:
    * @brief Registers the expression functions `peek8/16/32/64`, `bit` and `mask` in `sh`'s context. Calling it
    * twice just replaces them.
    */
-  [[nodiscard]] reloco::result<void> add_functions(shell_base &sh) noexcept {
+  [[nodiscard]] reloco::result<void> add_functions(shell_base &sh) noexcept RELOCO_LIFETIME_CAPTURE_BY(sh) {
     shell_context &ctx = sh.context();
-    constexpr reloco::array<shell_context::native_fn, 6> fns = {&peek8_fn,  &peek16_fn, &peek32_fn,
-                                                                &peek64_fn, &bit_fn,    &mask_fn};
-    for (std::size_t i = 0; i < function_names.size(); ++i)
-      if (const auto r = ctx.add_function(function_names[i], fns[i], this); !r)
-        return r;
-    return {};
+    reloco::result<void> r{};
+    (void)((r = ctx.add_function<&peek8_fn>(function_names[0], *this)) &&
+           (r = ctx.add_function<&peek16_fn>(function_names[1], *this)) &&
+           (r = ctx.add_function<&peek32_fn>(function_names[2], *this)) &&
+           (r = ctx.add_function<&peek64_fn>(function_names[3], *this)) &&
+           (r = ctx.add_function<&bit_fn>(function_names[4], *this)) &&
+           (r = ctx.add_function<&mask_fn>(function_names[5], *this)));
+    return r;
   }
 
   /** @brief Registers every command (hook-backed ones only if their hook is set) and the expression functions.
@@ -153,8 +155,7 @@ public:
 
 private:
   // Registers each command in order, stopping at the first failure.
-  template <typename... Commands>
-  static reloco::result<void> add_each(shell_base &sh, Commands &...cmds RELOCO_LIFETIME_CAPTURE_BY(sh)) noexcept {
+  template <typename... Commands> static reloco::result<void> add_each(shell_base &sh, Commands &...cmds) noexcept {
     reloco::result<void> r{};
     (void)((r = sh.add(cmds), r.has_value()) && ...);
     return r;
@@ -165,39 +166,47 @@ private:
   static constexpr reloco::array<reloco::string_view, 6> function_names{"peek8",  "peek16", "peek32",
                                                                         "peek64", "bit",    "mask"};
 
+  // The first @p width bytes as a native-endian integer, as a load of that width reads them.
+  [[nodiscard]] static std::uint64_t native_value(const reloco::array<std::uint8_t, 8> &bytes,
+                                                  std::size_t width) noexcept {
+    std::uint64_t value = 0;
+    for (std::size_t i = 0; i < width; ++i) {
+      if constexpr (std::endian::native == std::endian::big)
+        value = (value << 8) | bytes[i];
+      else
+        value |= std::uint64_t{bytes[i]} << (8 * i);
+    }
+    return value;
+  }
+
   // peekN(addr): reads `width` bytes through the reader (a hook may be fault-safe) as a native-endian integer.
-  static reloco::result<std::uint64_t> peek(void *user, reloco::span<const std::uint64_t> args,
+  static reloco::result<std::uint64_t> peek(const generic_commands &self, reloco::span<const std::uint64_t> args,
                                             std::size_t width) noexcept {
     if (args.size() != 1)
       return reloco::unexpected(reloco::error::invalid_argument);
-    std::uint64_t value = 0; // little-endian hosts fill the low bytes; big-endian ones are shifted below
     reloco::array<std::uint8_t, 8> bytes{};
-    if (static_cast<generic_commands *>(user)->read(static_cast<std::uintptr_t>(args[0]), bytes, width) != width)
+    if (self.read(static_cast<std::uintptr_t>(args[0]), bytes, width) != width)
       return reloco::unexpected(reloco::error::out_of_bounds);
-    // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-    std::memcpy(&value, bytes.data(), width);
-    if constexpr (std::endian::native == std::endian::big)
-      value >>= (8 - width) * 8;
-    return value;
+    return native_value(bytes, width);
   }
-  static reloco::result<std::uint64_t> peek8_fn(void *u, reloco::span<const std::uint64_t> a) noexcept {
-    return peek(u, a, 1);
+  static reloco::result<std::uint64_t> peek8_fn(generic_commands &self, reloco::span<const std::uint64_t> a) noexcept {
+    return peek(self, a, 1);
   }
-  static reloco::result<std::uint64_t> peek16_fn(void *u, reloco::span<const std::uint64_t> a) noexcept {
-    return peek(u, a, 2);
+  static reloco::result<std::uint64_t> peek16_fn(generic_commands &self, reloco::span<const std::uint64_t> a) noexcept {
+    return peek(self, a, 2);
   }
-  static reloco::result<std::uint64_t> peek32_fn(void *u, reloco::span<const std::uint64_t> a) noexcept {
-    return peek(u, a, 4);
+  static reloco::result<std::uint64_t> peek32_fn(generic_commands &self, reloco::span<const std::uint64_t> a) noexcept {
+    return peek(self, a, 4);
   }
-  static reloco::result<std::uint64_t> peek64_fn(void *u, reloco::span<const std::uint64_t> a) noexcept {
-    return peek(u, a, 8);
+  static reloco::result<std::uint64_t> peek64_fn(generic_commands &self, reloco::span<const std::uint64_t> a) noexcept {
+    return peek(self, a, 8);
   }
-  static reloco::result<std::uint64_t> bit_fn(void *, reloco::span<const std::uint64_t> a) noexcept {
+  static reloco::result<std::uint64_t> bit_fn(generic_commands &, reloco::span<const std::uint64_t> a) noexcept {
     if (a.size() != 1)
       return reloco::unexpected(reloco::error::invalid_argument);
     return a[0] >= 64 ? std::uint64_t{0} : std::uint64_t{1} << a[0];
   }
-  static reloco::result<std::uint64_t> mask_fn(void *, reloco::span<const std::uint64_t> a) noexcept {
+  static reloco::result<std::uint64_t> mask_fn(generic_commands &, reloco::span<const std::uint64_t> a) noexcept {
     if (a.size() != 1)
       return reloco::unexpected(reloco::error::invalid_argument);
     return a[0] >= 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << a[0]) - 1;
@@ -205,19 +214,20 @@ private:
 
   // Prints "usage: <help>" for the running command and returns the error to fail with.
   static reloco::error usage(command_call &call) noexcept {
-    if (shell_command *c = call.sh().find(call.arg(0)); c != nullptr)
+    if (const reloco::optional<shell_command &> c = call.sh().find(call.arg(0)))
       (void)call.print("usage: {}\n", c->help());
     return reloco::error::invalid_argument;
   }
 
-  // Default reader: plain volatile byte reads; the caller guarantees [src, src + n) is readable and dst holds n bytes.
-  static std::size_t volatile_read(void *, std::uintptr_t src, std::uint8_t *dst, std::size_t n) noexcept {
-    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-    // the surrounding contract.
-    const volatile std::uint8_t *p = reinterpret_cast<const volatile std::uint8_t *>(src);
-    for (std::size_t i = 0; i < n; ++i)
-      dst[i] = p[i];
-    return n;
+  // Default reader: plain volatile byte reads of [src, src + dst.size()).
+  RELOCO_UNSAFE("src is an address the operator gave: [src, src + dst.size()) must be readable")
+  static std::size_t volatile_read(std::uintptr_t src, reloco::span<std::uint8_t> dst) noexcept {
+    RELOCO_UNSAFE("this function's contract: the range is readable") {
+      const volatile std::uint8_t *p = reinterpret_cast<const volatile std::uint8_t *>(src);
+      for (std::size_t i = 0; i < dst.size(); ++i)
+        dst[i] = p[i];
+    }
+    return dst.size();
   }
 
   // Reads up to n bytes at address into the start of buffer (n <= buffer.size()): through the hook when set, else
@@ -225,14 +235,18 @@ private:
   [[nodiscard]] std::size_t read(std::uintptr_t address, reloco::span<std::uint8_t> buffer,
                                  std::size_t n) const noexcept {
     RELOCO_ASSERT(n <= buffer.size(), "read: n exceeds the buffer");
-    return hooks_.read_memory != nullptr ? hooks_.read_memory(hooks_.ctx, address, buffer.data(), n)
-                                         : volatile_read(nullptr, address, buffer.data(), n);
+    RELOCO_UNSAFE("a debug command reads the address its operator gave, by design (a hook may make a fault safe); "
+                  "the buffer holds n bytes") {
+      return hooks_.read_memory != nullptr ? hooks_.read_memory(hooks_.ctx, address, buffer.data(), n)
+                                           : volatile_read(address, buffer.first(n));
+    }
   }
 
+  // The operator's address as a pointer: dereferencing it is the command's own unsafe operation.
   static volatile std::uint8_t *ptr(std::uint64_t address) noexcept {
-    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-    // the surrounding contract.
-    return reinterpret_cast<volatile std::uint8_t *>(static_cast<std::uintptr_t>(address));
+    RELOCO_UNSAFE("only makes the pointer; each command that uses it says why") {
+      return reinterpret_cast<volatile std::uint8_t *>(static_cast<std::uintptr_t>(address));
+    }
   }
 
   static reloco::local_task<void> echo_cmd(command_call &call) noexcept {
@@ -256,14 +270,13 @@ private:
     co_return;
   }
 
-  static reloco::local_task<void> md_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> md_cmd(generic_commands &self, command_call &call) noexcept {
     if (call.argc() < 2 || call.argc() > 3)
       co_await reloco::unexpected(usage(call));
     auto addr = parse_number(call.arg(1));
     auto len = call.argc() == 3 ? parse_number(call.arg(2)) : reloco::result<std::uint64_t>(std::uint64_t{64});
     if (!addr || !len)
       co_await reloco::unexpected(usage(call));
-    auto &self = *static_cast<generic_commands *>(call.ctx());
     // One 16-byte row per print(); the reader is probed per row so a fault shows up as a short row.
     for (std::uint64_t off = 0; off < *len; off += 16) {
       const std::size_t n = *len - off < 16 ? static_cast<std::size_t>(*len - off) : 16;
@@ -286,29 +299,23 @@ private:
       co_await reloco::unexpected(usage(call));
     // Whole-width accesses, so device registers see one bus access of the requested size.
     const auto p = static_cast<std::uintptr_t>(*addr);
-    switch (*width) {
-    case 1:
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      *reinterpret_cast<volatile std::uint8_t *>(p) = static_cast<std::uint8_t>(*value);
-      break;
-    case 2:
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      *reinterpret_cast<volatile std::uint16_t *>(p) = static_cast<std::uint16_t>(*value);
-      break;
-    case 4:
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      *reinterpret_cast<volatile std::uint32_t *>(p) = static_cast<std::uint32_t>(*value);
-      break;
-    case 8:
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      *reinterpret_cast<volatile std::uint64_t *>(p) = *value;
-      break;
-    default:
+    if (*width != 1 && *width != 2 && *width != 4 && *width != 8)
       co_await reloco::unexpected(usage(call));
+    RELOCO_UNSAFE("mw writes the address its operator gave, by design: a debug command that pokes memory and devices") {
+      switch (*width) {
+      case 1:
+        *reinterpret_cast<volatile std::uint8_t *>(p) = static_cast<std::uint8_t>(*value);
+        break;
+      case 2:
+        *reinterpret_cast<volatile std::uint16_t *>(p) = static_cast<std::uint16_t>(*value);
+        break;
+      case 4:
+        *reinterpret_cast<volatile std::uint32_t *>(p) = static_cast<std::uint32_t>(*value);
+        break;
+      default:
+        *reinterpret_cast<volatile std::uint64_t *>(p) = *value;
+        break;
+      }
     }
   }
 
@@ -327,13 +334,13 @@ private:
     const volatile std::uint8_t *s = ptr(*src);
     if (*dst <= *src) {
       for (std::uint64_t i = 0; i < *len; ++i) {
-        d[i] = s[i];
+        RELOCO_UNSAFE("cp copies between the ranges its operator gave, by design") { d[i] = s[i]; }
         if (i % chunk == chunk - 1)
           co_await reloco::io::schedule(call.sh().io());
       }
     } else { // destination overlaps the tail of the source: copy backwards
       for (std::uint64_t i = *len; i > 0; --i) {
-        d[i - 1] = s[i - 1];
+        RELOCO_UNSAFE("cp copies between the ranges its operator gave, by design") { d[i - 1] = s[i - 1]; }
         if (i % chunk == 0)
           co_await reloco::io::schedule(call.sh().io());
       }
@@ -341,7 +348,7 @@ private:
     (void)call.print("{} bytes copied\n", *len);
   }
 
-  static reloco::local_task<void> cmp_cmd(command_call &call) noexcept {
+  static reloco::local_task<void> cmp_cmd(generic_commands &self, command_call &call) noexcept {
     if (call.argc() != 4)
       co_await reloco::unexpected(usage(call));
     auto a = parse_number(call.arg(1));
@@ -349,11 +356,12 @@ private:
     auto len = parse_number(call.arg(3));
     if (!a || !b || !len)
       co_await reloco::unexpected(usage(call));
-    auto &self = *static_cast<generic_commands *>(call.ctx());
     const volatile std::uint8_t *pa = ptr(*a);
     const volatile std::uint8_t *pb = ptr(*b);
     for (std::uint64_t i = 0; i < *len; ++i) {
-      if (pa[i] != pb[i]) {
+      bool differ = false;
+      RELOCO_UNSAFE("cmp reads the ranges its operator gave, by design") { differ = pa[i] != pb[i]; }
+      if (differ) {
         // Show the rows around the first difference (up to 4 rows) as a microfmt memory diff.
         const std::uint64_t start = i & ~std::uint64_t{15};
         const std::size_t n = *len - start < 64 ? static_cast<std::size_t>(*len - start) : 64;
@@ -384,7 +392,7 @@ private:
       co_await reloco::unexpected(usage(call));
     volatile std::uint8_t *p = ptr(*addr);
     for (std::uint64_t i = 0; i < *len; ++i) {
-      p[i] = static_cast<std::uint8_t>(*value);
+      RELOCO_UNSAFE("fill writes the range its operator gave, by design") { p[i] = static_cast<std::uint8_t>(*value); }
       if (i % chunk == chunk - 1)
         co_await reloco::io::schedule(call.sh().io());
     }
@@ -392,8 +400,7 @@ private:
 
   // source <addr> [len]: copies the buffer to the heap (the script may overwrite the memory it came from),
   // then runs it as a script in the current scope. Without `len` it ends at the first NUL (at most script_max bytes).
-  static reloco::local_task<void> source_cmd(command_call &call) noexcept {
-    auto &self = *static_cast<generic_commands *>(call.ctx());
+  static reloco::local_task<void> source_cmd(generic_commands &self, command_call &call) noexcept {
     if (call.argc() < 2 || call.argc() > 3)
       co_await reloco::unexpected(usage(call));
     auto addr = parse_number(call.arg(1));
@@ -417,9 +424,7 @@ private:
             done = true;
             break;
           }
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      if (auto r = text.try_append(reloco::string_view(reinterpret_cast<const char *>(part.data()), keep)); !r)
+      if (auto r = text.try_append(reloco::string_view::from_bytes(part.as_span().first(keep))); !r)
         co_await reloco::unexpected(r.error());
       got += keep;
       if (done) {
@@ -434,8 +439,7 @@ private:
   }
 
   // crc32 <addr> <len> [var]
-  static reloco::local_task<void> crc32_cmd(command_call &call) noexcept {
-    auto &self = *static_cast<generic_commands *>(call.ctx());
+  static reloco::local_task<void> crc32_cmd(generic_commands &self, command_call &call) noexcept {
     if (call.argc() < 3 || call.argc() > 4)
       co_await reloco::unexpected(usage(call));
     auto addr = parse_number(call.arg(1));
@@ -463,8 +467,7 @@ private:
   }
 
   // find <addr> <len> <value> [width]
-  static reloco::local_task<void> find_cmd(command_call &call) noexcept {
-    auto &self = *static_cast<generic_commands *>(call.ctx());
+  static reloco::local_task<void> find_cmd(generic_commands &self, command_call &call) noexcept {
     if (call.argc() < 4 || call.argc() > 5)
       co_await reloco::unexpected(usage(call));
     auto addr = parse_number(call.arg(1));
@@ -478,12 +481,7 @@ private:
       reloco::array<std::uint8_t, 8> bytes{};
       if (self.read(static_cast<std::uintptr_t>(*addr + off), bytes, w) != w)
         co_await reloco::unexpected(reloco::error::out_of_bounds);
-      std::uint64_t got = 0;
-      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      std::memcpy(&got, bytes.data(), w);
-      if constexpr (std::endian::native == std::endian::big)
-        got >>= (8 - w) * 8;
-      if (got == *value)
+      if (native_value(bytes, w) == *value)
         (void)call.print("{:#x}\n", *addr + off);
       if ((off / w) % chunk == chunk - 1)
         co_await reloco::io::schedule(call.sh().io());
@@ -500,9 +498,10 @@ private:
     if (!addr || !len || *addr % 4 != 0)
       co_await reloco::unexpected(usage(call));
     const std::uint64_t words = *len / 4;
-    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-    // the surrounding contract.
-    auto *mem = reinterpret_cast<volatile std::uint32_t *>(static_cast<std::uintptr_t>(*addr));
+    volatile std::uint32_t *mem = nullptr;
+    RELOCO_UNSAFE("only makes the pointer; the loops below say why they use it") {
+      mem = reinterpret_cast<volatile std::uint32_t *>(static_cast<std::uintptr_t>(*addr));
+    }
     constexpr reloco::array<std::uint32_t, 4> fixed{0u, 0xFFFFFFFFu, 0x55555555u, 0xAAAAAAAAu};
     std::uint64_t errors = 0;
     for (std::size_t pass = 0; pass < 5; ++pass) {
@@ -510,12 +509,13 @@ private:
         return pass < 4 ? fixed[pass] : static_cast<std::uint32_t>(*addr + i * 4);
       };
       for (std::uint64_t i = 0; i < words; ++i) {
-        mem[i] = expected(i);
+        RELOCO_UNSAFE("mtest writes the word-aligned range its operator gave, by design") { mem[i] = expected(i); }
         if (i % (chunk / 4) == chunk / 4 - 1)
           co_await reloco::io::schedule(call.sh().io());
       }
       for (std::uint64_t i = 0; i < words; ++i) {
-        const std::uint32_t got = mem[i];
+        std::uint32_t got = 0;
+        RELOCO_UNSAFE("mtest reads back the word-aligned range its operator gave, by design") { got = mem[i]; }
         if (got != expected(i)) {
           if (++errors <= 8)
             (void)call.print("{:#x}: wrote {:#010x}, read {:#010x}\n", *addr + i * 4, expected(i), got);
@@ -609,20 +609,20 @@ private:
     }
   }
 
-  static reloco::local_task<void> go_cmd(command_call &call) noexcept {
-    auto &self = *static_cast<generic_commands *>(call.ctx());
+  static reloco::local_task<void> go_cmd(generic_commands &self, command_call &call) noexcept {
     auto addr = call.argc() == 2 ? parse_number(call.arg(1))
                                  : reloco::result<std::uint64_t>(reloco::unexpected(reloco::error::invalid_argument));
     if (!addr)
       co_await reloco::unexpected(usage(call));
     (void)call.print("jumping to {:#x}\n", *addr);
-    self.hooks_.go(self.hooks_.ctx, *addr);
+    RELOCO_UNSAFE("go transfers control to the address its operator gave, by design, through the board's hook") {
+      self.hooks_.go(self.hooks_.ctx, *addr);
+    }
   }
 
-  static reloco::local_task<void> reset_cmd(command_call &call) noexcept {
-    auto &self = *static_cast<generic_commands *>(call.ctx());
+  static reloco::local_task<void> reset_cmd(generic_commands &self, command_call &call) noexcept {
     (void)call.write("resetting\n");
-    self.hooks_.reset(self.hooks_.ctx);
+    RELOCO_UNSAFE("the board's reset hook, given its own context") { self.hooks_.reset(self.hooks_.ctx); }
     co_return;
   }
 

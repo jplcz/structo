@@ -9,7 +9,7 @@ churn). Freed blocks are kept on per-class intrusive free lists instead of going
 | Item | Meaning |
 |------|---------|
 | `softc_allocator<Lock, BlockSizes...>(upstream, options)` | Owner; not copyable/movable. `Lock` has `lock()/unlock()` (`reloco::null_mutex`, a spin lock, ...). |
-| `ref() &` | Lifetime-bound `reloco::allocator_ref` (drop-in; `ref() &&` is deleted). |
+| `ref() &` | Lifetime-bound `reloco::allocator_ref` (drop-in; `ref() &&` is deleted). Unsafe when `Lock` is not Sync (`reloco::null_mutex`): the handle must stay on the allocator's thread. |
 | `trim(keep_bytes = 0)` | Returns cached blocks to upstream, largest class first, until <= `keep_bytes` stay cached; returns bytes released. |
 | `set_max_cached_bytes(n)` | Sets the hard cap and trims to it. |
 | `stats()` | `cached_bytes`, `cached_blocks`, `cache_hits`, `cache_misses`, `borrowed`, `returned_to_upstream`. |

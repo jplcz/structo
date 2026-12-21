@@ -44,14 +44,19 @@
 #include <reloco/allocator.hpp>
 #include <reloco/error.hpp>
 #include <reloco/flat_map.hpp>
+#include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
 #include <reloco/span.hpp>
 #include <reloco/sso_string.hpp>
 #include <reloco/string.hpp>
 #include <reloco/string_view.hpp>
+#include <reloco/value_ptr.hpp>
 #include <reloco/vector.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <type_traits>
 #include <utility>
 
 namespace structo::bootldr {
@@ -64,7 +69,7 @@ struct variable_less {
 };
 
 /** @brief See the file comment. Not copyable or movable (scopes point back to it). */
-class shell_context {
+class RELOCO_OWNER shell_context {
   using string_map = reloco::flat_map<reloco::string, reloco::string, variable_less>;
 
 public:
@@ -73,7 +78,8 @@ public:
 
   /**
    * @brief One level of the dynamic scope chain: variables and positional parameters. Owned by the caller
-   * (typically a stack object in a function call); `enter()`/leaving must nest (LIFO).
+   * (typically a stack object in a function call); `enter()`/leaving must nest (LIFO). A pinned node: it cannot
+   * move, and it leaves the chain in its destructor, so the chain never points at a dead scope.
    */
   class scope {
   public:
@@ -81,22 +87,29 @@ public:
         : ctx_(&ctx), vars_(ctx.alloc_), args_(ctx.alloc_) {}
     scope(const scope &) = delete;
     scope &operator=(const scope &) = delete;
+    scope(scope &&) = delete;
+    scope &operator=(scope &&) = delete;
     ~scope() { leave(); }
 
     /** @brief Makes this the innermost scope (no-op if already entered). */
     void enter() noexcept {
       if (active_)
         return;
-      parent_ = ctx_->current_;
-      ctx_->current_ = this;
+      shell_context &c = context();
+      parent_ = c.current_;
+      RELOCO_UNSAFE("a scope cannot move and leaves the chain in its destructor, so the context never points at a "
+                    "dead one (Pin and Drop)") {
+        c.current_ = this;
+      }
       active_ = true;
     }
     /** @brief Pops this scope; its caller's scope becomes the innermost again. */
     void leave() noexcept {
       if (!active_)
         return;
-      if (ctx_->current_ == this)
-        ctx_->current_ = parent_;
+      shell_context &c = context();
+      if (c.current_.get() == this)
+        c.current_ = parent_;
       active_ = false;
     }
 
@@ -104,7 +117,7 @@ public:
     [[nodiscard]] reloco::result<void> set_args(reloco::span<char *> words) noexcept {
       args_.clear();
       for (std::size_t i = 0; i < words.size(); ++i) {
-        auto s = reloco::string::try_allocate(ctx_->alloc_, reloco::string_view(words[i]));
+        auto s = reloco::string::try_allocate(context().alloc_, reloco::string_view(words[i]));
         if (!s)
           return reloco::unexpected(s.error());
         if (const auto r = args_.try_push_back(std::move(*s)); !r)
@@ -115,8 +128,21 @@ public:
 
   private:
     friend class shell_context;
-    shell_context *ctx_{};
-    scope *parent_ = nullptr;
+
+    [[nodiscard]] shell_context &context() const noexcept {
+      RELOCO_UNSAFE("the constructor borrows the context, which outlives the scope (RELOCO_LIFETIMEBOUND)") {
+        return *ctx_;
+      }
+    }
+    // The scope entered before this one: it leaves after this one does (LIFO), so it is alive.
+    [[nodiscard]] reloco::optional<const scope &> parent() const noexcept {
+      RELOCO_UNSAFE("parent_ is the scope entered before this one, which leaves after it (LIFO)") {
+        return parent_.as_ref();
+      }
+    }
+
+    reloco::value_ptr<shell_context> ctx_;
+    reloco::value_ptr<scope> parent_;
     bool active_ = false;
     string_map vars_;
     reloco::vector<reloco::string> args_;
@@ -126,6 +152,8 @@ public:
       : alloc_(alloc), natives_(alloc), functions_(alloc), global_(*this), current_(&global_) {}
   shell_context(const shell_context &) = delete;
   shell_context &operator=(const shell_context &) = delete;
+  shell_context(shell_context &&) = delete;
+  shell_context &operator=(shell_context &&) = delete;
 
   [[nodiscard]] reloco::allocator_ref allocator() const & noexcept RELOCO_LIFETIMEBOUND { return alloc_; }
 
@@ -150,7 +178,7 @@ public:
   [[nodiscard]] reloco::result<void> set(reloco::string_view name, reloco::string_view value) noexcept {
     if (!valid_name(name))
       return reloco::unexpected(reloco::error::invalid_argument);
-    return assign(current_->vars_, name, value);
+    return assign(current().vars_, name, value);
   }
 
   /** @brief Like `set`, but writes the global (outermost) scope. */
@@ -162,17 +190,18 @@ public:
 
   /** @brief Removes `name` from the innermost scope only; `error::not_found` if that scope does not define it. */
   [[nodiscard]] reloco::result<void> unset(reloco::string_view name) noexcept {
-    return current_->vars_.try_remove(name);
+    return current().vars_.try_remove(name);
   }
 
   /**
    * @brief The value of `name` searched from the innermost scope outwards, or `error::not_found`. A name made of
    * digits is a positional parameter of the innermost scope. Valid until the variable changes.
    */
-  [[nodiscard]] reloco::result<reloco::string_view> get(reloco::string_view name RELOCO_LIFETIMEBOUND) const noexcept {
+  [[nodiscard]] reloco::result<reloco::string_view>
+  get(reloco::string_view name RELOCO_LIFETIMEBOUND) const noexcept RELOCO_LIFETIMEBOUND {
     if (!name.empty() && name[0] >= '0' && name[0] <= '9')
       return positional(name);
-    for (const scope *s = current_; s != nullptr; s = s->parent_) {
+    for (reloco::optional<const scope &> s = current(); s; s = s->parent()) {
       auto found = s->vars_.try_find(name);
       if (found)
         return found->second.view();
@@ -182,10 +211,11 @@ public:
 
   /** @brief Calls `f(name, value)` for every visible variable, innermost scope first, skipping shadowed ones. */
   template <typename F> void for_each_variable(F &&f) const noexcept {
-    for (const scope *s = current_; s != nullptr; s = s->parent_)
+    for (reloco::optional<const scope &> s = current(); s; s = s->parent())
       for (const auto &kv : s->vars_) {
         bool shadowed = false;
-        for (const scope *inner = current_; inner != s; inner = inner->parent_)
+        for (reloco::optional<const scope &> inner = current(); inner && inner.as_ptr() != s.as_ptr();
+             inner = inner->parent())
           shadowed = shadowed || inner->vars_.contains(kv.first.view());
         if (!shadowed)
           f(kv.first.view(), kv.second.view());
@@ -194,7 +224,7 @@ public:
 
   /** @brief Number of positional parameters of the innermost scope (`$#`), not counting `$0`. */
   [[nodiscard]] std::size_t positional_count() const noexcept {
-    return current_->args_.empty() ? 0 : current_->args_.size() - 1;
+    return current().args_.empty() ? 0 : current().args_.size() - 1;
   }
 
   // ---- shell-defined functions (named command sequences; run by the shell) ----
@@ -227,20 +257,28 @@ public:
 
   /** @brief Registers `fn` as `name(...)` for expressions, replacing an earlier one with the same name. */
   [[nodiscard]] reloco::result<void> add_function(reloco::string_view name, native_fn fn,
-                                                  void *user = nullptr) noexcept {
+                                                  void *user RELOCO_LIFETIME_CAPTURE_BY_THIS = nullptr) noexcept {
     if (!valid_name(name))
       return reloco::unexpected(reloco::error::invalid_argument);
-    if (auto existing = natives_.try_at(name)) {
-      *existing = native_entry{fn, user};
-      return {};
-    }
     auto k = reloco::string::try_allocate(alloc_, name);
     if (!k)
-      return reloco::unexpected(k.error());
+      return reloco::unexpected(k.error()); // an earlier function of that name stays
+    (void)natives_.try_remove(name);       // replaced: its slot takes the new entry, so the insert needs no memory
     auto ins = natives_.try_insert(std::move(*k), native_entry{fn, user});
     if (!ins)
       return reloco::unexpected(ins.error());
     return {};
+  }
+  /**
+   * @brief Registers `Fn` as `name(...)`, getting @p user back typed: `Fn` is
+   * `reloco::result<std::uint64_t> (*)(T &, reloco::span<const std::uint64_t>) noexcept`. The context borrows
+   * @p user until the function is replaced or removed.
+   */
+  template <auto Fn, typename T>
+  [[nodiscard]] reloco::result<void> add_function(reloco::string_view name,
+                                                  T &user RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
+    static_assert(!std::is_const_v<T>, "shell_context::add_function: the function gets its target mutably");
+    return add_function(name, &native_trampoline<Fn, T>, std::addressof(user));
   }
   /** @brief Unregisters native function `name`; `error::not_found` if unknown. */
   [[nodiscard]] reloco::result<void> remove_function(reloco::string_view name) noexcept {
@@ -255,7 +293,7 @@ public:
   [[nodiscard]] reloco::result<std::uint64_t> call(reloco::string_view name,
                                                    reloco::span<const std::uint64_t> args) const noexcept {
     if (auto found = natives_.try_find(name))
-      return found->second.fn(found->second.user, args);
+      return found->second.fn(found->second.user.get(), args);
     const bool two = args.size() == 2;
     if (name == "min" || name == "max") {
       if (!two)
@@ -321,9 +359,16 @@ public:
   }
 
 private:
+  template <auto Fn, typename T>
+  static reloco::result<std::uint64_t> native_trampoline(void *user, reloco::span<const std::uint64_t> args) noexcept {
+    RELOCO_UNSAFE("only the typed add_function registers this trampoline, beside the address of a T it borrows") {
+      return Fn(*static_cast<T *>(user), args);
+    }
+  }
+
   struct RELOCO_POINTER native_entry {
     native_fn fn{};
-    void *user{};
+    reloco::value_ptr<void> user;
   };
 
   static bool is_name_char(char c, bool first) noexcept {
@@ -349,16 +394,17 @@ private:
     return {};
   }
 
-  [[nodiscard]] reloco::result<reloco::string_view> positional(reloco::string_view digits) const noexcept {
+  [[nodiscard]] reloco::result<reloco::string_view>
+  positional(reloco::string_view digits) const noexcept RELOCO_LIFETIMEBOUND {
     std::size_t n = 0;
     for (std::size_t i = 0; i < digits.size(); ++i) {
       if (!is_digit(digits[i]) || n > 100000)
         return reloco::unexpected(reloco::error::not_found);
       n = n * 10 + static_cast<std::size_t>(digits[i] - '0');
     }
-    if (n >= current_->args_.size())
+    if (n >= current().args_.size())
       return reloco::unexpected(reloco::error::not_found);
-    return current_->args_[n].view();
+    return current().args_[n].view();
   }
 
   [[nodiscard]] static reloco::result<void> append_number(std::uint64_t v, reloco::sso_string &out) noexcept {
@@ -437,8 +483,20 @@ private:
   reloco::allocator_ref alloc_;
   reloco::flat_map<reloco::string, native_entry, variable_less> natives_;
   string_map functions_;
+  // The innermost scope: global_ or an entered scope, which resets it as it leaves.
+  [[nodiscard]] const scope &current() const noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("current_ is global_ or an entered scope, which leaves (resetting it) before it dies") {
+      return *current_;
+    }
+  }
+  [[nodiscard]] scope &current() noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("current_ is global_ or an entered scope, which leaves (resetting it) before it dies") {
+      return *current_;
+    }
+  }
+
   scope global_;
-  scope *current_{};
+  reloco::value_ptr<scope> current_;
 };
 
 } // namespace structo::bootldr

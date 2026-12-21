@@ -218,9 +218,9 @@ TEST_F(Shell, CommandUnregistersWhenDestroyed) {
   {
     shell_command tmp{"tmp", "temporary", cmd_ctx};
     ASSERT_TRUE(sh.add(tmp).has_value());
-    EXPECT_NE(sh.find("tmp"), nullptr);
+    EXPECT_TRUE(sh.find("tmp").has_value());
   }
-  EXPECT_EQ(sh.find("tmp"), nullptr);
+  EXPECT_FALSE(sh.find("tmp").has_value());
 }
 
 TEST_F(Shell, VariablesAreExpandedIntoArguments) {
@@ -586,9 +586,9 @@ TEST(ShellCmdsRegistration, HookCommandsAreOptional) {
   bootldr_test::loop io;
   shell sh{io.r, hw::uart_ref(dev)};
   ASSERT_TRUE(cmds.add_all(sh).has_value());
-  EXPECT_NE(sh.find("md"), nullptr);
-  EXPECT_EQ(sh.find("go"), nullptr);
-  EXPECT_EQ(sh.find("reset"), nullptr);
+  EXPECT_TRUE(sh.find("md").has_value());
+  EXPECT_FALSE(sh.find("go").has_value());
+  EXPECT_FALSE(sh.find("reset").has_value());
   EXPECT_EQ(cmds.add_all(sh).error(), reloco::error::invalid_state);
 }
 

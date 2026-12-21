@@ -12,9 +12,9 @@ commands. Commands are coroutines, so a long command (a TFTP download) does not
 stop the netstack or other tasks.
 
 ```cpp
-// A command handler: a noexcept coroutine taking the command_call.
-// call.arg(0) is the command name, call.arg(1..) are its arguments, call.ctx() is the pointer given at registration.
-reloco::local_task<void> cmd_tftp(structo::bootldr::command_call &call) noexcept {
+// A command handler: a noexcept coroutine taking the object bound at registration and the command_call.
+// call.arg(0) is the command name, call.arg(1..) are its arguments.
+reloco::local_task<void> cmd_tftp(structo::bootldr::tftp_client &tftp, structo::bootldr::command_call &call) noexcept {
   // usage: tftp <file> <load address>
   if (call.argc() != 3) {
     (void)call.print("usage: tftp <file> <addr>\n");
@@ -24,7 +24,6 @@ reloco::local_task<void> cmd_tftp(structo::bootldr::command_call &call) noexcept
   if (!addr)
     co_await reloco::unexpected(addr.error());
 
-  auto &tftp = *static_cast<structo::bootldr::tftp_client *>(call.ctx()); // the ctx given to shell_command below
   auto dst = reloco::span<std::uint8_t>(reinterpret_cast<std::uint8_t *>(*addr), 8 * 1024 * 1024);
   // co_await the download: the shell task is suspended, everything else keeps running.
   auto n = co_await co_await tftp.get(server, call.arg(1), dst);
@@ -32,12 +31,13 @@ reloco::local_task<void> cmd_tftp(structo::bootldr::command_call &call) noexcept
 }
 
 structo::bootldr::shell sh{r, uart};          // lines up to 256 chars, heap-backed arguments; prompt "> "
-structo::bootldr::shell_command tftp_cmd{    // owned by us; must outlive its registration
+// Owned by us; a command unlinks itself when destroyed, and borrows tftp (it must outlive the command).
+auto tftp_cmd = structo::bootldr::shell_command::bind<&cmd_tftp>(
     "tftp",                                  // name typed by the user (no blanks)
     "tftp <file> <addr>: download a file",   // one line shown by "help"
-    cmd_tftp,                                // handler
-    &tftp};                                  // ctx() for the handler
+    tftp);                                   // handed back to cmd_tftp, typed
 (void)sh.add(tftp_cmd);                      // fails: already_exists / invalid_argument / invalid_state
+// sh.find("tftp") returns reloco::optional<shell_command &>.
 (void)sh.start();                            // spawn the shell task; then run the reactor
 ```
 
@@ -54,7 +54,8 @@ structo::bootldr::shell_command tftp_cmd{    // owned by us; must outlive its re
   (`set base 0x80000000`, then `md $((base + 0x40)) 16`) and function calls. Arithmetic is unsigned 64-bit; an
   unset variable counts as 0; a syntax error or division by zero fails the line (`error: invalid_argument`).
   Built-in functions: `min(a, b)`, `max(a, b)`, `align_up(x, a)`, `align_down(x, a)`; add your own with
-  `sh.context().add_function("crc", fn, user)` (`fn(user, args)` returns the value).
+  `sh.context().add_function<&crc_fn>("crc", state)` (`crc_fn(state, args)` returns the value; the context
+  borrows `state`).
   `bootldr::evaluate_expression(text, lookup, call)` in `cmdline.hpp` is the sans-IO evaluator.
 - Shell functions: `function NAME 'stmt1 $1; stmt2'` (single quotes, so `$1` is expanded at call time, not
   when defining), `function` lists, `function NAME` shows the body, `unfunction NAME` removes it. `NAME a b` runs
@@ -119,7 +120,7 @@ consumed the typed line before the handler runs, and the handler then owns the U
 #include <structo/bootldr/shell.hpp>
 #include <structo/bootldr/xmodem.hpp>
 
-// State the command needs; passed to the handler through call.ctx().
+// State the command needs; bound to the command at registration and handed to the handler.
 struct xmodem_ctx {
   structo::hw::uart_ref uart;   // the same UART the shell console uses
   std::uint8_t *load_base;      // where images may be loaded (RAM region reserved for them)
@@ -129,8 +130,7 @@ struct xmodem_ctx {
 // usage: xmodem <load address> [max length]
 // The handler is a noexcept coroutine; the transfer itself is a blocking call, so no other
 // task runs until the transfer ends (the UART is polled).
-reloco::local_task<void> cmd_xmodem(structo::bootldr::command_call &call) noexcept {
-  auto &ctx = *static_cast<xmodem_ctx *>(call.ctx());   // the pointer given at registration
+reloco::local_task<void> cmd_xmodem(xmodem_ctx &ctx, structo::bootldr::command_call &call) noexcept {
   if (call.argc() < 2 || call.argc() > 3) {
     (void)call.print("usage: xmodem <addr> [max length]\n");
     co_await reloco::unexpected(reloco::error::invalid_argument);
@@ -177,11 +177,10 @@ Register it like any command:
 
 ```cpp
 static xmodem_ctx xctx{uart, reinterpret_cast<std::uint8_t *>(0x80000000), 64u << 20};
-static structo::bootldr::shell_command xmodem_cmd{
+static auto xmodem_cmd = structo::bootldr::shell_command::bind<&cmd_xmodem>(
     "xmodem",                                    // name typed by the user
     "xmodem <addr> [max]: receive a file over XMODEM into memory",
-    cmd_xmodem,                                  // handler above
-    &xctx};                                      // call.ctx()
+    xctx);                                       // handed to cmd_xmodem
 (void)sh.add(xmodem_cmd);
 ```
 

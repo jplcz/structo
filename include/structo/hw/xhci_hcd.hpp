@@ -1211,7 +1211,7 @@ private:
     return t.buffer.subspan(0, n);
   }
 
-  [[nodiscard]] bool start_td(entry &e, slot_state &, endpoint_state &ep) noexcept {
+  [[nodiscard]] bool start_td(entry &e, slot_state &, endpoint_state &ep) noexcept RELOCO_LIFETIME_CAPTURE_BY(ep) {
     using namespace xhci_detail;
     usb_transfer &t = e.transfer();
     xfer_state &st = e.st;
