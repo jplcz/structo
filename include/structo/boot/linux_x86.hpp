@@ -474,8 +474,7 @@ public:
     auto hdr = try_parse_setup_header(bzimage);
     if (!hdr)
       return reloco::unexpected(hdr.error());
-    for (std::size_t i = 0; i < boot_params_size; ++i)
-      page_[i] = std::byte{0};
+    page_.first(boot_params_size).fill(std::byte{0});
     // Copy through the last field this decoder knows (`kernel_info_offset`) so newer optional fields survive.
     constexpr std::size_t header_end = 0x26C;
     auto src = bzimage.try_subspan(setup_header_offset, header_end - setup_header_offset);

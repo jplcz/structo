@@ -75,8 +75,7 @@ struct dhcp_message {
 [[nodiscard]] inline result<std::size_t> build_dhcp(const dhcp_request_fields &r, span<std::uint8_t> out) noexcept {
   if (out.size() < dhcp_max_request_size)
     return reloco::unexpected(error::out_of_range);
-  for (std::size_t i = 0; i < dhcp_max_request_size; ++i)
-    out[i] = 0;
+  out.first(dhcp_max_request_size).fill(0);
   out[0] = 1; // BOOTREQUEST
   out[1] = 1; // Ethernet hardware type (also what SLIP/PPP clients conventionally send)
   out[2] = 6;

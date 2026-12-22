@@ -162,9 +162,7 @@ private:
   [[nodiscard]] static constexpr bool is_pow2(std::size_t n) noexcept { return n != 0 && (n & (n - 1)) == 0; }
 
   static void zero(reloco::span<std::uint64_t> words) noexcept {
-    for (std::size_t i = 0; i < words.size(); ++i) {
-      words[i] = 0;
-    }
+    words.fill(0);
   }
 
   [[nodiscard]] size_class *find_class(std::size_t entries) & noexcept RELOCO_LIFETIMEBOUND {

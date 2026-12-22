@@ -332,9 +332,7 @@ public:
       dest.segments[out++] = c.seg_;
     }
 
-    for (std::size_t i = 0; i < c.new_sections_; ++i) {
-      dest.table[i] = 0;
-    }
+    dest.table.first(c.new_sections_).fill(0);
     for (std::size_t i = 0; i < out; ++i) {
       const std::uint64_t s0 = dest.segments[i].first_value() >> SectionShift;
       const std::uint64_t s1 = (dest.segments[i].end_value() - 1) >> SectionShift;

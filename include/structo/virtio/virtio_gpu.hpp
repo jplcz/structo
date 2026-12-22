@@ -368,8 +368,7 @@ private:
     constexpr std::size_t body = gpu::max_scanouts * 24;
     resp_len = gpu::header_size + body;
     auto rs = resp_.as_span();
-    for (std::size_t i = gpu::header_size; i < resp_len; ++i)
-      rs[i] = std::byte{0};
+    rs.subspan(gpu::header_size, resp_len - gpu::header_size).fill(std::byte{0});
     for (std::uint32_t i = 0; i < Scanouts; ++i) {
       auto size = display_.try_display_size(i);
       if (!size || size->width == 0 || size->height == 0)

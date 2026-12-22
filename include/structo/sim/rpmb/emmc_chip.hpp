@@ -121,11 +121,9 @@ public:
     boot_[1] = cfg.boot[1].subspan(0, b1 * emmc_block_size);
     req_ = cfg.rpmb_request;
     reply_ = cfg.rpmb_reply;
-    for (std::size_t i = 0; i < user_.size(); ++i)
-      user_[i] = 0;
-    for (std::size_t p = 0; p < 2; ++p)
-      for (std::size_t i = 0; i < boot_[p].size(); ++i)
-        boot_[p][i] = 0;
+    user_.fill(0);
+    for (const reloco::span<std::uint8_t> boot : boot_)
+      boot.fill(0);
     cid_ = make_emmc_cid(cfg.cid);
     build_csd(ublocks);
     build_ext_csd(ublocks, b0);
@@ -520,8 +518,7 @@ private:
       return mmc_status::address_out_of_range;
     const std::size_t from = std::size_t{first} * emmc_block_size;
     const std::size_t to = (std::size_t{last} + 1) * emmc_block_size;
-    for (std::size_t i = from; i < to; ++i)
-      a[i] = 0; // ERASED_MEM_CONT = 0
+    a.subspan(from, to - from).fill(0); // ERASED_MEM_CONT = 0
     return 0;
   }
 

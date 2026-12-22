@@ -525,12 +525,8 @@ private:
     if (!src) {
       return reloco::unexpected(src.error());
     }
-    for (std::size_t i = 0; i < src->size(); ++i) {
-      dest[i] = (*src)[i];
-    }
-    for (std::size_t i = src->size(); i < dest.size(); ++i) {
-      dest[i] = std::byte{0};
-    }
+    dest.first(src->size()).copy_from(*src);
+    dest.subspan(src->size()).fill(std::byte{0});
     return {};
   }
 

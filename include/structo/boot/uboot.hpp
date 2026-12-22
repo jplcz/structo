@@ -213,8 +213,7 @@ enum class image_format { legacy, fit, unknown };
     return reloco::unexpected(error::capacity_exceeded);
   if (payload.size() > 0xFFFFFFFFu)
     return reloco::unexpected(error::out_of_range);
-  for (std::size_t i = 0; i < image_header_size; ++i)
-    out[i] = std::byte{0};
+  out.first(image_header_size).fill(std::byte{0});
   const reloco::array<result<void>, 6> steps{{
       boot_bytes::write_be_at<uint32_t>(out, 0, image_magic),
       boot_bytes::write_be_at<uint32_t>(out, 8, fields.timestamp),

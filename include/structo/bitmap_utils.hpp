@@ -229,9 +229,7 @@ public:
 
   /** @brief Clears every word. */
   static void clear_all(span<unsigned long> words) noexcept {
-    for (std::size_t i = 0; i < words.size(); ++i) {
-      words[i] = 0;
-    }
+    words.fill(0);
   }
 
   /** @brief Sets every bit in `[0, nbits)` (and masks any trailing padding bits back to zero). */

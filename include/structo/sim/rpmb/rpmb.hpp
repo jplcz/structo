@@ -198,8 +198,7 @@ public:
 
   /** @brief Returns to the unprogrammed state: key erased, counter 0, storage zeroed. */
   void factory_reset() noexcept {
-    for (std::size_t i = 0; i < store_.size(); ++i)
-      store_[i] = 0;
+    store_.fill(0);
     key_ = {};
     key_set_ = false;
     counter_ = 0;
