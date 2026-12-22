@@ -245,8 +245,7 @@ public:
       auto f = dec_.frame();
       if (f.size() > dst.size())
         return reloco::unexpected(error::out_of_range);
-      for (std::size_t i = 0; i < f.size(); ++i)
-        dst[i] = f[i];
+      dst.first(f.size()).copy_from(f);
       return f.size();
     }
   }

@@ -163,12 +163,8 @@ public:
     // If a header is required and the output is empty, reserve space for it.
     if constexpr (header_elements > 0) {
       if (output.empty()) {
-        for (size_t i = 0; i < header_elements; ++i) {
-          auto res = output.try_push_back(packed_type{0});
-          if (!res)
-            RELOCO_UNLIKELY
-          return reloco::unexpected(res.error());
-        }
+        if (auto res = output.try_resize(header_elements, packed_type{0}); !res)
+          RELOCO_UNLIKELY { return reloco::unexpected(res.error()); }
       }
     }
 

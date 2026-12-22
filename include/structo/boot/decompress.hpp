@@ -330,9 +330,7 @@ decompress_image(const image_view &image, reloco::span<std::byte> out, reloco::i
     if (out.size() < image.payload.size()) {
       return reloco::unexpected(reloco::error::capacity_exceeded);
     }
-    for (std::size_t i = 0; i < image.payload.size(); ++i) {
-      out[i] = image.payload[i];
-    }
+    out.first(image.payload.size()).copy_from(image.payload);
     return decompress_result{image.payload.size(), image.payload.size(), 1};
   }
   const payload_format format = payload_format_of(image.header.comp);

@@ -260,8 +260,7 @@ private:
       if (off + 12 > in.block.size())
         return reloco::unexpected(error::io_error);
       array<std::byte, 12> out{};
-      for (std::size_t i = 0; i < 12; ++i)
-        out[i] = in.block[off + i];
+      out.as_span().copy_from(in.block.as_span().subspan(off, 12));
       return out;
     }
     return read_at<12>(node_off + off);

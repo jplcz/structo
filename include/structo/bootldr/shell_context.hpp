@@ -428,15 +428,20 @@ private:
     auto v = get(name);
     if (!v || v->empty()) // an empty value outside quotes must still be one (empty) word
       return quote == 0 && v ? out.try_append("\"\"") : reloco::result<void>{};
-    for (std::size_t i = 0; i < v->size(); ++i) {
-      const char ch = (*v)[i];
-      if (ch == ' ' || ch == '\t' || ch == '"' || ch == '\'' || ch == '\\' || ch == '#')
-        if (const auto r = out.try_push_back('\\'); !r)
-          return r;
-      if (const auto r = out.try_push_back(ch); !r)
+    // The runs between characters that need a backslash go in whole.
+    reloco::string_view rest = *v;
+    for (;;) {
+      const std::size_t at = rest.find_first_of(" \t\"'\\#");
+      if (const auto r = out.try_append(rest.substr(0, at)); !r)
         return r;
+      if (at == reloco::string_view::npos)
+        return {};
+      if (const auto r = out.try_push_back('\\'); !r)
+        return r;
+      if (const auto r = out.try_push_back(rest[at]); !r)
+        return r;
+      rest = rest.substr(at + 1);
     }
-    return {};
   }
 
   // `text` starts with '$'. Appends the substitution and sets `used` to the characters consumed, or leaves

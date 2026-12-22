@@ -61,8 +61,7 @@ struct RELOCO_POINTER ethernet_frame {
   }
   out[12] = static_cast<std::uint8_t>(ethertype >> 8);
   out[13] = static_cast<std::uint8_t>(ethertype);
-  for (std::size_t i = 0; i < payload.size(); ++i)
-    out[ethernet_header_size + i] = payload[i];
+  out.subspan(ethernet_header_size, payload.size()).copy_from(payload);
   return ethernet_header_size + payload.size();
 }
 

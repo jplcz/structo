@@ -256,13 +256,9 @@ inline void udp_socket::enqueue(net::ipv4_address src, const net::udp_datagram &
   e.source = src;
   e.port = d.src_port;
   e.data = reloco::vector<std::uint8_t>(alloc_);
-  if (!d.payload.empty()) {
-    if (!e.data.try_resize(d.payload.size())) {
-      ++dropped_;
-      return;
-    }
-    for (std::size_t i = 0; i < d.payload.size(); ++i)
-      e.data[i] = d.payload[i];
+  if (!e.data.try_append(d.payload)) {
+    ++dropped_;
+    return;
   }
   if (!queue_.try_push_back(std::move(e))) {
     ++dropped_;
@@ -282,8 +278,7 @@ inline reloco::result<udp_received> udp_socket::try_receive_from(reloco::span<st
   out.source_port = e.port;
   out.size = e.data.size() < buf.size() ? e.data.size() : buf.size();
   out.truncated = e.data.size() > buf.size();
-  for (std::size_t i = 0; i < out.size; ++i)
-    buf[i] = e.data[i];
+  buf.first(out.size).copy_from(reloco::span<const std::uint8_t>(e.data).first(out.size));
   (void)queue_.try_pop_front();
   return out;
 }

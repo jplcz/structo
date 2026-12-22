@@ -174,8 +174,7 @@ public:
         len = total; // trim Ethernet minimum-size padding
       if (len > dst.size())
         continue;
-      for (std::size_t i = 0; i < len; ++i)
-        dst[i] = f->payload[i];
+      dst.first(len).copy_from(f->payload.first(len));
       co_return len;
     }
   }
@@ -248,8 +247,7 @@ private:
   }
 
   void park(span<const std::uint8_t> datagram, std::uint64_t now) noexcept {
-    for (std::size_t i = 0; i < datagram.size(); ++i)
-      pending_[i] = datagram[i];
+    span<std::uint8_t>(pending_).first(datagram.size()).copy_from(datagram);
     pending_len_ = datagram.size();
     pending_since_ = now;
   }

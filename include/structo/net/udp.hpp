@@ -73,8 +73,7 @@ struct RELOCO_POINTER udp_datagram {
   out[4] = static_cast<std::uint8_t>(total >> 8);
   out[5] = static_cast<std::uint8_t>(total);
   out[6] = out[7] = 0;
-  for (std::size_t i = 0; i < payload.size(); ++i)
-    out[udp_header_size + i] = payload[i];
+  out.subspan(udp_header_size, payload.size()).copy_from(payload);
   std::uint16_t csum = internet_checksum(span<const std::uint8_t>(out.data(), total),
                                          ipv4_pseudo_header_sum(src, dst, ip_proto_udp, total));
   if (csum == 0)

@@ -406,9 +406,8 @@ private:
       break;
     default: {
       reloco::array<std::uint8_t, slot_size> copy{};
-      std::size_t n = 0;
-      for (; n < p.size() && n + 4 < slot_size; ++n)
-        copy[n] = p[n];
+      const std::size_t n = p.size() < slot_size - 4 ? p.size() : slot_size - 4;
+      copy.as_span().first(n).copy_from(p.first(n));
       (void)enqueue(l.proto, code_code_reject, ++l.next_id, bytes(copy.data(), n));
       break;
     }

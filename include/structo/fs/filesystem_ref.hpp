@@ -171,8 +171,7 @@ struct dir_entry {
   /** @brief Copies @p s into `name` (truncating at `max_name_length`). Helper for backends. */
   void set_name(string_view s) noexcept {
     const std::size_t n = s.size() < max_name_length ? s.size() : max_name_length;
-    for (std::size_t i = 0; i < n; ++i)
-      name[i] = s[i];
+    name.as_span().first(n).copy_from(span<const char>(s).first(n));
     name_length = static_cast<std::uint8_t>(n);
   }
 };

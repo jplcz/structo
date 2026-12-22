@@ -265,8 +265,7 @@ private:
       return mmc_status::card_error; // nothing was requested
     if (n != reply_count_ || out.size() < n)
       return mmc_status::block_len_error;
-    for (std::size_t i = 0; i < n; ++i)
-      out[i] = reply_[i];
+    out.first(n).copy_from(reply_.first(n));
     reply_valid_ = false;
     rep.blocks = n;
     return 0;

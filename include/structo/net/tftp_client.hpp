@@ -202,8 +202,7 @@ private:
       tid_known_ = true;
     }
     if (p.block == static_cast<std::uint16_t>(block_ + 1)) {
-      for (std::size_t i = 0; i < p.data.size(); ++i)
-        rx_[i] = p.data[i];
+      span<std::uint8_t>(rx_).first(p.data.size()).copy_from(p.data);
       rx_len_ = p.data.size();
       ++block_;
       auto ack = build_tftp_ack(block_, span<std::uint8_t>(tx_));

@@ -318,8 +318,7 @@ struct irq_map_data {
     irq_map_data data;
     data.kind = irq_map_kind::fdt;
     data.fdt_cell_count = static_cast<std::uint8_t>(cells.size());
-    for (std::size_t i = 0; i < cells.size(); ++i)
-      data.fdt_cells[i] = cells[i];
+    data.fdt_cells.as_span().first(cells.size()).copy_from(cells);
     return data;
   }
 

@@ -139,8 +139,7 @@ public:
         continue; // IP before IPCP finished: ignore
       if (f.payload.size() > dst.size())
         return reloco::unexpected(reloco::error::out_of_range);
-      for (std::size_t i = 0; i < f.payload.size(); ++i)
-        dst[i] = f.payload[i];
+      dst.first(f.payload.size()).copy_from(f.payload);
       return f.payload.size();
     }
   }

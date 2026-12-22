@@ -144,8 +144,7 @@ public:
     result<void> r;
     if (frame.size() < min_frame_size) {
       reloco::array<std::uint8_t, min_frame_size> padded{};
-      for (std::size_t i = 0; i < frame.size(); ++i)
-        padded[i] = frame[i];
+      padded.as_span().first(frame.size()).copy_from(frame);
       r = drv_->tx_submit(reloco::span<const std::uint8_t>(padded.data(), min_frame_size));
     } else {
       r = drv_->tx_submit(frame);
