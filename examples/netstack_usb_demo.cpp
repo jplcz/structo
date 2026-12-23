@@ -166,7 +166,7 @@ reloco::local_task<void> upper_task(bootldr::udp_socket &s) noexcept {
 // Common tail of both drivers: bind the UDP services to the stack and park until the cable is pulled.
 template <std::size_t Mtu>
 reloco::local_task<void> serve_until_gone(bootldr::netstack<Mtu> &net, const bootldr::reactor &io,
-                                          bootldr::usb_attached_device &dev, std::uint16_t port) noexcept {
+                                          const bootldr::usb_attached_device &dev, std::uint16_t port) noexcept {
   bootldr::udp_socket echo_sock{net};
   bootldr::udp_socket upper_sock{net};
   if (!echo_sock.bind(port) || !upper_sock.bind(static_cast<std::uint16_t>(port + 1))) {
@@ -183,7 +183,7 @@ reloco::local_task<void> serve_until_gone(bootldr::netstack<Mtu> &net, const boo
   (void)co_await reloco::io::wait_event(io, dev.gone_event());
 }
 
-void announce(bootldr::usb_attached_device &dev, const char *what) {
+void announce(const bootldr::usb_attached_device &dev, const char *what) {
   const auto &d = dev.device().descriptor();
   logger.info("{} on port {}: {:04x}:{:04x}", what, dev.port(), d.vendor_id, d.product_id);
 }
@@ -276,7 +276,7 @@ reloco::local_task<void> ppp_driver(void *ctx, bootldr::usb_stack &stack, bootld
 
 // --- demo plumbing -----------------------------------------------------------------------------------
 
-void on_usb_event(void *, bootldr::usb_event_kind kind, unsigned port, bootldr::usb_attached_device *dev,
+void on_usb_event(void *, bootldr::usb_event_kind kind, unsigned port, const bootldr::usb_attached_device *dev,
                   const reloco::result<void> &st) noexcept {
   switch (kind) {
   case bootldr::usb_event_kind::attached:

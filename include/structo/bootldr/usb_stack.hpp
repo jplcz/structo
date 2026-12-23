@@ -59,6 +59,7 @@
 #if RELOCO_HAS_COROUTINES
 
 #include <reloco/allocator.hpp>
+#include <reloco/cell.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/shared_ptr.hpp>
@@ -67,6 +68,7 @@
 #include <reloco/vector.hpp>
 
 #include <new>
+#include <utility>
 
 namespace structo::bootldr {
 
@@ -78,7 +80,7 @@ class usb_device_gate {
 public:
   usb_device_gate(hw::usb_host_controller_ref real RELOCO_LIFETIMEBOUND,
                   reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND) noexcept
-      : real_(real), pending_(alloc) {}
+      : real_(real), pending_(std::in_place, alloc) {}
   usb_device_gate(const usb_device_gate &) = delete;
   usb_device_gate &operator=(const usb_device_gate &) = delete;
 
@@ -92,76 +94,93 @@ public:
   void reset_data_toggle(const hw::usb_pipe &p) const noexcept { real_.reset_data_toggle(p); }
 
   // t keeps a hook back to the gate (done_hook) while it is in flight.
-  reloco::result<void> submit(hw::usb_transfer &t) noexcept RELOCO_LIFETIME_CAPTURE_BY(t) {
-    if (gone_)
+  reloco::result<void> submit(hw::usb_transfer &t) const noexcept RELOCO_LIFETIME_CAPTURE_BY(t) {
+    if (gone_.get())
       return reloco::unexpected(reloco::error::not_found);
     // Room first, then the hook: once registered, the gate holds t (Rust's `&mut`) and t is reached only through
-    // its registration in pending_.
-    if (const auto r = pending_.try_reserve(pending_.size() + 1); !r)
-      return r;
-    t.done_hook = reloco::function_ref<void(hw::usb_transfer &)>(reloco::nontype<&usb_device_gate::on_done>, *this);
+    // its registration.
     hw::registered_transfer reg;
-    reg.bind(t);
-    const auto pushed = pending_.try_push_back(reg);
-    RELOCO_ASSERT(pushed.has_value(), "usb_device_gate: room was reserved above");
-    (void)pushed;
-    const std::size_t at = pending_.size() - 1;
-    const auto r = real_.submit(pending_[at].transfer());
+    {
+      const auto pending = pending_.borrow_mut();
+      if (const auto r = pending->try_reserve(pending->size() + 1); !r)
+        return r;
+      t.done_hook = reloco::function_ref<void(hw::usb_transfer &)>(reloco::nontype<&usb_device_gate::on_done>, *this);
+      reg.bind(t);
+      const auto pushed = pending->try_push_back(reg);
+      RELOCO_ASSERT(pushed.has_value(), "usb_device_gate: room was reserved above");
+      (void)pushed;
+    }
+    // No borrow is held: a controller that completes the transfer at once reaches on_done, which takes one.
+    const auto r = real_.submit(reg.transfer());
     if (!r) {
-      // Not submitted, so nothing completed it: its registration is still the last one.
-      pending_[at].transfer().done_hook = reloco::nullopt;
-      (void)pending_.try_erase_at(at);
+      // Not submitted, so nothing completed it: its registration is still pending.
+      reg.transfer().done_hook = reloco::nullopt;
+      forget(reg.transfer());
     }
     return r;
   }
 
-  void cancel(hw::usb_transfer &t) noexcept {
+  void cancel(hw::usb_transfer &t) const noexcept {
     forget(t);
     real_.cancel(t);
   }
 
   /** @brief Marks the device gone and fails every transfer in flight (their coroutines resume with an error). */
-  void disconnect() noexcept {
-    gone_ = true;
-    while (pending_.size() != 0) {
-      hw::usb_transfer &t = pending_[pending_.size() - 1].transfer();
-      forget(t);
+  void disconnect() const noexcept {
+    gone_.set(true);
+    for (;;) {
+      hw::registered_transfer reg;
+      {
+        const auto pending = pending_.borrow_mut();
+        if (pending->size() == 0)
+          return;
+        reg = (*pending)[pending->size() - 1];
+        (void)pending->try_pop_back();
+      }
+      // Unregistered above, outside any borrow: complete() resumes the transfer's coroutine, which may submit again.
+      hw::usb_transfer &t = reg.transfer();
       real_.cancel(t);
       t.complete(hw::usb_status::disconnected, 0);
     }
   }
 
-  [[nodiscard]] bool gone() const noexcept { return gone_; }
+  [[nodiscard]] bool gone() const noexcept { return gone_.get(); }
 
 private:
-  void on_done(hw::usb_transfer &t) noexcept { forget(t); }
+  void on_done(hw::usb_transfer &t) const noexcept { forget(t); }
 
-  void forget(const hw::usb_transfer &t) noexcept {
-    for (std::size_t i = 0; i < pending_.size(); ++i)
-      if (pending_[i].holds(t)) {
-        (void)pending_.try_erase_at(i);
+  void forget(const hw::usb_transfer &t) const noexcept {
+    const auto pending = pending_.borrow_mut();
+    for (std::size_t i = 0; i < pending->size(); ++i)
+      if ((*pending)[i].holds(t)) {
+        (void)pending->try_erase_at(i);
         return;
       }
   }
 
   hw::usb_host_controller_ref real_;
-  reloco::vector<hw::registered_transfer> pending_; ///< Transfers in flight through the real controller.
-  bool gone_ = false;
+  // Transfers in flight through the real controller; borrowed only within one call, never across a completion.
+  reloco::ref_cell<reloco::vector<hw::registered_transfer>> pending_;
+  reloco::cell<bool> gone_{false};
 };
 
 } // namespace structo::bootldr
 
-template <> struct structo::hw::usb_host_traits<structo::bootldr::usb_device_gate> {
+// The gate is shared (its operations take &self), so a controller ref may borrow it shared.
+template <> struct structo::hw::usb_host_traits<const structo::bootldr::usb_device_gate> {
   using gate = structo::bootldr::usb_device_gate;
-  static unsigned port_count(gate &g) noexcept { return g.port_count(); }
-  static reloco::result<usb_port_status> port_status(gate &g, unsigned p) noexcept { return g.port_status(p); }
-  RELOCO_CORO_WRAPPER static reloco::local_task<void> reset_port(gate &g, unsigned p) noexcept {
+  static unsigned port_count(const gate &g) noexcept { return g.port_count(); }
+  static reloco::result<usb_port_status> port_status(const gate &g, unsigned p) noexcept { return g.port_status(p); }
+  RELOCO_CORO_WRAPPER static reloco::local_task<void> reset_port(const gate &g, unsigned p) noexcept {
     return g.reset_port(p);
   }
-  static reloco::result<void> submit(gate &g, usb_transfer &t) noexcept { return g.submit(t); }
-  static void cancel(gate &g, usb_transfer &t) noexcept { g.cancel(t); }
-  static void reset_data_toggle(gate &g, const usb_pipe &p) noexcept { g.reset_data_toggle(p); }
+  static reloco::result<void> submit(const gate &g, usb_transfer &t) noexcept { return g.submit(t); }
+  static void cancel(const gate &g, usb_transfer &t) noexcept { g.cancel(t); }
+  static void reset_data_toggle(const gate &g, const usb_pipe &p) noexcept { g.reset_data_toggle(p); }
 };
+template <>
+struct structo::hw::usb_host_traits<structo::bootldr::usb_device_gate>
+    : structo::hw::usb_host_traits<const structo::bootldr::usb_device_gate> {};
 
 namespace structo::bootldr {
 
@@ -172,12 +191,14 @@ class RELOCO_OWNER usb_attached_device {
 public:
   usb_attached_device(const reactor &r RELOCO_LIFETIMEBOUND, hw::usb_host_controller_ref real RELOCO_LIFETIMEBOUND,
                       reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND, unsigned port) noexcept
-      : gate_(real, alloc), cfg_(alloc), dev_(hw::usb_host_controller_ref{gate_}, {}), gone_event_(r), port_(port) {}
+      : gate_(real, alloc), cfg_(alloc), dev_(hw::usb_host_controller_ref{std::as_const(gate_)}, {}), gone_event_(r),
+        port_(port) {}
   usb_attached_device(const usb_attached_device &) = delete;
   usb_attached_device &operator=(const usb_attached_device &) = delete;
 
   /** @brief The enumerated device: descriptors, `control()`, pipes, string reads. Transfers fail once it is gone. */
-  [[nodiscard]] usb::usb_device &device() & noexcept RELOCO_LIFETIMEBOUND { return dev_; }
+  [[nodiscard]] const usb::usb_device &device() const & noexcept RELOCO_LIFETIMEBOUND { return dev_; }
+  [[nodiscard]] const usb::usb_device &device() const && = delete;
   [[nodiscard]] unsigned port() const noexcept { return port_; }
   /** @brief True after the device was unplugged. */
   [[nodiscard]] bool gone() const noexcept { return gate_.gone(); }
@@ -187,7 +208,8 @@ public:
 private:
   friend class usb_stack;
 
-  reloco::result<void> init(std::size_t config_bytes) noexcept {
+  // Before the device is shared: it sizes the configuration storage dev_ reads.
+  reloco::result<void> init(std::size_t config_bytes) & noexcept {
     if (const auto r = cfg_.try_resize(config_bytes, std::uint8_t{0}); !r)
       return r;
     dev_.set_config_storage(reloco::span<std::uint8_t>(cfg_.data(), cfg_.size()));
@@ -210,7 +232,7 @@ struct RELOCO_POINTER usb_driver {
   /** @brief Returns the coroutine managing `dev`; the stack spawns it. Keep `dev` (a shared handle) in the frame. */
   using attach_fn = reloco::local_task<void> (*)(void *ctx, usb_stack &stack, usb_device_ptr dev) noexcept;
   /** @brief Optional, synchronous: called right after unplug, before the coroutine resumes with errors. */
-  using detach_fn = void (*)(void *ctx, usb_attached_device &dev) noexcept;
+  using detach_fn = void (*)(void *ctx, const usb_attached_device &dev) noexcept;
 
   match_fn match = nullptr;
   attach_fn attach = nullptr;
@@ -235,7 +257,7 @@ struct usb_stack_config {
 class RELOCO_OWNER usb_stack {
 public:
   /** @brief Observer of plug/unplug events. `dev` is null for `enumeration_failed`; `status` is the error then. */
-  using event_fn = void (*)(void *ctx, usb_event_kind kind, unsigned port, usb_attached_device *dev,
+  using event_fn = void (*)(void *ctx, usb_event_kind kind, unsigned port, const usb_attached_device *dev,
                             const reloco::result<void> &status) noexcept;
 
   usb_stack(const reactor &r RELOCO_LIFETIMEBOUND, hw::usb_host_controller_ref hcd RELOCO_LIFETIMEBOUND,
@@ -327,7 +349,7 @@ private:
     }
   }
 
-  void emit(usb_event_kind k, unsigned port, usb_attached_device *d, const reloco::result<void> &st) noexcept {
+  void emit(usb_event_kind k, unsigned port, const usb_attached_device *d, const reloco::result<void> &st) noexcept {
     if (event_ != nullptr)
       event_(event_ctx_, k, port, d, st);
   }
@@ -377,7 +399,7 @@ private:
         break;
       }
       dev = std::move(*p);
-      if (st = dev->init(cfg_.max_config_bytes); !st)
+      if (st = dev.try_get_mut().value().init(cfg_.max_config_bytes); !st) // just made: nothing else holds it
         break;
       st = co_await host_.enumerate(port, dev->device());
       if (!st)

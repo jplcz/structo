@@ -41,7 +41,7 @@ public:
   /** @brief Largest single READ/WRITE(10) data stage. */
   static constexpr std::size_t max_chunk_bytes = 16384;
 
-  [[nodiscard]] reloco::local_task<void> attach(usb_device &dev) noexcept {
+  [[nodiscard]] reloco::local_task<void> attach(const usb_device &dev) noexcept {
     const auto itf = dev.config().find_interface(usb_class::mass_storage, subclass_scsi, protocol_bot);
     if (!itf)
       co_await reloco::unexpected(itf.error());
@@ -248,7 +248,7 @@ private:
     (void)co_await dev_->clear_halt(out_);
   }
 
-  usb_device *dev_ = nullptr;
+  const usb_device *dev_ = nullptr;
   hw::usb_pipe in_{};
   hw::usb_pipe out_{};
   std::uint8_t iface_ = 0;

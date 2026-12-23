@@ -1701,7 +1701,7 @@ struct stack_fixture {
     e->env.step();
     e->hcd.irq();
   }
-  static void on_event(void *c, bootldr::usb_event_kind k, unsigned, bootldr::usb_attached_device *,
+  static void on_event(void *c, bootldr::usb_event_kind k, unsigned, const bootldr::usb_attached_device *,
                        const reloco::result<void> &) noexcept {
     auto *e = static_cast<stack_fixture *>(c);
     if (k == bootldr::usb_event_kind::attached)

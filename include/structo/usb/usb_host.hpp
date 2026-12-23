@@ -24,12 +24,16 @@
 
 #if RELOCO_HAS_COROUTINES
 
+#include <reloco/cell.hpp>
 #include <reloco/coroutine.hpp>
 #include <reloco/span.hpp>
 
 namespace structo::usb {
 
-/** @brief An enumerated, configured device. Created empty, populated by `usb_host::enumerate`. */
+/**
+ * @brief An enumerated, configured device. Created empty, populated by `usb_host::enumerate`. Shared by whoever
+ * manages it (Rust's `Rc<Device>`): every operation takes it shared, and what enumeration sets is kept in cells.
+ */
 class RELOCO_POINTER usb_device {
 public:
   /** @param cfg_storage buffer for the configuration descriptor (a larger descriptor fails with `capacity_exceeded`).
@@ -39,45 +43,44 @@ public:
       : ctrl_(ctrl), cfg_storage_(cfg_storage) {}
 
   /** @brief Replaces the configuration descriptor storage (call before `enumerate`). */
-  void set_config_storage(reloco::span<std::uint8_t> storage RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-    cfg_storage_ = storage;
-    cfg_len_ = 0;
+  void set_config_storage(reloco::span<std::uint8_t> storage RELOCO_LIFETIME_CAPTURE_BY_THIS) const noexcept {
+    cfg_storage_.set(storage);
+    cfg_len_.set(0);
   }
 
   [[nodiscard]] const hw::usb_host_controller_ref &controller() const & noexcept RELOCO_LIFETIMEBOUND { return ctrl_; }
 
   [[nodiscard]] const hw::usb_host_controller_ref &controller() const && = delete;
-  [[nodiscard]] std::uint8_t address() const noexcept { return address_; }
-  [[nodiscard]] hw::usb_speed speed() const noexcept { return speed_; }
-  [[nodiscard]] unsigned port() const noexcept { return port_; }
-  [[nodiscard]] const device_descriptor &descriptor() const & noexcept RELOCO_LIFETIMEBOUND { return desc_; }
-
-  [[nodiscard]] const device_descriptor &descriptor() const && = delete;
+  [[nodiscard]] std::uint8_t address() const noexcept { return address_.get(); }
+  [[nodiscard]] hw::usb_speed speed() const noexcept { return speed_.get(); }
+  [[nodiscard]] unsigned port() const noexcept { return port_.get(); }
+  /** @brief The device descriptor, copied out (enumeration may replace it). */
+  [[nodiscard]] device_descriptor descriptor() const noexcept { return desc_.get(); }
   [[nodiscard]] config_view config() const noexcept {
-    return config_view{reloco::span<const std::uint8_t>(cfg_storage_.data(), cfg_len_)};
+    return config_view{reloco::span<const std::uint8_t>(cfg_storage_.get().first(cfg_len_.get()))};
   }
-  [[nodiscard]] bool configured() const noexcept { return configured_; }
+  [[nodiscard]] bool configured() const noexcept { return configured_.get(); }
 
   /** @brief Default control pipe (endpoint 0) of this device. */
   [[nodiscard]] hw::usb_pipe control_pipe() const noexcept {
     hw::usb_pipe p;
-    p.address = address_;
+    p.address = address_.get();
     p.endpoint = 0;
     p.type = hw::usb_transfer_type::control;
-    p.max_packet = max_packet0_;
-    p.speed = speed_;
+    p.max_packet = max_packet0_.get();
+    p.speed = speed_.get();
     return p;
   }
 
   /** @brief Pipe for an endpoint found in the descriptors. */
   [[nodiscard]] hw::usb_pipe pipe_for(const endpoint_descriptor &ep) const noexcept {
     hw::usb_pipe p;
-    p.address = address_;
+    p.address = address_.get();
     p.endpoint = ep.number();
     p.direction = ep.direction();
     p.type = ep.type();
     p.max_packet = ep.max_packet;
-    p.speed = speed_;
+    p.speed = speed_.get();
     p.interval = ep.interval;
     return p;
   }
@@ -137,14 +140,14 @@ private:
   friend class usb_host;
 
   hw::usb_host_controller_ref ctrl_;
-  reloco::span<std::uint8_t> cfg_storage_;
-  std::size_t cfg_len_ = 0;
-  std::uint8_t address_ = 0;
-  std::uint8_t max_packet0_ = 8;
-  hw::usb_speed speed_ = hw::usb_speed::full;
-  unsigned port_ = 0;
-  device_descriptor desc_{};
-  bool configured_ = false;
+  reloco::cell<reloco::span<std::uint8_t>> cfg_storage_;
+  reloco::cell<std::size_t> cfg_len_{0};
+  reloco::cell<std::uint8_t> address_{0};
+  reloco::cell<std::uint8_t> max_packet0_{8};
+  reloco::cell<hw::usb_speed> speed_{hw::usb_speed::full};
+  reloco::cell<unsigned> port_{0};
+  reloco::cell<device_descriptor> desc_{};
+  reloco::cell<bool> configured_{false};
 };
 
 /** @brief Root-port enumerator and USB address allocator (addresses 1..127). */
@@ -166,7 +169,7 @@ public:
    * Errors: `invalid_argument` (bad port), `not_found` (nothing connected), `capacity_exceeded` (config does not
    * fit `dev`'s storage), `invalid_argument` (malformed descriptors), plus transfer errors.
    */
-  [[nodiscard]] reloco::local_task<void> enumerate(unsigned port, usb_device &dev) noexcept {
+  [[nodiscard]] reloco::local_task<void> enumerate(unsigned port, const usb_device &dev) noexcept {
     if (port >= ctrl_.port_count())
       co_await reloco::unexpected(reloco::error::invalid_argument);
     auto st = ctrl_.port_status(port);
@@ -184,14 +187,15 @@ public:
     if (!st->connected || !st->enabled)
       co_await reloco::unexpected(reloco::error::io_error);
 
-    dev.port_ = port;
-    dev.speed_ = st->speed;
-    dev.address_ = 0;
-    dev.configured_ = false;
-    dev.cfg_len_ = 0;
-    dev.max_packet0_ = st->speed == hw::usb_speed::low
-                           ? std::uint8_t{8}
-                           : (st->speed == hw::usb_speed::full ? std::uint8_t{8} : std::uint8_t{64});
+    dev.port_.set(port);
+    dev.speed_.set(st->speed);
+    dev.address_.set(0);
+    dev.configured_.set(false);
+    dev.cfg_len_.set(0);
+    dev.max_packet0_.set(st->speed == hw::usb_speed::high || st->speed == hw::usb_speed::super ||
+                                 st->speed == hw::usb_speed::super_plus
+                             ? std::uint8_t{64}
+                             : std::uint8_t{8});
 
     // First 8 bytes of the device descriptor tell us the real EP0 packet size.
     reloco::array<std::uint8_t, 18> dd{};
@@ -202,7 +206,7 @@ public:
       const std::size_t n = *rn;
       if (n < 8 || dd[1] != descriptor_type::device || dd[7] == 0)
         co_await reloco::unexpected(reloco::error::invalid_argument);
-      dev.max_packet0_ = dd[7];
+      dev.max_packet0_.set(dd[7]);
     }
 
     const std::uint8_t addr = alloc_address();
@@ -216,7 +220,7 @@ public:
         co_await reloco::unexpected(r.error());
       }
     }
-    dev.address_ = addr;
+    dev.address_.set(addr);
     if (delay_ != nullptr)
       (void)co_await delay_(delay_ctx_, 2);
 
@@ -229,7 +233,7 @@ public:
       auto parsed = parse_device_descriptor(reloco::span<const std::uint8_t>(dd.data(), n));
       if (!parsed)
         co_await reloco::unexpected(parsed.error());
-      dev.desc_ = *parsed;
+      dev.desc_.set(*parsed);
     }
 
     // Configuration header first (total length), then the whole thing.
@@ -246,17 +250,18 @@ public:
     const std::size_t total = le16(hdr_span.subspan(2));
     if (total < 9)
       co_await reloco::unexpected(reloco::error::invalid_argument);
-    if (total > dev.cfg_storage_.size())
+    const reloco::span<std::uint8_t> storage = dev.cfg_storage_.get();
+    if (total > storage.size())
       co_await reloco::unexpected(reloco::error::capacity_exceeded);
     {
       auto rn = co_await dev.control(get_desc(descriptor_type::configuration, 0, static_cast<std::uint16_t>(total)),
-                                     reloco::span<std::uint8_t>(dev.cfg_storage_.data(), total));
+                                     storage.first(total));
       if (!rn)
         co_await reloco::unexpected(rn.error());
       const std::size_t n = *rn;
       if (n != total)
         co_await reloco::unexpected(reloco::error::invalid_argument);
-      dev.cfg_len_ = n;
+      dev.cfg_len_.set(n);
     }
 
     const hw::usb_setup_packet sc{request_type::standard_out_device, request::set_configuration,
@@ -264,14 +269,14 @@ public:
     auto rc = co_await dev.control(sc);
     if (!rc)
       co_await reloco::unexpected(rc.error());
-    dev.configured_ = true;
+    dev.configured_.set(true);
   }
 
   /** @brief Returns the device's address to the pool (call after disconnect). */
-  void release(usb_device &dev) noexcept {
-    free_address(dev.address_);
-    dev.address_ = 0;
-    dev.configured_ = false;
+  void release(const usb_device &dev) noexcept {
+    free_address(dev.address_.get());
+    dev.address_.set(0);
+    dev.configured_.set(false);
   }
 
 private:

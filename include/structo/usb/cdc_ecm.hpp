@@ -33,7 +33,7 @@ public:
   /** @brief Receive buffers must hold a full frame: 14-byte header + MTU. */
   static constexpr std::size_t frame_overhead = 14;
 
-  [[nodiscard]] reloco::local_task<void> attach(usb_device &dev) noexcept {
+  [[nodiscard]] reloco::local_task<void> attach(const usb_device &dev) noexcept {
     const config_view cfg = dev.config();
     auto comm = cfg.find_interface(usb_class::cdc, cdc::subclass_ecm);
     if (!comm)
@@ -140,7 +140,7 @@ private:
     return -1;
   }
 
-  usb_device *dev_ = nullptr;
+  const usb_device *dev_ = nullptr;
   hw::usb_pipe in_{};
   hw::usb_pipe out_{};
   hw::net_mac_address mac_{};

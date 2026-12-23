@@ -147,7 +147,7 @@ reloco::local_task<void> console_driver(void *ctx, bootldr::usb_stack &stack, bo
   (void)co_await tx.join();
 }
 
-void on_usb_event(void *, bootldr::usb_event_kind kind, unsigned port, bootldr::usb_attached_device *dev,
+void on_usb_event(void *, bootldr::usb_event_kind kind, unsigned port, const bootldr::usb_attached_device *dev,
                   const reloco::result<void> &st) noexcept {
   switch (kind) {
   case bootldr::usb_event_kind::attached: {

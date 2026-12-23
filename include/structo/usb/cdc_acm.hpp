@@ -60,7 +60,7 @@ public:
   static constexpr std::size_t max_packet_limit = 512;
 
   /** @brief Finds the comm + data interfaces, asserts DTR/RTS and sends the current line coding. */
-  [[nodiscard]] reloco::local_task<void> attach(usb_device &dev) noexcept {
+  [[nodiscard]] reloco::local_task<void> attach(const usb_device &dev) noexcept {
     config_view cfg = dev.config();
     auto comm = cfg.find_interface(usb_class::cdc, cdc::subclass_acm);
     if (!comm)
@@ -190,7 +190,7 @@ private:
     return b;
   }
 
-  usb_device *dev_ = nullptr;
+  const usb_device *dev_ = nullptr;
   hw::usb_pipe in_{};
   hw::usb_pipe out_{};
   std::uint8_t comm_if_ = 0;

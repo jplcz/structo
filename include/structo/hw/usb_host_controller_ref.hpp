@@ -275,7 +275,7 @@ public:
 
   template <typename Backend, std::enable_if_t<detail::has_usb_host_traits<Backend>::value, int> = 0>
   constexpr explicit usb_host_controller_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
+      : ctx_(erase(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   usb_host_controller_ref(Backend &&) = delete;
@@ -354,6 +354,15 @@ private:
   }
   static reloco::local_task<void> fail_void() noexcept {
     co_await reloco::unexpected(reloco::error::unsupported_operation);
+  }
+
+  // The backend's address, as the context its entries receive. A const Backend (one shared, with &self operations)
+  // is reached again only as const: its entries call erased_as<const Backend>.
+  template <typename Backend> static void *erase(Backend &b) noexcept {
+    RELOCO_UNSAFE("only Backend's own entries receive the address, and they view it as a Backend &, const when "
+                  "Backend is") {
+      return const_cast<void *>(static_cast<const void *>(std::addressof(b)));
+    }
   }
 
   template <typename Backend> static unsigned port_count_entry(void *c) noexcept {

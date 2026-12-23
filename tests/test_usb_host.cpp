@@ -1042,7 +1042,7 @@ struct stack_env {
     e->io.advance_ms(10);
     e->hcd.pump();
   }
-  static void on_event(void *c, bootldr::usb_event_kind k, unsigned, bootldr::usb_attached_device *,
+  static void on_event(void *c, bootldr::usb_event_kind k, unsigned, const bootldr::usb_attached_device *,
                        const reloco::result<void> &st) noexcept {
     auto *e = static_cast<stack_env *>(c);
     switch (k) {
@@ -1200,7 +1200,7 @@ TEST(UsbStack, DriverDetachCallbackRuns) {
   ASSERT_TRUE(
       e.stack
           .add_driver({&match_acm, &acm_driver,
-                       [](void *c, bootldr::usb_attached_device &) noexcept { ++static_cast<stack_env *>(c)->cleaned; },
+                       [](void *c, const bootldr::usb_attached_device &) noexcept { ++static_cast<stack_env *>(c)->cleaned; },
                        &e})
           .has_value());
   ASSERT_TRUE(e.stack.start().has_value());

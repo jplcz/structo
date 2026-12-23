@@ -1432,7 +1432,7 @@ public:
     t->io.advance_ms(10);
     t->r.tick();
   }
-  static void on_event(void *c, bootldr::usb_event_kind k, unsigned, bootldr::usb_attached_device *,
+  static void on_event(void *c, bootldr::usb_event_kind k, unsigned, const bootldr::usb_attached_device *,
                        const reloco::result<void> &) noexcept {
     auto *t = static_cast<EhciStackTest *>(c);
     switch (k) {
