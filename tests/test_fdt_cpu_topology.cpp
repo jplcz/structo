@@ -99,7 +99,7 @@ result<span<const std::byte>> build_smt_pair_tree(span<std::byte> storage) {
   if (auto r = w.end_node(); !r) // root
     return reloco::unexpected(r.error());
 
-  return w.finish();
+  return std::move(w).finish();
 }
 
 /** @brief Devicetree with a `/cpus` node but no `cpu-map` child. */
@@ -116,7 +116,7 @@ result<span<const std::byte>> build_cpus_without_cpu_map(span<std::byte> storage
     return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
     return reloco::unexpected(r.error());
-  return w.finish();
+  return std::move(w).finish();
 }
 
 /** @brief Devicetree with neither `/cpus` nor `cpu-map`. */
@@ -129,7 +129,7 @@ result<span<const std::byte>> build_tree_without_cpus(span<std::byte> storage) {
     return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
     return reloco::unexpected(r.error());
-  return w.finish();
+  return std::move(w).finish();
 }
 
 using index_type = fdt_index<external_vector>;

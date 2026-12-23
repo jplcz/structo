@@ -19,7 +19,7 @@
  * reinvent that synchronization primitive: `reloco::guarded_seqlock<T,
  * MutexT>` (see `guarded_seqlock.hpp`) already *is* exactly Rust's would-
  * be `SeqLock<T>` -- a `reloco::guarded_mutex`-style RAII `write_guard`
- * for mutually-exclusive writers plus a lock-free, typestate-checked
+ * for mutually-exclusive writers plus a lock-free, verified
  * `read_tx`/`read()` for readers -- so `cpu_online_dispatcher` is a thin,
  * domain-flavored facade over `guarded_seqlock<cpu_mask<Tag, MaxCpus>,
  * reloco::spin_lock>`, renaming its generic `write_lock()`/`read()` to
@@ -51,7 +51,7 @@
  * For callers that need the lower-level, manual acquire/verify/extract
  * steps directly (e.g. to avoid a redundant copy, or to interleave other
  * work between them), `begin_read()` hands out `guarded_seqlock`'s own
- * `read_tx` typestate object unchanged -- see `seqlock.hpp` for its full
+ * `read_tx` transaction unchanged -- see `seqlock.hpp` for its full
  * `verify()`/`extract()` contract.
  *
  * ## Writer protocol: hotplug events are mutually exclusive, not lock-free
@@ -92,7 +92,7 @@ private:
   using seqlock_type = reloco::guarded_seqlock<mask_type, reloco::spin_lock>;
 
 public:
-  /** @brief `reloco::guarded_seqlock`'s own lock-free reader typestate
+  /** @brief `reloco::guarded_seqlock`'s own lock-free reader transaction
    * object, for callers that want manual control over the acquire/
    * verify/extract steps instead of `with_online_mask()`'s all-in-one
    * retry loop. See `seqlock.hpp` for its `verify()`/`extract()` contract. */

@@ -9,8 +9,7 @@
  * blob directly into a caller-owned `span<std::byte>`.
  *
  * Modeled after microfmt's `cbor.hpp` map/array writers (matching begin/end
- * scoping and the `RELOCO_CONSUMABLE`/`RELOCO_CALLABLE_WHEN` typestate
- * annotations that library borrows from `lifetime.hpp`), but unlike CBOR's
+ * scoping, and a consuming `finish() &&` like their `end() &&`), but unlike CBOR's
  * indefinite-length maps -- which never need to know a length up front --
  * an FDT blob's header stores fixed offsets/sizes (`off_dt_struct`,
  * `off_dt_strings`, `size_dt_struct`, `size_dt_strings`) that are only
@@ -58,10 +57,9 @@ using namespace reloco;
  * @brief RAII, single-pass writer for an indefinite-nesting-depth,
  * streamed Flattened Device Tree blob.
  *
- * Consumed-state tracked: writes are only valid while `unconsumed`;
- * @ref finish transitions the writer to `consumed`, after which Clang's
- * `-Wconsumed` flags any further mutating call as a compile-time
- * diagnostic (mirroring `microfmt::cbor::map_writer`/`array_writer`).
+ * @ref finish consumes the writer (`std::move(w).finish()`, Rust:
+ * `finish(self)`): reloco-tidy reports any call after it as a use after move
+ * (mirroring `microfmt::cbor::map_writer`/`array_writer`).
  *
  * Follows reloco's fallible-construction convention (see
  * `docs/fallible-construction.md`): the span's minimum-size precondition
@@ -87,7 +85,7 @@ using namespace reloco;
  * auto blob = w.finish();
  * @endcode
  */
-class RELOCO_POINTER RELOCO_CONSUMABLE(unconsumed) fdt_writer {
+class RELOCO_POINTER fdt_writer {
 public:
   /**
    * @brief Fallible factory: validates that `out` has room for the fixed
@@ -110,7 +108,7 @@ public:
   // latch `fail()` uses, so any further call on it (including `finish()`)
   // reports `invalid_argument` instead of racing the moved-to writer over
   // the same cursors/span.
-  fdt_writer(fdt_writer &&other) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
+  fdt_writer(fdt_writer &&other) noexcept
       : out_(other.out_), mem_rsvmap_cursor_(other.mem_rsvmap_cursor_), struct_start_(other.struct_start_),
         struct_cursor_(other.struct_cursor_), strings_cursor_(other.strings_cursor_), depth_(other.depth_),
         mem_rsvmap_open_(other.mem_rsvmap_open_), finished_(other.finished_), failed_(other.failed_),
@@ -125,8 +123,7 @@ public:
    * (the reservation map is closed with its zero-terminator on first use
    * of the structure block).
    */
-  [[nodiscard]] result<void> add_mem_reserve(uint64_t address, uint64_t size) & noexcept
-      RELOCO_CALLABLE_WHEN("unconsumed") {
+  [[nodiscard]] result<void> add_mem_reserve(uint64_t address, uint64_t size) & noexcept {
     if (const auto r = check_ok(); !r)
       return r;
     if (!mem_rsvmap_open_)
@@ -140,7 +137,7 @@ public:
   }
 
   /** @brief Opens a node (`FDT_BEGIN_NODE`); must be matched by @ref end_node. */
-  [[nodiscard]] result<void> begin_node(string_view name) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  [[nodiscard]] result<void> begin_node(string_view name) & noexcept {
     if (const auto r = ensure_struct_started(); !r)
       return r;
     const std::size_t name_len = name.size() + 1; // + NUL
@@ -155,7 +152,7 @@ public:
   }
 
   /** @brief Closes the innermost still-open node (`FDT_END_NODE`). */
-  [[nodiscard]] result<void> end_node() & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  [[nodiscard]] result<void> end_node() & noexcept {
     if (const auto r = ensure_struct_started(); !r)
       return r;
     if (depth_ == 0)
@@ -169,8 +166,7 @@ public:
   }
 
   /** @brief Writes a raw-byte property value (`FDT_PROP`). */
-  [[nodiscard]] result<void> property(string_view name, span<const std::byte> value) & noexcept
-      RELOCO_CALLABLE_WHEN("unconsumed") {
+  [[nodiscard]] result<void> property(string_view name, span<const std::byte> value) & noexcept {
     if (const auto r = ensure_struct_started(); !r)
       return r;
     auto nameoff = intern_string(name);
@@ -186,29 +182,26 @@ public:
   }
 
   /** @brief Writes a boolean/presence property with no value (e.g. `dma-coherent`). */
-  [[nodiscard]] result<void> property_empty(string_view name) & noexcept RELOCO_CALLABLE_WHEN("unconsumed") {
+  [[nodiscard]] result<void> property_empty(string_view name) & noexcept {
     return property(name, span<const std::byte>());
   }
 
   /** @brief Writes a single big-endian `<u32>` cell property. */
-  [[nodiscard]] result<void> property_u32(string_view name, uint32_t value) & noexcept
-      RELOCO_CALLABLE_WHEN("unconsumed") {
+  [[nodiscard]] result<void> property_u32(string_view name, uint32_t value) & noexcept {
     reloco::array<std::byte, 4> buf{};
     detail::store_be32(buf, 0, value);
     return property(name, span<const std::byte>(buf));
   }
 
   /** @brief Writes a single big-endian `<u64>` (two-cell) property. */
-  [[nodiscard]] result<void> property_u64(string_view name, uint64_t value) & noexcept
-      RELOCO_CALLABLE_WHEN("unconsumed") {
+  [[nodiscard]] result<void> property_u64(string_view name, uint64_t value) & noexcept {
     reloco::array<std::byte, 8> buf{};
     detail::store_be64(buf, 0, value);
     return property(name, span<const std::byte>(buf));
   }
 
   /** @brief Writes an array of big-endian `<u32>` cells (e.g. `reg`, `ranges`). */
-  [[nodiscard]] result<void> property_u32_array(string_view name, span<const uint32_t> cells) & noexcept
-      RELOCO_CALLABLE_WHEN("unconsumed") {
+  [[nodiscard]] result<void> property_u32_array(string_view name, span<const uint32_t> cells) & noexcept {
     if (const auto r = ensure_struct_started(); !r)
       return r;
     auto nameoff = intern_string(name);
@@ -225,8 +218,7 @@ public:
   }
 
   /** @brief Writes a single NUL-terminated string property. */
-  [[nodiscard]] result<void> property_string(string_view name, string_view value) & noexcept
-      RELOCO_CALLABLE_WHEN("unconsumed") {
+  [[nodiscard]] result<void> property_string(string_view name, string_view value) & noexcept {
     // std::string_view::size() excludes the terminator; encode it explicitly.
     if (const auto r = ensure_struct_started(); !r)
       return r;
@@ -253,8 +245,7 @@ public:
    * blob), if any node was left open, or if the span had no room for the
    * trailing `FDT_END` marker.
    */
-  [[nodiscard]] result<span<const std::byte>> finish() & noexcept RELOCO_CALLABLE_WHEN("unconsumed", "consumed")
-      RELOCO_SET_TYPESTATE(consumed) {
+  [[nodiscard]] result<span<const std::byte>> finish() && noexcept {
     if (finished_)
       return out_.subspan(0, final_total_size_); // Idempotent: mirrors microfmt::cbor's writers' closed_ guard.
     if (auto r = check_ok(); !r)
@@ -299,7 +290,7 @@ private:
   // Only reachable through `try_create()`, once the span has already been
   // validated as large enough to hold the fixed header, the mem_rsvmap
   // terminator, and a trailing `FDT_END` marker.
-  explicit fdt_writer(span<std::byte> out RELOCO_LIFETIMEBOUND) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
+  explicit fdt_writer(span<std::byte> out RELOCO_LIFETIMEBOUND) noexcept
       : out_(out), mem_rsvmap_cursor_(detail::header_size), struct_start_(detail::header_size),
         struct_cursor_(detail::header_size), strings_cursor_(out.size()) {}
 

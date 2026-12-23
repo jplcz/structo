@@ -39,7 +39,7 @@ reloco::result<reloco::span<const std::byte>> build_demo_blob(reloco::span<std::
   if (auto r = w.end_node(); !r) // end /
     return reloco::unexpected(r.error());
 
-  return w.finish();
+  return std::move(w).finish();
 }
 
 } // namespace

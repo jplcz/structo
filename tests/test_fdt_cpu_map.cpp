@@ -80,7 +80,7 @@ result<span<const std::byte>> build_cpus_tree(span<std::byte> storage, uint32_t 
   if (auto r = w.end_node(); !r) // end /
     return reloco::unexpected(r.error());
 
-  return w.finish();
+  return std::move(w).finish();
 }
 
 result<span<const std::byte>> build_tree_without_cpus(span<std::byte> storage) {
@@ -92,7 +92,7 @@ result<span<const std::byte>> build_tree_without_cpus(span<std::byte> storage) {
     return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
     return reloco::unexpected(r.error());
-  return w.finish();
+  return std::move(w).finish();
 }
 
 } // namespace

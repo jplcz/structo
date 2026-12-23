@@ -79,9 +79,8 @@ spoofed/corrupted.
 transaction instead, also returning a `result<write_tx>`/`result<read_tx>`
 for the same reason (a peer-index security-boundary check happens on the
 same demand-driven refresh here too): `Err(error::security_violation)` on
-detected corruption, `Ok` otherwise holding a `-Wconsumed`
-typestate-tracked, `[[nodiscard]]` transaction exposing up to two `span`s
-(`chunk1()`/`chunk2()`, `RELOCO_CALLABLE_WHEN(unconsumed)`) directly into
+detected corruption, `Ok` otherwise holding a move-only `[[nodiscard]]`
+transaction exposing up to two `span`s (`chunk1()`/`chunk2()`) directly into
 the shared page -- `chunk2()` is non-empty only when the available range
 wraps past the end of the ring, exactly like `spsc_ring_buffer`'s own
 scatter-gather API. Note the exposed span pair is bounded only by the
@@ -91,17 +90,18 @@ legitimately expose anywhere from `min_bytes` up to the full capacity.
 actually available (an empty transaction is the benign "not enough
 room/data yet" case, distinct from the `Err` corruption case above). The
 caller writes/reads directly into/from those spans (no intermediate
-copy), then calls `commit(bytes)`/`consume(bytes)`
-(`RELOCO_SET_TYPESTATE(consumed)`) to publish exactly how many bytes were
-produced/consumed -- which may be less than what was reserved.
+copy), then calls `std::move(tx).commit(bytes)`/`std::move(tx).consume(bytes)`
+(both consume the transaction, so reloco-tidy reports any later use) to
+publish exactly how many bytes were produced/consumed -- which may be less
+than what was reserved.
 
 ```cpp
 if (auto tx_res = producer.begin_write(5)) {
-  auto &tx = tx_res.value();
+  auto tx = std::move(tx_res).value();
   if (tx) {
     auto chunk1 = tx.chunk1();
     std::memcpy(chunk1.data(), "HELLO", 5); // zero-copy write directly into shared memory
-    tx.commit(5);
+    std::move(tx).commit(5);
   }
 }
 ```

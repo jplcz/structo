@@ -50,7 +50,7 @@ TEST(FdtWriterTest, EmptyRootNodeProducesValidHeader) {
   fdt_writer w = std::move(made).value();
   ASSERT_TRUE(w.begin_node(""));
   ASSERT_TRUE(w.end_node());
-  auto result = w.finish();
+  auto result = std::move(w).finish();
   ASSERT_TRUE(result);
   auto blob = *result;
 
@@ -69,7 +69,7 @@ TEST(FdtWriterTest, MemReserveEntryIsWrittenBeforeStructBlock) {
   ASSERT_TRUE(w.add_mem_reserve(0x1000, 0x2000));
   ASSERT_TRUE(w.begin_node(""));
   ASSERT_TRUE(w.end_node());
-  auto result = w.finish();
+  auto result = std::move(w).finish();
   ASSERT_TRUE(result);
   auto blob = *result;
 
@@ -105,7 +105,7 @@ TEST(FdtWriterTest, UnbalancedNodesFailFinish) {
   ASSERT_TRUE(w.begin_node("child"));
   ASSERT_TRUE(w.end_node());
   // Missing the outer end_node().
-  auto res = w.finish();
+  auto res = std::move(w).finish();
   ASSERT_FALSE(res);
   EXPECT_EQ(res.error(), error::invalid_argument);
 }
@@ -135,7 +135,7 @@ TEST(FdtWriterTest, PropertiesRoundTripThroughStructAndStringBlocks) {
   const uint32_t cells[2] = {0xAABBCCDD, 0x11223344};
   ASSERT_TRUE(w.property_u32_array("ranges", span<const uint32_t>(cells, 2)));
   ASSERT_TRUE(w.end_node());
-  auto result = w.finish();
+  auto result = std::move(w).finish();
   ASSERT_TRUE(result);
   auto blob = *result;
 
@@ -184,7 +184,7 @@ TEST(FdtWriterTest, DuplicatePropertyNamesShareOneStringTableEntry) {
   ASSERT_TRUE(w.property_string("compatible", "vendor,b"));
   ASSERT_TRUE(w.end_node());
   ASSERT_TRUE(w.end_node());
-  auto result = w.finish();
+  auto result = std::move(w).finish();
   ASSERT_TRUE(result);
   auto blob = *result;
 
@@ -229,7 +229,7 @@ TEST(FdtWriterTest, MidWriteFailureIsLatchedAndFinishFails) {
   // Even though depth_/struct_cursor_ never became inconsistent, finish()
   // must still surface the earlier latched error rather than returning a
   // silently-truncated blob.
-  auto finished = w.finish();
+  auto finished = std::move(w).finish();
   ASSERT_FALSE(finished);
   EXPECT_EQ(finished.error(), failure.error());
 }
@@ -241,10 +241,10 @@ TEST(FdtWriterTest, FinishTwiceFailsOnSecondCall) {
   fdt_writer w = std::move(made).value();
   ASSERT_TRUE(w.begin_node(""));
   ASSERT_TRUE(w.end_node());
-  ASSERT_TRUE(w.finish());
+  ASSERT_TRUE(std::move(w).finish());
   // Second finish() re-runs the same finalization steps (idempotent
-  // structurally), but is only reachable here because -Wconsumed is a
-  // Clang-only static diagnostic; this exercises the runtime path.
-  auto second = w.finish();
+  // structurally). finish() consumes the writer, so reloco-tidy reports this
+  // use after move; the compiler cannot, and this exercises the runtime path.
+  auto second = std::move(w).finish();
   EXPECT_TRUE(second);
 }

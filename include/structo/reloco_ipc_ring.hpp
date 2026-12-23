@@ -19,10 +19,10 @@
  *   wrap-around write/read straddles the end of the payload region as
  *   two chunks) to fill/consume in place, followed by an explicit
  *   `commit()`/`consume(bytes)` call that publishes exactly how many of
- *   those bytes were actually used. Both transaction types carry
- *   `RELOCO_CONSUMABLE`/typestate annotations so a compiler-enforced
- *   warning fires if a transaction is destroyed without being committed
- *   or explicitly discarded.
+ *   those bytes were actually used. `commit()`/`consume()` consume the
+ *   transaction (`std::move(tx).commit(n)`, Rust: `commit(self)`), so
+ *   reloco-tidy reports any use of it afterwards; a transaction dropped
+ *   without one publishes nothing.
  *
  * See `reloco_ipc_ring.h`'s own file-level documentation for the full
  * threat model, preconditions, and invariants (power-of-two capacity,
@@ -206,34 +206,27 @@ public:
   // ---- RAII Zero-Copy Write Transaction ----
 
   /** @brief RAII zero-copy transaction for writing one IPC message. */
-  class RELOCO_POINTER RELOCO_CONSUMABLE(unconsumed) write_tx {
+  class RELOCO_POINTER write_tx {
     reloco::optional<ipc_producer &> p_;
     std::pair<span<uint8_t>, span<uint8_t>> spans_;
 
     friend class ipc_producer;
     write_tx(ipc_producer &p RELOCO_LIFETIMEBOUND,
              std::pair<span<uint8_t>, span<uint8_t>> spans RELOCO_LIFETIMEBOUND) noexcept
-        RELOCO_RETURN_TYPESTATE(unconsumed)
+
         : p_(p), spans_(spans) {}
 
   public:
     write_tx(const write_tx &) = delete;
     write_tx &operator=(const write_tx &) = delete;
-    write_tx(write_tx &&other) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
-        : p_(std::exchange(other.p_, reloco::nullopt)), spans_(other.spans_) {}
+    write_tx(write_tx &&other) noexcept : p_(std::exchange(other.p_, reloco::nullopt)), spans_(other.spans_) {}
 
-    [[nodiscard]] constexpr explicit operator bool() const noexcept RELOCO_TEST_TYPESTATE(unconsumed) {
-      return p_.has_value() && !spans_.first.empty();
-    }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept { return p_.has_value() && !spans_.first.empty(); }
 
-    [[nodiscard]] span<uint8_t> chunk1() const noexcept RELOCO_LIFETIMEBOUND RELOCO_CALLABLE_WHEN(unconsumed) {
-      return spans_.first;
-    }
-    [[nodiscard]] span<uint8_t> chunk2() const noexcept RELOCO_LIFETIMEBOUND RELOCO_CALLABLE_WHEN(unconsumed) {
-      return spans_.second;
-    }
+    [[nodiscard]] span<uint8_t> chunk1() const noexcept RELOCO_LIFETIMEBOUND { return spans_.first; }
+    [[nodiscard]] span<uint8_t> chunk2() const noexcept RELOCO_LIFETIMEBOUND { return spans_.second; }
 
-    void commit(size_type bytes) noexcept RELOCO_SET_TYPESTATE(consumed) {
+    void commit(size_type bytes) && noexcept {
       if (const reloco::optional<ipc_producer &> p = std::exchange(p_, reloco::nullopt)) {
         p->commit(bytes);
       }
@@ -386,34 +379,27 @@ public:
   // ---- RAII Zero-Copy Read Transaction ----
 
   /** @brief RAII zero-copy transaction for reading one IPC message. */
-  class RELOCO_POINTER RELOCO_CONSUMABLE(unconsumed) read_tx {
+  class RELOCO_POINTER read_tx {
     reloco::optional<ipc_consumer &> c_;
     std::pair<span<const uint8_t>, span<const uint8_t>> spans_;
 
     friend class ipc_consumer;
     read_tx(ipc_consumer &c RELOCO_LIFETIMEBOUND,
             std::pair<span<const uint8_t>, span<const uint8_t>> spans RELOCO_LIFETIMEBOUND) noexcept
-        RELOCO_RETURN_TYPESTATE(unconsumed)
+
         : c_(c), spans_(spans) {}
 
   public:
     read_tx(const read_tx &) = delete;
     read_tx &operator=(const read_tx &) = delete;
-    read_tx(read_tx &&other) noexcept RELOCO_RETURN_TYPESTATE(unconsumed)
-        : c_(std::exchange(other.c_, reloco::nullopt)), spans_(other.spans_) {}
+    read_tx(read_tx &&other) noexcept : c_(std::exchange(other.c_, reloco::nullopt)), spans_(other.spans_) {}
 
-    [[nodiscard]] constexpr explicit operator bool() const noexcept RELOCO_TEST_TYPESTATE(unconsumed) {
-      return c_.has_value() && !spans_.first.empty();
-    }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept { return c_.has_value() && !spans_.first.empty(); }
 
-    [[nodiscard]] span<const uint8_t> chunk1() const noexcept RELOCO_LIFETIMEBOUND RELOCO_CALLABLE_WHEN(unconsumed) {
-      return spans_.first;
-    }
-    [[nodiscard]] span<const uint8_t> chunk2() const noexcept RELOCO_LIFETIMEBOUND RELOCO_CALLABLE_WHEN(unconsumed) {
-      return spans_.second;
-    }
+    [[nodiscard]] span<const uint8_t> chunk1() const noexcept RELOCO_LIFETIMEBOUND { return spans_.first; }
+    [[nodiscard]] span<const uint8_t> chunk2() const noexcept RELOCO_LIFETIMEBOUND { return spans_.second; }
 
-    void consume(size_type bytes) noexcept RELOCO_SET_TYPESTATE(consumed) {
+    void consume(size_type bytes) && noexcept {
       if (const reloco::optional<ipc_consumer &> c = std::exchange(c_, reloco::nullopt)) {
         c->consume(bytes);
       }

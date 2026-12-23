@@ -257,12 +257,12 @@ TEST(IpcRingFaultInjectionTest, CppZeroCopyProducerSurvivesSingleBitFlipOnRefres
       EXPECT_EQ(reloco::error::security_violation, tx_res.error()) << "bit " << bit;
       continue;
     }
-    auto &tx = tx_res.value();
+    auto tx = std::move(tx_res).value();
     if (tx) {
       auto total = tx.chunk1().size() + tx.chunk2().size();
       EXPECT_GE(total, kMinBytes) << "bit " << bit;
       EXPECT_LE(total, kCap) << "bit " << bit;
-      tx.commit(static_cast<reloco::ipc_producer::size_type>(total));
+      std::move(tx).commit(static_cast<reloco::ipc_producer::size_type>(total));
     }
   }
 }
@@ -286,12 +286,12 @@ TEST(IpcRingFaultInjectionTest, CppZeroCopyConsumerSurvivesSingleBitFlipOnRefres
       EXPECT_EQ(reloco::error::security_violation, tx_res.error()) << "bit " << bit;
       continue;
     }
-    auto &tx = tx_res.value();
+    auto tx = std::move(tx_res).value();
     if (tx) {
       auto total = tx.chunk1().size() + tx.chunk2().size();
       EXPECT_GE(total, kMinBytes) << "bit " << bit;
       EXPECT_LE(total, kCap) << "bit " << bit;
-      tx.consume(static_cast<reloco::ipc_consumer::size_type>(total));
+      std::move(tx).consume(static_cast<reloco::ipc_consumer::size_type>(total));
     }
   }
 }

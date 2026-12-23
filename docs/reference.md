@@ -181,7 +181,7 @@ have a linked, standalone page going into more depth.
 
 | Header | Type(s) | One-line summary |
 |---|---|---|
-| [`reloco_ipc_ring.h`](reloco_ipc_ring.md) / [`reloco_ipc_ring.hpp`](reloco_ipc_ring.md) | `reloco_ipc_spsc_page`, `reloco_ipc_producer`, `reloco_ipc_consumer` (C ABI); `reloco::ipc_producer`, `reloco::ipc_consumer` (C++ wrapper) | Cross-process, allocation-free single-producer/single-consumer byte-stream ring buffer over a shared-memory page; usable standalone from a Linux/FreeBSD kernel module, with a zero-copy typestate-checked C++ transaction API |
+| [`reloco_ipc_ring.h`](reloco_ipc_ring.md) / [`reloco_ipc_ring.hpp`](reloco_ipc_ring.md) | `reloco_ipc_spsc_page`, `reloco_ipc_producer`, `reloco_ipc_consumer` (C ABI); `reloco::ipc_producer`, `reloco::ipc_consumer` (C++ wrapper) | Cross-process, allocation-free single-producer/single-consumer byte-stream ring buffer over a shared-memory page; usable standalone from a Linux/FreeBSD kernel module, with a zero-copy C++ transaction API whose `commit`/`consume` consume the transaction |
 
 ## CPU identity & per-CPU/thread/domain storage
 

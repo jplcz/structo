@@ -75,7 +75,7 @@ vector<std::byte> build_sample_blob() {
   (void)w.property_string("bootargs", "console=ttyS0");
   (void)w.end_node();
   (void)w.end_node();
-  auto blob = w.finish();
+  auto blob = std::move(w).finish();
   auto out = vector<std::byte>::try_create(blob->size()).value();
   (void)out.try_resize(blob->size(), std::byte{0});
   std::size_t i = 0;
@@ -360,7 +360,7 @@ TEST(FdtIndexTest, TryBuildFailsWithCapacityExceededWhenStackTooShallow) {
     ASSERT_TRUE(w.begin_node(i == 0 ? "" : "n"));
   for (int i = 0; i < 6; ++i)
     ASSERT_TRUE(w.end_node());
-  auto blob_r = w.finish();
+  auto blob_r = std::move(w).finish();
   ASSERT_TRUE(blob_r);
 
   auto reader = std::move(fdt_reader::try_create(*blob_r)).value();

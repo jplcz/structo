@@ -43,7 +43,7 @@ std::vector<std::byte> build_sample_blob() {
   (void)w.end_node();
   (void)w.end_node();
   (void)w.end_node();
-  auto blob = w.finish();
+  auto blob = std::move(w).finish();
   return std::vector<std::byte>(blob->begin(), blob->end());
 }
 
@@ -271,7 +271,7 @@ TEST(FdtReaderTest, UnbalancedEndNodeFailsThatEventThenExhausts) {
   // reader sees an END_NODE with depth already back at 0.
   (void)w.begin_node("");
   (void)w.end_node();
-  auto blob_r = w.finish();
+  auto blob_r = std::move(w).finish();
   ASSERT_TRUE(blob_r);
   std::vector<std::byte> blob(blob_r->begin(), blob_r->end());
 
@@ -341,7 +341,7 @@ TEST(FdtReaderTest, InteroperatesWithFdtWriterRoundTripAcrossMultipleSizes) {
     ASSERT_TRUE(w.end_node());
   }
   ASSERT_TRUE(w.end_node());
-  auto blob_r = w.finish();
+  auto blob_r = std::move(w).finish();
   ASSERT_TRUE(blob_r);
 
   auto reader_made = fdt_reader::try_create(span<const std::byte>(blob_r->data(), blob_r->size()));

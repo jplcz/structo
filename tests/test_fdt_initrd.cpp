@@ -64,7 +64,7 @@ vector<std::byte> build_blob(initrd_prop_width width, bool only_start = false) {
   }
   (void)w.end_node();
   (void)w.end_node();
-  auto blob = w.finish();
+  auto blob = std::move(w).finish();
   auto out = vector<std::byte>::try_create(blob->size()).value();
   (void)out.try_resize(blob->size(), std::byte{0});
   std::size_t i = 0;
@@ -81,7 +81,7 @@ vector<std::byte> build_blob_no_chosen() {
   (void)w.begin_node("");
   (void)w.property_string("compatible", "linux,dummy-board");
   (void)w.end_node();
-  auto blob = w.finish();
+  auto blob = std::move(w).finish();
   auto out = vector<std::byte>::try_create(blob->size()).value();
   (void)out.try_resize(blob->size(), std::byte{0});
   std::size_t i = 0;

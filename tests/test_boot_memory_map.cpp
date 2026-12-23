@@ -59,7 +59,7 @@ reloco::result<reloco::span<const std::byte>> build_sample_tree(reloco::span<std
   if (auto r = w.end_node(); !r) // end /
     return reloco::unexpected(r.error());
 
-  return w.finish();
+  return std::move(w).finish();
 }
 
 } // namespace
@@ -104,7 +104,7 @@ TEST(BootMemoryMapTest, TryLargestFreeRegionFailsWhenEmpty) {
   fdt_writer w = std::move(made).value();
   ASSERT_TRUE(w.begin_node(""));
   ASSERT_TRUE(w.end_node());
-  auto blob = w.finish();
+  auto blob = std::move(w).finish();
   ASSERT_TRUE(blob);
 
   auto map = structo::boot_memory_map<4>::try_from_dtb(*blob);

@@ -106,7 +106,7 @@ TEST(IpcRingBufferCppTest, ZeroCopyTransactions_Linear) {
     auto chunk1 = tx.chunk1();
     std::memcpy(chunk1.data(), seq, 5);
 
-    tx.commit(5);
+    std::move(tx).commit(5);
   }
 
   // ---- CONSUMER ----
@@ -122,7 +122,7 @@ TEST(IpcRingBufferCppTest, ZeroCopyTransactions_Linear) {
     EXPECT_EQ('H', chunk1[0]);
     EXPECT_EQ('E', chunk1[1]);
 
-    tx.consume(2); // Consume only 'H' and 'E'
+    std::move(tx).consume(2); // Consume only 'H' and 'E'
   }
 }
 
@@ -156,7 +156,7 @@ TEST(IpcRingBufferCppTest, ZeroCopyTransactions_WrapAroundSplit) {
     chunk2[0] = 0x33;
     chunk2[1] = 0x44;
 
-    tx.commit(4);
+    std::move(tx).commit(4);
   }
 
   // Step 3: The consumer reads the 4 bytes.
@@ -177,7 +177,7 @@ TEST(IpcRingBufferCppTest, ZeroCopyTransactions_WrapAroundSplit) {
     EXPECT_EQ(0x33, chunk2[0]);
     EXPECT_EQ(0x44, chunk2[1]);
 
-    tx.consume(4);
+    std::move(tx).consume(4);
   }
 }
 
@@ -199,7 +199,7 @@ TEST(IpcRingBufferCppTest, TransactionMoveSemantics) {
   auto chunk1 = tx2.chunk1();
 
   chunk1[0] = 0xFF;
-  tx2.commit(1);
+  std::move(tx2).commit(1);
 }
 
 TEST(IpcRingBufferCApiTest, ValidationAndMounting) {
@@ -342,7 +342,7 @@ TEST(IpcRingBufferInteropTest, CProducer_To_CppConsumer) {
   EXPECT_EQ(0xAA, chunk1[0]);
   EXPECT_EQ(0xDD, chunk1[3]);
 
-  tx.consume(4);
+  std::move(tx).consume(4);
 }
 
 TEST(IpcRingBufferInteropTest, CppProducer_To_CConsumer_WithWrap) {
@@ -379,7 +379,7 @@ TEST(IpcRingBufferInteropTest, CppProducer_To_CConsumer_WithWrap) {
     chunk2[0] = 0x33;
     chunk2[1] = 0x44;
 
-    tx.commit(4);
+    std::move(tx).commit(4);
   }
 
   // Kernel reads data via C API

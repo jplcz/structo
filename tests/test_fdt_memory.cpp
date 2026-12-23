@@ -74,7 +74,7 @@ result<span<const std::byte>> build_full_tree(span<std::byte> storage) {
   if (auto r = w.end_node(); !r) // end /
     return reloco::unexpected(r.error());
 
-  return w.finish();
+  return std::move(w).finish();
 }
 
 } // namespace
@@ -112,7 +112,7 @@ TEST(FdtMemoryTest, FailsWithNotFoundWhenNoMemoryClassNodePresent) {
   fdt_writer w = std::move(made).value();
   ASSERT_TRUE(w.begin_node(""));
   ASSERT_TRUE(w.end_node());
-  auto blob = w.finish();
+  auto blob = std::move(w).finish();
   ASSERT_TRUE(blob);
 
   auto reader_made = fdt_reader::try_create(*blob);
@@ -139,7 +139,7 @@ TEST(FdtMemoryTest, RecognizesSecureMemoryNodeByNameWithoutDeviceType) {
   ASSERT_TRUE(w.property_u32_array("reg", span<const uint32_t>(reg, 3)));
   ASSERT_TRUE(w.end_node());
   ASSERT_TRUE(w.end_node());
-  auto blob = w.finish();
+  auto blob = std::move(w).finish();
   ASSERT_TRUE(blob);
 
   auto reader_made = fdt_reader::try_create(*blob);
@@ -183,7 +183,7 @@ TEST(FdtMemoryTest, SecureMemoryNodeIsGatedBySecureStatusNotStatus) {
   ASSERT_TRUE(w.end_node());
 
   ASSERT_TRUE(w.end_node());
-  auto blob = w.finish();
+  auto blob = std::move(w).finish();
   ASSERT_TRUE(blob);
 
   auto reader_made = fdt_reader::try_create(*blob);
@@ -222,7 +222,7 @@ TEST(FdtMemoryTest, MemoryNodeWithNonOkayStatusOtherThanDisabledIsSkipped) {
   ASSERT_TRUE(w.end_node());
 
   ASSERT_TRUE(w.end_node());
-  auto blob = w.finish();
+  auto blob = std::move(w).finish();
   ASSERT_TRUE(blob);
 
   auto reader_made = fdt_reader::try_create(*blob);

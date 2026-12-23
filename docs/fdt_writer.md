@@ -36,7 +36,7 @@ auto w = std::move(made).value();
 (void)w.begin_node("cpus");
 (void)w.end_node();
 (void)w.end_node();
-auto blob = w.finish(); // result<span<std::byte>>: the written prefix of `storage`
+auto blob = std::move(w).finish(); // result<span<std::byte>>: the written prefix of `storage`
 ```
 
 `add_mem_reserve` appends a `/memreserve/`-style entry (only before the
@@ -48,11 +48,10 @@ Every mutating method returns `result<void>` and is `&`-ref-qualified
 (rejecting calls on rvalues); the first failure is latched internally, so
 a caller who ignores one failed `result<void>` and keeps writing (or jumps
 straight to `finish()`) still gets that same error back from `finish()`
-instead of a truncated blob. `finish()` is also `RELOCO_CONSUMABLE`-tracked
-(`-Wconsumed`): calling any writer method again after `finish()`, or on a
-moved-from writer, is rejected both at compile time (where Clang's
-consumed-state analysis can prove it) and at runtime (`error`-returning,
-via the same sticky-error latch). Copying is not allowed -- only moving --
+instead of a truncated blob. `finish()` consumes the writer
+(`std::move(w).finish()`, `&&`-qualified): reloco-tidy reports any writer
+call after it as a use after move, and at runtime such a call still returns
+an `error` through the same sticky-error latch. Copying is not allowed -- only moving --
 matching every other reloco handle that mutates memory in place.
 
 See also: [`fdt_reader.md`](fdt_reader.md).
