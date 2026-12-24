@@ -140,7 +140,11 @@ struct thunk;
 
 template <class T, class Tag, auto Fn, class R, class... P>
 struct thunk<T, Tag, Fn, R(P...) noexcept> {
-    static R run(void *obj, P... p) noexcept { return (static_cast<T *>(obj)->*Fn)(static_cast<P &&>(p)...); }
+    static R run(void *obj, P... p) noexcept {
+        RELOCO_UNSAFE("obj is the object C dispatched on: a method of T's class table is only called on a T") {
+            return (static_cast<T *>(obj)->*Fn)(static_cast<P &&>(p)...);
+        }
+    }
     static R run_static(P... p) noexcept { return Fn(static_cast<P &&>(p)...); }
 };
 
@@ -167,7 +171,9 @@ struct status_thunk;
 template <class T, class Tag, auto Fn, class... P>
 struct status_thunk<T, Tag, Fn, int(P...) noexcept> {
     static int run(void *obj, P... p) noexcept {
-        return encode<typename Tag::errno_style>((static_cast<T *>(obj)->*Fn)(static_cast<P &&>(p)...));
+        RELOCO_UNSAFE("obj is the object C dispatched on: a method of T's class table is only called on a T") {
+            return encode<typename Tag::errno_style>((static_cast<T *>(obj)->*Fn)(static_cast<P &&>(p)...));
+        }
     }
     static int run_static(P... p) noexcept { return encode<typename Tag::errno_style>(Fn(static_cast<P &&>(p)...)); }
 };

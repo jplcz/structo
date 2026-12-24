@@ -24,13 +24,13 @@ template <typename T> T ok(reloco::result<T> r) {
 
 struct sink {
   std::string text;
+  void operator()(std::uint8_t b) { text.push_back(static_cast<char>(b)); }
 };
-void sink_put(void *ctx, std::uint8_t b) noexcept { static_cast<sink *>(ctx)->text.push_back(static_cast<char>(b)); }
 
 struct irq_probe {
   bool level = false;
+  void operator()(bool l) noexcept { level = l; }
 };
-void irq_sink(void *ctx, bool level) noexcept { static_cast<irq_probe *>(ctx)->level = level; }
 
 struct pl011_fixture : ::testing::Test {
   pl011 uart;
@@ -43,8 +43,8 @@ struct pl011_fixture : ::testing::Test {
 
   void SetUp() override {
     ASSERT_TRUE(fabric.try_map(base, uart.registers("uart0")));
-    uart.set_tx_sink(&sink_put, &out);
-    uart.irq().connect(&irq_sink, &irq);
+    uart.set_tx_sink(out);
+    uart.irq().connect(irq);
     drv.set_clock_hz(24'000'000);
   }
   std::uint32_t rd(std::uint32_t off) {

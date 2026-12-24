@@ -53,6 +53,7 @@
 
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/function_ref.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/optional_ref.hpp>
@@ -83,13 +84,13 @@ struct dispatch_result {
 
 /** @brief A range of identities `imsic::dispatch` (`imsic.hpp`) hands to another driver (an APLIC in MSI mode). */
 struct msi_forwarder {
-  void *ctx = nullptr;
-  bool (*fn)(void *ctx, std::uint32_t id) noexcept = nullptr; ///< Handles @p id; false: nothing handled it.
+  /// Handles an identity; false: nothing handled it. Borrows the driver the identities are handed to.
+  reloco::optional<reloco::function_ref<bool(std::uint32_t id)>> handler{};
   std::uint32_t first = 0;
   std::uint32_t count = 0;
 
-  [[nodiscard]] constexpr bool covers(std::uint32_t id) const noexcept {
-    return fn != nullptr && id >= first && id - first < count;
+  [[nodiscard]] bool covers(std::uint32_t id) const noexcept {
+    return handler.has_value() && id >= first && id - first < count;
   }
 };
 

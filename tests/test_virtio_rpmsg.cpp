@@ -149,19 +149,15 @@ TEST_F(VirtioRpmsgTest, IdentityAndFeatures) {
 TEST_F(VirtioRpmsgTest, GuestMessageReachesBoundEndpoint) {
   bring_up();
   seen s;
-  ASSERT_TRUE(rpmsg_
-                  .try_bind(
-                      0x400,
-                      [](void *ctx, std::uint32_t src, std::uint32_t dst, reloco::span<const std::byte> p) noexcept {
-                        auto *r = static_cast<seen *>(ctx);
-                        ++r->calls;
-                        r->src = src;
-                        r->dst = dst;
-                        r->len = p.size();
-                        r->first = p.empty() ? std::byte{} : p[0];
-                      },
-                      &s)
-                  .has_value());
+  auto record = [&s](std::uint32_t src, std::uint32_t dst, reloco::span<const std::byte> p,
+                     rpmsg_t::outbox_type &) noexcept {
+    ++s.calls;
+    s.src = src;
+    s.dst = dst;
+    s.len = p.size();
+    s.first = p.empty() ? std::byte{} : p[0];
+  };
+  ASSERT_TRUE(rpmsg_.try_bind(0x400, record).has_value());
   guest_send(0x401, 0x400, 50, 50, std::byte{0x7e});
   EXPECT_EQ(s.calls, 1);
   EXPECT_EQ(s.src, 0x401u);
@@ -178,14 +174,10 @@ TEST_F(VirtioRpmsgTest, GuestMessageReachesBoundEndpoint) {
 TEST_F(VirtioRpmsgTest, BadGuestMessagesAreCountedAndDropped) {
   bring_up();
   seen s;
-  ASSERT_TRUE(rpmsg_
-                  .try_bind(
-                      0x400,
-                      [](void *c, std::uint32_t, std::uint32_t, reloco::span<const std::byte>) noexcept {
-                        ++static_cast<seen *>(c)->calls;
-                      },
-                      &s)
-                  .has_value());
+  auto count = [&s](std::uint32_t, std::uint32_t, reloco::span<const std::byte>, rpmsg_t::outbox_type &) noexcept {
+    ++s.calls;
+  };
+  ASSERT_TRUE(rpmsg_.try_bind(0x400, count).has_value());
   guest_send(1, 0x999, 8, 8); // nobody home
   EXPECT_EQ(rpmsg_.stats().rx_unrouted, 1u);
   guest_send(1, 0x400, 8, 400); // len lies beyond the buffer
@@ -209,14 +201,10 @@ TEST_F(VirtioRpmsgTest, BadGuestMessagesAreCountedAndDropped) {
 TEST_F(VirtioRpmsgTest, OversizeGuestPayloadIsDropped) {
   bring_up();
   seen s;
-  ASSERT_TRUE(rpmsg_
-                  .try_bind(
-                      0x400,
-                      [](void *c, std::uint32_t, std::uint32_t, reloco::span<const std::byte>) noexcept {
-                        ++static_cast<seen *>(c)->calls;
-                      },
-                      &s)
-                  .has_value());
+  auto count = [&s](std::uint32_t, std::uint32_t, reloco::span<const std::byte>, rpmsg_t::outbox_type &) noexcept {
+    ++s.calls;
+  };
+  ASSERT_TRUE(rpmsg_.try_bind(0x400, count).has_value());
   guest_send(1, 0x400, 65, 65); // one byte over MaxPayload
   EXPECT_EQ(rpmsg_.stats().rx_oversize, 1u);
   EXPECT_EQ(s.calls, 0);
@@ -323,14 +311,9 @@ TEST_F(VirtioRpmsgTest, AnnounceBuildsNameServiceMessage) {
 TEST_F(VirtioRpmsgTest, HandlerReplyGoesOutOnNextQueue0Kick) {
   bring_up();
   post_rx(0);
-  ASSERT_TRUE(rpmsg_
-                  .try_bind(
-                      0x400,
-                      [](void *ctx, std::uint32_t src, std::uint32_t dst, reloco::span<const std::byte> p) noexcept {
-                        (void)static_cast<rpmsg_t *>(ctx)->try_send(dst, src, p); // echo
-                      },
-                      &rpmsg_)
-                  .has_value());
+  auto echo = [](std::uint32_t src, std::uint32_t dst, reloco::span<const std::byte> p,
+                 rpmsg_t::outbox_type &out) noexcept { (void)out.try_send(dst, src, p); };
+  ASSERT_TRUE(rpmsg_.try_bind(0x400, echo).has_value());
   guest_send(0x401, 0x400, 6, 6, std::byte{0x33});
   EXPECT_EQ(rpmsg_.pending(), 1u);
   ASSERT_TRUE(dev_.try_kick(0).has_value());
@@ -346,9 +329,8 @@ TEST_F(VirtioRpmsgTest, HandlerReplyGoesOutOnNextQueue0Kick) {
 }
 
 TEST_F(VirtioRpmsgTest, EndpointTableRules) {
-  auto fn = [](void *, std::uint32_t, std::uint32_t, reloco::span<const std::byte>) noexcept {};
+  auto fn = [](std::uint32_t, std::uint32_t, reloco::span<const std::byte>, rpmsg_t::outbox_type &) noexcept {};
   EXPECT_EQ(rpmsg_.try_bind(rpmsg::addr_any, fn).error(), reloco::error::invalid_argument);
-  EXPECT_EQ(rpmsg_.try_bind(1, nullptr).error(), reloco::error::invalid_argument);
   ASSERT_TRUE(rpmsg_.try_bind(1, fn).has_value());
   EXPECT_EQ(rpmsg_.try_bind(1, fn).error(), reloco::error::already_exists);
   ASSERT_TRUE(rpmsg_.try_bind(2, fn).has_value());

@@ -282,7 +282,7 @@ int main(int argc, char **argv) {
   hw::ethernet_nic<tap_driver> nic{drv}; // validates/pads frames, strips FCS, counts
   hw::polled_net_device<decltype(nic)> raw_pnd{nic};
   hw::net_device_ref raw{raw_pnd};
-  hw::ethernet_device<ip_mtu, 8> eth{raw, now_ms, nullptr};
+  hw::ethernet_device<ip_mtu, 8> eth{raw, &now_ms};
   hw::net_device_ref ip_side{eth};
 
   bootldr::reactor r;

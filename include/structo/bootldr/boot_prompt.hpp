@@ -15,13 +15,13 @@
  * clock.
  *
  * ```cpp
- * std::uint64_t now_ms(void *) noexcept;   // your monotonic millisecond clock
+ * auto now_ms = [&board]() noexcept { return board.millis(); }; // your monotonic millisecond clock
  *
  * structo::bootldr::boot_prompt_options opt;
  * opt.key = ' ';                           // key that approves
  * opt.timeout_ms = 5000;                   // how long to wait for it
  * opt.message = "Press SPACE to boot";     // shown before the countdown
- * auto r = structo::bootldr::boot_prompt(uart, now_ms, nullptr, opt);
+ * auto r = structo::bootldr::boot_prompt(uart, now_ms, opt);
  * if (r && *r == structo::bootldr::prompt_result::key_pressed) {
  *   // approved by the user
  * } else {
@@ -47,9 +47,6 @@ enum class prompt_result : std::uint8_t {
   key_pressed, ///< the wanted key arrived within the timeout
   timed_out    ///< nobody pressed it in time
 };
-
-/** @brief Monotonic millisecond clock: `fn(ctx)` returns the current time in ms. */
-using prompt_clock_fn = std::uint64_t (*)(void *ctx) noexcept;
 
 /** @brief What to ask for and how long to wait. */
 struct RELOCO_POINTER boot_prompt_options {
@@ -80,17 +77,12 @@ inline reloco::result<void> prompt_draw(const hw::uart_ref &uart, reloco::string
  * @brief Shows the prompt and waits up to `opt.timeout_ms` for `opt.key`.
  *
  * @param uart  console UART (printed to and read from).
- * @param clock millisecond clock; must not be null.
- * @param ctx   passed to `clock`.
+ * @param clock millisecond clock.
  * @param opt   key, timeout and text.
  * @return `key_pressed` or `timed_out`; a UART error (other than "no byte yet") is returned as is,
- *         `error::invalid_argument` if `clock` is null.
  */
-[[nodiscard]] inline reloco::result<prompt_result>
-boot_prompt(const hw::uart_ref &uart, prompt_clock_fn clock, void *ctx, const boot_prompt_options &opt = {}) noexcept {
-  if (clock == nullptr)
-    return reloco::unexpected(reloco::error::invalid_argument);
-
+[[nodiscard]] inline reloco::result<prompt_result> boot_prompt(const hw::uart_ref &uart, hw::ms_clock clock,
+                                                               const boot_prompt_options &opt = {}) noexcept {
   if (opt.flush_input) {
     for (;;) {
       auto ready = uart.rx_ready();
@@ -104,7 +96,7 @@ boot_prompt(const hw::uart_ref &uart, prompt_clock_fn clock, void *ctx, const bo
     }
   }
 
-  const std::uint64_t start = clock(ctx);
+  const std::uint64_t start = clock();
   const std::uint8_t wanted = opt.ignore_case ? detail::prompt_fold(opt.key) : opt.key;
   std::uint32_t shown = 0; // last countdown value drawn; 0 = nothing yet
 
@@ -115,7 +107,7 @@ boot_prompt(const hw::uart_ref &uart, prompt_clock_fn clock, void *ctx, const bo
 
   prompt_result outcome = prompt_result::timed_out;
   for (;;) {
-    const std::uint64_t elapsed = clock(ctx) - start;
+    const std::uint64_t elapsed = clock() - start;
 
     if (opt.countdown) {
       const std::uint64_t left = elapsed >= opt.timeout_ms ? 0 : opt.timeout_ms - elapsed;
@@ -160,7 +152,7 @@ template <typename Reader,
                            int> = 0>
 [[nodiscard]] inline reloco::result<prompt_result> boot_prompt(const hw::uart_ref &uart, Reader &reader,
                                                                const boot_prompt_options &opt = {}) noexcept {
-  return boot_prompt(uart, &hw::reader_now_ms<Reader>, &reader, opt);
+  return boot_prompt(uart, hw::ms_clock_of(reader), opt);
 }
 
 } // namespace structo::bootldr

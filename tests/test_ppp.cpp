@@ -8,6 +8,7 @@
 #include <structo/bootldr/netstack.hpp>
 #include <structo/hw/ppp_device.hpp>
 
+#include <reloco/cell.hpp>
 #include <reloco/vec_deque.hpp>
 
 #include "net_test_support.hpp"
@@ -44,7 +45,13 @@ constexpr std::size_t mtu = 600;
 constexpr ipv4_address host{192, 168, 7, 1};
 constexpr ipv4_address board{192, 168, 7, 2};
 
-std::uint64_t clock_now(void *ctx) noexcept { return *static_cast<std::uint64_t *>(ctx); }
+// A test-driven millisecond clock: the device reads it, the test moves it.
+struct manual_clock {
+  reloco::cell<std::uint64_t> t{0};
+  std::uint64_t operator()() const noexcept { return t.get(); }
+  void set(std::uint64_t ms) const noexcept { t.set(ms); }
+  void advance(std::uint64_t ms) const noexcept { t.set(t.get() + ms); }
+};
 
 // Encodes one PPP frame and returns it as bytes.
 bytes encode(std::uint16_t proto, const bytes &payload) {
@@ -78,7 +85,7 @@ struct frame_copy {
 
 class Ppp : public ::testing::Test {
 protected:
-  std::uint64_t now = 0;
+  manual_clock now;
   fake_uart uart;
   ppp_config cfg{};
   reloco::vec_deque<frame_copy> sent;
@@ -206,7 +213,7 @@ TEST(PppFraming, AcceptsCompressedHeader) {
 }
 
 TEST_F(Ppp, NegotiatesAddress) {
-  ppp_device<mtu> dev{uart_ref{uart}, clock_now, &now, cfg};
+  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
   negotiate(dev);
   ASSERT_TRUE(dev.link().ip_up());
   EXPECT_EQ(dev.link().local_address(), board);
@@ -216,7 +223,7 @@ TEST_F(Ppp, NegotiatesAddress) {
 }
 
 TEST_F(Ppp, RejectsAuthentication) {
-  ppp_device<mtu> dev{uart_ref{uart}, clock_now, &now, cfg};
+  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
   reloco::array<std::uint8_t, mtu> buf{};
   (void)dev.try_receive(reloco::span<std::uint8_t>(buf));
   collect();
@@ -227,7 +234,7 @@ TEST_F(Ppp, RejectsAuthentication) {
 }
 
 TEST_F(Ppp, AnswersEcho) {
-  ppp_device<mtu> dev{uart_ref{uart}, clock_now, &now, cfg};
+  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
   negotiate(dev);
   feed(ppp_proto_lcp, lcp(9, 5, {0, 0, 0, 0}));
   reloco::array<std::uint8_t, mtu> buf{};
@@ -237,7 +244,7 @@ TEST_F(Ppp, AnswersEcho) {
 }
 
 TEST_F(Ppp, ProtocolRejectForUnknown) {
-  ppp_device<mtu> dev{uart_ref{uart}, clock_now, &now, cfg};
+  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
   negotiate(dev);
   feed(0x8057, lcp(1, 1, {})); // IPv6CP
   reloco::array<std::uint8_t, mtu> buf{};
@@ -247,12 +254,12 @@ TEST_F(Ppp, ProtocolRejectForUnknown) {
 }
 
 TEST_F(Ppp, RetransmitsConfigureRequest) {
-  ppp_device<mtu> dev{uart_ref{uart}, clock_now, &now, cfg};
+  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
   reloco::array<std::uint8_t, mtu> buf{};
   (void)dev.try_receive(reloco::span<std::uint8_t>(buf));
   collect();
   const auto first = sent.size();
-  now += cfg.restart_ms + 1;
+  now.advance(cfg.restart_ms + 1);
   (void)dev.try_receive(reloco::span<std::uint8_t>(buf));
   collect();
   EXPECT_GT(sent.size(), first);
@@ -260,18 +267,18 @@ TEST_F(Ppp, RetransmitsConfigureRequest) {
 
 TEST_F(Ppp, GivesUpWithoutPeer) {
   cfg.max_configure = 3;
-  ppp_device<mtu> dev{uart_ref{uart}, clock_now, &now, cfg};
+  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
   reloco::array<std::uint8_t, mtu> buf{};
   for (int i = 0; i < 10; ++i) {
     (void)dev.try_receive(reloco::span<std::uint8_t>(buf));
     collect();
-    now += cfg.restart_ms + 1;
+    now.advance(cfg.restart_ms + 1);
   }
   EXPECT_TRUE(dev.link().failed());
 }
 
 TEST_F(Ppp, IpTrafficOnlyWhenUp) {
-  ppp_device<mtu> dev{uart_ref{uart}, clock_now, &now, cfg};
+  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
   const std::uint8_t pkt[] = {0x45, 0, 0, 20};
   auto early = dev.try_send(reloco::span<const std::uint8_t>(pkt, sizeof pkt));
   ASSERT_FALSE(early.has_value());
@@ -297,7 +304,7 @@ TEST_F(Ppp, IpTrafficOnlyWhenUp) {
 }
 
 TEST_F(Ppp, NetstackTakesPppAddress) {
-  ppp_device<mtu> dev{uart_ref{uart}, clock_now, &now, cfg};
+  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
   polled_net_device<ppp_device<mtu>> pnd{dev};
   net_device_ref nic{pnd};
   bootldr_test::loop io;
@@ -305,7 +312,7 @@ TEST_F(Ppp, NetstackTakesPppAddress) {
   ASSERT_TRUE(stack.start().has_value());
 
   auto step = [&] {
-    now += 100;
+    now.advance(100);
     io.step(100, 3);
     collect();
   };

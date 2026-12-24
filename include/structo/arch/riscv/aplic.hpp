@@ -43,6 +43,7 @@
 
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/function_ref.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
@@ -285,11 +286,10 @@ public:
       return reloco::unexpected(reloco::error::invalid_state);
     if (cfg_.eiid_base + info_.sources > imsic.info().ids)
       return reloco::unexpected(reloco::error::out_of_range);
-    imsic.set_forwarder(msi_forwarder{this, &aplic::forward, cfg_.eiid_base + 1, info_.sources});
-    imsic_ = &imsic;
-    imsic_enable_ = [](void *m, std::uint32_t id, bool on) noexcept -> reloco::result<void> {
-      return static_cast<Imsic *>(m)->set_enabled(id, on);
-    };
+    imsic.set_forwarder(
+        msi_forwarder{reloco::function_ref<bool(std::uint32_t)>(reloco::nontype<&aplic::forward>, *this),
+                      cfg_.eiid_base + 1, info_.sources});
+    imsic_enable_ = imsic_enable_fn(reloco::nontype<&Imsic::set_enabled>, imsic);
     return {};
   }
 
@@ -333,8 +333,8 @@ public:
 
   [[nodiscard]] reloco::result<void> set_enabled(std::uint32_t id, bool enabled) noexcept {
     RELOCO_RETURN_IF_ERROR(owned(id));
-    if (enabled && msi_mode() && imsic_enable_ != nullptr)
-      RELOCO_RETURN_IF_ERROR(imsic_enable_(imsic_, cfg_.eiid_base + id, true));
+    if (enabled && msi_mode() && imsic_enable_)
+      RELOCO_RETURN_IF_ERROR((*imsic_enable_)(cfg_.eiid_base + id, true));
     return regs_.write(enabled ? aplic_regs::setienum : aplic_regs::clrienum, id);
   }
   [[nodiscard]] reloco::result<bool> enabled(std::uint32_t id) noexcept {
@@ -641,12 +641,11 @@ private:
     return regs_.write(aplic_regs::setipnum, id);
   }
   /** `msi_forwarder` entry: identity @p eiid of the connected IMSIC. */
-  static bool forward(void *self, std::uint32_t eiid) noexcept {
-    auto *a = static_cast<aplic *>(self);
-    const std::uint32_t id = eiid - a->cfg_.eiid_base;
+  bool forward(std::uint32_t eiid) noexcept {
+    const std::uint32_t id = eiid - cfg_.eiid_base;
     irq::dispatch_result r;
-    const bool handled = a->handle(id);
-    a->finish(id, handled, r);
+    const bool handled = handle(id);
+    finish(id, handled, r);
     return handled;
   }
 
@@ -666,8 +665,8 @@ private:
   aplic_info info_{};
   reloco::span<const aplic_hart> harts_{};
   irq::detail::line_table table_;
-  void *imsic_ = nullptr;
-  reloco::result<void> (*imsic_enable_)(void *, std::uint32_t, bool) noexcept = nullptr;
+  using imsic_enable_fn = reloco::function_ref<reloco::result<void>(std::uint32_t, bool)>;
+  reloco::optional<imsic_enable_fn> imsic_enable_{};
   bool initialized_ = false;
   bool deferred_ = false;
 };

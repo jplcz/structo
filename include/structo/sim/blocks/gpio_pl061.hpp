@@ -13,8 +13,9 @@
  * (void)bus.try_map(0x0903'0000, gpio.registers("gpio0"));
  *
  * // Called when a pin driven as an output changes. levels: all 8 pin levels; changed: which output pins moved.
- * gpio.set_output_sink(&on_pins, &board);
- * gpio.irq().connect(&gic_set_spi_level, &gic);   // combined interrupt, level
+ * auto on_pins = [&board](std::uint8_t levels, std::uint8_t changed) noexcept { board.pins(levels, changed); };
+ * gpio.set_output_sink(on_pins);
+ * gpio.irq().connect(gic_spi_level);              // combined interrupt, level
  *
  * gpio.set_input(3, true);                         // the outside world drives pin 3 high
  * @endcode
@@ -28,7 +29,9 @@
 
 #include <reloco/array.hpp>
 #include <reloco/cell.hpp>
+#include <reloco/function_ref.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -36,7 +39,7 @@
 namespace structo::sim {
 
 /** @brief Called when output-driven pins change level. */
-using gpio_out_fn = void (*)(void *ctx, std::uint8_t levels, std::uint8_t changed) noexcept;
+using gpio_out_fn = reloco::function_ref<void(std::uint8_t levels, std::uint8_t changed)>;
 
 namespace detail {
 
@@ -116,11 +119,10 @@ public:
   [[nodiscard]] irq_out &irq() & noexcept RELOCO_LIFETIMEBOUND { return irq_; }
   [[nodiscard]] irq_out &irq() && = delete;
 
-  /** @brief Installs the callback for output pin changes (`nullptr` = none). */
-  void set_output_sink(gpio_out_fn fn, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-    out_fn_ = fn;
-    out_ctx_ = ctx;
-  }
+  /** @brief Installs the callback for output pin changes (replacing any previous). */
+  void set_output_sink(gpio_out_fn fn RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { out_fn_ = fn; }
+  /** @brief Removes the output sink. */
+  void clear_output_sink() noexcept { out_fn_.reset(); }
 
   /** @brief Drives external input level of @p pin (0..7). Returns false for a bad pin. Only visible on pins
    * configured as inputs. */
@@ -192,8 +194,8 @@ private:
     sticky_.set((sticky_.get() | (hit & ~is)) & 0xffu);
     prev_.set(now);
     const std::uint32_t out_changed = changed & reg8(detail::gpio_idx_dir);
-    if (out_changed != 0 && out_fn_ != nullptr)
-      out_fn_(out_ctx_, static_cast<std::uint8_t>(now & 0xffu), static_cast<std::uint8_t>(out_changed & 0xffu));
+    if (out_changed != 0 && out_fn_)
+      (*out_fn_)(static_cast<std::uint8_t>(now & 0xffu), static_cast<std::uint8_t>(out_changed & 0xffu));
     irq_.set((raw_status() & reg8(detail::gpio_idx_ie)) != 0);
   }
 
@@ -217,8 +219,7 @@ private:
     return new_value;
   }
 
-  gpio_out_fn out_fn_ = nullptr;
-  void *out_ctx_ = nullptr;
+  reloco::optional<gpio_out_fn> out_fn_{};
 
   reg_bank<detail::gpio_reg_count> bank_;
   irq_out irq_;

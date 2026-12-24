@@ -95,6 +95,7 @@
 #include <reloco/detail/compat.hpp>
 #include <reloco/duration.hpp>
 #include <reloco/error.hpp>
+#include <reloco/function_ref.hpp>
 #include <reloco/instant.hpp>
 #include <reloco/lifetime.hpp>
 
@@ -520,22 +521,28 @@ private:
 };
 
 /**
- * @brief Adapter to the `std::uint64_t (*)(void *ctx) noexcept` millisecond clock callbacks used by the
- * bootloader/network code (`boot_prompt`, `ppp_device`).
- *
- * Pass `&reader_now_ms<Reader>` with `ctx = &reader`, or use the reader-taking overloads of those APIs.
- * Each call advances the reader by one `step()` and returns the milliseconds since its `reset()`. A glitch
- * leaves the time unchanged; a failed counter read returns the last known time, so the clock never runs
- * backward or fails.
+ * @brief A monotonic millisecond clock, borrowed: what the bootloader/network code (`boot_prompt`, `ppp_device`,
+ * `ethernet_device`) measures timeouts with. Bind any callable returning the time in ms, or a hardware clock reader
+ * through `ms_clock_of`.
  */
-template <typename Reader> [[nodiscard]] inline std::uint64_t reader_now_ms(void *ctx) noexcept {
+using ms_clock = reloco::function_ref<std::uint64_t()>;
+
+/**
+ * @brief Milliseconds since @p r's `reset()`, advancing it by one `step()`. A glitch leaves the time unchanged; a
+ * failed counter read returns the last known time, so the clock never runs backward or fails.
+ */
+template <typename Reader> [[nodiscard]] inline std::uint64_t reader_now_ms(Reader &r) noexcept {
   static_assert(std::is_same_v<Reader, clock_reader> || std::is_same_v<Reader, atomic_clock_reader>,
                 "reader_now_ms needs a clock_reader or atomic_clock_reader");
-  auto &r = ::structo::detail::erased_as<Reader>(ctx);
   auto t = r.now();
   if (!t)
     t = r.last_instant();
   return t ? (t.value() - instant{}).as_millis() : 0;
+}
+
+/** @brief @p reader as an `ms_clock` (`reader_now_ms`); the clock borrows the reader. */
+template <typename Reader> [[nodiscard]] inline ms_clock ms_clock_of(Reader &reader RELOCO_LIFETIMEBOUND) noexcept {
+  return ms_clock(reloco::nontype<&reader_now_ms<Reader>>, reader);
 }
 
 } // namespace hw

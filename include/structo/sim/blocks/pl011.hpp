@@ -10,21 +10,21 @@
  * See docs/sim_uart.md for the full rule set.
  *
  * The model is a *device*: software sees the registers; the host side (your pseudo-driver glue, a test, a
- * terminal bridge) feeds received bytes with `rx_push()` and collects transmitted bytes through a function-pointer
- * sink. Time is not modelled implicitly: transmission is instantaneous by default, or controlled by
- * `set_tx_instant(false)` + `tx_drain()`; the receive-timeout interrupt is raised by the host calling `rx_idle()`.
+ * terminal bridge) feeds received bytes with `rx_push()` and collects transmitted bytes through a sink. Time is not
+ * modelled implicitly: transmission is instantaneous by default, or controlled by `set_tx_instant(false)` +
+ * `tx_drain()`; the receive-timeout interrupt is raised by the host calling `rx_idle()`.
  *
  * @code
  * structo::sim::pl011 uart;                                   // 24 MHz UARTCLK, 16-deep FIFOs
  * structo::sim::bus<4, 2> bus;
  * (void)bus.try_map(0x0900'0000, uart.registers("uart0"));    // QEMU virt's UART0 address
  *
- * // sink: called with every byte the guest transmits. ctx: whatever is passed to set_tx_sink().
- * static void to_console(void *ctx, std::uint8_t byte) noexcept { static_cast<console *>(ctx)->put(byte); }
- * uart.set_tx_sink(&to_console, &my_console);
+ * // sink: called with every byte the guest transmits.
+ * auto to_console = [&my_console](std::uint8_t byte) noexcept { my_console.put(byte); };
+ * uart.set_tx_sink(to_console);
  *
  * // UARTINTR: level interrupt line toward your interrupt-controller model (see irq.hpp).
- * uart.irq().connect(&gic_set_spi_level, &gic);
+ * uart.irq().connect(gic_spi_level);
  *
  * // Host side: bytes typed on the console reach the guest's RX FIFO (false = dropped: UART disabled or FIFO full).
  * bool taken = uart.rx_push('x');
@@ -39,7 +39,9 @@
 
 #include <reloco/array.hpp>
 #include <reloco/cell.hpp>
+#include <reloco/function_ref.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
 #include <reloco/string_view.hpp>
 
 #include <cstddef>
@@ -48,7 +50,7 @@
 namespace structo::sim {
 
 /** @brief Called with every byte the model transmits (not called in loopback mode). */
-using uart_tx_fn = void (*)(void *ctx, std::uint8_t byte) noexcept;
+using uart_tx_fn = reloco::function_ref<void(std::uint8_t byte)>;
 
 /** @brief Model parameters. */
 struct pl011_config {
@@ -143,11 +145,10 @@ public:
   [[nodiscard]] irq_out &irq() & noexcept RELOCO_LIFETIMEBOUND { return irq_; }
   [[nodiscard]] irq_out &irq() && = delete;
 
-  /** @brief Installs the transmit sink (`nullptr` discards transmitted bytes). */
-  void set_tx_sink(uart_tx_fn fn, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-    tx_fn_ = fn;
-    tx_ctx_ = ctx;
-  }
+  /** @brief Installs the transmit sink (replacing any previous). */
+  void set_tx_sink(uart_tx_fn fn RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { tx_fn_ = fn; }
+  /** @brief Removes the transmit sink: transmitted bytes are discarded. */
+  void clear_tx_sink() noexcept { tx_fn_.reset(); }
 
   /** @brief `true` (default): a byte written to `UARTDR` is transmitted at once while the UART and TX are
    * enabled. `false`: it waits in the TX FIFO until `tx_drain()`, which lets tests observe FIFO fullness and the
@@ -354,8 +355,8 @@ private:
     tx_total_.set(tx_total_.get() + 1);
     if ((cr() & detail::pl::cr_lbe) != 0)
       (void)receive(byte, 0);
-    else if (tx_fn_ != nullptr)
-      tx_fn_(tx_ctx_, byte);
+    else if (tx_fn_)
+      (*tx_fn_)(byte);
   }
 
   void tx_push(std::uint8_t byte) const noexcept {
@@ -445,8 +446,7 @@ private:
     }
   }
 
-  uart_tx_fn tx_fn_ = nullptr;
-  void *tx_ctx_ = nullptr;
+  reloco::optional<uart_tx_fn> tx_fn_{};
 
   pl011_config cfg_;
   reg_bank<detail::pl011_reg_count> bank_;

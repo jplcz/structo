@@ -286,7 +286,7 @@ int main(int argc, char **argv) {
     (void)demo::signal_flags::watch(sig);
 
   if (ppp) {
-    hw::ppp_device<mtu> dev{hw::uart_ref{uart}, now_ms, nullptr};
+    hw::ppp_device<mtu> dev{hw::uart_ref{uart}, &now_ms};
     return run(dev, line, true, dump_hex, ip, port);
   }
   hw::slip_device<mtu> dev{hw::uart_ref{uart}};

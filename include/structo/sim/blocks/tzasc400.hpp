@@ -25,8 +25,8 @@
  * (void)cpu_bus.try_map(0x8000'0000, guard.as_device("dram"));          // guarded DRAM, window = dram size
  * (void)cpu_bus.try_map(0x1200'0000, tzc.registers("tzc400"));          // the TZC-400's own 4 KiB register page
  *
- * // gic_pin_sink / gic: wherever tzc_int should go (see irq.hpp).
- * tzc.irq().connect(&gic_pin_sink, &gic);
+ * // gic_pin_sink: wherever tzc_int should go, a callable taking the level (see irq.hpp).
+ * tzc.irq().connect(gic_pin_sink);
  *
  * // The driver (or a test) programs it through the bus, exactly like on hardware.
  * @endcode

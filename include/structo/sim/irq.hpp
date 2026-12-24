@@ -6,16 +6,16 @@
 
 /** @file irq.hpp
  * @brief `structo::sim::irq_out`: an interrupt/event output line of a simulated block. The block drives it;
- * whoever wires it up (an interrupt-controller model, the pseudo-driver's host glue, a test) installs a raw
- * function-pointer sink that is called on every level *change*.
+ * whoever wires it up (an interrupt-controller model, the pseudo-driver's host glue, a test) installs a sink
+ * (a borrowed callable) that is called on every level *change*.
  *
  * @code
- * // sink: called with the new level whenever the line changes; ctx: whatever was passed to connect().
- * static void on_irq(void *ctx, bool level) noexcept { *static_cast<bool *>(ctx) = level; }
- *
+ * // sink: called with the new level whenever the line changes.
  * bool gic_pin = false;
+ * auto on_irq = [&gic_pin](bool level) noexcept { gic_pin = level; };
+ *
  * structo::sim::irq_out line;
- * line.connect(&on_irq, &gic_pin);
+ * line.connect(on_irq);
  * line.set(true);   // sink(true)
  * line.set(true);   // no change, no call
  * line.pulse();     // line is high: goes low (sink(false)), then high and low again
@@ -23,29 +23,27 @@
  */
 
 #include <reloco/cell.hpp>
+#include <reloco/function_ref.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
 
 namespace structo::sim {
 
 /** @brief Level-change callback. */
-using irq_sink_fn = void (*)(void *ctx, bool level) noexcept;
+using irq_sink_fn = reloco::function_ref<void(bool level)>;
 
 /** @brief One interrupt output line. Edge-triggered consumers see every change; level consumers read `level()`. */
 class RELOCO_POINTER irq_out {
 public:
   /** @brief Installs the sink (replacing any previous). If the line is high, the sink is told immediately. */
-  void connect(irq_sink_fn sink, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
+  void connect(irq_sink_fn sink RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     sink_ = sink;
-    ctx_ = ctx;
-    if (sink_ != nullptr && level_.get())
-      sink_(ctx_, true);
+    if (level_.get())
+      sink(true);
   }
 
   /** @brief Detaches the sink. */
-  void disconnect() noexcept {
-    sink_ = nullptr;
-    ctx_ = nullptr;
-  }
+  void disconnect() noexcept { sink_.reset(); }
 
   /** @brief Drives the line; the sink is called only if the level changed. Shared (`&self`): the block that owns
    * the line drives it from its const operations. */
@@ -54,8 +52,8 @@ public:
       return;
     level_.set(level);
     changes_.set(changes_.get() + 1);
-    if (sink_ != nullptr)
-      sink_(ctx_, level);
+    if (sink_)
+      (*sink_)(level);
   }
 
   /** @brief Produces a rising then falling edge (the line is forced low first if it was high). Ends low. */
@@ -71,8 +69,7 @@ public:
   [[nodiscard]] unsigned changes() const noexcept { return changes_.get(); }
 
 private:
-  irq_sink_fn sink_ = nullptr;
-  void *ctx_ = nullptr;
+  reloco::optional<irq_sink_fn> sink_{};
   reloco::cell<bool> level_{false};
   reloco::cell<unsigned> changes_{0};
 };

@@ -272,7 +272,7 @@ public:
       if (id == 0)
         return r;
       deferred_ = false;
-      const bool handled = forwarder_.covers(id) ? forwarder_.fn(forwarder_.ctx, id) : table_.dispatch(id);
+      const bool handled = forwarder_.covers(id) ? (*forwarder_.handler)(id) : table_.dispatch(id);
       if (handled)
         ++r.handled;
       else

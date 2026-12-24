@@ -73,28 +73,25 @@ template <std::size_t Mtu = 1500, std::size_t ArpSlots = 8> class RELOCO_POINTER
   static_assert(Mtu >= 68, "an IPv4 link must carry at least 68 bytes (RFC 791)");
 
 public:
-  using clock_fn = std::uint64_t (*)(void *) noexcept;
-
   /** @brief How long a datagram waits for ARP resolution before it is dropped. */
   static constexpr std::uint64_t pending_timeout_ms = 3000;
 
   /**
    * @param raw NIC carrying Ethernet frames (must outlive this device).
-   * @param clock Monotonic millisecond clock, called with `clock_ctx`.
+   * @param clock Monotonic millisecond clock (borrowed).
    * @param mac Our MAC; all zero = ask `raw.mac_address()`, else a built-in locally administered one.
    */
-  ethernet_device(net_device_ref raw RELOCO_LIFETIMEBOUND, clock_fn clock, void *clock_ctx RELOCO_LIFETIMEBOUND,
+  ethernet_device(net_device_ref raw RELOCO_LIFETIMEBOUND, ms_clock clock RELOCO_LIFETIMEBOUND,
                   const net_mac_address &mac = {}) noexcept
-      : raw_(raw), clock_(clock), clock_ctx_(clock_ctx), mac_(resolve_mac(raw, mac)),
-        arp_(net::arp_table<ArpSlots>(mac_, {})) {}
+      : raw_(raw), clock_(clock), mac_(resolve_mac(raw, mac)), arp_(net::arp_table<ArpSlots>(mac_, {})) {}
 
   /** @brief Same, with time from a `clock_reader`/`atomic_clock_reader` (already `reset()`). */
   template <
       typename Reader,
       std::enable_if_t<std::is_same_v<Reader, clock_reader> || std::is_same_v<Reader, atomic_clock_reader>, int> = 0>
-  ethernet_device(net_device_ref raw, Reader &reader,
-                  const net_mac_address &mac RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS = {}) noexcept
-      : ethernet_device(raw, &reader_now_ms<Reader>, &reader, mac) {}
+  ethernet_device(net_device_ref raw RELOCO_LIFETIMEBOUND, Reader &reader RELOCO_LIFETIMEBOUND,
+                  const net_mac_address &mac = {}) noexcept
+      : ethernet_device(raw, ms_clock_of(reader), mac) {}
 
   ethernet_device(const ethernet_device &) = delete;
   ethernet_device &operator=(const ethernet_device &) = delete;
@@ -147,7 +144,7 @@ public:
     tx_state &t = **tx;
 
     const net::ipv4_address dst = ip_at(datagram, 16);
-    const std::uint64_t now = clock_(clock_ctx_);
+    const std::uint64_t now = clock_();
     auto mac = next_hop_mac(t, dst, now);
     if (!mac) {
       if (mac.error() != error::try_again)
@@ -172,7 +169,7 @@ public:
       if (!f || !accepts(f->dst))
         continue;
       if (f->ethertype == net::arp_ethertype) {
-        const std::uint64_t now = clock_(clock_ctx_);
+        const std::uint64_t now = clock_();
         const bool known = [&]() noexcept {
           auto arp = arp_.borrow_mut();
           return arp->handle(f->payload, now);
@@ -198,7 +195,7 @@ public:
    * @brief ARP housekeeping: sends due ARP replies/announcements/requests and releases or expires the parked
    * datagram. Cheap when idle; call it periodically. NIC errors are not reported (ARP retries).
    */
-  [[nodiscard]] reloco::local_task<void> service() const noexcept { (void)co_await service_arp(clock_(clock_ctx_)); }
+  [[nodiscard]] reloco::local_task<void> service() const noexcept { (void)co_await service_arp(clock_()); }
 
 private:
   // What a send owns while it runs: the frame it builds, and the datagram parked behind ARP resolution.
@@ -319,8 +316,7 @@ private:
   }
 
   net_device_ref raw_;
-  clock_fn clock_;
-  void *clock_ctx_;
+  ms_clock clock_;
   net_mac_address mac_;
   reloco::cell<net::ipv4_config> cfg_{};
   reloco::ref_cell<net::arp_table<ArpSlots>> arp_;

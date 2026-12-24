@@ -9,6 +9,7 @@
 #include <structo/hw/ethernet_device.hpp>
 #include <structo/hw/polled_net_device.hpp>
 
+#include <reloco/cell.hpp>
 #include <reloco/vec_deque.hpp>
 
 #include "net_test_support.hpp"
@@ -55,7 +56,13 @@ constexpr ipv4_address gw{10, 0, 0, 1};
 constexpr ipv4_address far_host{8, 8, 8, 8};
 constexpr ipv4_address mask{255, 255, 255, 0};
 
-std::uint64_t clock_now(void *ctx) noexcept { return *static_cast<std::uint64_t *>(ctx); }
+// A test-driven millisecond clock: the device reads it, the test moves it.
+struct manual_clock {
+  reloco::cell<std::uint64_t> t{0};
+  std::uint64_t operator()() const noexcept { return t.get(); }
+  void set(std::uint64_t ms) const noexcept { t.set(ms); }
+  void advance(std::uint64_t ms) const noexcept { t.set(t.get() + ms); }
+};
 
 class EthernetDevice : public ::testing::Test {
 protected:
@@ -103,12 +110,12 @@ protected:
     ASSERT_TRUE(t.done());
   }
 
-  std::uint64_t now = 0;
+  manual_clock now;
   fake_nic nic;
   fake_nic_backend be{nic};
   hw::polled_net_device<fake_nic_backend> pnd{be};
   hw::net_device_ref raw{pnd};
-  hw::ethernet_device<1500, 4> eth{raw, &clock_now, &now};
+  hw::ethernet_device<1500, 4> eth{raw, now};
 };
 
 } // namespace
@@ -205,7 +212,7 @@ TEST_F(EthernetDevice, DirectedBroadcastAndMulticastMacs) {
 TEST_F(EthernetDevice, ParkedDatagramExpires) {
   run_send(datagram(peer));
   ASSERT_TRUE(eth.has_pending());
-  now = 3500;
+  now.set(3500);
   run_service();
   EXPECT_FALSE(eth.has_pending());
 }
@@ -213,7 +220,7 @@ TEST_F(EthernetDevice, ParkedDatagramExpires) {
 TEST_F(EthernetDevice, ServiceRetriesArpRequest) {
   run_send(datagram(peer));
   ASSERT_EQ(nic.tx.size(), 1u);
-  now = 1100;
+  now.set(1100);
   run_service();
   EXPECT_EQ(nic.tx.size(), 2u); // retry after 1 s
 }
@@ -273,7 +280,7 @@ TEST_F(EthernetDevice, RejectsBadDatagramsAndUnconfiguredUnicast) {
 }
 
 TEST_F(EthernetDevice, NetstackPushesConfigAndAnnouncesOverEthernet) {
-  hw::ethernet_device<1500, 4> dev{raw, &clock_now, &now};
+  hw::ethernet_device<1500, 4> dev{raw, now};
   hw::net_device_ref ip_side{dev};
   bootldr_test::loop io;
   bootldr::netstack_config cfg;
@@ -281,7 +288,7 @@ TEST_F(EthernetDevice, NetstackPushesConfigAndAnnouncesOverEthernet) {
   bootldr::netstack<1500> stack{io.r, ip_side, cfg};
   ASSERT_TRUE(stack.start().has_value());
 
-  now += 100;
+  now.advance(100);
   io.step(100, 3);
   EXPECT_EQ(dev.config().address, me);
   EXPECT_EQ(dev.config().gateway, gw);

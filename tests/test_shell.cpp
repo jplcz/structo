@@ -384,10 +384,12 @@ protected:
   alignas(8) std::uint8_t mem[128]{};
   alignas(8) std::uint8_t mem2[128]{};
 
+  static void count_reset() noexcept { ++g_resets; }
+  static void record_go(std::uint64_t a) noexcept { g_go = a; }
   static generic_commands_hooks make_hooks() {
     generic_commands_hooks h;
-    h.reset = [](void *) noexcept { ++g_resets; };
-    h.go = [](void *, std::uint64_t a) noexcept { g_go = a; };
+    h.reset = reloco::function_ref<void()>(reloco::nontype<&count_reset>);
+    h.go = reloco::function_ref<void(std::uint64_t)>(reloco::nontype<&record_go>);
     return h;
   }
 

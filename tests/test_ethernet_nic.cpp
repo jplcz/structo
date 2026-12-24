@@ -153,7 +153,7 @@ TEST_F(EthernetNic, OptionalFilterControls) {
 }
 
 namespace {
-std::uint64_t clock_zero(void *) noexcept { return 0; }
+std::uint64_t clock_zero() noexcept { return 0; }
 } // namespace
 
 TEST_F(EthernetNic, DrivesEthernetDeviceEndToEnd) {
@@ -161,7 +161,7 @@ TEST_F(EthernetNic, DrivesEthernetDeviceEndToEnd) {
   ethernet_nic<fake_driver> nic{d};
   polled_net_device<ethernet_nic<fake_driver>> pnd{nic};
   net_device_ref raw{pnd};
-  ethernet_device<1500, 4> eth{raw, &clock_zero, nullptr}; // MAC comes from the driver
+  ethernet_device<1500, 4> eth{raw, &clock_zero}; // MAC comes from the driver
   EXPECT_EQ(eth.mac(), (net_mac_address{2, 0, 0, 0, 0, 7}));
   eth.configure(net::ipv4_config::make_static({10, 0, 0, 2}, {255, 255, 255, 0}));
 

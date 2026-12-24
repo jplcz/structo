@@ -31,9 +31,11 @@
  * rpmsg_t rpmsg;
  * virtio_mmio_device<guest_space, mem_t, rpmsg_t> dev(mem, rpmsg);
  *
- * // Receive: handlers run from dev.try_kick(1) (the guest's tx queue).
- * (void)rpmsg.try_bind(0x400, [](void *ctx, std::uint32_t src, std::uint32_t dst,
- *                               reloco::span<const std::byte> payload) noexcept { ... }, &my_state);
+ * // Receive: handlers run from dev.try_kick(1) (the guest's tx queue). A handler replies through the outbox it is
+ * // handed (the device itself is busy dispatching); the handler object must outlive its binding.
+ * auto on_msg = [&my_state](std::uint32_t src, std::uint32_t dst, reloco::span<const std::byte> payload,
+ *                           rpmsg_t::outbox_type &out) noexcept { ... };
+ * (void)rpmsg.try_bind(0x400, on_msg);
  *
  * // Send: stage, then drain queue 0 (and raise the guest interrupt, see below).
  * (void)rpmsg.try_announce("my-service", 0x400);        // name-service "create" for the guest
@@ -54,6 +56,9 @@
 #include <cstdint>
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
+#include <reloco/function_ref.hpp>
+#include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
 #include <reloco/span.hpp>
 #include <reloco/string_view.hpp>
 
@@ -126,9 +131,86 @@ inline void encode_ns(reloco::span<std::byte> dst, const ns_msg &m) noexcept {
   return m;
 }
 
-/** @brief Endpoint receive callback (see `virtio_rpmsg_function::try_bind`). @p payload is valid only during the call.
+} // namespace rpmsg
+
+template <typename GuestSpace, std::size_t MaxEndpoints = 8,
+          std::size_t MaxPayload = rpmsg::default_buffer_size - rpmsg::header_size, std::size_t PendingDepth = 8>
+class virtio_rpmsg_function;
+
+namespace rpmsg {
+
+/**
+ * @brief Hypervisor-to-guest staging queue of `virtio_rpmsg_function`: messages wait here until the next queue-0
+ * service. Receive handlers get it as their reply channel, because the device is dispatching while they run.
  */
-using rx_fn = void (*)(void *ctx, std::uint32_t src, std::uint32_t dst, reloco::span<const std::byte> payload) noexcept;
+template <std::size_t MaxPayload, std::size_t PendingDepth> class outbox {
+public:
+  /**
+   * @brief Stages a hypervisor-to-guest message; delivered by the next queue-0 service.
+   * `invalid_argument` if @p payload exceeds `MaxPayload`; `try_again` if the staging queue is full.
+   */
+  [[nodiscard]] reloco::result<void> try_send(std::uint32_t src, std::uint32_t dst,
+                                              reloco::span<const std::byte> payload) noexcept {
+    if (payload.size() > MaxPayload)
+      return reloco::unexpected(reloco::error::invalid_argument);
+    if (count_ == PendingDepth) {
+      ++full_;
+      return reloco::unexpected(reloco::error::try_again);
+    }
+    auto &slot = pending_[(head_ + count_) % PendingDepth];
+    slot.src = src;
+    slot.dst = dst;
+    slot.len = payload.size();
+    slot.data.as_span().first(payload.size()).copy_from(payload);
+    ++count_;
+    return {};
+  }
+
+  /**
+   * @brief Stages a name-service message telling the guest that service @p name is available (or gone) at @p addr.
+   * The guest creates (or removes) a channel named @p name bound to @p addr. Requires the NS feature to have been
+   * negotiated for the guest to act on it; the device does not check. `invalid_argument` if @p name does not fit
+   * in `name_size - 1` bytes.
+   */
+  [[nodiscard]] reloco::result<void> try_announce(reloco::string_view name, std::uint32_t addr,
+                                                  bool create = true) noexcept {
+    if (name.size() >= name_size)
+      return reloco::unexpected(reloco::error::invalid_argument);
+    ns_msg m;
+    m.name.as_span().first(name.size()).copy_from(name.as_span());
+    m.addr = addr;
+    m.flags = create ? ns_create : ns_destroy;
+    reloco::array<std::byte, ns_msg_size> raw{};
+    encode_ns(raw.as_span(), m);
+    return try_send(addr, ns_addr, raw.as_span());
+  }
+
+  /** @brief Staged messages not yet delivered. */
+  [[nodiscard]] std::size_t pending() const noexcept { return count_; }
+  /** @brief `try_send` calls refused because the queue was full. */
+  [[nodiscard]] std::uint64_t full() const noexcept { return full_; }
+
+private:
+  template <typename, std::size_t, std::size_t, std::size_t> friend class ::structo::virtio::virtio_rpmsg_function;
+
+  struct staged {
+    std::uint32_t src = 0;
+    std::uint32_t dst = 0;
+    std::size_t len = 0;
+    reloco::array<std::byte, MaxPayload> data{};
+  };
+
+  [[nodiscard]] const staged &front() const & noexcept RELOCO_LIFETIMEBOUND { return pending_[head_]; }
+  void pop() noexcept {
+    head_ = (head_ + 1) % PendingDepth;
+    --count_;
+  }
+
+  reloco::array<staged, PendingDepth> pending_{};
+  std::size_t head_ = 0;
+  std::size_t count_ = 0;
+  std::uint64_t full_ = 0;
+};
 
 /** @brief Diagnostic counters. */
 struct stats {
@@ -149,10 +231,18 @@ struct stats {
  * @tparam MaxPayload Largest payload accepted or sent (default: Linux's 512-byte buffer minus the header).
  * @tparam PendingDepth Capacity of the staged hypervisor-to-guest queue.
  */
-template <typename GuestSpace, std::size_t MaxEndpoints = 8,
-          std::size_t MaxPayload = rpmsg::default_buffer_size - rpmsg::header_size, std::size_t PendingDepth = 8>
+template <typename GuestSpace, std::size_t MaxEndpoints, std::size_t MaxPayload, std::size_t PendingDepth>
 class virtio_rpmsg_function {
 public:
+  /** @brief The reply channel a receive handler gets. */
+  using outbox_type = rpmsg::outbox<MaxPayload, PendingDepth>;
+  /**
+   * @brief Endpoint receive callback (see `try_bind`): source, destination, payload (valid only during the call)
+   * and the outbox to reply through.
+   */
+  using rx_fn = reloco::function_ref<void(std::uint32_t src, std::uint32_t dst, reloco::span<const std::byte> payload,
+                                          outbox_type &out)>;
+
   static constexpr std::uint32_t device_id = rpmsg::device_id;
   static constexpr std::uint32_t queue_count = 2;
   static constexpr std::uint32_t queue_max_size = 512;
@@ -179,17 +269,17 @@ public:
   /**
    * @brief Routes guest messages sent to @p addr to @p fn.
    * Endpoint 53 may be bound to receive the guest's name-service messages (`rpmsg::try_decode_ns`).
-   * `already_exists` if bound, `capacity_exceeded` if the table is full, `invalid_argument` for `addr_any`/null @p fn.
+   * `already_exists` if bound, `capacity_exceeded` if the table is full, `invalid_argument` for `addr_any`.
    */
-  [[nodiscard]] reloco::result<void> try_bind(std::uint32_t addr, rpmsg::rx_fn fn, void *ctx = nullptr) noexcept {
-    if (addr == rpmsg::addr_any || fn == nullptr)
+  [[nodiscard]] reloco::result<void> try_bind(std::uint32_t addr, rx_fn fn RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
+    if (addr == rpmsg::addr_any)
       return reloco::unexpected(reloco::error::invalid_argument);
     for (const auto &e : eps_)
-      if (e.fn != nullptr && e.addr == addr)
+      if (e.fn && e.addr == addr)
         return reloco::unexpected(reloco::error::already_exists);
     for (auto &e : eps_) {
-      if (e.fn == nullptr) {
-        e = endpoint{addr, fn, ctx};
+      if (!e.fn) {
+        e = endpoint{addr, fn};
         return {};
       }
     }
@@ -199,7 +289,7 @@ public:
   /** @brief Removes the endpoint at @p addr; `not_found` if none. */
   [[nodiscard]] reloco::result<void> try_unbind(std::uint32_t addr) noexcept {
     for (auto &e : eps_) {
-      if (e.fn != nullptr && e.addr == addr) {
+      if (e.fn && e.addr == addr) {
         e = endpoint{};
         return {};
       }
@@ -207,54 +297,27 @@ public:
     return reloco::unexpected(reloco::error::not_found);
   }
 
-  /**
-   * @brief Stages a hypervisor-to-guest message; delivered by the next queue-0 service.
-   * `invalid_argument` if @p payload exceeds `MaxPayload`; `try_again` if the staging queue is full.
-   */
+  /** @copydoc rpmsg::outbox::try_send */
   [[nodiscard]] reloco::result<void> try_send(std::uint32_t src, std::uint32_t dst,
                                               reloco::span<const std::byte> payload) noexcept {
-    if (payload.size() > MaxPayload)
-      return reloco::unexpected(reloco::error::invalid_argument);
-    if (count_ == PendingDepth) {
-      ++stats_.tx_full;
-      return reloco::unexpected(reloco::error::try_again);
-    }
-    auto &slot = pending_[(head_ + count_) % PendingDepth];
-    slot.src = src;
-    slot.dst = dst;
-    slot.len = payload.size();
-    for (std::size_t i = 0; i < payload.size(); ++i)
-      slot.data[i] = payload[i];
-    ++count_;
-    return {};
+    return outbox_.try_send(src, dst, payload);
   }
 
-  /**
-   * @brief Stages a name-service message telling the guest that service @p name is available (or gone) at @p addr.
-   * The guest creates (or removes) a channel named @p name bound to @p addr. Requires the NS feature to have been
-   * negotiated for the guest to act on it; the device does not check. `invalid_argument` if @p name does not fit
-   * in `name_size - 1` bytes.
-   */
+  /** @copydoc rpmsg::outbox::try_announce */
   [[nodiscard]] reloco::result<void> try_announce(reloco::string_view name, std::uint32_t addr,
                                                   bool create = true) noexcept {
-    if (name.size() >= rpmsg::name_size)
-      return reloco::unexpected(reloco::error::invalid_argument);
-    rpmsg::ns_msg m;
-    for (std::size_t i = 0; i < name.size(); ++i)
-      m.name[i] = name[i];
-    m.addr = addr;
-    m.flags = create ? rpmsg::ns_create : rpmsg::ns_destroy;
-    reloco::array<std::byte, rpmsg::ns_msg_size> raw{};
-    rpmsg::encode_ns(raw.as_span(), m);
-    return try_send(addr, rpmsg::ns_addr, reloco::span<const std::byte>(raw.data(), raw.size()));
+    return outbox_.try_announce(name, addr, create);
   }
 
   /** @brief Staged messages not yet delivered; non-zero after `try_kick(1)` means `try_kick(0)` has work. */
-  [[nodiscard]] std::size_t pending() const noexcept { return count_; }
+  [[nodiscard]] std::size_t pending() const noexcept { return outbox_.pending(); }
 
-  [[nodiscard]] const rpmsg::stats &stats() const & noexcept RELOCO_LIFETIMEBOUND { return stats_; }
-
-  [[nodiscard]] const rpmsg::stats &stats() const && = delete;
+  /** @brief The diagnostic counters, as of now. */
+  [[nodiscard]] rpmsg::stats stats() const noexcept {
+    rpmsg::stats s = stats_;
+    s.tx_full = outbox_.full();
+    return s;
+  }
 
   /** @brief Services queue @p qidx (0 = deliver staged messages, 1 = dispatch guest messages). */
   template <typename QueueView, typename Mem>
@@ -263,27 +326,20 @@ public:
   }
 
 private:
-  struct RELOCO_POINTER endpoint {
+  struct endpoint {
     std::uint32_t addr = 0;
-    rpmsg::rx_fn fn = nullptr;
-    void *ctx = nullptr;
-  };
-  struct staged {
-    std::uint32_t src = 0;
-    std::uint32_t dst = 0;
-    std::size_t len = 0;
-    reloco::array<std::byte, MaxPayload> data{};
+    reloco::optional<rx_fn> fn{};
   };
 
   template <typename Mem, typename QueueView> reloco::result<void> flush(const Mem &mem, QueueView &q) noexcept {
-    while (count_ != 0) {
+    while (outbox_.pending() != 0) {
       auto popped = q.try_pop(reloco::span<typename QueueView::segment>(segs_.data(), segs_.size()));
       if (!popped)
         return reloco::unexpected(popped.error());
       if (!popped->has_value())
         return {}; // no rx buffers posted yet: keep the rest staged
       const auto &c = **popped;
-      const auto &m = pending_[head_];
+      const auto &m = outbox_.front();
 
       std::uint32_t written = 0;
       if (c.writable_bytes >= rpmsg::header_size + m.len) {
@@ -292,8 +348,7 @@ private:
         h.dst = m.dst;
         h.len = static_cast<std::uint16_t>(m.len);
         rpmsg::encode_header(tx_buf_.as_span(), h);
-        for (std::size_t i = 0; i < m.len; ++i)
-          tx_buf_[rpmsg::header_size + i] = m.data[i];
+        tx_buf_.as_span().subspan(rpmsg::header_size, m.len).copy_from(m.data.as_span().first(m.len));
         const std::size_t total = rpmsg::header_size + m.len;
         if (try_write_chain(mem, c.writable, 0, reloco::span<const std::byte>(tx_buf_.data(), total))) {
           written = static_cast<std::uint32_t>(total);
@@ -304,8 +359,7 @@ private:
       } else {
         ++stats_.tx_lost; // guest buffer too small for this message
       }
-      head_ = (head_ + 1) % PendingDepth;
-      --count_;
+      outbox_.pop();
       if (auto r = q.try_push_used(c, written); !r)
         return r;
     }
@@ -347,9 +401,9 @@ private:
       return;
     }
     for (const auto &e : eps_) {
-      if (e.fn != nullptr && e.addr == h.dst) {
+      if (e.fn && e.addr == h.dst) {
         ++stats_.rx_delivered;
-        e.fn(e.ctx, h.src, h.dst, reloco::span<const std::byte>(rx_buf_.data(), std::size_t{h.len}));
+        (*e.fn)(h.src, h.dst, rx_buf_.as_span().first(std::size_t{h.len}), outbox_);
         return;
       }
     }
@@ -358,9 +412,7 @@ private:
 
   bool offer_ns_;
   reloco::array<endpoint, MaxEndpoints> eps_{};
-  reloco::array<staged, PendingDepth> pending_{};
-  std::size_t head_ = 0;
-  std::size_t count_ = 0;
+  outbox_type outbox_{};
   rpmsg::stats stats_{};
   reloco::array<chain_segment<GuestSpace>, 16> segs_{};
   reloco::array<std::byte, rpmsg::header_size> rx_hdr_{};

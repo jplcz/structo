@@ -208,7 +208,7 @@ reloco::local_task<void> ecm_driver(const app_config &app, bootldr::usb_stack &s
     // Raw frames from the ECM adapter -> Ethernet layer (ARP, MAC filtering) -> IPv4 datagrams for the netstack.
     // The scope lends ecm to the network; it is detached once the network is gone.
     hw::net_device_ref raw{ecm};
-    hw::ethernet_device<ip_mtu, 8> eth{raw, usbfake::now_ms, nullptr};
+    hw::ethernet_device<ip_mtu, 8> eth{raw, &usbfake::now_ms};
     hw::net_device_ref ip_side{eth};
 
     bootldr::netstack_config cfg;
@@ -251,7 +251,7 @@ reloco::local_task<void> ppp_driver(const app_config &app, bootldr::usb_stack &s
     net::ppp_config pcfg;
     pcfg.restart_ms = 1000;
     pcfg.max_configure = ~0u;
-    hw::ppp_device<ip_mtu> ppp{hw::uart_ref{parts.port}, usbfake::now_ms, nullptr, pcfg};
+    hw::ppp_device<ip_mtu> ppp{hw::uart_ref{parts.port}, &usbfake::now_ms, pcfg};
     logging_device<hw::ppp_device<ip_mtu>> logged{ppp};
     hw::polled_net_device<logging_device<hw::ppp_device<ip_mtu>>> pnd{logged};
     hw::net_device_ref nic{pnd};

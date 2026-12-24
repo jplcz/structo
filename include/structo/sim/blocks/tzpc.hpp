@@ -20,8 +20,9 @@
  * (void)pc.attach(bus);                                         // non-secure accesses to secure-only peripherals
  *                                                               // now end in bus_status::denied
  *
- * // sink: called with (ctx, bank, new status) every time a DECPROT bank changes -- wire it to your firewall model.
- * pc.set_change_hook(&on_decprot, &my_firewall);
+ * // sink: called with (bank, new status) every time a DECPROT bank changes -- wire it to your firewall model.
+ * auto on_decprot = [&my_firewall](unsigned bank, std::uint32_t status) noexcept { my_firewall.update(bank, status); };
+ * pc.set_change_hook(on_decprot);
  * @endcode
  */
 
@@ -36,6 +37,7 @@
 #include <reloco/error.hpp>
 #include <reloco/function_ref.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -43,7 +45,7 @@
 namespace structo::sim {
 
 /** @brief Called with the new status of a DECPROT bank whenever it changes (or after reset, for every bank). */
-using tzpc_change_fn = void (*)(void *ctx, unsigned bank, std::uint32_t status) noexcept;
+using tzpc_change_fn = reloco::function_ref<void(unsigned bank, std::uint32_t status)>;
 
 namespace detail {
 
@@ -106,11 +108,10 @@ public:
     return bank_.access(offset, t, *this);
   }
 
-  /** @brief Installs the DECPROT change notification (`nullptr` clears it). */
-  void set_change_hook(tzpc_change_fn fn, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-    hook_ = fn;
-    hook_ctx_ = ctx;
-  }
+  /** @brief Installs the DECPROT change notification (replacing any previous). */
+  void set_change_hook(tzpc_change_fn fn RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { hook_ = fn; }
+  /** @brief Removes the DECPROT change notification. */
+  void clear_change_hook() noexcept { hook_.reset(); }
 
   /** @brief Back to power-on state; the change hook hears every bank's status. */
   void reset() const noexcept {
@@ -191,8 +192,8 @@ private:
   };
 
   void notify(unsigned bank) const noexcept {
-    if (hook_ != nullptr)
-      hook_(hook_ctx_, bank, bank_.value(detail::tzpc_idx_decprot + 3 * bank));
+    if (hook_)
+      (*hook_)(bank, bank_.value(detail::tzpc_idx_decprot + 3 * bank));
   }
 
   static constexpr std::uint32_t on_read(std::size_t, std::uint32_t value) noexcept { return value; }
@@ -214,8 +215,7 @@ private:
 
   bool allows(const txn &t, std::size_t /*mapping*/) const noexcept { return permits(t); }
 
-  tzpc_change_fn hook_ = nullptr;
-  void *hook_ctx_ = nullptr;
+  reloco::optional<tzpc_change_fn> hook_{};
 
   reg_bank<detail::tzpc_reg_count> bank_;
   reloco::array<range, max_ranges> ranges_{};

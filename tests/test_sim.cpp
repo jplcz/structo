@@ -252,13 +252,11 @@ TEST(IrqOut, ReportsChangesOnly) {
   } r;
   irq_out line;
   line.set(true);
-  line.connect(
-      [](void *c, bool l) noexcept {
-        auto *p = static_cast<rec *>(c);
-        ++p->calls;
-        p->last = l;
-      },
-      &r);
+  auto sink = [&r](bool l) noexcept {
+    ++r.calls;
+    r.last = l;
+  };
+  line.connect(sink);
   EXPECT_EQ(r.calls, 1); // connect replays a high level
   line.set(true);
   EXPECT_EQ(r.calls, 1);

@@ -44,12 +44,12 @@
  * only as safe as the addresses you type; long copies/fills yield to other tasks every 4 KiB.
  *
  * ```cpp
- * // Platform hooks are optional; a command whose hook is null is not registered.
+ * // Platform hooks are optional; a command without its hook is not registered. The hooks are borrowed callables:
+ * // they outlive the command set.
  * structo::bootldr::generic_commands_hooks hooks;
- * hooks.reset = [](void *) noexcept { board_reset(); };                    // "reset"
- * hooks.go = [](void *, std::uint64_t addr) noexcept { jump_to(addr); };   // "go <addr>"
- * hooks.read_memory = probe_read; // optional fault-safe reader for md/cmp
- * hooks.ctx = nullptr;              // passed back to the hooks and the reader
+ * hooks.reset = reloco::function_ref<void()>(reloco::nontype<&board_reset>);  // "reset"
+ * hooks.go = reloco::function_ref<void(std::uint64_t)>(reloco::nontype<&jump_to>); // "go <addr>"
+ * hooks.read_memory = probe;      // optional fault-safe reader for md/cmp: (address, span to fill) -> bytes read
  *
  * // Owns the command objects. Declared before the shell: add_all lends them to it, so they outlive it.
  * structo::bootldr::generic_commands cmds{hooks};
@@ -68,7 +68,10 @@
 #include <reloco/array.hpp>
 #include <reloco/crc.hpp>
 #include <reloco/error.hpp>
+#include <reloco/function_ref.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
+#include <reloco/span.hpp>
 #include <reloco/sso_string.hpp>
 
 #include <bit>
@@ -79,22 +82,21 @@
 
 namespace structo::bootldr {
 
-/** @brief Platform actions behind `reset` and `go`; a null hook leaves its command unregistered. */
-struct RELOCO_POINTER generic_commands_hooks {
-  void (*reset)(void *ctx) noexcept = nullptr;                     ///< restart the board
-  void (*go)(void *ctx, std::uint64_t address) noexcept = nullptr; ///< transfer control to `address`
-  /// Fault-safe memory reader used by `md`/`cmp`: reads up to `max_len` bytes at `src_addr` into `dst_buf` and returns
-  /// how many it read (0 on a fault); null = plain volatile reads. Receives `ctx`.
-  std::size_t (*read_memory)(void *ctx, std::uintptr_t src_addr, std::uint8_t *dst_buf,
-                             std::size_t max_len) noexcept = nullptr;
-  void *ctx = nullptr; ///< first argument of the hooks and the reader
+/** @brief Platform actions behind `reset` and `go`; a missing hook leaves its command unregistered. */
+struct generic_commands_hooks {
+  reloco::optional<reloco::function_ref<void()>> reset{};                   ///< restart the board
+  reloco::optional<reloco::function_ref<void(std::uint64_t address)>> go{}; ///< transfer control to `address`
+  /// Fault-safe memory reader used by `md`/`cmp`: reads up to `dst.size()` bytes at `src_addr` into `dst` and returns
+  /// how many it read (0 on a fault); none = plain volatile reads.
+  reloco::optional<reloco::function_ref<std::size_t(std::uintptr_t src_addr, reloco::span<std::uint8_t> dst)>>
+      read_memory{};
 };
 
 /** @brief The generic command set; owns its `shell_command` objects. `add_all(sh)` lends them to a shell, which then
  * borrows the set: the set outlives the shell (declare it first). */
 class RELOCO_POINTER generic_commands {
 public:
-  explicit generic_commands(const generic_commands_hooks &hooks = {}) noexcept
+  explicit generic_commands(generic_commands_hooks hooks = {}) noexcept
       : hooks_(hooks), echo_("echo", "echo [words...]: print the arguments", &echo_cmd),
         sleep_("sleep", "sleep <ms>: wait", &sleep_cmd),
         uptime_("uptime", "uptime: milliseconds on the reactor clock", &uptime_cmd),
@@ -144,10 +146,10 @@ public:
                                 env_, if_, repeat_);
         !r)
       return r;
-    if (hooks_.go != nullptr)
+    if (hooks_.go)
       if (const auto r = sh.add(go_); !r)
         return r;
-    if (hooks_.reset != nullptr)
+    if (hooks_.reset)
       if (const auto r = sh.add(reset_); !r)
         return r;
     return {};
@@ -235,10 +237,10 @@ private:
   [[nodiscard]] std::size_t read(std::uintptr_t address, reloco::span<std::uint8_t> buffer,
                                  std::size_t n) const noexcept {
     RELOCO_ASSERT(n <= buffer.size(), "read: n exceeds the buffer");
-    RELOCO_UNSAFE("a debug command reads the address its operator gave, by design (a hook may make a fault safe); "
-                  "the buffer holds n bytes") {
-      return hooks_.read_memory != nullptr ? hooks_.read_memory(hooks_.ctx, address, buffer.data(), n)
-                                           : volatile_read(address, buffer.first(n));
+    if (hooks_.read_memory)
+      return (*hooks_.read_memory)(address, buffer.first(n));
+    RELOCO_UNSAFE("a debug command reads the address its operator gave, by design") {
+      return volatile_read(address, buffer.first(n));
     }
   }
 
@@ -615,14 +617,12 @@ private:
     if (!addr)
       co_await reloco::unexpected(usage(call));
     (void)call.print("jumping to {:#x}\n", *addr);
-    RELOCO_UNSAFE("go transfers control to the address its operator gave, by design, through the board's hook") {
-      self.hooks_.go(self.hooks_.ctx, *addr);
-    }
+    (*self.hooks_.go)(*addr); // the board's hook transfers control to the operator's address, by design
   }
 
   static reloco::local_task<void> reset_cmd(generic_commands &self, command_call &call) noexcept {
     (void)call.write("resetting\n");
-    RELOCO_UNSAFE("the board's reset hook, given its own context") { self.hooks_.reset(self.hooks_.ctx); }
+    (*self.hooks_.reset)();
     co_return;
   }
 

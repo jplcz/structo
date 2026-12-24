@@ -55,8 +55,9 @@ int main() {
   }
 
   // Commands before the shell they are lent to: the shell borrows them, so they outlive it.
+  auto quit_demo = []() noexcept { quit = true; }; // "reset" just quits the demo
   generic_commands_hooks hooks;
-  hooks.reset = [](void *) noexcept { quit = true; }; // "reset" just quits the demo
+  hooks.reset = quit_demo;
   generic_commands cmds{hooks};
   shell_command exit_command{"exit", "exit: leave the demo", exit_cmd};
 

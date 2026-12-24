@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "detail/erased_context.hpp"
 #include "phys_addr.hpp"
 #include <cstddef>
 #include <reloco/concepts.hpp>
@@ -270,7 +271,7 @@ private:
   template <typename Container>
   static result<raw_chunk> advance(const void *ctx, std::size_t &entry_idx, PhysInt &offset,
                                    PhysInt max_length) noexcept {
-    const auto &entries = static_cast<const sg_list<Container> *>(ctx)->base();
+    const auto &entries = ::structo::detail::erased_as<sg_list<Container>>(ctx).base();
     while (entry_idx < entries.size() && offset >= entries[entry_idx].length) {
       ++entry_idx;
       offset = 0;

@@ -48,12 +48,11 @@ template <typename T> T ok(reloco::result<T> r) {
 struct irq_probe {
   bool level = false;
   unsigned edges = 0;
+  void operator()(bool l) noexcept {
+    level = l;
+    ++edges;
+  }
 };
-void irq_sink(void *ctx, bool level) noexcept {
-  auto *p = static_cast<irq_probe *>(ctx);
-  p->level = level;
-  ++p->edges;
-}
 
 struct tzc_fixture : ::testing::Test {
   tzasc400 tzc;
@@ -156,7 +155,7 @@ TEST_F(tzc_fixture, HighestRegionWins) {
 
 TEST_F(tzc_fixture, ErrorReactionRecordsFailureAndRaisesIrq) {
   irq_probe irq;
-  tzc.irq().connect(&irq_sink, &irq);
+  tzc.irq().connect(irq);
   program_basic(arm::tzc400::action::error_interrupt);
   mem.accesses.set(0);
   EXPECT_EQ(bus.write(dram_base + 0x20000, 4, 5, security_state::non_secure, 3), bus_status::denied);
@@ -187,7 +186,7 @@ TEST_F(tzc_fixture, ErrorReactionRecordsFailureAndRaisesIrq) {
 TEST_F(tzc_fixture, SilentReactionIsRazWi) {
   program_basic(arm::tzc400::action::interrupt);
   irq_probe irq;
-  tzc.irq().connect(&irq_sink, &irq);
+  tzc.irq().connect(irq);
   mem.word.set(0x1234);
   mem.accesses.set(0);
   const auto r = bus.read(dram_base + 0x20000, 4, security_state::non_secure, 1);
@@ -285,13 +284,13 @@ struct change_log {
   unsigned calls = 0;
   unsigned last_bank = 99;
   std::uint32_t last_status = 0;
+  void operator()(unsigned bank, std::uint32_t status) noexcept {
+    ++calls;
+    last_bank = bank;
+    last_status = status;
+  }
 };
-void on_change(void *ctx, unsigned bank, std::uint32_t status) noexcept {
-  auto *l = static_cast<change_log *>(ctx);
-  ++l->calls;
-  l->last_bank = bank;
-  l->last_status = status;
-}
+
 } // namespace
 
 TEST_F(tzpc_fixture, ResetState) {
@@ -335,7 +334,7 @@ TEST_F(tzpc_fixture, Validation) {
 
 TEST_F(tzpc_fixture, ChangeHook) {
   change_log log;
-  pc.set_change_hook(&on_change, &log);
+  pc.set_change_hook(log);
   ASSERT_TRUE(drv.try_set_non_secure(33));
   EXPECT_EQ(log.calls, 1u);
   EXPECT_EQ(log.last_bank, 1u);

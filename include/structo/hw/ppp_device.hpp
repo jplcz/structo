@@ -19,11 +19,11 @@
  * retransmission timers.
  *
  * @code
- * std::uint64_t now_ms(void *) noexcept;                    // your monotonic millisecond clock
+ * auto now_ms = [&board]() noexcept { return board.millis(); }; // your monotonic millisecond clock
  *
  * structo::hw::uart_ref uart{my_uart};                      // the serial line
  * structo::net::ppp_config cfg;                             // defaults: peer assigns our address and DNS
- * structo::hw::ppp_device<1500> ppp{uart, now_ms, nullptr, cfg}; // 1500 = largest IP datagram; starts negotiating
+ * structo::hw::ppp_device<1500> ppp{uart, now_ms, cfg}; // 1500 = largest IP datagram; starts negotiating
  * structo::hw::polled_net_device<decltype(ppp)> pnd{ppp};   // adds coroutine send/receive
  * structo::hw::net_device_ref nic{pnd};                     // what the IP stack consumes
  * @endcode
@@ -46,24 +46,21 @@ namespace structo::hw {
 
 template <std::size_t Mtu = 1500> class RELOCO_POINTER ppp_device {
 public:
-  using clock_fn = std::uint64_t (*)(void *) noexcept;
-
   /**
    * @param uart The serial line (8N1, no flow control assumed).
-   * @param clock Monotonic millisecond clock, called with `clock_ctx`.
+   * @param clock Monotonic millisecond clock (borrowed).
    * @param cfg PPP settings; `mru` is set to `Mtu` so the peer never sends more than we can hold.
    */
-  ppp_device(uart_ref uart RELOCO_LIFETIMEBOUND, clock_fn clock, void *clock_ctx RELOCO_LIFETIMEBOUND,
-             net::ppp_config cfg = {}) noexcept
-      : uart_(uart), clock_(clock), clock_ctx_(clock_ctx), link_(with_mru(cfg)), dec_(reloco::span<std::uint8_t>(rx_)) {
+  ppp_device(uart_ref uart RELOCO_LIFETIMEBOUND, ms_clock clock RELOCO_LIFETIMEBOUND, net::ppp_config cfg = {}) noexcept
+      : uart_(uart), clock_(clock), link_(with_mru(cfg)), dec_(reloco::span<std::uint8_t>(rx_)) {
     link_.open();
   }
   /** @brief Same, with time from a hardware clock reader (`clock_reader`/`atomic_clock_reader`, already `reset()`). */
   template <
       typename Reader,
       std::enable_if_t<std::is_same_v<Reader, clock_reader> || std::is_same_v<Reader, atomic_clock_reader>, int> = 0>
-  ppp_device(uart_ref uart, Reader &reader, net::ppp_config cfg = {}) noexcept
-      : ppp_device(uart, &reader_now_ms<Reader>, &reader, cfg) {}
+  ppp_device(uart_ref uart RELOCO_LIFETIMEBOUND, Reader &reader RELOCO_LIFETIMEBOUND, net::ppp_config cfg = {}) noexcept
+      : ppp_device(uart, ms_clock_of(reader), cfg) {}
   ppp_device(const ppp_device &) = delete;
   ppp_device &operator=(const ppp_device &) = delete;
 
@@ -84,7 +81,7 @@ public:
         return d;
       if (tx_pos_ < tx_len_)
         return {}; // UART is full
-      auto pkt = link_.next_packet(clock_(clock_ctx_));
+      auto pkt = link_.next_packet(clock_());
       if (!pkt)
         return {};
       auto n = ppp_encode(pkt->protocol, pkt->data, reloco::span<std::uint8_t>(tx_));
@@ -130,7 +127,7 @@ public:
       if (!dec_.push(b.value()))
         continue;
       const ppp_frame f = dec_.frame();
-      if (link_.on_frame(f.protocol, f.payload, clock_(clock_ctx_))) {
+      if (link_.on_frame(f.protocol, f.payload, clock_())) {
         if (auto s = service(); !s) // push the answer out right away
           return reloco::unexpected(s.error());
         continue;
@@ -172,8 +169,7 @@ private:
   }
 
   uart_ref uart_;
-  clock_fn clock_;
-  void *clock_ctx_;
+  ms_clock clock_;
   net::ppp_link link_;
   reloco::array<std::uint8_t, Mtu + 8> rx_{};
   reloco::array<std::uint8_t, ppp_max_encoded_size(payload_max)> tx_{};

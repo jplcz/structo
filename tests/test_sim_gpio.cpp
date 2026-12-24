@@ -17,17 +17,17 @@ struct out_probe {
   std::uint8_t levels = 0;
   std::uint8_t changed = 0;
   unsigned calls = 0;
+  void operator()(std::uint8_t l, std::uint8_t c) noexcept {
+    levels = l;
+    changed = c;
+    ++calls;
+  }
 };
-void out_sink(void *ctx, std::uint8_t levels, std::uint8_t changed) noexcept {
-  auto *p = static_cast<out_probe *>(ctx);
-  p->levels = levels;
-  p->changed = changed;
-  ++p->calls;
-}
+
 struct irq_probe {
   bool level = false;
+  void operator()(bool l) noexcept { level = l; }
 };
-void irq_sink(void *ctx, bool level) noexcept { static_cast<irq_probe *>(ctx)->level = level; }
 
 struct gpio_fixture : ::testing::Test {
   gpio_pl061 gpio;
@@ -37,8 +37,8 @@ struct gpio_fixture : ::testing::Test {
 
   void SetUp() override {
     ASSERT_TRUE(fabric.try_map(base, gpio.registers("gpio0")));
-    gpio.set_output_sink(&out_sink, &out);
-    gpio.irq().connect(&irq_sink, &irq);
+    gpio.set_output_sink(out);
+    gpio.irq().connect(irq);
   }
   std::uint32_t rd(std::uint32_t off) {
     auto r = fabric.read(base + off, 4, security_state::non_secure);

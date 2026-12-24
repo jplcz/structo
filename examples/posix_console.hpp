@@ -161,7 +161,7 @@ private:
 [[nodiscard]] inline unsigned process_id() noexcept { return static_cast<unsigned>(::getpid()); }
 
 /** @brief Milliseconds of a monotonic clock (Rust's `Instant`), as the drivers' clock callbacks want them. */
-[[nodiscard]] inline std::uint64_t now_ms(void * = nullptr) noexcept {
+[[nodiscard]] inline std::uint64_t now_ms() noexcept {
   const auto t = std::chrono::steady_clock::now().time_since_epoch();
   return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(t).count());
 }
