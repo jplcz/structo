@@ -52,6 +52,7 @@
  */
 
 #include <cstdint>
+#include <reloco/lifetime.hpp>
 
 #if defined(__has_attribute)
 #if __has_attribute(no_stack_protector)
@@ -106,7 +107,9 @@ namespace structo::rt {
 /**
  * @brief Installs @p guard as the stack canary. Call it once, early, from a function that is not stack-protected
  * or never returns: every protected frame already on the stack holds the old value and would fail its check.
+ * Unsafe, as Rust's `static mut` write: the canary is a compiler-ABI global every protected frame reads.
  */
+RELOCO_UNSAFE("no stack-protected frame is live, and no other thread runs code that reads the canary meanwhile")
 STRUCTO_NO_STACK_PROTECTOR inline void set_stack_guard(std::uintptr_t guard) noexcept {
   *static_cast<volatile std::uintptr_t *>(&__stack_chk_guard) = guard;
 }

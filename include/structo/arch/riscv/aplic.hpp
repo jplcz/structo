@@ -299,7 +299,7 @@ public:
 
   /** @brief Hands source @p id to child domain @p child (its number among this domain's children). */
   [[nodiscard]] reloco::result<void> delegate(std::uint32_t id, std::uint32_t child) noexcept {
-    RELOCO_ASSIGN_OR_RETURN(hw::irq_source * src, any(id));
+    RELOCO_ASSIGN_OR_RETURN(hw::irq_source & src, any(id));
     if (child > aplic_regs::sourcecfg_child_mask)
       return reloco::unexpected(reloco::error::out_of_range);
     RELOCO_RETURN_IF_ERROR(regs_.write(aplic_regs::clrienum, id));
@@ -307,15 +307,15 @@ public:
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t back, regs_.read(sourcecfg_reg(id)));
     if ((back & aplic_regs::sourcecfg_d) == 0) // No such child: D is read-only zero.
       return reloco::unexpected(reloco::error::not_found);
-    src->set_enabled(false);
-    src->set_security_domain(hw::irq_security_domain(static_cast<std::uint8_t>(child + 1)));
+    src.set_enabled(false);
+    src.set_security_domain(hw::irq_security_domain(static_cast<std::uint8_t>(child + 1)));
     return {};
   }
   /** @brief Takes source @p id back from its child domain (inactive: set it up again). */
   [[nodiscard]] reloco::result<void> undelegate(std::uint32_t id) noexcept {
-    RELOCO_ASSIGN_OR_RETURN(hw::irq_source * src, any(id));
+    RELOCO_ASSIGN_OR_RETURN(hw::irq_source & src, any(id));
     RELOCO_RETURN_IF_ERROR(regs_.write(sourcecfg_reg(id), aplic_regs::sm_inactive));
-    src->set_security_domain(hw::irq_security_domain{});
+    src.set_security_domain(hw::irq_security_domain{});
     return {};
   }
   /** @brief The child domain source @p id is delegated to, or none. */
@@ -378,7 +378,7 @@ public:
    * sends identity `id + eiid_base` to that hart's interrupt file. The source must be active (`set_trigger`). */
   [[nodiscard]] reloco::result<void> set_target(std::uint32_t id, std::uint32_t hart) noexcept {
     namespace a = aplic_regs;
-    RELOCO_ASSIGN_OR_RETURN(hw::irq_source * src, owned(id));
+    RELOCO_ASSIGN_OR_RETURN(hw::irq_source & src, owned(id));
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t index, hart_index(hart));
     std::uint32_t value = index << a::target_hart_shift;
     if (msi_mode()) {
@@ -389,7 +389,7 @@ public:
       value |= iprio != 0 ? iprio : cfg_.default_priority;
     }
     RELOCO_RETURN_IF_ERROR(regs_.write(target_reg(id), value));
-    src->set_target_cpu(hart);
+    src.set_target_cpu(hart);
     return {};
   }
   [[nodiscard]] reloco::result<void> route_to_current(std::uint32_t id) noexcept {
@@ -560,16 +560,16 @@ private:
     return initialized_ ? reloco::result<void>{} : reloco::unexpected(reloco::error::invalid_argument);
   }
   /** Source @p id, delegated or not. */
-  [[nodiscard]] reloco::result<hw::irq_source *> any(std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::result<hw::irq_source &> any(std::uint32_t id) noexcept {
     RELOCO_RETURN_IF_ERROR(ready());
-    hw::irq_source *src = table_.get(id);
-    if (src == nullptr)
+    const reloco::optional<hw::irq_source &> src = table_.get(id);
+    if (!src)
       return reloco::unexpected(reloco::error::out_of_range);
-    return src;
+    return *src;
   }
   /** Source @p id, if this domain has it (not delegated to a child). */
-  [[nodiscard]] reloco::result<hw::irq_source *> owned(std::uint32_t id) noexcept {
-    RELOCO_ASSIGN_OR_RETURN(hw::irq_source * src, any(id));
+  [[nodiscard]] reloco::result<hw::irq_source &> owned(std::uint32_t id) noexcept {
+    RELOCO_ASSIGN_OR_RETURN(hw::irq_source & src, any(id));
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t sc, regs_.read(sourcecfg_reg(id)));
     if ((sc & aplic_regs::sourcecfg_d) != 0)
       return reloco::unexpected(reloco::error::permission_denied);
@@ -623,7 +623,7 @@ private:
     if (!handled || deferred_) {
       (void)regs_.write(aplic_regs::clrienum, id);
       if (!handled)
-        if (hw::irq_source *src = table_.get(id))
+        if (const reloco::optional<hw::irq_source &> src = table_.get(id))
           src->set_enabled(false);
       return;
     }

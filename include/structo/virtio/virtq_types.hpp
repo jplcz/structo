@@ -24,6 +24,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <reloco/from_bytes.hpp>
 #include <type_traits>
 
 #if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__)
@@ -172,3 +173,11 @@ static_assert(std::is_trivially_copyable_v<virtq_packed_event> && std::is_standa
 }
 
 } // namespace structo::virtio
+
+// Every field is an unsigned integer and the layouts have no padding (asserted above): any bytes a peer writes are one.
+RELOCO_FROM_BYTES(structo::virtio::virtq_desc);
+RELOCO_FROM_BYTES(structo::virtio::virtq_avail_header);
+RELOCO_FROM_BYTES(structo::virtio::virtq_used_elem);
+RELOCO_FROM_BYTES(structo::virtio::virtq_used_header);
+RELOCO_FROM_BYTES(structo::virtio::virtq_packed_desc);
+RELOCO_FROM_BYTES(structo::virtio::virtq_packed_event);

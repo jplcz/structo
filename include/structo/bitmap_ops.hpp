@@ -586,9 +586,15 @@ public:
   void invert() noexcept { bitmap_utils::invert(derived().words(), derived().nbits()); }
 
 private:
-  [[nodiscard]] Derived &derived() & noexcept RELOCO_LIFETIMEBOUND { return static_cast<Derived &>(*this); }
+  [[nodiscard]] Derived &derived() & noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("bitmap_ops is only a CRTP base: every object of it is the base of a Derived") {
+      return static_cast<Derived &>(*this);
+    }
+  }
   [[nodiscard]] const Derived &derived() const & noexcept RELOCO_LIFETIMEBOUND {
-    return static_cast<const Derived &>(*this);
+    RELOCO_UNSAFE("bitmap_ops is only a CRTP base: every object of it is the base of a Derived") {
+      return static_cast<const Derived &>(*this);
+    }
   }
 
   [[nodiscard]] const Derived &derived() const && = delete;

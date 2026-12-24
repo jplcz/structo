@@ -8,7 +8,8 @@
  * @brief Sans-IO command line tokenizer and number parser for the bootloader shell.
  *
  * `split_command_line` splits one line into arguments in place (no
- * allocation, works in C++17). Rules:
+ * allocation, works in C++17): each argument is a `command_word`, a range of
+ * the rewritten line. Rules:
  *  - arguments are separated by spaces/tabs;
  *  - `"..."` groups words and understands `\"` and `\\`;
  *  - `'...'` groups words literally;
@@ -18,10 +19,10 @@
  * `evaluate_expression` is the integer calculator behind the shell's `$((expression))` arguments.
  *
  * ```cpp
- * char line[] = "load kernel \"my image.bin\" 0x80000";  // writable, NUL-terminated
- * char *argv[8];
- * auto n = structo::bootldr::split_command_line(line, sizeof line - 1, reloco::span<char *>(argv));
- * // *n == 4: argv = {"load", "kernel", "my image.bin", "0x80000"}
+ * reloco::array<char, 64> line = ...;  // writable: "load kernel \"my image.bin\" 0x80000"
+ * reloco::array<structo::bootldr::command_word, 8> words{};
+ * auto n = structo::bootldr::split_command_line(line.as_span().first(len), words.as_span());
+ * // *n == 4: words[i].in(text) = "load", "kernel", "my image.bin", "0x80000", text the rewritten line
  * ```
  */
 
@@ -36,20 +37,28 @@
 
 namespace structo::bootldr {
 
-// In-place tokenizer over a caller-provided (pointer, len) buffer; every
-// index is bounded by `len`/`argv.size()` in the loop conditions.
+/** @brief One argument of a split line: `size` characters from `start` of the line `split_command_line` rewrote. */
+struct command_word {
+  std::size_t start = 0;
+  std::size_t size = 0;
+
+  /** @brief The word's text in @p line, the rewritten line; empty when the word lies outside it. */
+  [[nodiscard]] reloco::string_view in(reloco::string_view line RELOCO_LIFETIMEBOUND) const noexcept {
+    return start <= line.size() ? line.substr(start, size) : reloco::string_view();
+  }
+};
 
 /**
- * @brief Splits `line` into NUL-terminated arguments, rewriting the buffer in place.
+ * @brief Splits `line` into arguments, rewriting it in place (quotes and escapes removed).
  *
- * @param line  writable text; `line[len]` must also be writable (it may receive the final NUL).
- * @param len   number of characters in `line`.
- * @param argv  receives pointers into `line`.
+ * @param line  writable text, all of it the command line.
+ * @param words receives each argument's range of the rewritten `line`.
  * @return the argument count; `error::invalid_argument` for an unterminated quote or a trailing
- *         backslash, `error::out_of_range` if `argv` is too small.
+ *         backslash, `error::out_of_range` if `words` is too small.
  */
-[[nodiscard]] inline reloco::result<std::size_t> split_command_line(char *line, std::size_t len,
-                                                                    reloco::span<char *> argv) noexcept {
+[[nodiscard]] inline reloco::result<std::size_t> split_command_line(reloco::span<char> line,
+                                                                    reloco::span<command_word> words) noexcept {
+  const std::size_t len = line.size();
   std::size_t argc = 0;
   std::size_t r = 0; // read index
   std::size_t w = 0; // write index; never ahead of r
@@ -59,9 +68,9 @@ namespace structo::bootldr {
     if (r >= len || line[r] == '#')
       break;
 
-    if (argc == argv.size())
+    if (argc == words.size())
       return reloco::unexpected(reloco::error::out_of_range);
-    argv[argc++] = line + w;
+    const std::size_t start = w;
 
     char quote = 0;
     while (r < len) {
@@ -91,9 +100,9 @@ namespace structo::bootldr {
     }
     if (quote != 0)
       return reloco::unexpected(reloco::error::invalid_argument);
+    words[argc++] = command_word{start, w - start};
     if (r < len)
-      ++r; // step over the separator first: the NUL below may land on its position
-    line[w++] = '\0';
+      ++r; // the separator
   }
   return argc;
 }
@@ -103,33 +112,28 @@ namespace structo::bootldr {
  * `error::invalid_argument` for empty or malformed text, `error::out_of_range` on overflow.
  */
 [[nodiscard]] inline reloco::result<std::uint64_t> parse_number(reloco::string_view text) noexcept {
-  const char *p = text.data();
-  std::size_t n = text.size();
-  if (n == 0)
+  if (text.empty())
     return reloco::unexpected(reloco::error::invalid_argument);
 
   std::uint64_t base = 10;
-  if (n > 1 && p[0] == '0') {
-    if (p[1] == 'x' || p[1] == 'X') {
+  reloco::string_view digits = text;
+  if (text.size() > 1 && text[0] == '0') {
+    if (text[1] == 'x' || text[1] == 'X') {
       base = 16;
-      p += 2;
-      n -= 2;
-    } else if (p[1] == 'b' || p[1] == 'B') {
+      digits = text.substr(2);
+    } else if (text[1] == 'b' || text[1] == 'B') {
       base = 2;
-      p += 2;
-      n -= 2;
+      digits = text.substr(2);
     } else {
       base = 8;
-      p += 1;
-      n -= 1;
+      digits = text.substr(1);
     }
   }
-  if (n == 0)
+  if (digits.empty())
     return reloco::unexpected(reloco::error::invalid_argument);
 
   std::uint64_t value = 0;
-  for (std::size_t i = 0; i < n; ++i) {
-    const char c = p[i];
+  for (const char c : digits) {
     std::uint64_t d = {};
     if (c >= '0' && c <= '9')
       d = static_cast<std::uint64_t>(c - '0');
@@ -339,7 +343,8 @@ private:
           return v;
         args[n++] = *v;
         skip();
-        const char c = at(i_++);
+        const char c = at(i_);
+        ++i_;
         if (c == ')')
           break;
         if (c != ',')

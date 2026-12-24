@@ -466,7 +466,6 @@ public:
     }
 
     r.stage = removal::active;
-    r.slot = slot;
     slot->st.res = static_cast<std::uint8_t>(ri);
     r.touched = false;
     r.ctl = ctl;
@@ -475,6 +474,7 @@ public:
     r.mps = static_cast<std::uint16_t>(mps);
     r.toggle0 = ctl ? false : get_toggle(key);
     build_tds(r, ri, tx, chunk, n_data);
+    r.slot = std::move(slot); // last: from here the resource reaches the transfer through its slot
 
     const std::size_t edi = res_ed_base + ri;
     ohci::ed &e = ed_at(edi);

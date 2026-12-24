@@ -56,10 +56,17 @@ HEADER_PREAMBLE = """\
 // field, a `<name>()` getter plus a `set_<name>()` fluent setter -- `test()`/
 // `set_bit()` for a 1-bit field, `get()`/`set()` otherwise. A register with
 // an empty `fields` list only exposes `raw`.
+//
+// `read()` is safe: it only copies the register out. `write()` is unsafe (as
+// Rust's `x86_64::registers` writes are): a system register controls how the
+// CPU translates, protects and orders memory, so the caller must know the new
+// value keeps every live borrow valid.
 
 #pragma once
 
 #include <cstdint>
+
+#include <reloco/lifetime.hpp>
 {pte_field_include}
 """
 
@@ -97,14 +104,14 @@ def emit_bitfield_members(fields: list[str], int_type: str) -> str:
         if length == 1:
             lines.append(f"  [[nodiscard]] constexpr bool {field_name}() const noexcept {{ return bits::{field_name}::test(raw); }}")
             lines.append(
-                f"  constexpr auto &set_{field_name}(bool value) & noexcept {{ raw = bits::{field_name}::set_bit(raw, value); return *this; }}"
+                f"  constexpr auto &set_{field_name}(bool value) & noexcept RELOCO_LIFETIMEBOUND {{ raw = bits::{field_name}::set_bit(raw, value); return *this; }}"
             )
         else:
             lines.append(
                 f"  [[nodiscard]] constexpr {int_type} {field_name}() const noexcept {{ return bits::{field_name}::get(raw); }}"
             )
             lines.append(
-                f"  constexpr auto &set_{field_name}({int_type} value) & noexcept "
+                f"  constexpr auto &set_{field_name}({int_type} value) & noexcept RELOCO_LIFETIMEBOUND "
                 f"{{ raw = bits::{field_name}::set(raw, value); return *this; }}"
             )
     lines.append("")
@@ -411,6 +418,59 @@ def _any_fields(*docs: dict) -> bool:
     return any(reg.get("fields") for doc in docs for reg in doc.get("registers", []))
 
 
+READ_REASON = "reading a system register only copies its value out"
+WRITE_REASON = (
+    "a system register controls how the CPU translates, protects and orders memory: "
+    "callers know the new value keeps every live borrow valid"
+)
+
+
+def _asm_statements(body: str) -> list[tuple[int, int]]:
+    """Spans of the `asm volatile(...);` statements in @p body."""
+    spans = []
+    start = body.find("asm volatile(")
+    while start != -1:
+        depth = 0
+        i = start + len("asm volatile")
+        while True:
+            c = body[i]
+            if c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            elif c == '"':
+                i = body.index('"', i + 1)
+                while body[i - 1] == "\\":
+                    i = body.index('"', i + 1)
+            i += 1
+        end = body.index(";", i) + 1
+        spans.append((start, end))
+        start = body.find("asm volatile(", end)
+    return spans
+
+
+def harden(struct_text: str) -> str:
+    """Marks a register struct's accessors for reloco's safety rules: `write()` becomes an unsafe function, the asm
+    in `read()` an unsafe block of its own."""
+    out = struct_text.replace(
+        "  void write() const noexcept {", f'  RELOCO_UNSAFE("{WRITE_REASON}") void write() const noexcept {{'
+    )
+    pieces = []
+    last = 0
+    for start, end in _asm_statements(out):
+        # Only the reads: a write's body is already the unsafe function's.
+        head = out.rfind("noexcept {", 0, start)
+        in_read = out.rfind("read() noexcept {", 0, start) == head - len("read() ")
+        pieces.append(out[last:start])
+        stmt = out[start:end]
+        pieces.append(f'RELOCO_UNSAFE("{READ_REASON}") {{ {stmt} }}' if in_read else stmt)
+        last = end
+    pieces.append(out[last:])
+    return "".join(pieces)
+
+
 def generate_simple_arch(yaml_path: Path, struct_fn, namespace_arch: str) -> str:
     doc = load_yaml(yaml_path)
     parts = [
@@ -422,7 +482,7 @@ def generate_simple_arch(yaml_path: Path, struct_fn, namespace_arch: str) -> str
     ]
     parts.append(f"namespace structo::arch::{namespace_arch}::sysreg_raw {{\n\n")
     for reg in doc["registers"]:
-        parts.append(struct_fn(reg["name"], reg["encoding"], reg.get("fields", [])))
+        parts.append(harden(struct_fn(reg["name"], reg["encoding"], reg.get("fields", []))))
         parts.append("\n")
     parts.append(f"}} // namespace structo::arch::{namespace_arch}::sysreg_raw\n")
     return "".join(parts)
@@ -452,7 +512,7 @@ def generate_x86(yaml_32: Path, yaml_64: Path) -> str:
     ]
     parts.append("namespace structo::arch::x86::sysreg_raw {\n\n")
     for name in sorted(merged.keys()):
-        parts.append(cpp_struct_x86(name, merged[name]))
+        parts.append(harden(cpp_struct_x86(name, merged[name])))
         parts.append("\n")
     parts.append("} // namespace structo::arch::x86::sysreg_raw\n")
     return "".join(parts)

@@ -189,10 +189,13 @@ public:
     /** @brief Early explicit release before scope exit; idempotent. */
     void unlock() noexcept {
       if (m_lock != nullptr) {
-        if constexpr (write_uses_node) {
-          m_lock->write_unlock(*m_node);
-        } else {
-          m_lock->write_unlock();
+        RELOCO_UNSAFE("m_lock is the lock this guard holds (and m_node the node it was taken with); released once, "
+                      "as m_lock is cleared") {
+          if constexpr (write_uses_node) {
+            m_lock->write_unlock(*m_node);
+          } else {
+            m_lock->write_unlock();
+          }
         }
         m_lock = nullptr;
       }

@@ -32,20 +32,20 @@ class event {
 public:
   class [[nodiscard]] RELOCO_POINTER awaiter {
   public:
-    explicit awaiter(event &e RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : e_(&e) {}
-    bool await_ready() noexcept { return e_->signaled_.exchange(false, std::memory_order_acq_rel); }
+    explicit awaiter(event &e RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : e_(e) {}
+    bool await_ready() noexcept { return e_.signaled_.exchange(false, std::memory_order_acq_rel); }
     bool await_suspend(std::coroutine_handle<> h) noexcept {
-      e_->waiter_.store(h.address(), std::memory_order_release);
-      if (e_->signaled_.exchange(false, std::memory_order_acq_rel)) {
+      e_.waiter_.store(h.address(), std::memory_order_release);
+      if (e_.signaled_.exchange(false, std::memory_order_acq_rel)) {
         // Signalled while parking: continue unless notify() already took the waiter and resumed us.
-        return e_->waiter_.exchange(nullptr, std::memory_order_acq_rel) == nullptr;
+        return e_.waiter_.exchange(nullptr, std::memory_order_acq_rel) == nullptr;
       }
       return true;
     }
     void await_resume() noexcept {}
 
   private:
-    event *e_{};
+    event &e_;
   };
 
   [[nodiscard]] awaiter wait() & noexcept RELOCO_LIFETIMEBOUND { return awaiter{*this}; }

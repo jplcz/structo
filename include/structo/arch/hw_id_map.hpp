@@ -22,6 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <reloco/array.hpp>
 #include <reloco/lifetime.hpp>
 #include <type_traits>
 
@@ -259,11 +260,11 @@ private:
   }
 
   // --- Data Members (Aligned for L1 D-Cache) ---
-  alignas(64) uint8_t m_l1[l1_capacity]{}; // Cache line 0: 64 bytes L1 filter
-  uint64_t m_l1_claimed{0};              // Track first occupant
-  uint64_t m_l1_collided{0};             // Track multi-occupant collision
-  l2_entry m_l2[max_cpus]{};             // Sorted backup array
-  hw_id_type m_hw_by_cpu[max_cpus]{};    // Quick inverse validation map
+  alignas(64) reloco::array<uint8_t, l1_capacity> m_l1{}; // Cache line 0: 64 bytes L1 filter
+  uint64_t m_l1_claimed{0};                               // Track first occupant
+  uint64_t m_l1_collided{0};                              // Track multi-occupant collision
+  reloco::array<l2_entry, max_cpus> m_l2{};               // Sorted backup array
+  reloco::array<hw_id_type, max_cpus> m_hw_by_cpu{};      // Quick inverse validation map
   std::size_t m_l2_size{0};
 };
 

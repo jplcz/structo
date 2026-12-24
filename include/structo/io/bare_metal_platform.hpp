@@ -229,11 +229,14 @@ private:
     first_ = &e;
   }
   void unhook(entry &e) noexcept {
-    for (entry **link = &first_; *link != nullptr; link = &(*link)->next) {
-      if (*link == &e) {
-        *link = e.next;
-        e.next = nullptr;
-        return;
+    RELOCO_UNSAFE("every hooked entry is a pinned node that unhooks itself before it goes away, and the list is only "
+                  "walked with interrupts masked: each link points at first_ or a live entry's next") {
+      for (entry **link = &first_; *link != nullptr; link = &(*link)->next) {
+        if (*link == &e) {
+          *link = e.next;
+          e.next = nullptr;
+          return;
+        }
       }
     }
   }

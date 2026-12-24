@@ -109,7 +109,7 @@ public:
    * `error::invalid_argument` on a bad queue size/addresses/slot count.
    */
   [[nodiscard]] static reloco::result<split_virtq_driver>
-  try_create(Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
+  try_create(const Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
              reloco::span<split_driver_slot> slots RELOCO_LIFETIMEBOUND, bool event_idx = false) noexcept {
     auto layout = try_split_layout(queue_size, event_idx);
     if (!layout)
@@ -187,7 +187,7 @@ public:
       auto at = addrs_.desc_at(cur, queue_size_);
       if (!at)
         return reloco::unexpected(at.error());
-      if (auto w = try_write_object(*mem_, *at, d); !w)
+      if (auto w = try_write_object(mem_, *at, d); !w)
         return w;
       if (!last)
         cur = slots_[cur].next;
@@ -196,7 +196,7 @@ public:
     auto ring_at = addrs_.avail_ring_at(staged_idx_ % queue_size_, queue_size_);
     if (!ring_at)
       return reloco::unexpected(ring_at.error());
-    if (auto s = traits::try_store16(*mem_, *ring_at, head); !s)
+    if (auto s = traits::try_store16(mem_, *ring_at, head); !s)
       return s;
 
     const std::uint16_t new_free_head = slots_[cur].next;
@@ -266,12 +266,12 @@ public:
     auto at = addrs_.desc_at(head, queue_size_);
     if (!at)
       return reloco::unexpected(at.error());
-    if (auto w = try_write_object(*mem_, *at, main); !w)
+    if (auto w = try_write_object(mem_, *at, main); !w)
       return w;
     auto ring_at = addrs_.avail_ring_at(staged_idx_ % queue_size_, queue_size_);
     if (!ring_at)
       return reloco::unexpected(ring_at.error());
-    if (auto s = traits::try_store16(*mem_, *ring_at, head); !s)
+    if (auto s = traits::try_store16(mem_, *ring_at, head); !s)
       return s;
 
     const std::uint16_t new_free_head = slots_[head].next;
@@ -294,7 +294,7 @@ public:
     if (!idx_addr)
       return reloco::unexpected(idx_addr.error());
     Barriers::wmb();
-    return traits::try_store16(*mem_, *idx_addr, staged_idx_);
+    return traits::try_store16(mem_, *idx_addr, staged_idx_);
   }
 
   /**
@@ -310,14 +310,14 @@ public:
       auto ev_addr = addrs_.avail_event_addr(queue_size_);
       if (!ev_addr)
         return reloco::unexpected(ev_addr.error());
-      auto ev = traits::try_load16(*mem_, *ev_addr); // device-controlled; arithmetic only
+      auto ev = traits::try_load16(mem_, *ev_addr); // device-controlled; arithmetic only
       if (!ev)
         return reloco::unexpected(ev.error());
       const std::uint16_t old = notified_idx_;
       notified_idx_ = staged_idx_;
       return need_event(*ev, staged_idx_, old);
     }
-    auto flags = traits::try_load16(*mem_, addrs_.used_flags_addr());
+    auto flags = traits::try_load16(mem_, addrs_.used_flags_addr());
     if (!flags)
       return reloco::unexpected(flags.error());
     return (*flags & used_f_no_notify) == 0;
@@ -333,7 +333,7 @@ public:
       return reloco::unexpected(reloco::error::invalid_state);
     if (event_idx_)
       return try_set_used_event(enabled ? last_used_ : static_cast<std::uint16_t>(last_used_ - 1u));
-    return traits::try_store16(*mem_, addrs_.avail_flags_addr(), enabled ? 0 : avail_f_no_interrupt);
+    return traits::try_store16(mem_, addrs_.avail_flags_addr(), enabled ? 0 : avail_f_no_interrupt);
   }
 
   /**
@@ -347,7 +347,7 @@ public:
     auto ev = addrs_.used_event_addr(queue_size_);
     if (!ev)
       return reloco::unexpected(ev.error());
-    return traits::try_store16(*mem_, *ev, used_event);
+    return traits::try_store16(mem_, *ev, used_event);
   }
 
   /**
@@ -365,7 +365,7 @@ public:
     auto used_idx_addr = addrs_.used_idx_addr();
     if (!used_idx_addr)
       return reloco::unexpected(used_idx_addr.error());
-    auto idx = traits::try_load16(*mem_, *used_idx_addr); // single fetch
+    auto idx = traits::try_load16(mem_, *used_idx_addr); // single fetch
     if (!idx)
       return reloco::unexpected(idx.error());
     if (*idx == last_used_)
@@ -379,7 +379,7 @@ public:
     auto elem_at = addrs_.used_elem_at(last_used_ % queue_size_, queue_size_);
     if (!elem_at)
       return reloco::unexpected(elem_at.error());
-    auto elem = try_read_object<virtq_used_elem>(*mem_, *elem_at); // snapshot
+    auto elem = try_read_object<virtq_used_elem>(mem_, *elem_at); // snapshot
     if (!elem)
       return reloco::unexpected(elem.error());
 
@@ -408,10 +408,10 @@ public:
 private:
   using traits = virtq_memory_traits<Mem, RingSpace>;
 
-  split_virtq_driver(Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
+  split_virtq_driver(const Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
                      reloco::span<split_driver_slot> slots RELOCO_LIFETIMEBOUND, bool event_idx) noexcept
-      : mem_(&mem), addrs_(addrs), slots_(slots), queue_size_(queue_size), num_free_(queue_size),
-        event_idx_(event_idx) {}
+      : mem_(mem), addrs_(addrs), slots_(slots), queue_size_(queue_size), num_free_(queue_size), event_idx_(event_idx) {
+  }
 
   /** @brief Rejects oversized segments; returns the total device-writable byte count. */
   [[nodiscard]] static reloco::result<std::uint64_t> validate_segments(reloco::span<const sg_type> out,
@@ -436,7 +436,7 @@ private:
     return reloco::unexpected(e);
   }
 
-  Mem *mem_;
+  const Mem &mem_;
   ring_addrs addrs_;
   reloco::span<split_driver_slot> slots_;
   std::uint32_t queue_size_;
@@ -462,7 +462,7 @@ public:
   using chain = avail_chain<BufSpace>;
 
   /** @brief Binds a device to a ring and initialises the used ring header. */
-  [[nodiscard]] static reloco::result<split_virtq_device> try_create(Mem &mem RELOCO_LIFETIMEBOUND,
+  [[nodiscard]] static reloco::result<split_virtq_device> try_create(const Mem &mem RELOCO_LIFETIMEBOUND,
                                                                      const ring_addrs &addrs, std::uint32_t queue_size,
                                                                      bool event_idx = false) noexcept {
     auto layout = try_split_layout(queue_size, event_idx);
@@ -506,7 +506,7 @@ public:
    */
   [[nodiscard]] reloco::result<reloco::optional<chain>>
   try_pop(reloco::span<segment> storage RELOCO_LIFETIMEBOUND) noexcept {
-    return pop_impl<no_buf_mem>(storage, nullptr);
+    return pop_impl(storage, no_buf_mem{});
   }
 
   /**
@@ -521,21 +521,21 @@ public:
    */
   template <typename BufMem>
   [[nodiscard]] reloco::result<reloco::optional<chain>> try_pop(reloco::span<segment> storage RELOCO_LIFETIMEBOUND,
-                                                                BufMem &buf_mem) noexcept {
-    return pop_impl<BufMem>(storage, &buf_mem);
+                                                                const BufMem &buf_mem) noexcept {
+    return pop_impl(storage, buf_mem);
   }
 
 private:
   template <typename BufMem>
   [[nodiscard]] reloco::result<reloco::optional<chain>> pop_impl(reloco::span<segment> storage RELOCO_LIFETIMEBOUND,
-                                                                 BufMem *buf_mem) noexcept {
+                                                                 const BufMem &buf_mem) noexcept {
     if (broken_)
       return reloco::unexpected(reloco::error::invalid_state);
 
     auto idx_addr = addrs_.avail_idx_addr();
     if (!idx_addr)
       return fail(idx_addr.error());
-    auto idx = traits::try_load16(*mem_, *idx_addr); // single fetch
+    auto idx = traits::try_load16(mem_, *idx_addr); // single fetch
     if (!idx)
       return fail(idx.error());
     if (*idx == last_avail_)
@@ -549,7 +549,7 @@ private:
     auto head_at = addrs_.avail_ring_at(last_avail_ % queue_size_, queue_size_);
     if (!head_at)
       return fail(head_at.error());
-    auto head_raw = traits::try_load16(*mem_, *head_at);
+    auto head_raw = traits::try_load16(mem_, *head_at);
     if (!head_raw)
       return fail(head_raw.error());
     auto head = try_checked_index(*head_raw, queue_size_);
@@ -588,7 +588,7 @@ private:
       auto at = addrs_.desc_at(cur, queue_size_);
       if (!at)
         return fail(at.error());
-      auto d = try_read_object<virtq_desc>(*mem_, *at); // snapshot; validated on the copy
+      auto d = try_read_object<virtq_desc>(mem_, *at); // snapshot; validated on the copy
       if (!d)
         return fail(d.error());
 
@@ -596,7 +596,7 @@ private:
         if constexpr (std::is_same_v<BufMem, no_buf_mem>) {
           return fail(reloco::error::security_violation); // not negotiated
         } else {
-          if (auto r = walk_indirect(*buf_mem, *d, accept); !r)
+          if (auto r = walk_indirect(buf_mem, *d, accept); !r)
             return fail(r.error());
           complete = true;
           break;
@@ -629,7 +629,7 @@ private:
   }
 
   template <typename BufMem, typename Accept>
-  [[nodiscard]] static reloco::result<void> walk_indirect(BufMem &buf_mem, const virtq_desc &ind,
+  [[nodiscard]] static reloco::result<void> walk_indirect(const BufMem &buf_mem, const virtq_desc &ind,
                                                           Accept &accept) noexcept {
     if ((ind.flags & desc_f_next) != 0 || ind.len == 0 || ind.len % sizeof(virtq_desc) != 0)
       return reloco::unexpected(reloco::error::security_violation);
@@ -678,11 +678,11 @@ public:
     if (!idx_addr)
       return reloco::unexpected(idx_addr.error());
 
-    if (auto w = try_write_object(*mem_, *elem_at, virtq_used_elem{c.head, written}); !w)
+    if (auto w = try_write_object(mem_, *elem_at, virtq_used_elem{c.head, written}); !w)
       return w;
     Barriers::wmb();
     const std::uint16_t next_idx = static_cast<std::uint16_t>(used_idx_ + 1u);
-    if (auto s = traits::try_store16(*mem_, *idx_addr, next_idx); !s)
+    if (auto s = traits::try_store16(mem_, *idx_addr, next_idx); !s)
       return s;
     used_idx_ = next_idx;
     return {};
@@ -701,14 +701,14 @@ public:
       auto ev_addr = addrs_.used_event_addr(queue_size_);
       if (!ev_addr)
         return reloco::unexpected(ev_addr.error());
-      auto ev = traits::try_load16(*mem_, *ev_addr); // driver-controlled; arithmetic only
+      auto ev = traits::try_load16(mem_, *ev_addr); // driver-controlled; arithmetic only
       if (!ev)
         return reloco::unexpected(ev.error());
       const std::uint16_t old = signaled_idx_;
       signaled_idx_ = used_idx_;
       return need_event(*ev, used_idx_, old);
     }
-    auto flags = traits::try_load16(*mem_, addrs_.avail_flags_addr());
+    auto flags = traits::try_load16(mem_, addrs_.avail_flags_addr());
     if (!flags)
       return reloco::unexpected(flags.error());
     return (*flags & avail_f_no_interrupt) == 0;
@@ -726,9 +726,9 @@ public:
       auto ev = addrs_.avail_event_addr(queue_size_);
       if (!ev)
         return reloco::unexpected(ev.error());
-      return traits::try_store16(*mem_, *ev, enabled ? last_avail_ : static_cast<std::uint16_t>(last_avail_ - 1u));
+      return traits::try_store16(mem_, *ev, enabled ? last_avail_ : static_cast<std::uint16_t>(last_avail_ - 1u));
     }
-    return traits::try_store16(*mem_, addrs_.used_flags_addr(), enabled ? 0 : used_f_no_notify);
+    return traits::try_store16(mem_, addrs_.used_flags_addr(), enabled ? 0 : used_f_no_notify);
   }
 
 private:
@@ -736,16 +736,16 @@ private:
 
   struct no_buf_mem {};
 
-  split_virtq_device(Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
+  split_virtq_device(const Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
                      bool event_idx) noexcept
-      : mem_(&mem), addrs_(addrs), queue_size_(queue_size), event_idx_(event_idx) {}
+      : mem_(mem), addrs_(addrs), queue_size_(queue_size), event_idx_(event_idx) {}
 
   [[nodiscard]] reloco::unexpected<reloco::error> fail(reloco::error e) noexcept {
     broken_ = true;
     return reloco::unexpected(e);
   }
 
-  Mem *mem_;
+  const Mem &mem_;
   ring_addrs addrs_;
   std::uint32_t queue_size_;
   std::uint16_t last_avail_ = 0;

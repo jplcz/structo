@@ -40,7 +40,9 @@
 #include "../sim_types.hpp"
 
 #include <reloco/array.hpp>
+#include <reloco/cell.hpp>
 #include <reloco/error.hpp>
+#include <reloco/function_ref.hpp>
 #include <reloco/lifetime.hpp>
 
 #include <cstddef>
@@ -81,15 +83,16 @@ inline constexpr std::size_t tzasc_reg_count = tzasc_idx_id + 12;
 inline constexpr std::uint32_t tzasc_top_low_ones = tzc::granule - 1;
 
 /** @brief Builds the static register table; hooks are attached to every register they service. */
-[[nodiscard]] constexpr reloco::array<reg_def, tzasc_reg_count> make_tzasc_defs(reg_read_fn rd,
-                                                                                reg_write_fn wr) noexcept {
+[[nodiscard]] constexpr reloco::array<reg_def, tzasc_reg_count> make_tzasc_defs() noexcept {
   reloco::array<reg_def, tzasc_reg_count> d{};
-  d[tzasc_idx_build] = reg_def{tzc::reg_build_config, 0, 0xffff'ffffu, 0, 0, 0, nullptr, nullptr};
-  d[tzasc_idx_action] = reg_def{tzc::reg_action, 0, ~0x3u, 0, 0, 0, nullptr, wr};
-  d[tzasc_idx_gate] = reg_def{tzc::reg_gate_keeper, 0, ~0xfu, 0, 0, 0, nullptr, wr};
-  d[tzasc_idx_spec] = reg_def{tzc::reg_speculation_ctrl, 0, ~0x3u, 0, 0, 0, nullptr, nullptr};
-  d[tzasc_idx_int_status] = reg_def{tzc::reg_int_status, 0, 0xffff'ffffu, 0, 0, 0, nullptr, nullptr};
-  d[tzasc_idx_int_clear] = reg_def{tzc::reg_int_clear, 0, 0, 0, 0, 0, nullptr, wr};
+  constexpr bool rd = true;
+  constexpr bool wr = true;
+  d[tzasc_idx_build] = reg_def{tzc::reg_build_config, 0, 0xffff'ffffu, 0, 0, 0, false, false};
+  d[tzasc_idx_action] = reg_def{tzc::reg_action, 0, ~0x3u, 0, 0, 0, false, wr};
+  d[tzasc_idx_gate] = reg_def{tzc::reg_gate_keeper, 0, ~0xfu, 0, 0, 0, false, wr};
+  d[tzasc_idx_spec] = reg_def{tzc::reg_speculation_ctrl, 0, ~0x3u, 0, 0, 0, false, false};
+  d[tzasc_idx_int_status] = reg_def{tzc::reg_int_status, 0, 0xffff'ffffu, 0, 0, 0, false, false};
+  d[tzasc_idx_int_clear] = reg_def{tzc::reg_int_clear, 0, 0, 0, 0, 0, false, wr};
   for (std::size_t f = 0; f < tzc::max_filters; ++f)
     for (std::size_t k = 0; k < 4; ++k)
       d[tzasc_idx_fail + 4 * f + k] =
@@ -100,7 +103,7 @@ inline constexpr std::uint32_t tzasc_top_low_ones = tzc::granule - 1;
                   0,
                   0,
                   rd,
-                  nullptr};
+                  false};
   for (std::size_t r = 0; r < tzc::max_regions; ++r) {
     const std::uint32_t base = static_cast<std::uint32_t>(tzc::reg_region_base + r * tzc::region_stride);
     const bool bg = r == 0;
@@ -117,10 +120,12 @@ inline constexpr std::uint32_t tzasc_top_low_ones = tzc::granule - 1;
   // PID4..7, PID0..3, CID0..3 (part number 0x460).
   const reloco::array<std::uint32_t, 12> ids{{0x04, 0, 0, 0, 0x60, 0xb4, 0x0b, 0x00, 0x0d, 0xf0, 0x05, 0xb1}};
   for (std::size_t k = 0; k < 12; ++k)
-    d[tzasc_idx_id + k] = reg_def{
-        static_cast<std::uint32_t>(tzc::reg_periph_id4 + 4 * k), ids[k], 0xffff'ffffu, 0, 0, 0, nullptr, nullptr};
+    d[tzasc_idx_id + k] =
+        reg_def{static_cast<std::uint32_t>(tzc::reg_periph_id4 + 4 * k), ids[k], 0xffff'ffffu, 0, 0, 0, false, false};
   return d;
 }
+
+inline constexpr reloco::array<reg_def, tzasc_reg_count> tzasc_defs = make_tzasc_defs();
 
 } // namespace detail
 
@@ -130,14 +135,7 @@ inline constexpr std::uint32_t tzasc_top_low_ones = tzc::granule - 1;
  */
 class RELOCO_OWNER tzasc400 {
 public:
-  explicit tzasc400(tzasc400_config cfg = {}) noexcept
-      : cfg_(clamp(cfg)), defs_(detail::make_tzasc_defs(&hook_read, &hook_write)), bank_(defs_) {
-    for (unsigned f = 0; f < 4; ++f)
-      ports_[f] = port{this, f};
-    bank_.set_context(this);
-    bank_.set_reset_hook(&hook_reset);
-    bank_.reset();
-  }
+  explicit tzasc400(tzasc400_config cfg = {}) noexcept : cfg_(clamp(cfg)), bank_(detail::tzasc_defs) { reset(); }
   tzasc400(const tzasc400 &) = delete;
   tzasc400 &operator=(const tzasc400 &) = delete;
   tzasc400(tzasc400 &&) = delete;
@@ -151,23 +149,39 @@ public:
   [[nodiscard]] irq_out &irq() && = delete;
 
   /** @brief When `true` (the default) the register page rejects non-secure accesses with `bus_status::denied`. */
-  void set_secure_only_registers(bool secure_only) noexcept { secure_only_ = secure_only; }
+  void set_secure_only_registers(bool secure_only) const noexcept { secure_only_.set(secure_only); }
 
   /** @brief The register page as a mappable device of @p window_size bytes (a TZC-400 page is 4 KiB). */
   [[nodiscard]] device registers(const char *RELOCO_STATIC_STR name = "tzasc400",
-                                 std::uint64_t window_size = 0x1000) & noexcept RELOCO_LIFETIMEBOUND {
-    return device(&reg_ops, this, window_size, name);
+                                 std::uint64_t window_size = 0x1000) const & noexcept RELOCO_LIFETIMEBOUND {
+    return device(*this, window_size, name);
+  }
+
+  /** @brief The device interface: one access to the register page (non-secure ones are denied while
+   * `set_secure_only_registers(true)`). */
+  [[nodiscard]] bus_status access(std::uint64_t offset, txn &t) const noexcept {
+    if (secure_only_.get() && t.state == security_state::non_secure)
+      return bus_status::denied;
+    return bank_.access(offset, t, *this);
   }
 
   /** @brief Back to power-on state (registers, gates open, interrupt low). */
-  void reset() noexcept { bank_.reset(); }
+  void reset() const noexcept {
+    namespace d = detail;
+    bank_.reset();
+    bank_.set_value(d::tzasc_idx_build, ((cfg_.filters - 1) << d::tzc::build_nf_shift) |
+                                            ((cfg_.address_width - 1) << d::tzc::build_aw_shift) |
+                                            ((cfg_.regions - 1) << d::tzc::build_nr_shift));
+    bank_.set_value(d::tzasc_idx_gate, filter_mask() | (filter_mask() << d::tzc::gate_status_shift));
+    irq_.set(false);
+  }
 
   /**
    * @brief Judges @p t on filter @p filter and, when blocked, records the failure (first failure per filter into
    * the fail registers + `INT_STATUS`, later ones into the overrun bit) and updates the interrupt line. The whole
    * access is judged by its start address; the region table is the one currently programmed.
    */
-  [[nodiscard]] tz_verdict check(const txn &t, unsigned filter = 0) noexcept {
+  [[nodiscard]] tz_verdict check(const txn &t, unsigned filter = 0) const noexcept {
     if (filter >= cfg_.filters)
       return tz_verdict::allow;
     if (!gate_open(filter) || !permitted(t, filter)) {
@@ -180,21 +194,33 @@ public:
   /** @brief Adds this controller's filter @p filter to @p b (all mappings of that bus are protected); blocked
    * accesses end in `bus_status::denied`. `invalid_argument` for a bad filter, else the bus's own error. */
   template <std::size_t M, std::size_t F>
-  [[nodiscard]] reloco::result<void> attach(bus<M, F> &b, unsigned filter = 0) noexcept RELOCO_LIFETIME_CAPTURE_BY(b) {
+  [[nodiscard]] reloco::result<void> attach(bus<M, F> &b, unsigned filter = 0) const noexcept
+      RELOCO_LIFETIME_CAPTURE_BY(b) {
     if (filter >= cfg_.filters)
       return reloco::unexpected(reloco::error::invalid_argument);
-    return b.try_add_filter(&bus_filter, &ports_[filter]);
+    switch (filter) {
+    case 0:
+      return b.try_add_filter(bus_filter_fn(reloco::nontype<&tzasc400::allows<0>>, *this));
+    case 1:
+      return b.try_add_filter(bus_filter_fn(reloco::nontype<&tzasc400::allows<1>>, *this));
+    case 2:
+      return b.try_add_filter(bus_filter_fn(reloco::nontype<&tzasc400::allows<2>>, *this));
+    default:
+      return b.try_add_filter(bus_filter_fn(reloco::nontype<&tzasc400::allows<3>>, *this));
+    }
   }
 
   /** @brief The register bank (hardware side: bypasses masks), for tests and tooling. */
-  [[nodiscard]] reg_bank<detail::tzasc_reg_count> &bank() & noexcept RELOCO_LIFETIMEBOUND { return bank_; }
-  [[nodiscard]] reg_bank<detail::tzasc_reg_count> &bank() && = delete;
+  [[nodiscard]] const reg_bank<detail::tzasc_reg_count> &bank() const & noexcept RELOCO_LIFETIMEBOUND { return bank_; }
+  const reg_bank<detail::tzasc_reg_count> &bank() const && = delete;
 
 private:
-  struct RELOCO_POINTER port {
-    tzasc400 *self = nullptr;
-    unsigned filter = 0;
-  };
+  template <std::size_t> friend class reg_bank; // the bank calls on_read/on_write
+
+  // The bus filter of filter Filter.
+  template <unsigned Filter> bool allows(const txn &t, std::size_t /*mapping*/) const noexcept {
+    return check(t, Filter) == tz_verdict::allow;
+  }
 
   [[nodiscard]] static tzasc400_config clamp(tzasc400_config c) noexcept {
     if (c.filters < 1)
@@ -260,7 +286,7 @@ private:
     return ((en >> nsaid) & 1u) != 0;
   }
 
-  void record(const txn &t, unsigned filter) noexcept {
+  void record(const txn &t, unsigned filter) const noexcept {
     namespace d = detail;
     const std::uint32_t bit = 1u << filter;
     if ((bank_.value(d::tzasc_idx_int_status) & bit) != 0) {
@@ -281,35 +307,32 @@ private:
     update_irq();
   }
 
-  void update_irq() noexcept {
+  void update_irq() const noexcept {
     const bool want = (bank_.value(detail::tzasc_idx_action) & 2u) != 0 &&
                       (bank_.value(detail::tzasc_idx_int_status) & 0xfu & filter_mask()) != 0;
     irq_.set(want);
   }
 
-  static std::uint32_t hook_read(void *ctx, std::size_t index, std::uint32_t value) noexcept {
-    return static_cast<tzasc400 *>(ctx)->absent(index) ? 0u : value;
-  }
+  std::uint32_t on_read(std::size_t index, std::uint32_t value) const noexcept { return absent(index) ? 0u : value; }
 
-  static std::uint32_t hook_write(void *ctx, std::size_t index, std::uint32_t old_value, std::uint32_t new_value,
-                                  std::uint32_t raw) noexcept {
-    auto &s = *static_cast<tzasc400 *>(ctx);
+  std::uint32_t on_write(std::size_t index, std::uint32_t old_value, std::uint32_t new_value,
+                         std::uint32_t raw) const noexcept {
     namespace d = detail;
-    if (s.absent(index))
+    if (absent(index))
       return old_value;
     switch (index) {
     case d::tzasc_idx_action:
-      s.bank_.set_value(index, new_value);
-      s.update_irq();
+      bank_.set_value(index, new_value);
+      update_irq();
       return new_value;
     case d::tzasc_idx_gate: {
-      const std::uint32_t req = new_value & s.filter_mask();
+      const std::uint32_t req = new_value & filter_mask();
       return req | (req << d::tzc::gate_status_shift); // gates settle instantly in the model
     }
     case d::tzasc_idx_int_clear: {
-      const std::uint32_t clr = raw & s.filter_mask();
-      s.bank_.clear_bits(d::tzasc_idx_int_status, clr | (clr << d::tzc::int_overrun_shift));
-      s.update_irq();
+      const std::uint32_t clr = raw & filter_mask();
+      bank_.clear_bits(d::tzasc_idx_int_status, clr | (clr << d::tzc::int_overrun_shift));
+      update_irq();
       return 0;
     }
     default:
@@ -317,36 +340,10 @@ private:
     }
   }
 
-  static void hook_reset(void *ctx) noexcept {
-    auto &s = *static_cast<tzasc400 *>(ctx);
-    namespace d = detail;
-    s.bank_.set_value(d::tzasc_idx_build, ((s.cfg_.filters - 1) << d::tzc::build_nf_shift) |
-                                              ((s.cfg_.address_width - 1) << d::tzc::build_aw_shift) |
-                                              ((s.cfg_.regions - 1) << d::tzc::build_nr_shift));
-    s.bank_.set_value(d::tzasc_idx_gate, s.filter_mask() | (s.filter_mask() << d::tzc::gate_status_shift));
-    s.irq_.set(false);
-  }
-
-  static bool bus_filter(void *ctx, const txn &t, std::size_t /*mapping*/) noexcept {
-    auto &p = *static_cast<port *>(ctx);
-    return p.self->check(t, p.filter) == tz_verdict::allow;
-  }
-
-  static bus_status reg_access(void *ctx, std::uint64_t offset, txn *t) noexcept {
-    auto &s = *static_cast<tzasc400 *>(ctx);
-    if (s.secure_only_ && t->state == security_state::non_secure)
-      return bus_status::denied;
-    return s.bank_.access(offset, t);
-  }
-  static void reg_reset(void *ctx) noexcept { static_cast<tzasc400 *>(ctx)->reset(); }
-  static constexpr device_ops reg_ops{&reg_access, &reg_reset};
-
   tzasc400_config cfg_;
-  reloco::array<reg_def, detail::tzasc_reg_count> defs_;
   reg_bank<detail::tzasc_reg_count> bank_;
   irq_out irq_;
-  reloco::array<port, 4> ports_{};
-  bool secure_only_ = true;
+  reloco::cell<bool> secure_only_{true};
 };
 
 /**
@@ -357,33 +354,33 @@ private:
  */
 class RELOCO_POINTER tzasc400_guard {
 public:
-  tzasc400_guard(tzasc400 &tzc RELOCO_LIFETIMEBOUND, device target RELOCO_LIFETIMEBOUND, unsigned filter = 0) noexcept
-      : tzc_(&tzc), target_(target), filter_(filter) {}
+  tzasc400_guard(const tzasc400 &tzc RELOCO_LIFETIMEBOUND, device target RELOCO_LIFETIMEBOUND,
+                 unsigned filter = 0) noexcept
+      : tzc_(tzc), target_(target), filter_(filter) {}
 
   /** @brief The guard as a mappable device; window size is the target's. */
-  [[nodiscard]] device as_device(const char *RELOCO_STATIC_STR name = nullptr) & noexcept RELOCO_LIFETIMEBOUND {
-    return device(&guard_ops, this, target_.size(), name);
+  [[nodiscard]] device as_device(const char *RELOCO_STATIC_STR name = nullptr) const & noexcept RELOCO_LIFETIMEBOUND {
+    return device(*this, target_.size(), name);
   }
 
-private:
-  static bus_status guard_access(void *ctx, std::uint64_t offset, txn *t) noexcept {
-    auto &g = *static_cast<tzasc400_guard *>(ctx);
-    switch (g.tzc_->check(*t, g.filter_)) {
+  /** @brief The device interface: judges @p t, then forwards it or answers as the hardware does. */
+  [[nodiscard]] bus_status access(std::uint64_t offset, txn &t) const noexcept {
+    switch (tzc_.check(t, filter_)) {
     case tz_verdict::allow:
-      return g.target_.access(offset, t);
+      return target_.access(offset, t);
     case tz_verdict::block_silent:
-      if (!t->write)
-        t->data = 0;
+      if (!t.write)
+        t.data = 0;
       return bus_status::ok;
     case tz_verdict::block_error:
       break;
     }
     return bus_status::denied;
   }
-  static void guard_reset(void *ctx) noexcept { static_cast<tzasc400_guard *>(ctx)->target_.reset(); }
-  static constexpr device_ops guard_ops{&guard_access, &guard_reset};
+  void reset() const noexcept { target_.reset(); }
 
-  tzasc400 *tzc_ = nullptr;
+private:
+  const tzasc400 &tzc_;
   device target_;
   unsigned filter_ = 0;
 };

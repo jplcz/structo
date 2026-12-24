@@ -118,9 +118,9 @@ public:
   static_assert(max_frame_size > min_frame_size, "max_frame_size too small");
 
   /** @param drv Driver to wrap; must outlive this adapter. */
-  explicit ethernet_nic(Driver &drv RELOCO_LIFETIMEBOUND) noexcept : drv_(&drv) {}
+  explicit ethernet_nic(Driver &drv RELOCO_LIFETIMEBOUND) noexcept : drv_(drv) {}
 
-  [[nodiscard]] Driver &driver() & noexcept RELOCO_LIFETIMEBOUND { return *drv_; }
+  [[nodiscard]] Driver &driver() & noexcept RELOCO_LIFETIMEBOUND { return drv_; }
   [[nodiscard]] const ethernet_nic_stats &stats() const & noexcept RELOCO_LIFETIMEBOUND { return stats_; }
 
   [[nodiscard]] const ethernet_nic_stats &stats() const && = delete;
@@ -128,8 +128,8 @@ public:
   // --- polled_net_device backend interface (raw Ethernet frames) ---
 
   [[nodiscard]] std::size_t mtu() const noexcept { return max_frame_size; }
-  [[nodiscard]] result<bool> link_up() noexcept { return drv_->link_up(); }
-  [[nodiscard]] result<net_mac_address> mac_address() noexcept { return drv_->read_mac(); }
+  [[nodiscard]] result<bool> link_up() noexcept { return drv_.link_up(); }
+  [[nodiscard]] result<net_mac_address> mac_address() noexcept { return drv_.read_mac(); }
 
   /**
    * @brief Sends one frame (no FCS). Frames shorter than `min_frame_size` are zero-padded.
@@ -145,9 +145,9 @@ public:
     if (frame.size() < min_frame_size) {
       reloco::array<std::uint8_t, min_frame_size> padded{};
       padded.as_span().first(frame.size()).copy_from(frame);
-      r = drv_->tx_submit(reloco::span<const std::uint8_t>(padded.data(), min_frame_size));
+      r = drv_.tx_submit(reloco::span<const std::uint8_t>(padded.as_span()));
     } else {
-      r = drv_->tx_submit(frame);
+      r = drv_.tx_submit(frame);
     }
     if (r) {
       ++stats_.tx_frames;
@@ -167,7 +167,7 @@ public:
    */
   [[nodiscard]] result<std::size_t> try_receive(reloco::span<std::uint8_t> dst) noexcept {
     for (;;) {
-      auto peek = drv_->rx_peek();
+      auto peek = drv_.rx_peek();
       if (!peek) {
         if (peek.error() != error::try_again)
           ++stats_.rx_errors;
@@ -182,14 +182,13 @@ public:
       } else if (len > max_frame_size || len > dst.size()) {
         ++stats_.rx_oversized;
       } else {
-        for (std::size_t i = 0; i < len; ++i)
-          dst[i] = (*peek)[i];
-        drv_->rx_release();
+        dst.first(len).copy_from(peek->first(len));
+        drv_.rx_release();
         ++stats_.rx_frames;
         stats_.rx_bytes += len;
         return len;
       }
-      drv_->rx_release();
+      drv_.rx_release();
     }
   }
 
@@ -197,7 +196,7 @@ public:
    */
   [[nodiscard]] result<void> set_promiscuous(bool on) noexcept {
     if constexpr (detail::nic_has_promisc<Driver>::value)
-      return drv_->set_promiscuous(on);
+      return drv_.set_promiscuous(on);
     else
       return reloco::unexpected(error::unsupported_operation);
   }
@@ -205,13 +204,13 @@ public:
   /** @brief Accepts frames for a multicast group; `error::unsupported_operation` if the driver has no such control. */
   [[nodiscard]] result<void> add_multicast(const net_mac_address &group) noexcept {
     if constexpr (detail::nic_has_multicast<Driver>::value)
-      return drv_->add_multicast(group);
+      return drv_.add_multicast(group);
     else
       return reloco::unexpected(error::unsupported_operation);
   }
 
 private:
-  Driver *drv_;
+  Driver &drv_;
   ethernet_nic_stats stats_{};
 };
 

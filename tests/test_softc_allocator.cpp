@@ -11,19 +11,20 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
-
 
 namespace {
 
 struct counting_tag {};
 
 struct RELOCO_OWNER counting_upstream {
-  std::size_t allocs = 0;
-  std::size_t frees = 0;
-  std::size_t live_bytes = 0;
+  // Counted through shared access: allocator operations take the context as `&self`.
+  mutable std::atomic<std::size_t> allocs{0};
+  mutable std::atomic<std::size_t> frees{0};
+  mutable std::atomic<std::size_t> live_bytes{0};
   reloco::allocator_ref inner = reloco::default_allocator();
 };
 
@@ -32,7 +33,8 @@ struct RELOCO_OWNER counting_upstream {
 namespace reloco {
 template <> struct allocator_traits<counting_tag> {
   using context_type = counting_upstream;
-  static result<mem_block> allocate(value_ref<context_type> ctx, std::size_t bytes, std::size_t alignment) noexcept {
+  static result<mem_block> allocate(value_ref<const context_type> ctx, std::size_t bytes,
+                                    std::size_t alignment) noexcept {
     auto blk = ctx->inner.allocate(bytes, alignment);
     if (blk) {
       ++ctx->allocs;
@@ -40,7 +42,7 @@ template <> struct allocator_traits<counting_tag> {
     }
     return blk;
   }
-  static void deallocate(value_ref<context_type> ctx, void *ptr, std::size_t bytes) noexcept {
+  static void deallocate(value_ref<const context_type> ctx, void *ptr, std::size_t bytes) noexcept {
     ++ctx->frees;
     ctx->live_bytes -= bytes;
     ctx->inner.deallocate(ptr, bytes);

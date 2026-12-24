@@ -87,6 +87,7 @@
 #include <structo/arch/tlb_flush.hpp>
 
 #include <cstdint>
+#include <reloco/lifetime.hpp>
 #include <type_traits>
 
 namespace structo::arch::x86 {
@@ -135,15 +136,23 @@ template <> struct structo::arch::tlb_flush_traits<structo::arch::x86::tlb_tag> 
     // technique: disabling it (per the SDM) invalidates all TLB entries
     // including global ones, and re-enabling it does not reinstate them.
     std::uintptr_t cr4 = {};
-    asm volatile("mov %%cr4, %0" : "=r"(cr4));
-    asm volatile("mov %0, %%cr4" ::"r"(cr4 & ~std::uintptr_t{1u << 7}) : "memory");
-    asm volatile("mov %0, %%cr4" ::"r"(cr4) : "memory");
+    RELOCO_UNSAFE("a TLB flush only drops cached translations: the page tables stay what translates") {
+      asm volatile("mov %%cr4, %0" : "=r"(cr4));
+    }
+    RELOCO_UNSAFE("a TLB flush only drops cached translations: the page tables stay what translates") {
+      asm volatile("mov %0, %%cr4" ::"r"(cr4 & ~std::uintptr_t{1u << 7}) : "memory");
+    }
+    RELOCO_UNSAFE("a TLB flush only drops cached translations: the page tables stay what translates") {
+      asm volatile("mov %0, %%cr4" ::"r"(cr4) : "memory");
+    }
   }
 
   template <typename Space>
   static auto flush_page(std::uint64_t vaddr) noexcept
       -> std::enable_if_t<std::is_same_v<Space, untagged_tlb_space> || std::is_same_v<Space, hypervisor_tlb_space>> {
-    asm volatile("invlpg (%0)" ::"r"(static_cast<std::uintptr_t>(vaddr)) : "memory");
+    RELOCO_UNSAFE("a TLB flush only drops cached translations: the page tables stay what translates") {
+      asm volatile("invlpg (%0)" ::"r"(static_cast<std::uintptr_t>(vaddr)) : "memory");
+    }
   }
 };
 
@@ -158,21 +167,27 @@ template <> struct structo::arch::tlb_flush_traits<structo::arch::x86::pcid_tlb_
   template <typename Space>
   static auto flush_all() noexcept -> std::enable_if_t<std::is_same_v<Space, process_tlb_space>> {
     x86::detail::invpcid_descriptor desc{0, 0};
-    asm volatile("invpcid %1, %0" ::"r"(std::uint64_t{2}), "m"(desc) : "memory");
+    RELOCO_UNSAFE("a TLB flush only drops cached translations: the page tables stay what translates") {
+      asm volatile("invpcid %1, %0" ::"r"(std::uint64_t{2}), "m"(desc) : "memory");
+    }
   }
 
   /** @brief `INVPCID` type 1: invalidate every mapping for one PCID, retaining global pages. */
   template <typename Space>
   static auto flush_tag(std::uint64_t pcid) noexcept -> std::enable_if_t<std::is_same_v<Space, process_tlb_space>> {
     x86::detail::invpcid_descriptor desc{pcid, 0};
-    asm volatile("invpcid %1, %0" ::"r"(std::uint64_t{1}), "m"(desc) : "memory");
+    RELOCO_UNSAFE("a TLB flush only drops cached translations: the page tables stay what translates") {
+      asm volatile("invpcid %1, %0" ::"r"(std::uint64_t{1}), "m"(desc) : "memory");
+    }
   }
 
   /** @brief `INVLPG`, untagged by PCID -- always invalidates for the current PCID regardless of whether PCID is
    * enabled. */
   template <typename Space>
   static auto flush_page(std::uint64_t vaddr) noexcept -> std::enable_if_t<std::is_same_v<Space, process_tlb_space>> {
-    asm volatile("invlpg (%0)" ::"r"(static_cast<std::uintptr_t>(vaddr)) : "memory");
+    RELOCO_UNSAFE("a TLB flush only drops cached translations: the page tables stay what translates") {
+      asm volatile("invlpg (%0)" ::"r"(static_cast<std::uintptr_t>(vaddr)) : "memory");
+    }
   }
 
   /** @brief `INVPCID` type 0: invalidate a single address for a single PCID. */
@@ -180,7 +195,9 @@ template <> struct structo::arch::tlb_flush_traits<structo::arch::x86::pcid_tlb_
   static auto flush_page_tag(std::uint64_t vaddr, std::uint64_t pcid) noexcept
       -> std::enable_if_t<std::is_same_v<Space, process_tlb_space>> {
     x86::detail::invpcid_descriptor desc{pcid, vaddr};
-    asm volatile("invpcid %1, %0" ::"r"(std::uint64_t{0}), "m"(desc) : "memory");
+    RELOCO_UNSAFE("a TLB flush only drops cached translations: the page tables stay what translates") {
+      asm volatile("invpcid %1, %0" ::"r"(std::uint64_t{0}), "m"(desc) : "memory");
+    }
   }
 };
 
@@ -195,14 +212,18 @@ template <> struct structo::arch::tlb_flush_traits<structo::arch::x86::vpid_tlb_
   template <typename Space>
   static auto flush_all() noexcept -> std::enable_if_t<std::is_same_v<Space, guest_tlb_space>> {
     x86::detail::invpcid_descriptor desc{0, 0};
-    asm volatile("invvpid %1, %0" ::"r"(std::uint64_t{2}), "m"(desc) : "memory");
+    RELOCO_UNSAFE("a TLB flush only drops cached translations: the page tables stay what translates") {
+      asm volatile("invvpid %1, %0" ::"r"(std::uint64_t{2}), "m"(desc) : "memory");
+    }
   }
 
   /** @brief `INVVPID` type 1: invalidate every guest-linear mapping for one VPID. */
   template <typename Space>
   static auto flush_tag(std::uint64_t vpid) noexcept -> std::enable_if_t<std::is_same_v<Space, guest_tlb_space>> {
     x86::detail::invpcid_descriptor desc{vpid, 0};
-    asm volatile("invvpid %1, %0" ::"r"(std::uint64_t{1}), "m"(desc) : "memory");
+    RELOCO_UNSAFE("a TLB flush only drops cached translations: the page tables stay what translates") {
+      asm volatile("invvpid %1, %0" ::"r"(std::uint64_t{1}), "m"(desc) : "memory");
+    }
   }
 
   /** @brief `INVVPID` type 0: invalidate a single guest-linear address for a single VPID. */
@@ -210,7 +231,9 @@ template <> struct structo::arch::tlb_flush_traits<structo::arch::x86::vpid_tlb_
   static auto flush_page_tag(std::uint64_t vaddr, std::uint64_t vpid) noexcept
       -> std::enable_if_t<std::is_same_v<Space, guest_tlb_space>> {
     x86::detail::invpcid_descriptor desc{vpid, vaddr};
-    asm volatile("invvpid %1, %0" ::"r"(std::uint64_t{0}), "m"(desc) : "memory");
+    RELOCO_UNSAFE("a TLB flush only drops cached translations: the page tables stay what translates") {
+      asm volatile("invvpid %1, %0" ::"r"(std::uint64_t{0}), "m"(desc) : "memory");
+    }
   }
 };
 
@@ -225,14 +248,18 @@ template <> struct structo::arch::tlb_flush_traits<structo::arch::x86::eptp_tlb_
   template <typename Space>
   static auto flush_all() noexcept -> std::enable_if_t<std::is_same_v<Space, guest_tlb_space>> {
     x86::detail::invpcid_descriptor desc{0, 0};
-    asm volatile("invept %1, %0" ::"r"(std::uint64_t{2}), "m"(desc) : "memory");
+    RELOCO_UNSAFE("a TLB flush only drops cached translations: the page tables stay what translates") {
+      asm volatile("invept %1, %0" ::"r"(std::uint64_t{2}), "m"(desc) : "memory");
+    }
   }
 
   /** @brief `INVEPT` type 1: invalidate EPT paging-structure cache entries associated with one EPTP. */
   template <typename Space>
   static auto flush_tag(std::uint64_t eptp) noexcept -> std::enable_if_t<std::is_same_v<Space, guest_tlb_space>> {
     x86::detail::invpcid_descriptor desc{eptp, 0};
-    asm volatile("invept %1, %0" ::"r"(std::uint64_t{1}), "m"(desc) : "memory");
+    RELOCO_UNSAFE("a TLB flush only drops cached translations: the page tables stay what translates") {
+      asm volatile("invept %1, %0" ::"r"(std::uint64_t{1}), "m"(desc) : "memory");
+    }
   }
 };
 

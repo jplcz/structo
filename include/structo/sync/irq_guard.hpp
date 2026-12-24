@@ -87,7 +87,9 @@ public:
   /** @brief Restores the previously-saved interrupt flags, unless already unlocked/moved-from. */
   ~irq_guard() noexcept {
     if (m_armed) {
-      Traits::hw_restore_irqs(m_flags);
+      RELOCO_UNSAFE("m_flags is what hw_save_irqs returned when this guard was made, on this CPU") {
+        Traits::hw_restore_irqs(m_flags);
+      }
     }
   }
 
@@ -101,7 +103,9 @@ public:
   irq_guard &operator=(irq_guard &&other) noexcept {
     if (this != &other) {
       if (m_armed) {
-        Traits::hw_restore_irqs(m_flags);
+        RELOCO_UNSAFE("m_flags is what hw_save_irqs returned when this guard was made, on this CPU") {
+          Traits::hw_restore_irqs(m_flags);
+        }
       }
       m_flags = other.m_flags;
       m_armed = std::exchange(other.m_armed, false);
@@ -115,7 +119,9 @@ public:
    */
   void unlock() noexcept {
     if (m_armed) {
-      Traits::hw_restore_irqs(m_flags);
+      RELOCO_UNSAFE("m_flags is what hw_save_irqs returned when this guard was made, on this CPU") {
+        Traits::hw_restore_irqs(m_flags);
+      }
       m_armed = false;
     }
   }

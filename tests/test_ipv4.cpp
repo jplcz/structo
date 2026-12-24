@@ -155,8 +155,9 @@ struct stack {
   }
 };
 
-reloco::local_task<std::uint8_t> first_udp_byte(ipv4_node<128> &ip) {
-  auto pkt = co_await co_await ip.receive();
+reloco::local_task<std::uint8_t> first_udp_byte(const ipv4_node<128> &ip) {
+  reloco::array<std::uint8_t, 128> buf{};
+  auto pkt = co_await co_await ip.receive(buf.as_span());
   co_return pkt.payload[0];
 }
 

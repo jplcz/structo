@@ -100,7 +100,7 @@ namespace detail {
   auto slice = region.try_subspan(offset, 4);
   if (!slice)
     return reloco::unexpected(error::out_of_bounds);
-  const std::byte *p = slice->data();
+  const span<const std::byte> p = *slice;
   return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) | (static_cast<uint32_t>(p[2]) << 16) |
          (static_cast<uint32_t>(p[3]) << 24);
 }

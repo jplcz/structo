@@ -64,8 +64,8 @@ protected:
 
   alignas(4096) reloco::array<std::byte, 4096> ring_bytes_{};
   alignas(16) reloco::array<std::byte, 4096> buf_bytes_{};
-  ring_mem ring_mem_{ring_bytes_.data(), ring_bytes_.size(), ring_addr{kRingBase}};
-  buf_mem buf_mem_{buf_bytes_.data(), buf_bytes_.size(), buf_addr{kBufBase}};
+  ring_mem ring_mem_{reloco::span<std::byte>(ring_bytes_), ring_addr{kRingBase}};
+  buf_mem buf_mem_{reloco::span<std::byte>(buf_bytes_), buf_addr{kBufBase}};
   split_ring_addrs<ring_space> addrs_;
   reloco::array<split_driver_slot, kQ> slots_{};
   reloco::array<chain_segment<buf_space>, kQ> segs_{};
@@ -396,7 +396,7 @@ TEST_F(SplitRingHostileGuestTest, CompletingMoreThanWritableIsADeviceBugNotLatch
 
 TEST_F(SplitRingHostileGuestTest, RingMemoryUnmappedLatches) {
   // Descriptor table claims an address range the memory backend cannot reach.
-  ring_mem tiny(ring_bytes_.data(), 8, ring_addr{kRingBase});
+  ring_mem tiny(reloco::span<std::byte>(ring_bytes_).first(8), ring_addr{kRingBase});
   auto dv = device_t::try_create(tiny, addrs_, kQ);
   EXPECT_FALSE(dv.has_value());
 }

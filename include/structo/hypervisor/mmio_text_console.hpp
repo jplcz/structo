@@ -80,6 +80,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <reloco/allocator.hpp>
+#include <reloco/boxed_slice.hpp>
 #include <reloco/default_allocator.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
@@ -94,7 +95,7 @@ namespace structo::hypervisor {
  * buffer ("framebuffer") plus a small trapped "virtual CRTC" register
  * window. Move-only (owns the allocation). See the @file-level docs.
  */
-class mmio_text_console {
+class RELOCO_OWNER mmio_text_console {
 public:
   /** @brief Virtual control-register offsets, each a 4-byte register. */
   static constexpr std::uint64_t control_off_columns = 0;
@@ -113,46 +114,23 @@ public:
    * passing its own page size can rely on. */
   static constexpr std::size_t default_page_size = 4096;
 
-  /** @brief Constructs an empty (`columns() == rows() == 0`), storage-less console bound to `alloc`. Never
-   * fails. */
-  constexpr explicit mmio_text_console(allocator_ref alloc RELOCO_LIFETIMEBOUND = default_allocator()) noexcept
-      : alloc_(alloc) {}
+  /** @brief Constructs an empty (`columns() == rows() == 0`), storage-less console. Never fails. */
+  constexpr mmio_text_console() noexcept = default;
 
+  // Moves leave the source empty (no cells, cursor at the origin).
   mmio_text_console(mmio_text_console &&other) noexcept
-      : alloc_(other.alloc_), owned_base_(other.owned_base_), owned_size_(other.owned_size_),
-        text_(std::move(other.text_)), cursor_x_(other.cursor_x_), cursor_y_(other.cursor_y_),
-        cursor_visible_(other.cursor_visible_) {
-    other.owned_base_ = nullptr;
-    other.owned_size_ = 0;
-    other.text_ = hw::vga_text_console();
-    other.cursor_x_ = 0;
-    other.cursor_y_ = 0;
-  }
-
+      : owned_(std::move(other.owned_)), columns_(std::exchange(other.columns_, 0)),
+        rows_(std::exchange(other.rows_, 0)), cursor_x_(std::exchange(other.cursor_x_, 0)),
+        cursor_y_(std::exchange(other.cursor_y_, 0)), cursor_visible_(other.cursor_visible_) {}
   mmio_text_console &operator=(mmio_text_console &&other) noexcept {
-    if (this != &other) {
-      release();
-      alloc_ = other.alloc_;
-      owned_base_ = other.owned_base_;
-      owned_size_ = other.owned_size_;
-      text_ = std::move(other.text_);
-      cursor_x_ = other.cursor_x_;
-      cursor_y_ = other.cursor_y_;
-      cursor_visible_ = other.cursor_visible_;
-      other.owned_base_ = nullptr;
-      other.owned_size_ = 0;
-      other.text_ = hw::vga_text_console();
-      other.cursor_x_ = 0;
-      other.cursor_y_ = 0;
-    }
+    owned_ = std::move(other.owned_);
+    columns_ = std::exchange(other.columns_, 0);
+    rows_ = std::exchange(other.rows_, 0);
+    cursor_x_ = std::exchange(other.cursor_x_, 0);
+    cursor_y_ = std::exchange(other.cursor_y_, 0);
+    cursor_visible_ = other.cursor_visible_;
     return *this;
   }
-
-  // Owns a unique allocation; clone explicitly if ever needed, as `dynamic_bitmap::try_clone()` does.
-  mmio_text_console(const mmio_text_console &) = delete;
-  mmio_text_console &operator=(const mmio_text_console &) = delete;
-
-  ~mmio_text_console() noexcept { release(); }
 
   /**
    * @brief Fallible allocation factory.
@@ -174,33 +152,16 @@ public:
     if (columns == 0 || rows == 0 || page_size == 0 || (page_size & (page_size - 1)) != 0) {
       return reloco::unexpected(error::invalid_argument);
     }
-
-    mmio_text_console console(alloc);
     const std::size_t cell_bytes = columns * rows * 2;
     const std::size_t aligned_bytes = (cell_bytes + page_size - 1) & ~(page_size - 1);
 
-    // allocate() returns a block of at least aligned_bytes, which is only checked for failure here.
-    auto res = alloc.allocate(aligned_bytes, page_size);
-    if (!res) {
-      return reloco::unexpected(res.error());
-    }
-
-    // This console is the sole owner of `res->ptr`/`res->size`: both are recorded directly as its own
-    // members below, never recovered indirectly through `text_` (a non-owning view over a sub-span of it) --
-    // two classes each believing they might be responsible for freeing the same pointer is exactly the kind
-    // of double-free/use-after-free hazard an owning type must not create for itself.
-    console.owned_base_ = static_cast<std::byte *>(res->ptr);
-    console.owned_size_ = res->size; // the allocator's own *absorbed* size, not `aligned_bytes` -- see
-                                     // reloco/docs/allocator-capacity-absorption.md: `deallocate()` must be
-                                     // called back with this exact size, not the originally requested one.
-    for (std::byte &b : span<std::byte>(console.owned_base_, console.owned_size_)) {
-      b = std::byte{0}; // no stale allocator memory leaks into the guest-mapped padding
-    }
-
-    auto text = hw::vga_text_console::try_create(span<std::byte>(console.owned_base_, cell_bytes), columns, rows);
-    // `try_create` cannot fail here: `columns`/`rows` were already checked non-zero above, and the span
-    // passed in is exactly `columns * rows * 2` bytes, well within `owned_size_`.
-    console.text_ = std::move(*text);
+    // Zeroed, so no stale allocator memory leaks into the guest-mapped padding.
+    RELOCO_ASSIGN_OR_RETURN(auto block, reloco::boxed_slice<std::byte>::try_allocate_aligned(alloc, aligned_bytes,
+                                                                                             std::byte{0}, page_size));
+    mmio_text_console console;
+    console.owned_ = std::move(block);
+    console.columns_ = columns;
+    console.rows_ = rows;
     return console;
   }
 
@@ -210,19 +171,17 @@ public:
     return try_allocate(default_allocator(), columns, rows, page_size);
   }
 
-  [[nodiscard]] std::size_t columns() const noexcept { return text_.columns(); }
-  [[nodiscard]] std::size_t rows() const noexcept { return text_.rows(); }
+  [[nodiscard]] std::size_t columns() const noexcept { return columns_; }
+  [[nodiscard]] std::size_t rows() const noexcept { return rows_; }
 
   /** @brief The raw, allocator-owned, page-aligned/page-sized block backing the console -- the
    * "framebuffer" the embedding hypervisor should map directly into guest physical memory. Its size may
    * exceed `columns() * rows() * 2` by up to one page's worth of zeroed padding; only the leading
    * `columns() * rows() * 2` bytes are live cell data. See the @file-level docs' "Two address ranges, one
    * device". */
-  [[nodiscard]] span<std::byte> framebuffer() const & noexcept RELOCO_LIFETIMEBOUND {
-    return span<std::byte>(owned_base_, owned_size_);
-  }
-
-  [[nodiscard]] span<std::byte> framebuffer() const && = delete;
+  [[nodiscard]] span<std::byte> framebuffer() & noexcept RELOCO_LIFETIMEBOUND { return owned_.as_span(); }
+  [[nodiscard]] span<const std::byte> framebuffer() const & noexcept RELOCO_LIFETIMEBOUND { return owned_.as_span(); }
+  span<const std::byte> framebuffer() const && = delete;
 
   [[nodiscard]] std::size_t cursor_x() const noexcept { return cursor_x_; }
   [[nodiscard]] std::size_t cursor_y() const noexcept { return cursor_y_; }
@@ -231,10 +190,13 @@ public:
   /** @brief Writes `ch`/`fg`/`bg` at `(x, y)` directly, bypassing the logical cursor (what a guest's own
    * writes through the mapped @ref framebuffer() amount to). UB if out of bounds. */
   void put_cell(std::size_t x, std::size_t y, char ch, hw::console_color fg, hw::console_color bg) noexcept {
-    text_.put_cell(x, y, ch, fg, bg);
+    if (auto text = hw::vga_text_console::try_create(cells(), columns_, rows_))
+      text->put_cell(x, y, ch, fg, bg);
   }
   /** @brief Reads the cell at `(x, y)`. UB if out of bounds. */
-  [[nodiscard]] hw::console_cell get_cell(std::size_t x, std::size_t y) const noexcept { return text_.get_cell(x, y); }
+  [[nodiscard]] hw::console_cell get_cell(std::size_t x, std::size_t y) const noexcept {
+    return hw::vga_text_console::cell_of(owned_.as_span().subspan((y * columns_ + x) * 2, 2));
+  }
 
   /** @brief Moves the one shared hardware cursor, clamping to the current grid -- the single piece of
    * state both the guest's MMIO control window and a hypervisor-bound `console_ref` read/write. */
@@ -247,23 +209,14 @@ public:
   void set_cursor_visible(bool visible) noexcept { cursor_visible_ = visible; }
 
 private:
-  // Frees exactly the block this console itself recorded as owned_base_/owned_size_ at allocation time --
-  // never anything recovered from `text_` (see try_allocate()'s comment on why ownership is not shared
-  // that way).
-  void release() noexcept {
-    if (owned_base_ != nullptr) {
-      // owned_base_/owned_size_ are exactly the block returned by allocate().
-      alloc_.deallocate(owned_base_, owned_size_);
-      owned_base_ = nullptr;
-      owned_size_ = 0;
-      text_ = hw::vga_text_console();
-    }
+  // The live cell data: the leading `columns() * rows() * 2` bytes of the framebuffer.
+  [[nodiscard]] span<std::byte> cells() & noexcept RELOCO_LIFETIMEBOUND {
+    return owned_.as_span().first(columns_ * rows_ * 2);
   }
 
-  allocator_ref alloc_;
-  std::byte *owned_base_ = nullptr; // sole owner; freed only by release(), never derived from text_
-  std::size_t owned_size_ = 0;      // the allocator's absorbed size -- what deallocate() must be called with
-  hw::vga_text_console text_{};     // a non-owning *view* over a leading sub-span of owned_base_/owned_size_
+  reloco::boxed_slice<std::byte> owned_{}; // page-aligned, page-sized; the guest maps all of it
+  std::size_t columns_ = 0;
+  std::size_t rows_ = 0;
   std::size_t cursor_x_ = 0;
   std::size_t cursor_y_ = 0;
   bool cursor_visible_ = true;
@@ -323,8 +276,7 @@ template <> struct mmio_device_traits<mmio_text_console> {
     if (dst.size() != sizeof(value)) {
       return reloco::unexpected(error::invalid_argument);
     }
-    // dst.size() was checked equal to sizeof(value) above.
-    __builtin_memcpy(dst.data(), &value, sizeof(value));
+    dst.copy_from(reloco::from_ref(std::as_const(value)).as_bytes());
     return {};
   }
 
@@ -336,8 +288,7 @@ template <> struct mmio_device_traits<mmio_text_console> {
       return reloco::unexpected(error::invalid_argument);
     }
     std::uint32_t value = {};
-    // src.size() was checked equal to sizeof(value) above.
-    __builtin_memcpy(&value, src.data(), sizeof(value));
+    reloco::bytes_of_mut(value).copy_from(src);
     switch (offset) {
     case mmio_text_console::control_off_cursor_x:
       c.move_cursor(value, c.cursor_y());

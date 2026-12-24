@@ -217,7 +217,7 @@ public:
     RELOCO_RETURN_IF_ERROR(checked(id));
     if (hart != Hart::current())
       return reloco::unexpected(reloco::error::unsupported_operation);
-    if (hw::irq_source *src = table_.get(id))
+    if (const reloco::optional<hw::irq_source &> src = table_.get(id))
       src->set_target_cpu(hart);
     return {};
   }
@@ -400,7 +400,7 @@ private:
   void mask(std::uint32_t id) noexcept {
     if (id <= info_.ids)
       csr_.clear(sel_of(imsic_regs::eie0, id), mask_of(id));
-    if (hw::irq_source *src = table_.get(id); src != nullptr && !deferred_)
+    if (const reloco::optional<hw::irq_source &> src = table_.get(id); src && !deferred_)
       src->set_enabled(false);
   }
 

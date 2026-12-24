@@ -184,7 +184,7 @@ public:
 
     RELOCO_RETURN_IF_ERROR(regs_.write32(s::ctlr, (ctlr & ~s::ctlr_enabled) | s::ctlr_enabled));
     enabled_ = true;
-    gic_->set_lpi_invalidator(gic::lpi_invalidator{this, &invalidate_thunk});
+    gic_->set_lpi_invalidator(gic::lpi_invalidator(*this));
     for (std::size_t cpu = 0; cpu < gic_->cpu_count(); ++cpu)
       if (gic_->cpu(cpu).has_value())
         RELOCO_RETURN_IF_ERROR(map_collection(cpu));
@@ -330,10 +330,6 @@ private:
   [[nodiscard]] static constexpr command_words command(std::uint8_t op, std::uint32_t device_id, std::uint64_t dw1,
                                                        std::uint64_t dw2) noexcept {
     return command_words{{std::uint64_t{op} | (std::uint64_t{device_id} << 32), dw1, dw2, 0}};
-  }
-
-  static reloco::result<void> invalidate_thunk(void *ctx, std::uint32_t) noexcept {
-    return static_cast<gicv3_its *>(ctx)->invalidate_all();
   }
 
   [[nodiscard]] reloco::result<void> check_device(std::uint32_t device_id) const noexcept {

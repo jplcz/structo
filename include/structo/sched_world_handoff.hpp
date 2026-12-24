@@ -123,6 +123,8 @@
 
 #include <reloco/duration.hpp>
 #include <reloco/instant.hpp>
+#include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 
 #include <cstdint>
 
@@ -157,26 +159,26 @@ public:
    * @param world_thread This CPU's dedicated world-thread `Entry`; must outlive this object. Not copied/enqueued
    * by the constructor -- the caller is responsible for its initial scheduling, same as any other task.
    */
-  explicit sched_world_handoff(Entry &world_thread RELOCO_LIFETIMEBOUND) noexcept : world_thread_(&world_thread) {}
+  explicit sched_world_handoff(Entry &world_thread RELOCO_LIFETIMEBOUND) noexcept : world_thread_(world_thread) {}
 
   /**
    * @brief Records that this CPU has just started (or resumed) executing the other world. Clears any previously
    * outstanding `force_switch_needed()` and starts dwell-time tracking from @p now.
    * @param now Current time.
    * @param kind Whether this entry was cooperative or a forced, critical-only entry; see `world_entry_kind`.
-   * @param resume_hint If non-null, an `Entry` that must be dispatched next inside the other world (e.g. the task
+   * @param resume_hint If set, an `Entry` that must be dispatched next inside the other world (e.g. the task
    * that was running when the other world was last forced to give up the CPU) -- forced into place immediately via
    * `Sched::force_next`, same as `request_force_switch` does for the world thread itself. Left unconsumed (not
    * cleared) if it blocks before ever being dispatched; see `on_block`.
    */
   void on_world_entered(instant now, world_entry_kind kind,
-                        Entry *resume_hint RELOCO_LIFETIME_CAPTURE_BY_THIS = nullptr) noexcept {
+                        reloco::optional<Entry &> resume_hint RELOCO_LIFETIME_CAPTURE_BY_THIS = {}) noexcept {
     in_world_ = true;
     entry_kind_ = kind;
     entered_at_ = now;
     force_switch_needed_ = false;
     resume_hint_ = resume_hint;
-    if (resume_hint_ != nullptr)
+    if (resume_hint_)
       Sched::force_next(*resume_hint_);
   }
 
@@ -190,7 +192,7 @@ public:
     (void)now;
     in_world_ = false;
     force_switch_needed_ = false;
-    resume_hint_ = nullptr;
+    resume_hint_.reset();
   }
 
   /**
@@ -200,8 +202,8 @@ public:
    * stale hint is released, so a later, unrelated wake of @p entry does not re-force it into place.
    */
   void on_block(Entry &entry) noexcept {
-    if (resume_hint_ == &entry)
-      resume_hint_ = nullptr;
+    if (resume_hint_.as_ptr() == &entry)
+      resume_hint_.reset();
   }
 
   /**
@@ -212,8 +214,8 @@ public:
    * "runs next" guarantee once it wakes back up.
    */
   void on_wake(Entry &entry) noexcept {
-    if (force_switch_needed_ && &entry == world_thread_)
-      Sched::force_next(*world_thread_);
+    if (force_switch_needed_ && &entry == &world_thread_)
+      Sched::force_next(world_thread_);
   }
 
   /**
@@ -225,7 +227,7 @@ public:
   void request_force_switch(instant now) noexcept {
     (void)now;
     force_switch_needed_ = true;
-    Sched::force_next(*world_thread_);
+    Sched::force_next(world_thread_);
   }
 
   /**
@@ -243,7 +245,7 @@ public:
       return true;
     if (entry_kind_ == world_entry_kind::cooperative && dwell_time(now) >= Traits::max_dwell()) {
       force_switch_needed_ = true;
-      Sched::force_next(*world_thread_);
+      Sched::force_next(world_thread_);
       return true;
     }
     return false;
@@ -280,8 +282,8 @@ public:
   }
 
 private:
-  Entry *world_thread_;
-  Entry *resume_hint_ = nullptr;
+  Entry &world_thread_;
+  reloco::optional<Entry &> resume_hint_{};
   bool in_world_ = false;
   bool force_switch_needed_ = false;
   world_entry_kind entry_kind_ = world_entry_kind::cooperative;

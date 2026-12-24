@@ -106,7 +106,7 @@ protected:
   }
 
   alignas(16) reloco::array<std::byte, 0x8000> bytes_{};
-  gmem mem_{bytes_.data(), bytes_.size(), gaddr{kBase}};
+  gmem mem_{reloco::span<std::byte>(bytes_), gaddr{kBase}};
   Function fn_;
   virtio_mmio_device<guest_space, gmem, Function> dev_{mem_, fn_};
   reloco::array<reloco::array<split_driver_slot, kQ>, Queues> slots_{};

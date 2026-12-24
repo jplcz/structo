@@ -148,7 +148,7 @@ public:
    * @param event_idx `VIRTIO_F_EVENT_IDX` was negotiated.
    */
   [[nodiscard]] static reloco::result<packed_virtq_driver>
-  try_create(Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
+  try_create(const Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
              reloco::span<packed_driver_slot> slots RELOCO_LIFETIMEBOUND, bool event_idx = false) noexcept {
     auto layout = try_packed_layout(queue_size);
     if (!layout)
@@ -247,7 +247,7 @@ public:
     if (broken_)
       return reloco::unexpected(reloco::error::invalid_state);
     Barriers::mb();
-    auto flags = traits::try_load16(*mem_, flags_addr_of(addrs_.device_event));
+    auto flags = traits::try_load16(mem_, flags_addr_of(addrs_.device_event));
     if (!flags)
       return reloco::unexpected(flags.error());
     const std::uint16_t added = num_added_;
@@ -255,7 +255,7 @@ public:
     if (*flags == event_flags_disable)
       return false;
     if (*flags == event_flags_desc && event_idx_) {
-      auto off_wrap = traits::try_load16(*mem_, addrs_.device_event);
+      auto off_wrap = traits::try_load16(mem_, addrs_.device_event);
       if (!off_wrap)
         return reloco::unexpected(off_wrap.error());
       return detail::packed_need_event(*off_wrap, avail_pos_, avail_wrap_, added, queue_size_);
@@ -267,7 +267,7 @@ public:
   [[nodiscard]] reloco::result<void> try_set_interrupts_enabled(bool enabled) noexcept {
     if (broken_)
       return reloco::unexpected(reloco::error::invalid_state);
-    return traits::try_store16(*mem_, flags_addr_of(addrs_.driver_event),
+    return traits::try_store16(mem_, flags_addr_of(addrs_.driver_event),
                                enabled ? event_flags_enable : event_flags_disable);
   }
 
@@ -279,7 +279,7 @@ public:
   [[nodiscard]] reloco::result<void> try_set_interrupt_after(std::uint32_t after) noexcept {
     if (broken_ || !event_idx_)
       return reloco::unexpected(reloco::error::invalid_state);
-    return store_event(*mem_, addrs_.driver_event,
+    return store_event(mem_, addrs_.driver_event,
                        detail::packed_event_after(last_used_pos_, used_wrap_, after, queue_size_), event_flags_desc);
   }
 
@@ -297,7 +297,7 @@ public:
     auto head_flags_at = flags_at(last_used_pos_);
     if (!head_flags_at)
       return reloco::unexpected(head_flags_at.error());
-    auto flags = traits::try_load16(*mem_, *head_flags_at); // single fetch
+    auto flags = traits::try_load16(mem_, *head_flags_at); // single fetch
     if (!flags)
       return reloco::unexpected(flags.error());
     if (!detail::packed_is_used(*flags, used_wrap_))
@@ -311,10 +311,10 @@ public:
     auto id_at = at->try_add(offsetof(virtq_packed_desc, id));
     if (!len_at || !id_at)
       return reloco::unexpected(reloco::error::integer_overflow);
-    auto len = try_read_object<std::uint32_t>(*mem_, *len_at);
+    auto len = try_read_object<std::uint32_t>(mem_, *len_at);
     if (!len)
       return reloco::unexpected(len.error());
-    auto raw_id = traits::try_load16(*mem_, *id_at);
+    auto raw_id = traits::try_load16(mem_, *id_at);
     if (!raw_id)
       return reloco::unexpected(raw_id.error());
 
@@ -338,17 +338,17 @@ private:
   using traits = virtq_memory_traits<Mem, RingSpace>;
   using addr_type = phys_addr<void, RingSpace>;
 
-  packed_virtq_driver(Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
+  packed_virtq_driver(const Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
                       reloco::span<packed_driver_slot> slots RELOCO_LIFETIMEBOUND, bool event_idx) noexcept
-      : mem_(&mem), addrs_(addrs), slots_(slots), queue_size_(queue_size), num_free_(queue_size),
-        event_idx_(event_idx) {}
+      : mem_(mem), addrs_(addrs), slots_(slots), queue_size_(queue_size), num_free_(queue_size), event_idx_(event_idx) {
+  }
 
   [[nodiscard]] static addr_type flags_addr_of(addr_type event) noexcept {
     auto a = event.try_add(offsetof(virtq_packed_event, flags));
     return a ? *a : addr_type{};
   }
 
-  [[nodiscard]] static reloco::result<void> store_event(Mem &mem, addr_type event, std::uint16_t off_wrap,
+  [[nodiscard]] static reloco::result<void> store_event(const Mem &mem, addr_type event, std::uint16_t off_wrap,
                                                         std::uint16_t flags) noexcept {
     if (auto r = traits::try_store16(mem, event, off_wrap); !r)
       return r;
@@ -367,7 +367,7 @@ private:
     auto at = flags_at(pos);
     if (!at)
       return reloco::unexpected(at.error());
-    return traits::try_store16(*mem_, *at, flags);
+    return traits::try_store16(mem_, *at, flags);
   }
 
   [[nodiscard]] reloco::result<void> write_body(std::uint32_t pos, std::uint64_t addr, std::uint32_t len,
@@ -379,11 +379,11 @@ private:
     auto id_at = at->try_add(offsetof(virtq_packed_desc, id));
     if (!len_at || !id_at)
       return reloco::unexpected(reloco::error::integer_overflow);
-    if (auto w = try_write_object(*mem_, *at, addr); !w)
+    if (auto w = try_write_object(mem_, *at, addr); !w)
       return w;
-    if (auto w = try_write_object(*mem_, *len_at, len); !w)
+    if (auto w = try_write_object(mem_, *len_at, len); !w)
       return w;
-    return traits::try_store16(*mem_, *id_at, id);
+    return traits::try_store16(mem_, *id_at, id);
   }
 
   [[nodiscard]] reloco::unexpected<reloco::error> fail(reloco::error e) noexcept {
@@ -391,7 +391,7 @@ private:
     return reloco::unexpected(e);
   }
 
-  Mem *mem_;
+  const Mem &mem_;
   ring_addrs addrs_;
   reloco::span<packed_driver_slot> slots_;
   std::uint32_t queue_size_;
@@ -418,7 +418,7 @@ public:
   using chain = avail_chain<BufSpace>;
 
   /** @brief Binds a device to a packed ring; @p event_idx: `VIRTIO_F_EVENT_IDX` was negotiated. */
-  [[nodiscard]] static reloco::result<packed_virtq_device> try_create(Mem &mem RELOCO_LIFETIMEBOUND,
+  [[nodiscard]] static reloco::result<packed_virtq_device> try_create(const Mem &mem RELOCO_LIFETIMEBOUND,
                                                                       const ring_addrs &addrs, std::uint32_t queue_size,
                                                                       bool event_idx = false) noexcept {
     auto layout = try_packed_layout(queue_size);
@@ -474,7 +474,7 @@ public:
       auto flags_at = at->try_add(offsetof(virtq_packed_desc, flags));
       if (!flags_at)
         return fail(flags_at.error());
-      auto flags = traits::try_load16(*mem_, *flags_at); // single fetch of the ownership bits
+      auto flags = traits::try_load16(mem_, *flags_at); // single fetch of the ownership bits
       if (!flags)
         return fail(flags.error());
       if (!detail::packed_is_avail(*flags, wrap)) {
@@ -483,7 +483,7 @@ public:
         return fail(reloco::error::security_violation); // chain not fully published
       }
       Barriers::rmb();
-      auto d = try_read_object<virtq_packed_desc>(*mem_, *at); // snapshot; validated on the copy
+      auto d = try_read_object<virtq_packed_desc>(mem_, *at); // snapshot; validated on the copy
       if (!d)
         return fail(d.error());
 
@@ -547,14 +547,14 @@ public:
     if (!len_at || !id_at || !flags_at)
       return reloco::unexpected(reloco::error::integer_overflow);
 
-    if (auto w = try_write_object(*mem_, *len_at, written); !w)
+    if (auto w = try_write_object(mem_, *len_at, written); !w)
       return w;
-    if (auto w = traits::try_store16(*mem_, *id_at, c.head); !w)
+    if (auto w = traits::try_store16(mem_, *id_at, c.head); !w)
       return w;
     Barriers::wmb();
     const std::uint16_t flags =
         static_cast<std::uint16_t>(detail::packed_used_flags(used_wrap_) | (written > 0 ? desc_f_write : 0u));
-    if (auto w = traits::try_store16(*mem_, *flags_at, flags); !w)
+    if (auto w = traits::try_store16(mem_, *flags_at, flags); !w)
       return w;
 
     detail::packed_advance(used_pos_, used_wrap_, c.desc_count, queue_size_);
@@ -570,7 +570,7 @@ public:
     if (broken_)
       return reloco::unexpected(reloco::error::invalid_state);
     Barriers::mb();
-    auto flags = traits::try_load16(*mem_, flags_addr_of(addrs_.driver_event));
+    auto flags = traits::try_load16(mem_, flags_addr_of(addrs_.driver_event));
     if (!flags)
       return reloco::unexpected(flags.error());
     const std::uint16_t added = num_used_;
@@ -578,7 +578,7 @@ public:
     if (*flags == event_flags_disable)
       return false;
     if (*flags == event_flags_desc && event_idx_) {
-      auto off_wrap = traits::try_load16(*mem_, addrs_.driver_event);
+      auto off_wrap = traits::try_load16(mem_, addrs_.driver_event);
       if (!off_wrap)
         return reloco::unexpected(off_wrap.error());
       return detail::packed_need_event(*off_wrap, used_pos_, used_wrap_, added, queue_size_);
@@ -590,7 +590,7 @@ public:
   [[nodiscard]] reloco::result<void> try_set_notify_enabled(bool enabled) noexcept {
     if (broken_)
       return reloco::unexpected(reloco::error::invalid_state);
-    return traits::try_store16(*mem_, flags_addr_of(addrs_.device_event),
+    return traits::try_store16(mem_, flags_addr_of(addrs_.device_event),
                                enabled ? event_flags_enable : event_flags_disable);
   }
 
@@ -601,21 +601,21 @@ public:
   [[nodiscard]] reloco::result<void> try_set_notify_after(std::uint32_t after) noexcept {
     if (broken_ || !event_idx_)
       return reloco::unexpected(reloco::error::invalid_state);
-    if (auto r = traits::try_store16(*mem_, addrs_.device_event,
+    if (auto r = traits::try_store16(mem_, addrs_.device_event,
                                      detail::packed_event_after(avail_pos_, avail_wrap_, after, queue_size_));
         !r)
       return r;
     Barriers::wmb();
-    return traits::try_store16(*mem_, flags_addr_of(addrs_.device_event), event_flags_desc);
+    return traits::try_store16(mem_, flags_addr_of(addrs_.device_event), event_flags_desc);
   }
 
 private:
   using traits = virtq_memory_traits<Mem, RingSpace>;
   using addr_type = phys_addr<void, RingSpace>;
 
-  packed_virtq_device(Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
+  packed_virtq_device(const Mem &mem RELOCO_LIFETIMEBOUND, const ring_addrs &addrs, std::uint32_t queue_size,
                       bool event_idx) noexcept
-      : mem_(&mem), addrs_(addrs), queue_size_(queue_size), event_idx_(event_idx) {}
+      : mem_(mem), addrs_(addrs), queue_size_(queue_size), event_idx_(event_idx) {}
 
   [[nodiscard]] static addr_type flags_addr_of(addr_type event) noexcept {
     auto a = event.try_add(offsetof(virtq_packed_event, flags));
@@ -627,7 +627,7 @@ private:
     return reloco::unexpected(e);
   }
 
-  Mem *mem_;
+  const Mem &mem_;
   ring_addrs addrs_;
   std::uint32_t queue_size_;
   std::uint32_t avail_pos_ = 0;

@@ -100,7 +100,12 @@ public:
    * @brief Binds to a window of @p size bytes starting at @p base
    * (already mapped by the caller). `size == 0` (the default) disables
    * bounds checking -- an unknown/unbounded window.
+   *
+   * Unsafe (Rust's `VolatilePtr::new`): every access through the backend is then safe, so the window must be device
+   * registers (or memory) that stay mapped for the backend's life and that no Rust-style borrow covers.
    */
+  RELOCO_UNSAFE("base maps size bytes (an unbounded window when 0) of device registers that stay mapped while the "
+                "backend is used, and no reference or view covers them")
   constexpr explicit mmio_space_backend(volatile void *base RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                         std::size_t size = 0) noexcept
       : base_(static_cast<volatile std::byte *>(base)), size_(size) {}
@@ -118,9 +123,10 @@ private:
     if (size_ != 0 && (addr > size_ || size_ - addr < sizeof(T)))
       return reloco::unexpected(reloco::error::out_of_range);
     // The window check above guarantees addr + sizeof(T) <= size_.
-    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-    // the surrounding contract.
-    return reinterpret_cast<volatile T *>(base_ + addr);
+    RELOCO_UNSAFE("only a pointer into the window the unsafe constructor vouched for is made, checked against its "
+                  "size above") {
+      return reinterpret_cast<volatile T *>(base_ + addr);
+    }
   }
 
   volatile std::byte *base_ = nullptr;
@@ -134,28 +140,28 @@ template <> struct io_space_traits<mmio_space_backend> {
     auto p = b.at<std::uint8_t>(addr);
     if (!p)
       return reloco::unexpected(p.error());
-    return **p;
+    RELOCO_UNSAFE("at() checked addr against the window the unsafe constructor vouched for") { return **p; }
   }
 
   [[nodiscard]] static reloco::result<std::uint16_t> read16(mmio_space_backend &b, std::uint64_t addr) noexcept {
     auto p = b.at<std::uint16_t>(addr);
     if (!p)
       return reloco::unexpected(p.error());
-    return **p;
+    RELOCO_UNSAFE("at() checked addr against the window the unsafe constructor vouched for") { return **p; }
   }
 
   [[nodiscard]] static reloco::result<std::uint32_t> read32(mmio_space_backend &b, std::uint64_t addr) noexcept {
     auto p = b.at<std::uint32_t>(addr);
     if (!p)
       return reloco::unexpected(p.error());
-    return **p;
+    RELOCO_UNSAFE("at() checked addr against the window the unsafe constructor vouched for") { return **p; }
   }
 
   [[nodiscard]] static reloco::result<std::uint64_t> read64(mmio_space_backend &b, std::uint64_t addr) noexcept {
     auto p = b.at<std::uint64_t>(addr);
     if (!p)
       return reloco::unexpected(p.error());
-    return **p;
+    RELOCO_UNSAFE("at() checked addr against the window the unsafe constructor vouched for") { return **p; }
   }
 
   [[nodiscard]] static reloco::result<void> write8(mmio_space_backend &b, std::uint64_t addr,
@@ -163,7 +169,7 @@ template <> struct io_space_traits<mmio_space_backend> {
     auto p = b.at<std::uint8_t>(addr);
     if (!p)
       return reloco::unexpected(p.error());
-    **p = value;
+    RELOCO_UNSAFE("at() checked addr against the window the unsafe constructor vouched for") { **p = value; }
     return {};
   }
 
@@ -172,7 +178,7 @@ template <> struct io_space_traits<mmio_space_backend> {
     auto p = b.at<std::uint16_t>(addr);
     if (!p)
       return reloco::unexpected(p.error());
-    **p = value;
+    RELOCO_UNSAFE("at() checked addr against the window the unsafe constructor vouched for") { **p = value; }
     return {};
   }
 
@@ -181,7 +187,7 @@ template <> struct io_space_traits<mmio_space_backend> {
     auto p = b.at<std::uint32_t>(addr);
     if (!p)
       return reloco::unexpected(p.error());
-    **p = value;
+    RELOCO_UNSAFE("at() checked addr against the window the unsafe constructor vouched for") { **p = value; }
     return {};
   }
 
@@ -190,7 +196,7 @@ template <> struct io_space_traits<mmio_space_backend> {
     auto p = b.at<std::uint64_t>(addr);
     if (!p)
       return reloco::unexpected(p.error());
-    **p = value;
+    RELOCO_UNSAFE("at() checked addr against the window the unsafe constructor vouched for") { **p = value; }
     return {};
   }
 

@@ -73,7 +73,7 @@ TEST_F(TimeManagerTest, TryCreateFailsOnZeroClockHz) {
 TEST_F(TimeManagerTest, TryCreateRejectsVdsoPageForUnstableCounter) {
   backend_.monotonic = false;
   vdso_clock_page page;
-  auto mgr = time_manager::try_create(ref_, vdso_clock_source::x86_tsc, &page);
+  auto mgr = time_manager::try_create(ref_, vdso_clock_source::x86_tsc, page);
   ASSERT_FALSE(mgr.has_value());
   EXPECT_EQ(mgr.error(), error::invalid_argument);
 }
@@ -81,7 +81,7 @@ TEST_F(TimeManagerTest, TryCreateRejectsVdsoPageForUnstableCounter) {
 TEST_F(TimeManagerTest, TryCreateRejectsVdsoPageForPerCpuCounter) {
   backend_.per_cpu = true;
   vdso_clock_page page;
-  auto mgr = time_manager::try_create(ref_, vdso_clock_source::x86_tsc, &page);
+  auto mgr = time_manager::try_create(ref_, vdso_clock_source::x86_tsc, page);
   ASSERT_FALSE(mgr.has_value());
   EXPECT_EQ(mgr.error(), error::invalid_argument);
 }
@@ -121,7 +121,7 @@ TEST_F(TimeManagerTest, StartThenResyncAdvancesMonotonicAndRealtime) {
 
 TEST_F(TimeManagerTest, VdsoPageIsReadableThroughVdsoClockReader) {
   vdso_clock_page page;
-  auto mgr = time_manager::try_create(ref_, vdso_clock_source::x86_tsc, &page);
+  auto mgr = time_manager::try_create(ref_, vdso_clock_source::x86_tsc, page);
   ASSERT_TRUE(mgr.has_value());
   ASSERT_TRUE(mgr->start());
 
@@ -255,7 +255,7 @@ TEST_F(TimeManagerTest, SwitchSourceRejectsUnboundCounter) {
 
 TEST_F(TimeManagerTest, SwitchSourceRejectsVdsoIncompatibleCounterAndLeavesManagerUsable) {
   vdso_clock_page page;
-  auto mgr = time_manager::try_create(ref_, vdso_clock_source::x86_tsc, &page);
+  auto mgr = time_manager::try_create(ref_, vdso_clock_source::x86_tsc, page);
   ASSERT_TRUE(mgr.has_value());
   ASSERT_TRUE(mgr->start());
 

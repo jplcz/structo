@@ -17,6 +17,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
+#include <reloco/optional_ref.hpp>
 #include <reloco/span.hpp>
 
 #include <cstddef>
@@ -138,16 +139,16 @@ struct interface_info {
   std::size_t end = 0;   ///< Offset just past its last descriptor (before the next interface).
 
   /** @brief First endpoint of this type and direction, or `nullptr`. */
-  [[nodiscard]] const endpoint_descriptor *find_endpoint(hw::usb_transfer_type t,
-                                                         hw::usb_direction d) const & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] reloco::optional<const endpoint_descriptor &>
+  find_endpoint(hw::usb_transfer_type t, hw::usb_direction d) const & noexcept RELOCO_LIFETIMEBOUND {
     for (std::size_t i = 0; i < endpoint_count; ++i)
       if (endpoints[i].type() == t && endpoints[i].direction() == d)
-        return &endpoints[i];
-    return nullptr;
+        return endpoints[i];
+    return reloco::nullopt;
   }
 
-  [[nodiscard]] const endpoint_descriptor *find_endpoint(hw::usb_transfer_type t,
-                                                         hw::usb_direction d) const && = delete;
+  [[nodiscard]] reloco::optional<const endpoint_descriptor &> find_endpoint(hw::usb_transfer_type t,
+                                                                            hw::usb_direction d) const && = delete;
 };
 
 /** @brief Read-only walker over a complete configuration descriptor (config + interface + endpoint + class-specific).

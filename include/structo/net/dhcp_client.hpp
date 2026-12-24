@@ -26,9 +26,10 @@
  * structo::net::ipv4_node<1006> ip{nic};                  // unconfigured
  * structo::net::dhcp_client dhcp{mac, 0xC0FFEE};          // our MAC, seed for transaction ids
  *
- * reloco::local_task<void> app(structo::net::ipv4_node<1006> &ip, structo::net::dhcp_client &dhcp) {
+ * reloco::local_task<void> app(const structo::net::ipv4_node<1006> &ip, structo::net::dhcp_client &dhcp) {
+ *   reloco::array<std::uint8_t, 1006> buf{};
  *   for (;;) {
- *     auto pkt = co_await co_await ip.receive();
+ *     auto pkt = co_await co_await ip.receive(buf);
  *     // DHCP replies are consumed here and, once bound, the node is
  *     // (re)configured with the leased address; everything else is ours.
  *     if (dhcp.handle(ip, pkt, now_ms()))
@@ -176,7 +177,7 @@ public:
   }
 
   /** @brief Pushes the leased configuration (or its loss) to `node` if it changed since the last call. */
-  template <std::size_t Mtu> void apply(ipv4_node<Mtu> &node) noexcept {
+  template <std::size_t Mtu> void apply(const ipv4_node<Mtu> &node) noexcept {
     if (applied_generation_ == generation_)
       return;
     applied_generation_ = generation_;
@@ -184,7 +185,8 @@ public:
   }
 
   /** @brief `on_packet` followed by `apply`. */
-  template <std::size_t Mtu> bool handle(ipv4_node<Mtu> &node, const ipv4_packet &pkt, std::uint64_t now_ms) noexcept {
+  template <std::size_t Mtu>
+  bool handle(const ipv4_node<Mtu> &node, const ipv4_packet &pkt, std::uint64_t now_ms) noexcept {
     const bool consumed = on_packet(pkt, now_ms);
     apply(node);
     return consumed;
@@ -256,18 +258,34 @@ private:
  * client's next DHCP message if one is due at `now_ms` (broadcast, UDP
  * 68 -> 67). Completes immediately when nothing is due.
  */
+/** @brief A UDP datagram the client sends: one DHCP message with its UDP header. */
+using dhcp_datagram = reloco::array<std::uint8_t, udp_header_size + dhcp_max_request_size>;
+
+/**
+ * @brief The synchronous half of `dhcp_send_due`: applies any configuration change to `node`, and builds the
+ * client's next DHCP message, if one is due at `now_ms`, into @p out. Returns its size, 0 when nothing is due; the
+ * client is not needed for the send that follows (it can be lent out per call, as a `RefCell` borrow).
+ */
 template <std::size_t Mtu>
-[[nodiscard]] reloco::local_task<void> dhcp_send_due(ipv4_node<Mtu> &node, dhcp_client &client,
-                                                     std::uint64_t now_ms) noexcept {
+[[nodiscard]] reloco::result<std::size_t> dhcp_due_datagram(const ipv4_node<Mtu> &node, dhcp_client &client,
+                                                            std::uint64_t now_ms, dhcp_datagram &out) noexcept {
   client.apply(node);
   auto msg = client.poll(now_ms);
   if (!msg)
+    return std::size_t{0};
+  return build_udp(dhcp_client_port, dhcp_server_port, *msg, node.address(), ipv4_address{255, 255, 255, 255},
+                   out.as_span());
+}
+
+template <std::size_t Mtu>
+[[nodiscard]] reloco::local_task<void> dhcp_send_due(const ipv4_node<Mtu> &node, dhcp_client &client,
+                                                     std::uint64_t now_ms) noexcept {
+  dhcp_datagram datagram{};
+  const std::size_t n = co_await dhcp_due_datagram(node, client, now_ms, datagram);
+  if (n == 0)
     co_return;
-  const ipv4_address broadcast{255, 255, 255, 255};
-  reloco::array<std::uint8_t, udp_header_size + dhcp_max_request_size> datagram{};
-  std::size_t n = co_await build_udp(dhcp_client_port, dhcp_server_port, *msg, node.address(), broadcast,
-                                     span<std::uint8_t>(datagram));
-  auto sent = co_await node.send(ip_proto_udp, broadcast, span<const std::uint8_t>(datagram.data(), n));
+  auto sent = co_await node.send(ip_proto_udp, ipv4_address{255, 255, 255, 255},
+                                 reloco::span<const std::uint8_t>(datagram.as_span()).first(n));
   co_await std::move(sent);
 }
 

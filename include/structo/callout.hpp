@@ -127,9 +127,12 @@ using namespace reloco;
  * Never copyable or movable, exactly like the `async_kernel_object` it
  * wraps: `Subsystem::submit`/`cancel` operate on that member's own
  * address, so this object's identity must stay fixed for as long as it
- * may be `pending()`/`firing()`.
+ * may be `pending()`/`firing()`. A pinned link (Rust: `Pin` plus `Drop`, as a
+ * tokio timer entry): the callback it submits points back at it, and it
+ * cancels itself as it goes. A callback still firing on another context
+ * as it goes traps; `drain()` first in that case.
  */
-template <typename Subsystem, std::size_t Capacity = 32> class RELOCO_OWNER callout {
+template <typename Subsystem, std::size_t Capacity = 32> class RELOCO_OWNER RELOCO_PIN_LINK callout {
 public:
   using async_object = async_kernel_object<Subsystem, Capacity>;
   using callback_type = inplace_function<void(callout &), Capacity>;
@@ -140,6 +143,7 @@ public:
   callout &operator=(const callout &) = delete;
   callout(callout &&) = delete;
   callout &operator=(callout &&) = delete;
+  ~callout() { (void)stop(); } // unlinks it from the subsystem's schedule
 
   /**
    * @brief `callout_reset`: (re-)arms this callout to invoke @p callback
@@ -155,7 +159,17 @@ public:
     static_assert(std::is_invocable_v<std::decay_t<F> &, callout &>,
                   "callout: callback must be invocable as void(callout &)");
     callback_ = std::forward<F>(callback);
-    return obj_.try_submit([this](async_object &) noexcept { invoke_callback(); }, period);
+    // A pointer back at this pinned callout (Rust: `self as *const Self`), which keeps no borrow of it.
+    callout *self = nullptr;
+    RELOCO_UNSAFE("the address of this pinned link") { self = this; }
+    return obj_.try_submit(
+        [self](async_object &) noexcept {
+          RELOCO_UNSAFE("obj_ runs this only while the callout lives: it cannot move, and it cancels itself as it "
+                        "goes") {
+            self->invoke_callback();
+          }
+        },
+        period);
   }
 
   /**

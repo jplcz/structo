@@ -31,15 +31,16 @@
  * struct my_font {
  *   static constexpr std::size_t glyph_width = 8;
  *   static constexpr std::size_t glyph_height = 8;
- *   // Returns glyph_height bytes, each the glyph's row as a bitmap:
- *   // bit 7 (MSB) is the leftmost pixel, bit 0 the rightmost.
- *   static const std::uint8_t *glyph_bitmap(char ch) noexcept;
+ *   // glyph_height rows, each the glyph's row as a bitmap: bit 7 (MSB) is the leftmost pixel, bit 0 the
+ *   // rightmost. Static storage, as Rust's `&'static [u8; H]`.
+ *   static const reloco::array<std::uint8_t, glyph_height> &glyph_bitmap(char ch) noexcept;
  * };
  * @endcode
  * A `Font` may also have glyphs past one byte:
  * @code
- *   // The glyph of a Unicode code point, or null if the font lacks it.
- *   static const std::uint8_t *glyph_bitmap_unicode(char32_t cp) noexcept;
+ *   // The glyph of a Unicode code point, or none if the font lacks it.
+ *   static reloco::optional<const reloco::array<std::uint8_t, glyph_height> &> glyph_bitmap_unicode(char32_t cp)
+ * noexcept;
  * @endcode
  * The generated fonts in `examples/fonts` have it (Latin, Greek, Cyrillic, box drawing, blocks, arrows, shapes).
  *
@@ -97,6 +98,8 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 #include <reloco/span.hpp>
 
 #include <cstddef>
@@ -116,11 +119,13 @@ struct block_font_8x8 {
   static constexpr std::size_t glyph_width = 8;
   static constexpr std::size_t glyph_height = 8;
 
-  [[nodiscard]] static const std::uint8_t *glyph_bitmap(char ch) noexcept {
-    static constexpr reloco::array<std::uint8_t, 8> blank{};
-    static constexpr reloco::array<std::uint8_t, 8> block{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+  using glyph = reloco::array<std::uint8_t, glyph_height>;
+
+  [[nodiscard]] static const glyph &glyph_bitmap(char ch) noexcept {
+    static constexpr glyph blank{};
+    static constexpr glyph block{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     const bool printable = ch > ' ' && ch < 0x7F;
-    return printable ? block.data() : blank.data();
+    return printable ? block : blank;
   }
 };
 
@@ -350,11 +355,13 @@ private:
     draw_cell(x, y, cell.ch, cell.fg, cell.bg);
   }
 
+  using glyph_rows = reloco::array<std::uint8_t, Font::glyph_height>;
+
   /** @brief The glyph for @p cp: the font's own, else its ASCII look-alike's. */
-  [[nodiscard]] static const std::uint8_t *glyph_of(char32_t cp) noexcept {
+  [[nodiscard]] static const glyph_rows &glyph_of(char32_t cp) noexcept {
     if constexpr (detail::font_has_unicode<Font>::value) {
-      if (const std::uint8_t *g = Font::glyph_bitmap_unicode(cp); g != nullptr) {
-        return g;
+      if (const auto g = Font::glyph_bitmap_unicode(cp)) {
+        return *g;
       }
     }
     return Font::glyph_bitmap(console_ascii_lookalike(cp));
@@ -382,7 +389,7 @@ private:
       bg = t;
     }
     // The right half of a wide character: the font's glyphs are one cell wide, so it stays blank.
-    const std::uint8_t *bitmap = glyph_of(c.width == 0 ? U' ' : c.ch);
+    const glyph_rows &bitmap = glyph_of(c.width == 0 ? U' ' : c.ch);
     std::size_t base_x = x * Font::glyph_width;
     std::size_t base_y = y * Font::glyph_height;
     for (std::size_t row = 0; row < Font::glyph_height; ++row) {
@@ -410,13 +417,12 @@ private:
   }
 
   void draw_glyph(std::size_t x, std::size_t y, char ch, console_color fg, console_color bg) noexcept {
-    const std::uint8_t *bitmap = Font::glyph_bitmap(ch);
+    const glyph_rows &bitmap = Font::glyph_bitmap(ch);
     rgb_color fg_rgb = console_color_to_rgb(fg);
     rgb_color bg_rgb = console_color_to_rgb(bg);
     std::size_t base_x = x * Font::glyph_width;
     std::size_t base_y = y * Font::glyph_height;
     for (std::size_t row = 0; row < Font::glyph_height; ++row) {
-      // Row index is < glyph_height by construction; the bitmap is glyph_height bytes.
       std::uint8_t bits = bitmap[row];
       for (std::size_t col = 0; col < Font::glyph_width; ++col) {
         bool set = (bits & (0x80u >> col)) != 0;

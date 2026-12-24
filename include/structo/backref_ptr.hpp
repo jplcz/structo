@@ -179,6 +179,8 @@ template <typename T, typename MutexT = reloco::mutex> struct embedded_mutex_cel
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return *inner_;
     }
+    RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only guards "
+                  "the pointer field, Rust's Mutex<Option<*mut T>>)")
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return **inner_;
@@ -233,6 +235,8 @@ template <typename T, typename SharedMutexT = reloco::shared_mutex> struct embed
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return *inner_;
     }
+    RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only guards "
+                  "the pointer field, Rust's Mutex<Option<*mut T>>)")
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return **inner_;
@@ -261,6 +265,8 @@ template <typename T, typename SharedMutexT = reloco::shared_mutex> struct embed
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return *inner_;
     }
+    RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only guards "
+                  "the pointer field, Rust's Mutex<Option<*mut T>>)")
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return **inner_;
@@ -327,6 +333,8 @@ template <typename T> struct embedded_seqlock_cell {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return *inner_;
     }
+    RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only guards "
+                  "the pointer field, Rust's Mutex<Option<*mut T>>)")
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
       return **inner_;
@@ -385,42 +393,44 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
   class [[nodiscard]] RELOCO_POINTER guard {
   public:
     guard(guard &&) noexcept = default;
-    guard &operator=(guard &&) noexcept = default;
+    guard &operator=(guard &&) = delete; // holds its slot by reference (Rust guards are not reassigned)
     guard(const guard &) = delete;
     guard &operator=(const guard &) = delete;
     ~guard() = default;
 
-    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
 
     [[nodiscard]] T *get() const && = delete;
-    void reset(T *target) noexcept { *slot_ = target; }
-    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **slot_; }
+    void reset(T *target) noexcept { slot_ = target; }
+    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
+    RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only guards "
+                  "the pointer field, Rust's Mutex<Option<*mut T>>)")
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
 
   private:
     friend struct striped_mutex_cell;
-    guard(state *slot RELOCO_LIFETIMEBOUND, typename sync::lock_striping<N, LockT>::guard inner) noexcept
+    guard(state &slot RELOCO_LIFETIMEBOUND, typename sync::lock_striping<N, LockT>::guard inner) noexcept
         : slot_(slot), inner_(std::move(inner)) {}
-    state *slot_;
+    state &slot_;
     typename sync::lock_striping<N, LockT>::guard inner_;
   };
 
   [[nodiscard]] static guard lock(state &s RELOCO_LIFETIMEBOUND, const void *self) noexcept {
-    return guard(&s, table().lock_for(self));
+    return guard(s, table().lock_for(self));
   }
 
   [[nodiscard]] static reloco::result<guard> try_lock(state &s RELOCO_LIFETIMEBOUND, const void *self) noexcept {
     auto r = table().try_lock_for(self);
     if (!r.has_value())
       return reloco::unexpected(r.error());
-    return guard(&s, std::move(r.value()));
+    return guard(s, std::move(r.value()));
   }
 
 private:
   // Function-local static: one shared table per <T, N, LockT, Tag>
   // instantiation, mirroring slot_map_mapper's own busy_table() pattern.
-  [[nodiscard]] static sync::lock_striping<N, LockT> &table() noexcept {
-    static sync::lock_striping<N, LockT> instance;
+  [[nodiscard]] static const sync::lock_striping<N, LockT> &table() noexcept {
+    static const sync::lock_striping<N, LockT> instance;
     return instance;
   }
 };
@@ -447,23 +457,25 @@ struct striped_rw_cell {
   class [[nodiscard]] RELOCO_POINTER guard {
   public:
     guard(guard &&) noexcept = default;
-    guard &operator=(guard &&) noexcept = default;
+    guard &operator=(guard &&) = delete; // holds its slot by reference (Rust guards are not reassigned)
     guard(const guard &) = delete;
     guard &operator=(const guard &) = delete;
     ~guard() = default;
 
-    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
 
     [[nodiscard]] T *get() const && = delete;
-    void reset(T *target) noexcept { *slot_ = target; }
-    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **slot_; }
+    void reset(T *target) noexcept { slot_ = target; }
+    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
+    RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only guards "
+                  "the pointer field, Rust's Mutex<Option<*mut T>>)")
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
 
   private:
     friend struct striped_rw_cell;
-    guard(state *slot RELOCO_LIFETIMEBOUND, typename sync::lock_striping<N, SharedLockT>::guard inner) noexcept
+    guard(state &slot RELOCO_LIFETIMEBOUND, typename sync::lock_striping<N, SharedLockT>::guard inner) noexcept
         : slot_(slot), inner_(std::move(inner)) {}
-    state *slot_;
+    state &slot_;
     typename sync::lock_striping<N, SharedLockT>::guard inner_;
   };
 
@@ -473,51 +485,53 @@ struct striped_rw_cell {
   class [[nodiscard]] RELOCO_POINTER read_guard {
   public:
     read_guard(read_guard &&) noexcept = default;
-    read_guard &operator=(read_guard &&) noexcept = default;
+    read_guard &operator=(read_guard &&) = delete; // holds its slot by reference (Rust guards are not reassigned)
     read_guard(const read_guard &) = delete;
     read_guard &operator=(const read_guard &) = delete;
     ~read_guard() = default;
 
-    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
 
     [[nodiscard]] T *get() const && = delete;
-    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **slot_; }
+    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
+    RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only guards "
+                  "the pointer field, Rust's Mutex<Option<*mut T>>)")
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
 
   private:
     friend struct striped_rw_cell;
-    read_guard(const state *slot RELOCO_LIFETIMEBOUND,
+    read_guard(const state &slot RELOCO_LIFETIMEBOUND,
                typename sync::lock_striping<N, SharedLockT>::shared_guard inner) noexcept
         : slot_(slot), inner_(std::move(inner)) {}
-    const state *slot_;
+    const state &slot_;
     typename sync::lock_striping<N, SharedLockT>::shared_guard inner_;
   };
 
   [[nodiscard]] static guard lock(state &s RELOCO_LIFETIMEBOUND, const void *self) noexcept {
-    return guard(&s, table().lock_for(self));
+    return guard(s, table().lock_for(self));
   }
 
   [[nodiscard]] static reloco::result<guard> try_lock(state &s RELOCO_LIFETIMEBOUND, const void *self) noexcept {
     auto r = table().try_lock_for(self);
     if (!r.has_value())
       return reloco::unexpected(r.error());
-    return guard(&s, std::move(r.value()));
+    return guard(s, std::move(r.value()));
   }
 
   [[nodiscard]] static read_guard shared_lock(const state &s RELOCO_LIFETIMEBOUND, const void *self) noexcept {
-    return read_guard(&s, table().shared_lock_for(self));
+    return read_guard(s, table().shared_lock_for(self));
   }
 
   [[nodiscard]] static reloco::result<read_guard> try_shared_lock(const state &s, const void *self) noexcept {
     auto r = table().try_shared_lock_for(self);
     if (!r.has_value())
       return reloco::unexpected(r.error());
-    return read_guard(&s, std::move(r.value()));
+    return read_guard(s, std::move(r.value()));
   }
 
 private:
-  [[nodiscard]] static sync::lock_striping<N, SharedLockT> &table() noexcept {
-    static sync::lock_striping<N, SharedLockT> instance;
+  [[nodiscard]] static const sync::lock_striping<N, SharedLockT> &table() noexcept {
+    static const sync::lock_striping<N, SharedLockT> instance;
     return instance;
   }
 };
@@ -549,35 +563,37 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
   class [[nodiscard]] RELOCO_POINTER guard {
   public:
     guard(guard &&) noexcept = default;
-    guard &operator=(guard &&) noexcept = default;
+    guard &operator=(guard &&) = delete; // holds its slot by reference (Rust guards are not reassigned)
     guard(const guard &) = delete;
     guard &operator=(const guard &) = delete;
     ~guard() = default;
 
-    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
 
     [[nodiscard]] T *get() const && = delete;
-    void reset(T *target) noexcept { *slot_ = target; }
-    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return **slot_; }
+    void reset(T *target) noexcept { slot_ = target; }
+    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
+    RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only guards "
+                  "the pointer field, Rust's Mutex<Option<*mut T>>)")
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
 
   private:
     friend struct striped_seqlock_cell;
-    guard(state *slot RELOCO_LIFETIMEBOUND, typename sync::lock_striping<N, LockT>::guard inner) noexcept
+    guard(state &slot RELOCO_LIFETIMEBOUND, typename sync::lock_striping<N, LockT>::guard inner) noexcept
         : slot_(slot), inner_(std::move(inner)) {}
-    state *slot_;
+    state &slot_;
     typename sync::lock_striping<N, LockT>::guard inner_;
   };
 
   [[nodiscard]] static guard lock(state &s RELOCO_LIFETIMEBOUND, const void *self) noexcept {
-    return guard(&s, table().lock_for(self));
+    return guard(s, table().lock_for(self));
   }
 
   [[nodiscard]] static reloco::result<guard> try_lock(state &s RELOCO_LIFETIMEBOUND, const void *self) noexcept {
     auto r = table().try_lock_for(self);
     if (!r.has_value())
       return reloco::unexpected(r.error());
-    return guard(&s, std::move(r.value()));
+    return guard(s, std::move(r.value()));
   }
 
   /** @brief Lock-free optimistic read: spins until an un-torn snapshot
@@ -608,8 +624,8 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
   }
 
 private:
-  [[nodiscard]] static sync::lock_striping<N, LockT> &table() noexcept {
-    static sync::lock_striping<N, LockT> instance;
+  [[nodiscard]] static const sync::lock_striping<N, LockT> &table() noexcept {
+    static const sync::lock_striping<N, LockT> instance;
     return instance;
   }
 };

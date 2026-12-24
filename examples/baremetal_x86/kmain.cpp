@@ -175,7 +175,11 @@ boot_proof g_boot_proof;
 
 extern "C" [[noreturn]] void kmain(std::uint32_t magic, std::uint32_t info_phys_addr) noexcept {
   // --- Port I/O backend, shared by the VGA cursor driver and the serial UART ---
-  structo::arch::x86::port_io_backend io_backend{};
+  structo::arch::x86::port_io_backend io_backend = [] {
+    RELOCO_UNSAFE("the kernel runs in ring 0 and owns the VGA CRTC and COM1 ports") {
+      return structo::arch::x86::port_io_backend{};
+    }
+  }();
   structo::io_space_ref<structo::port_io_space> ports(io_backend);
 
   // --- VGA text console, with a real hardware cursor ---

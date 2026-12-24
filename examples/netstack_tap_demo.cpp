@@ -35,52 +35,37 @@
 
 #if RELOCO_HAS_COROUTINES
 
-#include <cerrno>
+#include "posix_console.hpp"
+
 #include <csignal>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <ctime>
 
-#include <fcntl.h>
-#include <linux/if_tun.h>
-#include <net/if.h>
-#include <poll.h>
-#include <sys/ioctl.h>
-#include <unistd.h>
-
+#include <microfmt/formatters/reloco.hpp> // formats reloco::error by name
+#include <reloco/c_fd.hpp>
+#include <reloco/command_line.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/span.hpp>
+#include <reloco/string_view.hpp>
 
 using namespace structo;
+using demo::now_ms;
 
 namespace {
 
-microfmt::log::stdout_color_sink<512> console;
-microfmt::log::basic_logger<1, 1024> logger("tapdemo", console.as_sink());
+// Shared by every function here, as a Rust `static`: the sink and the logger are Sync, used through `&self`.
+const microfmt::log::stdout_color_sink<512> console;
+const microfmt::log::basic_logger<1, 1024> logger("tapdemo", console.as_sink());
 
 constexpr std::size_t ip_mtu = 1500;
 constexpr hw::net_mac_address board_mac{0x02, 0x53, 0x54, 0x52, 0x00, 0x01}; // locally administered
 
-volatile std::sig_atomic_t stop_requested = 0;
-void on_signal(int) { stop_requested = 1; }
-
-std::uint64_t now_ms(void *) noexcept {
-  timespec ts{};
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return static_cast<std::uint64_t>(ts.tv_sec) * 1000u + static_cast<std::uint64_t>(ts.tv_nsec) / 1000000u;
-}
-
-bool dump_hex = false;
-
-// One log line per frame: direction, MACs, and ARP/IPv4 details.
-void log_frame(const char *dir, reloco::span<const std::uint8_t> f) {
+void log_frame(reloco::string_view dir, reloco::span<const std::uint8_t> f, bool dump_hex) {
   auto eth = net::parse_ethernet(f);
   if (!eth) {
     logger.warn("{} runt frame, {} bytes", dir, f.size());
     return;
   }
-  const std::uint8_t *d = eth->dst.data();
-  const std::uint8_t *s = eth->src.data();
+  const hw::net_mac_address &d = eth->dst;
+  const hw::net_mac_address &s = eth->src;
   const auto &p = eth->payload;
   if (eth->ethertype == net::arp_ethertype && p.size() >= 28) {
     if (p[7] == 1)
@@ -92,7 +77,7 @@ void log_frame(const char *dir, reloco::span<const std::uint8_t> f) {
   } else if (eth->ethertype == net::ipv4_ethertype && p.size() >= 20) {
     const std::size_t ihl = static_cast<std::size_t>(p[0] & 0x0f) * 4u;
     const unsigned total = static_cast<unsigned>(p[2] << 8 | p[3]); // excludes Ethernet padding
-    const char *proto = p[9] == 1 ? "ICMP" : p[9] == 6 ? "TCP" : p[9] == 17 ? "UDP" : "IP";
+    const reloco::string_view proto = p[9] == 1 ? "ICMP" : p[9] == 6 ? "TCP" : p[9] == 17 ? "UDP" : "IP";
     if (p[9] == 17 && p.size() >= ihl + 4)
       logger.info("{} IPv4 UDP {}.{}.{}.{}:{} -> {}.{}.{}.{}:{} len {}", dir, p[12], p[13], p[14], p[15],
                   static_cast<unsigned>(p[ihl] << 8 | p[ihl + 1]), p[16], p[17], p[18], p[19],
@@ -106,89 +91,63 @@ void log_frame(const char *dir, reloco::span<const std::uint8_t> f) {
                 dir, eth->ethertype, s[0], s[1], s[2], s[3], s[4], s[5], d[0], d[1], d[2], d[3], d[4], d[5], f.size());
   }
   if (dump_hex)
-    logger.debug("\n{}", microfmt::hexdump(microfmt::span<const std::uint8_t>(f.data(), f.size()), 0));
+    logger.debug("\n{}", microfmt::hexdump(f, 0));
 }
 
-// The "hardware driver": a TAP file descriptor behind the hw::ethernet_nic driver contract (see
-// structo/hw/ethernet_nic.hpp). A real MAC driver implements the same five hooks on its descriptor rings.
+// The TAP as the "hardware" of an ethernet_nic: it owns the descriptor, closed when the driver goes, after
+// everything that uses it.
 struct tap_driver {
   static constexpr std::size_t max_frame_size = ip_mtu + net::ethernet_header_size;
 
-  int fd = -1; // owned: closed when the driver goes, after everything that uses it
-  reloco::array<std::uint8_t, max_frame_size> rx_buf{};
-  std::size_t rx_len = 0; // > 0: a frame is held for rx_peek()/rx_release()
-
-  tap_driver() noexcept = default;
+  explicit tap_driver(reloco::owned_c_fd tap, bool dump) noexcept : fd(std::move(tap)), dump_hex(dump) {}
   tap_driver(const tap_driver &) = delete;
   tap_driver &operator=(const tap_driver &) = delete;
-  ~tap_driver() {
-    if (fd >= 0)
-      ::close(fd);
-  }
+
+  reloco::owned_c_fd fd;
+  bool dump_hex = false;
+  reloco::array<std::uint8_t, max_frame_size> rx_buf{};
+  std::size_t rx_len = 0; // > 0: a frame is held for rx_peek()/rx_release()
 
   hw::net_mac_address read_mac() noexcept { return board_mac; }
   bool link_up() noexcept { return true; }
 
-  // TX: hand one frame (already padded by ethernet_nic) to the "hardware".
+  // TX: hand one frame (already padded by ethernet_nic) to the "hardware". A TAP write is one whole frame.
   reloco::result<void> tx_submit(reloco::span<const std::uint8_t> frame) noexcept {
-    const ssize_t n = ::write(fd, frame.data(), frame.size());
-    if (n == static_cast<ssize_t>(frame.size())) {
-      log_frame("tx", frame);
-      return {};
-    }
-    return reloco::unexpected(n < 0 && errno == EAGAIN ? reloco::error::try_again : reloco::error::invalid_state);
+    const auto n = fd.borrow().write(frame.as_bytes());
+    if (!n)
+      return reloco::unexpected(n.error()); // try_again while the queue is full
+    if (*n != frame.size())
+      return reloco::unexpected(reloco::error::invalid_state);
+    log_frame("tx", frame, dump_hex);
+    return {};
   }
 
   // RX: view the oldest completed frame; stays valid until rx_release().
   reloco::result<reloco::span<const std::uint8_t>> rx_peek() noexcept RELOCO_LIFETIMEBOUND {
     if (rx_len == 0) {
-      const ssize_t n = ::read(fd, rx_buf.data(), rx_buf.size());
-      if (n <= 0)
+      const auto n = fd.borrow().read(reloco::span<std::uint8_t>(rx_buf).as_writable_bytes());
+      if (!n || *n == 0)
         return reloco::unexpected(reloco::error::try_again);
-      rx_len = static_cast<std::size_t>(n);
-      log_frame("rx", reloco::span<const std::uint8_t>(rx_buf.data(), rx_len));
+      rx_len = *n;
+      log_frame("rx", reloco::span<const std::uint8_t>(rx_buf).first(rx_len), dump_hex);
     }
-    return reloco::span<const std::uint8_t>(rx_buf.data(), rx_len);
+    return reloco::span<const std::uint8_t>(rx_buf).first(rx_len);
   }
 
   // RX: give the frame's slot back.
   void rx_release() noexcept { rx_len = 0; }
 };
 
-bool open_tap(tap_driver &nic, const char *name) {
-  const int fd = ::open("/dev/net/tun", O_RDWR | O_NONBLOCK);
-  if (fd < 0)
-    return false;
-  ifreq req{};
-  req.ifr_flags = IFF_TAP | IFF_NO_PI;
-  std::snprintf(req.ifr_name, IFNAMSIZ, "%s", name);
-  if (::ioctl(fd, TUNSETIFF, &req) < 0) {
-    ::close(fd);
-    return false;
-  }
-  nic.fd = fd;
-  return true;
-}
-
-// Sleeps until a frame arrives (or 5 ms passed: timers still need servicing).
-// Waits on the TAP descriptor (a copy of the number: the driver itself is lent to the NIC).
-void idle(int fd) noexcept {
-  pollfd p{fd, POLLIN, 0};
-  (void)::poll(&p, 1, 5);
-}
-
-// Echo task: every datagram sent to our port goes straight back to its sender.
 reloco::local_task<void> echo_task(bootldr::udp_socket &s) noexcept {
   reloco::array<std::uint8_t, 1024> buf{};
   for (;;) {
     auto rx = co_await s.receive_from(reloco::span<std::uint8_t>(buf));
     if (!rx)
       co_return;
-    (void)co_await s.send_to(rx->source, rx->source_port, reloco::span<const std::uint8_t>(buf.data(), rx->size));
+    (void)co_await s.send_to(rx->source, rx->source_port, reloco::span<const std::uint8_t>(buf).first(rx->size));
   }
 }
 
-// Upper-case task: replies with the datagram converted to upper case (ASCII only).
 reloco::local_task<void> upper_task(bootldr::udp_socket &s) noexcept {
   reloco::array<std::uint8_t, 1024> buf{};
   for (;;) {
@@ -198,11 +157,10 @@ reloco::local_task<void> upper_task(bootldr::udp_socket &s) noexcept {
     for (std::size_t i = 0; i < rx->size; ++i)
       if (buf[i] >= 'a' && buf[i] <= 'z')
         buf[i] = static_cast<std::uint8_t>(buf[i] - 'a' + 'A');
-    (void)co_await s.send_to(rx->source, rx->source_port, reloco::span<const std::uint8_t>(buf.data(), rx->size));
+    (void)co_await s.send_to(rx->source, rx->source_port, reloco::span<const std::uint8_t>(buf).first(rx->size));
   }
 }
 
-// Uptime task: any datagram is answered with the milliseconds since start, as decimal text.
 reloco::local_task<void> uptime_task(bootldr::udp_socket &s, std::uint64_t start_ms) noexcept {
   reloco::array<std::uint8_t, 16> req{};
   for (;;) {
@@ -211,7 +169,7 @@ reloco::local_task<void> uptime_task(bootldr::udp_socket &s, std::uint64_t start
       co_return;
     reloco::array<std::uint8_t, 24> out{};
     std::size_t n = 0;
-    std::uint64_t v = now_ms(nullptr) - start_ms;
+    std::uint64_t v = now_ms() - start_ms;
     do {
       out[n++] = static_cast<std::uint8_t>('0' + v % 10);
       v /= 10;
@@ -222,22 +180,21 @@ reloco::local_task<void> uptime_task(bootldr::udp_socket &s, std::uint64_t start
       out[n - 1 - i] = t;
     }
     out[n++] = '\n';
-    (void)co_await s.send_to(rx->source, rx->source_port, reloco::span<const std::uint8_t>(out.data(), n));
+    (void)co_await s.send_to(rx->source, rx->source_port, reloco::span<const std::uint8_t>(out).first(n));
   }
 }
 
-// Logs when the stack's address becomes active (or is lost).
+// Logs when the network goes up or down.
 struct reporter {
-  bootldr::netstack<ip_mtu> *net;
+  const bootldr::netstack<ip_mtu> &net;
   bool was_ready = false;
 };
 
-void report(void *ctx) noexcept {
-  auto &r = *static_cast<reporter *>(ctx);
-  if (r.net->ready() == r.was_ready)
+void report(reporter &r) noexcept {
+  if (r.net.ready() == r.was_ready)
     return;
-  r.was_ready = r.net->ready();
-  const auto &a = r.net->config().address.octets;
+  r.was_ready = r.net.ready();
+  const auto &a = r.net.config().address.octets;
   if (r.was_ready)
     logger.info("network up, address {}.{}.{}.{}", a[0], a[1], a[2], a[3]);
   else
@@ -245,48 +202,81 @@ void report(void *ctx) noexcept {
   logger.flush();
 }
 
-bool parse_ip(const char *s, net::ipv4_address &out) {
-  unsigned a, b, c, d;
-  if (std::sscanf(s, "%u.%u.%u.%u", &a, &b, &c, &d) != 4 || a > 255 || b > 255 || c > 255 || d > 255)
+bool parse_ip(reloco::string_view text, net::ipv4_address &out) {
+  reloco::array<std::uint8_t, 4> octets{};
+  std::size_t pos = 0;
+  for (std::size_t k = 0; k < octets.size(); ++k) {
+    if (k > 0) {
+      if (pos >= text.size() || text[pos] != '.')
+        return false;
+      ++pos;
+    }
+    unsigned v = 0;
+    std::size_t digits = 0;
+    for (; pos < text.size() && text[pos] >= '0' && text[pos] <= '9'; ++pos, ++digits) {
+      v = v * 10 + static_cast<unsigned>(text[pos] - '0');
+      if (v > 255)
+        return false;
+    }
+    if (digits == 0)
+      return false;
+    octets[k] = static_cast<std::uint8_t>(v);
+  }
+  if (pos != text.size())
     return false;
-  out = net::ipv4_address{static_cast<std::uint8_t>(a), static_cast<std::uint8_t>(b), static_cast<std::uint8_t>(c),
-                          static_cast<std::uint8_t>(d)};
+  out = net::ipv4_address{octets[0], octets[1], octets[2], octets[3]};
   return true;
+}
+
+int usage(reloco::string_view argv0) {
+  logger.error("usage: {} [--tap NAME] [--ip A.B.C.D] [--port N] [-v]", argv0);
+  logger.flush();
+  return 2;
 }
 
 } // namespace
 
 int main(int argc, char **argv) {
-  const char *tap_name = "structo0";
+  reloco::command_line args;
+  RELOCO_UNSAFE("main's own argc and argv") { args = reloco::command_line(argc, argv); }
+  const reloco::string_view argv0 = args.empty() ? reloco::string_view("netstack_tap_demo") : args.program();
+  reloco::string_view tap_name = "structo0";
   net::ipv4_address ip{192, 168, 77, 2};
   std::uint16_t port = 7;
-  for (int i = 1; i < argc; ++i) {
-    if (!std::strcmp(argv[i], "--tap") && i + 1 < argc) {
-      tap_name = argv[++i];
-    } else if (!std::strcmp(argv[i], "--ip") && i + 1 < argc) {
-      if (!parse_ip(argv[++i], ip)) {
+  bool dump_hex = false;
+  for (std::size_t i = 1; i < args.size(); ++i) {
+    const reloco::string_view arg = args[i];
+    if (arg == "-v") {
+      dump_hex = true;
+      continue;
+    }
+    if (i + 1 >= args.size())
+      return usage(argv0);
+    ++i;
+    const reloco::string_view value = args[i];
+    if (arg == "--tap") {
+      tap_name = value;
+    } else if (arg == "--ip") {
+      if (!parse_ip(value, ip)) {
         logger.error("bad address");
         logger.flush();
         return 2;
       }
-    } else if (!std::strcmp(argv[i], "-v")) {
-      dump_hex = true;
-    } else if (!std::strcmp(argv[i], "--port") && i + 1 < argc) {
-      port = static_cast<std::uint16_t>(std::atoi(argv[++i]));
+    } else if (arg == "--port") {
+      port = reloco::command_line::parse_integer<std::uint16_t>(value).value_or(0);
     } else {
-      logger.error("usage: {} [--tap NAME] [--ip A.B.C.D] [--port N] [-v]", argv[0]);
-      logger.flush();
-      return 2;
+      return usage(argv0);
     }
   }
 
   logger.set_level(dump_hex ? microfmt::log::level::debug : microfmt::log::level::info);
-  tap_driver drv;
-  if (!open_tap(drv, tap_name)) {
-    logger.error("open TAP failed (errno {}): needs /dev/net/tun and CAP_NET_ADMIN or a pre-created interface", errno);
+  auto tap = demo::open_tap(tap_name);
+  if (!tap) {
+    logger.error("open TAP failed: {}: needs /dev/net/tun and CAP_NET_ADMIN or a pre-created interface", tap.error());
     logger.flush();
     return 1;
   }
+  tap_driver drv{std::move(*tap), dump_hex};
 
   // Raw frames from the TAP -> Ethernet layer (ARP, MAC filtering) -> IPv4 datagrams for the netstack.
   hw::ethernet_nic<tap_driver> nic{drv}; // validates/pads frames, strips FCS, counts
@@ -304,7 +294,6 @@ int main(int argc, char **argv) {
       net::ipv4_config::make_static(ip, net::ipv4_address{255, 255, 255, 0}, {}); // no gateway: same subnet only
   bootldr::netstack<ip_mtu> net{r, ip_side, cfg};
   if (!net.start()) // polls raw_pnd and runs eth's ARP upkeep, both through ip_side
-
     return 1;
 
   bootldr::udp_socket echo_sock{net};
@@ -316,22 +305,23 @@ int main(int argc, char **argv) {
   // The handles end the tasks before the sockets go.
   bootldr::task_handle<> echo(r), upper(r), uptime(r);
   if (!echo.spawn(echo_task(echo_sock)) || !upper.spawn(upper_task(upper_sock)) ||
-      !uptime.spawn(uptime_task(uptime_sock, now_ms(nullptr))))
+      !uptime.spawn(uptime_task(uptime_sock, now_ms())))
     return 1;
 
   // Every round: report, then sleep until a frame arrives (or 5 ms) instead of spinning.
-  reporter rep{&net};
+  reporter rep{net};
+  const reloco::c_fd wire = drv.fd.borrow();
   bootldr::reactor::poller each_round;
-  each_round.on_poll([&r, &rep, fd = drv.fd](const bootldr::reactor::poller &) noexcept {
-    report(&rep);
-    idle(fd);
-    if (stop_requested)
+  each_round.on_poll([&r, &rep, wire](const bootldr::reactor::poller &) noexcept {
+    report(rep);
+    (void)demo::readable(wire, 5);
+    if (demo::signal_flags::raised(SIGINT) || demo::signal_flags::raised(SIGTERM))
       r.stop();
   });
   each_round.start(r);
 
-  std::signal(SIGINT, on_signal);
-  std::signal(SIGTERM, on_signal);
+  for (const int sig : {SIGINT, SIGTERM})
+    (void)demo::signal_flags::watch(sig);
   logger.info("{}: {}.{}.{}.{}, UDP echo/upper-case/uptime on ports {}/{}/{}", tap_name, ip.octets[0], ip.octets[1],
               ip.octets[2], ip.octets[3], port, port + 1, port + 2);
   logger.flush();

@@ -262,10 +262,7 @@ public:
         ++end;
       if (end == data_.size())
         break; // Unterminated entry.
-      const auto raw = data_.subspan(pos, end - pos);
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      const string_view entry(reinterpret_cast<const char *>(raw.data()), raw.size());
+      const string_view entry = string_view::from_bytes(data_.subspan(pos, end - pos));
       if (entry.size() > key.size() && entry[key.size()] == '=' && entry.substr(0, key.size()) == key)
         return optional<string_view>(entry.substr(key.size() + 1));
       pos = end + 1;

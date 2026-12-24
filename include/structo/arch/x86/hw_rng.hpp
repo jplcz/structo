@@ -62,6 +62,7 @@
 
 #if defined(__i386__) || defined(__x86_64__)
 #include <cstddef>
+#include <reloco/lifetime.hpp>
 #endif
 
 namespace structo::arch::x86 {
@@ -82,14 +83,18 @@ template <> struct hw_rng_traits<structo::arch::x86::rdrand_rng> {
 #if defined(__i386__) || defined(__x86_64__)
     std::uint32_t eax = {}, ebx = {}, ecx = {}, edx = {};
 #if defined(__x86_64__)
-    asm volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(1), "c"(0));
+    RELOCO_UNSAFE("cpuid, rdrand and rdseed write only the local registers named as outputs") {
+      asm volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(1), "c"(0));
+    }
 #else
     // %ebx is PIC's GOT base register on 32-bit x86; save/restore it around CPUID by hand.
-    asm volatile("xchgl %%ebx, %1\n\t"
-                 "cpuid\n\t"
-                 "xchgl %%ebx, %1\n\t"
-                 : "=a"(eax), "=r"(ebx), "=c"(ecx), "=d"(edx)
-                 : "a"(1), "c"(0));
+    RELOCO_UNSAFE("cpuid, rdrand and rdseed write only the local registers named as outputs") {
+      asm volatile("xchgl %%ebx, %1\n\t"
+                   "cpuid\n\t"
+                   "xchgl %%ebx, %1\n\t"
+                   : "=a"(eax), "=r"(ebx), "=c"(ecx), "=d"(edx)
+                   : "a"(1), "c"(0));
+    }
 #endif
     return (ecx & (1u << 30)) != 0;
 #else
@@ -106,23 +111,29 @@ template <> struct hw_rng_traits<structo::arch::x86::rdrand_rng> {
 #if defined(__x86_64__)
     std::uint64_t value = {};
     std::uint8_t ok = {};
-    asm volatile("rdrand %0\n\t"
-                 "setc %1"
-                 : "=r"(value), "=qm"(ok));
+    RELOCO_UNSAFE("cpuid, rdrand and rdseed write only the local registers named as outputs") {
+      asm volatile("rdrand %0\n\t"
+                   "setc %1"
+                   : "=r"(value), "=qm"(ok));
+    }
     if (ok == 0)
       return reloco::unexpected(error::try_again);
     return value;
 #elif defined(__i386__)
     std::uint32_t lo, hi;
     std::uint8_t ok_lo, ok_hi;
-    asm volatile("rdrand %0\n\t"
-                 "setc %1"
-                 : "=r"(lo), "=qm"(ok_lo));
+    RELOCO_UNSAFE("cpuid, rdrand and rdseed write only the local registers named as outputs") {
+      asm volatile("rdrand %0\n\t"
+                   "setc %1"
+                   : "=r"(lo), "=qm"(ok_lo));
+    }
     if (!ok_lo)
       return reloco::unexpected(error::try_again);
-    asm volatile("rdrand %0\n\t"
-                 "setc %1"
-                 : "=r"(hi), "=qm"(ok_hi));
+    RELOCO_UNSAFE("cpuid, rdrand and rdseed write only the local registers named as outputs") {
+      asm volatile("rdrand %0\n\t"
+                   "setc %1"
+                   : "=r"(hi), "=qm"(ok_hi));
+    }
     if (!ok_hi)
       return reloco::unexpected(error::try_again);
     return (static_cast<std::uint64_t>(hi) << 32) | lo;
@@ -138,13 +149,17 @@ template <> struct hw_rng_traits<structo::arch::x86::rdseed_rng> {
 #if defined(__i386__) || defined(__x86_64__)
     std::uint32_t eax = {}, ebx = {}, ecx = {}, edx = {};
 #if defined(__x86_64__)
-    asm volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(7), "c"(0));
+    RELOCO_UNSAFE("cpuid, rdrand and rdseed write only the local registers named as outputs") {
+      asm volatile("cpuid" : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx) : "a"(7), "c"(0));
+    }
 #else
-    asm volatile("xchgl %%ebx, %1\n\t"
-                 "cpuid\n\t"
-                 "xchgl %%ebx, %1\n\t"
-                 : "=a"(eax), "=r"(ebx), "=c"(ecx), "=d"(edx)
-                 : "a"(7), "c"(0));
+    RELOCO_UNSAFE("cpuid, rdrand and rdseed write only the local registers named as outputs") {
+      asm volatile("xchgl %%ebx, %1\n\t"
+                   "cpuid\n\t"
+                   "xchgl %%ebx, %1\n\t"
+                   : "=a"(eax), "=r"(ebx), "=c"(ecx), "=d"(edx)
+                   : "a"(7), "c"(0));
+    }
 #endif
     return (ebx & (1u << 18)) != 0;
 #else
@@ -161,23 +176,29 @@ template <> struct hw_rng_traits<structo::arch::x86::rdseed_rng> {
 #if defined(__x86_64__)
     std::uint64_t value = {};
     std::uint8_t ok = {};
-    asm volatile("rdseed %0\n\t"
-                 "setc %1"
-                 : "=r"(value), "=qm"(ok));
+    RELOCO_UNSAFE("cpuid, rdrand and rdseed write only the local registers named as outputs") {
+      asm volatile("rdseed %0\n\t"
+                   "setc %1"
+                   : "=r"(value), "=qm"(ok));
+    }
     if (ok == 0)
       return reloco::unexpected(error::try_again);
     return value;
 #elif defined(__i386__)
     std::uint32_t lo, hi;
     std::uint8_t ok_lo, ok_hi;
-    asm volatile("rdseed %0\n\t"
-                 "setc %1"
-                 : "=r"(lo), "=qm"(ok_lo));
+    RELOCO_UNSAFE("cpuid, rdrand and rdseed write only the local registers named as outputs") {
+      asm volatile("rdseed %0\n\t"
+                   "setc %1"
+                   : "=r"(lo), "=qm"(ok_lo));
+    }
     if (!ok_lo)
       return reloco::unexpected(error::try_again);
-    asm volatile("rdseed %0\n\t"
-                 "setc %1"
-                 : "=r"(hi), "=qm"(ok_hi));
+    RELOCO_UNSAFE("cpuid, rdrand and rdseed write only the local registers named as outputs") {
+      asm volatile("rdseed %0\n\t"
+                   "setc %1"
+                   : "=r"(hi), "=qm"(ok_hi));
+    }
     if (!ok_hi)
       return reloco::unexpected(error::try_again);
     return (static_cast<std::uint64_t>(hi) << 32) | lo;

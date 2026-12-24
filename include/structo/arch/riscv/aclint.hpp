@@ -633,7 +633,7 @@ public:
   [[nodiscard]] reloco::result<void> set_target(std::uint32_t id, std::uint32_t hart) noexcept {
     RELOCO_RETURN_IF_ERROR(checked(id));
     RELOCO_RETURN_IF_ERROR(index_of(hart));
-    if (hw::irq_source *src = table_.get(id))
+    if (const reloco::optional<hw::irq_source &> src = table_.get(id))
       src->set_target_cpu(hart);
     return {};
   }
@@ -792,7 +792,7 @@ private:
   }
   void mask(std::uint32_t id) noexcept {
     enabled_.fetch_and(~irq::detail::bit_of(id), std::memory_order_acq_rel);
-    if (hw::irq_source *src = table_.get(id); src != nullptr && !deferred_)
+    if (const reloco::optional<hw::irq_source &> src = table_.get(id); src && !deferred_)
       src->set_enabled(false);
   }
 

@@ -12,6 +12,8 @@
 #include <limits>
 #include <reloco/lifetime.hpp>
 #include <reloco/packed_bits.hpp>
+#include <reloco/ptr.hpp>
+#include <reloco/span.hpp>
 #include <reloco/speculation_defense.hpp>
 
 namespace structo {
@@ -123,6 +125,17 @@ template <typename Handle> [[nodiscard]] constexpr auto *mapped_ptr(Handle &h) n
  * page while the new one is being acquired. No-op for bare-pointer handles,
  * which own nothing to release.
  */
+/**
+ * @brief The page a Mapper handle maps, as the @p Count entries of `T` that follow @p Skip header entries: a span,
+ * so every access to it is bounds-checked. Unsafe: the handle must map a whole page holding `Skip + Count` entries of
+ * `T`, which stays mapped while the handle lives (the contract of a Mapper; see the codecs' `decode`/`encode`).
+ */
+template <typename T, std::size_t Skip, std::size_t Count, typename Handle>
+RELOCO_UNSAFE("the handle maps a whole page holding Skip + Count entries of T, live while the handle is")
+[[nodiscard]] reloco::span<T> mapped_entries(Handle &h RELOCO_LIFETIMEBOUND) noexcept {
+  return reloco::span<T>(reloco::ptr::cast<T>(mapped_ptr(h)) + Skip, Count);
+}
+
 template <typename Handle> constexpr void release_handle(Handle &h) noexcept {
   if constexpr (!std::is_pointer_v<std::remove_reference_t<Handle>>) {
     h.reset();
@@ -286,6 +299,8 @@ public:
    * equal `PageTraits::page_size`).
    */
   template <typename OutContainer, typename Mapper>
+  RELOCO_UNSAFE(
+      "mapper(paddr) maps the whole page at paddr for CPU access, which stays mapped while the handle it returns lives")
   [[nodiscard]] static RELOCO_CONSTEXPR20 result<void> decode(phys_addr<void, SpaceTag, uint64_t> table_base,
                                                               size_t page_count, sg_list<OutContainer> &output,
                                                               Mapper &&mapper) noexcept {
@@ -323,7 +338,7 @@ public:
       // closing brace below, before the next page is mapped -- so a
       // single-slot slot_map_mapper suffices, same as chained_sg_codec::decode().
       auto page_handle = std::move(*map_res);
-      const packed_type *page_vaddr = sg_mapper_detail::mapped_ptr(page_handle);
+      const auto page_vaddr = sg_mapper_detail::mapped_entries<const packed_type, 0, entries_per_page>(page_handle);
 
       // `header_elements` may itself span more than one page (e.g. a large
       // reserved region ahead of the table); skip however much of it still
@@ -453,8 +468,11 @@ public:
    * @return The physical address of the first page in the chain.
    */
   template <typename InIterable, typename Allocator, typename Mapper, typename OutPageContainer>
-  [[nodiscard]] static RELOCO_CONSTEXPR20 result<paddr_type>
-  encode(const InIterable &input, Allocator &&alloc, Mapper &&mapper, OutPageContainer &allocated_pages) noexcept {
+  RELOCO_UNSAFE(
+      "mapper(paddr) maps the whole page at paddr for CPU access, which stays mapped while the handle it returns lives")
+  [[nodiscard]] static RELOCO_CONSTEXPR20 result<paddr_type> encode(const InIterable &input, Allocator &&alloc,
+                                                                    Mapper &&mapper,
+                                                                    OutPageContainer &allocated_pages) noexcept {
     // Descriptor pages are raw hardware/DMA memory reached through whatever
     // `mapper()` returns (see sg_mapper_detail::mapped_ptr() above), not a
     // bounds-checked span: the safety invariant here is
@@ -488,13 +506,14 @@ public:
     page_handle_type current_page_handle = std::move(*map_res);
 
     // Advance pointer past the header
-    packed_type *current_page_vaddr = sg_mapper_detail::mapped_ptr(current_page_handle) + header_elements;
+    auto current_page_vaddr =
+        sg_mapper_detail::mapped_entries<packed_type, header_elements, entries_per_page>(current_page_handle);
 
     // Prefetch the first cache line of the newly mapped page
 #if defined(__has_builtin) && __has_builtin(__builtin_prefetch)
     // rw = 0 -  prepare the prefetch for a read
     // locality = 3 - (default): High, L1 cache, leave the data in the L1, L2, and L3 cache levels after the access.
-    __builtin_prefetch(current_page_vaddr, 0, 3);
+    __builtin_prefetch(current_page_vaddr.data(), 0, 3);
 #endif
 
     size_t current_idx = 0;
@@ -545,7 +564,8 @@ public:
             RELOCO_UNLIKELY
           return reloco::unexpected(next_map_res.error());
           current_page_handle = std::move(*next_map_res);
-          current_page_vaddr = sg_mapper_detail::mapped_ptr(current_page_handle) + header_elements;
+          current_page_vaddr =
+              sg_mapper_detail::mapped_entries<packed_type, header_elements, entries_per_page>(current_page_handle);
           current_idx = 0;
         }
 
@@ -618,6 +638,8 @@ public:
    * @param max_pages The maximum number of pages to traverse (Mitigates cyclic-chain DoS attacks).
    */
   template <typename OutContainer, typename Mapper>
+  RELOCO_UNSAFE(
+      "mapper(paddr) maps the whole page at paddr for CPU access, which stays mapped while the handle it returns lives")
   [[nodiscard]] static RELOCO_CONSTEXPR20 result<void> decode(paddr_type root_page, sg_list<OutContainer> &output,
                                                               Mapper &&mapper, size_t max_pages) noexcept {
     // See the `encode()` note above: descriptor pages are raw hardware/DMA
@@ -642,12 +664,13 @@ public:
       // mapped for this iteration's full scope, released automatically at
       // the closing brace -- i.e. before the next iteration's `mapper()` call.
       auto current_page_handle = std::move(*map_res);
-      const packed_type *current_page_vaddr = sg_mapper_detail::mapped_ptr(current_page_handle) + header_elements;
+      const auto current_page_vaddr =
+          sg_mapper_detail::mapped_entries<const packed_type, header_elements, entries_per_page>(current_page_handle);
 
 #if defined(__has_builtin) && __has_builtin(__builtin_prefetch)
       // rw = 0 -  prepare the prefetch for a read
       // locality = 3 - (default): High, L1 cache, leave the data in the L1, L2, and L3 cache levels after the access.
-      __builtin_prefetch(current_page_vaddr, 0, 3);
+      __builtin_prefetch(current_page_vaddr.data(), 0, 3);
 #endif
 
       for (size_t i = 0; i < entries_per_page; ++i) {
@@ -773,8 +796,11 @@ public:
    * @return The physical address of the L1 Root Page.
    */
   template <typename InIterable, typename Allocator, typename Mapper, typename OutPageContainer>
-  [[nodiscard]] static RELOCO_CONSTEXPR20 result<paddr_type>
-  encode(const InIterable &input, Allocator &&alloc, Mapper &&mapper, OutPageContainer &allocated_pages) noexcept {
+  RELOCO_UNSAFE(
+      "mapper(paddr) maps the whole page at paddr for CPU access, which stays mapped while the handle it returns lives")
+  [[nodiscard]] static RELOCO_CONSTEXPR20 result<paddr_type> encode(const InIterable &input, Allocator &&alloc,
+                                                                    Mapper &&mapper,
+                                                                    OutPageContainer &allocated_pages) noexcept {
     // See `chained_sg_codec::encode()`: L1/L2 pages are raw hardware/DMA
     // memory, bounds-enforced manually via `l1_/l2_entries_per_page`.
     if (input.empty())
@@ -800,13 +826,14 @@ public:
     // Held for the entire call: the L1 Root Table stays mapped concurrently
     // with whichever L2 Leaf page is currently being written.
     auto l1_handle = std::move(*l1_map_res);
-    auto *l1_vaddr = static_cast<l1_packed_type *>(sg_mapper_detail::mapped_ptr(l1_handle)) + l1_header_elements;
+    auto l1_vaddr =
+        sg_mapper_detail::mapped_entries<l1_packed_type, l1_header_elements, l1_entries_per_page>(l1_handle);
 
     size_t l1_idx = 0;
     size_t l2_idx = 0;
 
     paddr_type current_l2_paddr{nullptr};
-    l2_packed_type *current_l2_vaddr = nullptr;
+    reloco::span<l2_packed_type> current_l2_vaddr;
     // Hoisted to function scope (default-constructed = "no L2 page mapped
     // yet") and reassigned, never redeclared, below: `current_l2_vaddr`
     // must stay valid across loop iterations until the next reassignment
@@ -820,7 +847,7 @@ public:
 
       while (remaining > 0) {
         // L2 Page Generation & L1 Linkage
-        if (current_l2_vaddr == nullptr || l2_idx == l2_entries_per_page) {
+        if (current_l2_vaddr.empty() || l2_idx == l2_entries_per_page) {
           if (l1_idx == l1_entries_per_page)
             RELOCO_UNLIKELY { return reloco::unexpected(error::out_of_range); }
 
@@ -846,8 +873,8 @@ public:
           return reloco::unexpected(l2_map_res.error());
 
           current_l2_handle = std::move(*l2_map_res);
-          current_l2_vaddr =
-              static_cast<l2_packed_type *>(sg_mapper_detail::mapped_ptr(current_l2_handle)) + l2_header_elements;
+          current_l2_vaddr = sg_mapper_detail::mapped_entries<l2_packed_type, l2_header_elements, l2_entries_per_page>(
+              current_l2_handle);
 
           // Write L1 Entry pointing to the new L2 page
           l1_vaddr[l1_idx].template truncating_set<typename L1Layout::pfn_field>(current_l2_paddr.value >>
@@ -934,6 +961,8 @@ public:
    * @param l1_entry_limit The maximum number of L1 entries to process (mitigates infinite loops / out-of-bounds).
    */
   template <typename OutContainer, typename Mapper>
+  RELOCO_UNSAFE(
+      "mapper(paddr) maps the whole page at paddr for CPU access, which stays mapped while the handle it returns lives")
   [[nodiscard]] static RELOCO_CONSTEXPR20 result<void> decode(paddr_type root_page, sg_list<OutContainer> &output,
                                                               Mapper &&mapper, size_t l1_entry_limit) noexcept {
     // See `chained_sg_codec::decode()`: L1/L2 pages are raw hardware/DMA
@@ -949,13 +978,13 @@ public:
 
     // Held for the entire call, concurrently with each L2 handle below.
     auto l1_handle = std::move(*l1_map_res);
-    const auto *l1_vaddr =
-        static_cast<const l1_packed_type *>(sg_mapper_detail::mapped_ptr(l1_handle)) + l1_header_elements;
+    const auto l1_vaddr =
+        sg_mapper_detail::mapped_entries<const l1_packed_type, l1_header_elements, l1_entries_per_page>(l1_handle);
 
 #if defined(__has_builtin) && __has_builtin(__builtin_prefetch)
     // rw = 0 -  prepare the prefetch for a read
     // locality = 3 - (default): High, L1 cache, leave the data in the L1, L2, and L3 cache levels after the access.
-    __builtin_prefetch(l1_vaddr, 0, 3);
+    __builtin_prefetch(l1_vaddr.data(), 0, 3);
 #endif
 
     const size_t actual_l1_limit = std::min(l1_entry_limit, l1_entries_per_page);
@@ -982,13 +1011,13 @@ public:
       // Scoped to this outer-loop iteration: released (if owning) at the
       // closing brace below, before the next iteration maps a new L2 page.
       auto l2_handle = std::move(*l2_map_res);
-      const auto *l2_vaddr =
-          static_cast<const l2_packed_type *>(sg_mapper_detail::mapped_ptr(l2_handle)) + l2_header_elements;
+      const auto l2_vaddr =
+          sg_mapper_detail::mapped_entries<const l2_packed_type, l2_header_elements, l2_entries_per_page>(l2_handle);
 
 #if defined(__has_builtin) && __has_builtin(__builtin_prefetch)
       // rw = 0 -  prepare the prefetch for a read
       // locality = 3 - (default): High, L1 cache, leave the data in the L1, L2, and L3 cache levels after the access.
-      __builtin_prefetch(l2_vaddr, 0, 3);
+      __builtin_prefetch(l2_vaddr.data(), 0, 3);
 #endif
 
       for (size_t j = 0; j < l2_entries_per_page; ++j) {

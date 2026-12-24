@@ -102,6 +102,7 @@
 
 #include "gic_common.hpp"
 
+#include "../../detail/erased_context.hpp"
 #include "../../hw/irqc_ref.hpp"
 #include "../../io_space_ref.hpp"
 
@@ -110,10 +111,12 @@
 #include <reloco/expected.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
+#include <reloco/value_ptr.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 
 namespace structo::arch::arm {
 
@@ -128,9 +131,27 @@ struct redistributor_region {
 
 /** @brief How the GIC is made to reread an LPI's configuration when the redistributors cannot (installed by the ITS
  * driver). */
-struct lpi_invalidator {
-  void *ctx = nullptr;
-  reloco::result<void> (*fn)(void *ctx, std::uint32_t intid) noexcept = nullptr;
+class RELOCO_POINTER lpi_invalidator {
+public:
+  lpi_invalidator() noexcept = default;
+  /** Binds @p target (an ITS): invalidating an LPI calls `target.invalidate_all()`. */
+  template <typename Target>
+  explicit lpi_invalidator(Target &target RELOCO_LIFETIMEBOUND) noexcept
+      : ctx_(std::addressof(target)), fn_(&invalidate<Target>) {}
+
+  [[nodiscard]] explicit operator bool() const noexcept { return fn_ != nullptr; }
+  /** Has the bound target invalidate LPI @p intid; nothing when unbound. */
+  [[nodiscard]] reloco::result<void> operator()(std::uint32_t intid) const noexcept {
+    return fn_ != nullptr ? fn_(ctx_.get(), intid) : reloco::result<void>{};
+  }
+
+private:
+  template <typename Target> static reloco::result<void> invalidate(void *ctx, std::uint32_t) noexcept {
+    return ::structo::detail::erased_as<Target>(ctx).invalidate_all();
+  }
+
+  reloco::value_ptr<void> ctx_{};
+  reloco::result<void> (*fn_)(void *ctx, std::uint32_t intid) noexcept = nullptr;
 };
 
 } // namespace gic
@@ -1058,9 +1079,7 @@ private:
       }
       return {};
     }
-    if (invalidator_.fn != nullptr)
-      return invalidator_.fn(invalidator_.ctx, intid);
-    return {};
+    return invalidator_(intid);
   }
 
   /** Writes a `PROPBASER`/`PENDBASER`; if it reads back Non-shareable (a GIC that does not snoop), rewrites it

@@ -178,7 +178,7 @@ TEST_F(LogLineBufferRef, ErasesInlineAndOutline) {
 }
 
 TEST_F(LogLineBufferRef, EmptyReferenceIsHarmless) {
-  const log_line_buffer_ref ref;
+  log_line_buffer_ref ref;
   EXPECT_FALSE(ref);
   ref.set_level(level::err);
   ref.set_logger_name("x");
@@ -190,7 +190,7 @@ TEST_F(LogLineBufferRef, EmptyReferenceIsHarmless) {
   ref.flush();
   EXPECT_EQ(ref.pending(), 0U);
   EXPECT_EQ(ref.capacity(), 0U);
-  EXPECT_EQ(ref.get(), nullptr);
+  EXPECT_FALSE(ref.get().has_value());
 }
 
 template <typename T>

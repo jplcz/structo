@@ -6,27 +6,27 @@
 
 /** @file bus.hpp
  * @brief `structo::sim::bus<MaxMaps, MaxFilters>`: a fixed-capacity address-decoding fabric. It maps `device`s
- * into an address space, routes security-tagged transactions to them, and runs a chain of raw-function-pointer
- * *filters* first -- the hook where access-control models (memory/peripheral protection controllers, firewalls,
- * debug tracers) plug in. A bus is itself mappable as a `device`, so fabrics nest.
+ * into an address space, routes security-tagged transactions to them, and runs a chain of *filters* first -- the hook
+ * where access-control models (memory/peripheral protection controllers, firewalls, debug tracers) plug in. A bus is
+ * itself mappable as a `device`, so fabrics nest.
  *
  * @code
- * // A filter: allow only secure initiators to mapping 1.
- * // ctx: filter state; t: the transaction (address is absolute); mapping: index returned by try_map().
- * static bool secure_only(void *ctx, const structo::sim::txn &t, std::size_t mapping) noexcept {
- *   return mapping != *static_cast<std::size_t *>(ctx) || t.state == structo::sim::security_state::secure;
- * }
+ * // A filter: allow only secure initiators to the guarded mapping.
+ * // t: the transaction (address is absolute); mapping: index returned by try_map().
+ * std::size_t guarded = 0;
+ * auto secure_only = [&guarded](const structo::sim::txn &t, std::size_t mapping) noexcept {
+ *   return mapping != guarded || t.state == structo::sim::security_state::secure;
+ * };
  * // Fault hook: called for every transaction that does not end in bus_status::ok.
- * static void on_fault(void *ctx, const structo::sim::txn &t, structo::sim::bus_status st) noexcept {
- * ++*static_cast<int *>(ctx); }
+ * int faults = 0;
+ * auto on_fault = [&faults](const structo::sim::txn &, structo::sim::bus_status) noexcept { ++faults; };
  *
  * structo::sim::bus<8, 4> fabric;                       // up to 8 mappings and 4 filters
  * auto slot = fabric.try_map(0x4000'0000, dev.size(), dev);   // dev: structo::sim::device (see device.hpp)
  * // slot->  index of the mapping (0 here)
- * std::size_t guarded = *slot;
- * (void)fabric.try_add_filter(&secure_only, &guarded);
- * int faults = 0;
- * fabric.set_fault_hook(&on_fault, &faults);
+ * guarded = *slot;
+ * (void)fabric.try_add_filter(secure_only);
+ * fabric.set_fault_hook(on_fault);
  *
  * // Issue accesses: address, size in bytes (1/2/4/8), initiator security state.
  * auto w = fabric.write(0x4000'0004, 4, 0x1234, structo::sim::security_state::secure);        // bus_status::ok
@@ -39,7 +39,9 @@
 
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
+#include <reloco/function_ref.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -47,10 +49,10 @@
 namespace structo::sim {
 
 /** @brief Filter: return `true` to let the transaction through, `false` to deny it (`bus_status::denied`). */
-using bus_filter_fn = bool (*)(void *ctx, const txn &t, std::size_t mapping) noexcept;
+using bus_filter_fn = reloco::function_ref<bool(const txn &t, std::size_t mapping)>;
 
 /** @brief Called for every failed transaction (decode error, denial, bad access). */
-using bus_fault_fn = void (*)(void *ctx, const txn &t, bus_status status) noexcept;
+using bus_fault_fn = reloco::function_ref<void(const txn &t, bus_status status)>;
 
 /** @brief Result of `bus::read`. */
 struct bus_read_result {
@@ -93,21 +95,17 @@ public:
   }
 
   /** @brief Appends a filter (run in insertion order; the first denial wins). `capacity_exceeded` when full. */
-  [[nodiscard]] reloco::result<void> try_add_filter(bus_filter_fn fn,
-                                                    void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-    if (fn == nullptr)
-      return reloco::unexpected(reloco::error::invalid_argument);
+  [[nodiscard]] reloco::result<void> try_add_filter(bus_filter_fn fn RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (filter_count_ == MaxFilters)
       return reloco::unexpected(reloco::error::capacity_exceeded);
-    filters_[filter_count_++] = filter_slot{fn, ctx};
+    filters_[filter_count_++] = fn;
     return {};
   }
 
-  /** @brief Installs (or clears with `nullptr`) the fault hook. */
-  void set_fault_hook(bus_fault_fn fn, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-    fault_fn_ = fn;
-    fault_ctx_ = ctx;
-  }
+  /** @brief Installs the fault hook (replacing any previous). */
+  void set_fault_hook(bus_fault_fn fn RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { fault_ = fn; }
+  /** @brief Removes the fault hook. */
+  void clear_fault_hook() noexcept { fault_.reset(); }
 
   [[nodiscard]] std::size_t mapping_count() const noexcept { return map_count_; }
 
@@ -119,27 +117,38 @@ public:
     return reloco::unexpected(reloco::error::not_found);
   }
 
-  /** @brief Executes @p t (reads fill `t->data`). Calls the fault hook on any non-`ok` result. */
-  [[nodiscard]] bus_status access(txn *t) noexcept {
+  /** @brief Executes @p t (reads fill `t.data`). Calls the fault hook on any non-`ok` result. */
+  [[nodiscard]] bus_status access(txn &t) const noexcept {
     const bus_status st = route(t);
-    if (st != bus_status::ok && fault_fn_ != nullptr)
-      fault_fn_(fault_ctx_, *t, st);
+    if (st != bus_status::ok && fault_)
+      (*fault_)(t, st);
+    return st;
+  }
+
+  /** @brief As a `device` mapped on a parent bus: decodes @p t at @p offset, relative to its own window. */
+  [[nodiscard]] bus_status access(std::uint64_t offset, txn &t) const noexcept {
+    const std::uint64_t abs = t.address;
+    t.address = offset;
+    const bus_status st = access(t);
+    t.address = abs;
     return st;
   }
 
   [[nodiscard]] bus_read_result read(std::uint64_t address, unsigned size,
-                                     security_state state = security_state::secure, std::uint16_t master = 0) noexcept {
+                                     security_state state = security_state::secure,
+                                     std::uint16_t master = 0) const noexcept {
     txn t;
     t.address = address;
     t.size = static_cast<std::uint8_t>(size & 0xffu);
     t.state = state;
     t.master = master;
-    const bus_status st = access(&t);
+    const bus_status st = access(t);
     return {st, st == bus_status::ok ? t.data : 0};
   }
 
   [[nodiscard]] bus_status write(std::uint64_t address, unsigned size, std::uint64_t value,
-                                 security_state state = security_state::secure, std::uint16_t master = 0) noexcept {
+                                 security_state state = security_state::secure,
+                                 std::uint16_t master = 0) const noexcept {
     txn t;
     t.address = address;
     t.size = static_cast<std::uint8_t>(size & 0xffu);
@@ -147,11 +156,11 @@ public:
     t.data = value;
     t.state = state;
     t.master = master;
-    return access(&t);
+    return access(t);
   }
 
   /** @brief Resets every mapped device. */
-  void reset() noexcept {
+  void reset() const noexcept {
     for (std::size_t i = 0; i < map_count_; ++i)
       maps_[i].dev.reset();
   }
@@ -162,55 +171,34 @@ private:
     std::uint64_t size = 0;
     device dev;
   };
-  struct RELOCO_POINTER filter_slot {
-    bus_filter_fn fn = nullptr;
-    void *ctx = nullptr;
-  };
-
-  bus_status route(txn *t) noexcept {
-    if (!valid_access_size(t->size) || (t->address % t->size) != 0)
+  bus_status route(txn &t) const noexcept {
+    if (!valid_access_size(t.size) || (t.address % t.size) != 0)
       return bus_status::bad_access;
-    const auto idx = try_decode(t->address);
+    const auto idx = try_decode(t.address);
     if (!idx)
       return bus_status::decode_error;
     const mapping &m = maps_[*idx];
-    const std::uint64_t offset = t->address - m.base;
-    if (t->size > m.size - offset)
+    const std::uint64_t offset = t.address - m.base;
+    if (t.size > m.size - offset)
       return bus_status::decode_error; // straddles the end of the window
     for (std::size_t i = 0; i < filter_count_; ++i)
-      if (!filters_[i].fn(filters_[i].ctx, *t, *idx))
+      if (!(*filters_[i])(t, *idx))
         return bus_status::denied;
     return m.dev.access(offset, t);
   }
 
   reloco::array<mapping, MaxMaps> maps_{};
-  reloco::array<filter_slot, (MaxFilters > 0 ? MaxFilters : 1)> filters_{};
+  reloco::array<reloco::optional<bus_filter_fn>, (MaxFilters > 0 ? MaxFilters : 1)> filters_{};
   std::size_t map_count_ = 0;
   std::size_t filter_count_ = 0;
-  bus_fault_fn fault_fn_ = nullptr;
-  void *fault_ctx_ = nullptr;
+  reloco::optional<bus_fault_fn> fault_{};
 };
-
-namespace detail {
-template <std::size_t M, std::size_t F> struct bus_device_ops {
-  static bus_status access(void *ctx, std::uint64_t offset, txn *t) noexcept {
-    // The child bus decodes relative to its own window.
-    const std::uint64_t abs = t->address;
-    t->address = offset;
-    const bus_status st = static_cast<bus<M, F> *>(ctx)->access(t);
-    t->address = abs;
-    return st;
-  }
-  static void reset(void *ctx) noexcept { static_cast<bus<M, F> *>(ctx)->reset(); }
-  static constexpr device_ops ops{&access, &reset};
-};
-} // namespace detail
 
 /** @brief Exposes @p b as a `device` of @p window_size bytes, so it can be mapped on a parent bus. */
 template <std::size_t M, std::size_t F>
-[[nodiscard]] device make_device(bus<M, F> &b RELOCO_LIFETIMEBOUND, std::uint64_t window_size,
+[[nodiscard]] device make_device(const bus<M, F> &b RELOCO_LIFETIMEBOUND, std::uint64_t window_size,
                                  const char *RELOCO_STATIC_STR name = nullptr) noexcept {
-  return device(&detail::bus_device_ops<M, F>::ops, &b, window_size, name);
+  return device(b, window_size, name);
 }
 
 } // namespace structo::sim

@@ -79,7 +79,9 @@
 #include <structo/sim/timer_queue.hpp>
 
 #include <reloco/array.hpp>
+#include <reloco/cell.hpp>
 #include <reloco/error.hpp>
+#include <reloco/function_ref.hpp>
 #include <reloco/inline_string.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/string_view.hpp>
@@ -214,40 +216,55 @@ public:
         return res;
       make_self();
       loaded_ = true;
-      bank_.reset();
+      reset();
       return {};
     }
   }
 
   /** @brief The block as a mappable device with a @p window_size byte window. `*this` must outlive it. */
   [[nodiscard]] device make_device(std::uint64_t window_size,
-                                   const char *RELOCO_STATIC_STR name = nullptr) & noexcept RELOCO_LIFETIMEBOUND {
-    return sim::make_device(bank_, window_size, name);
+                                   const char *RELOCO_STATIC_STR name = nullptr) const & noexcept RELOCO_LIFETIMEBOUND {
+    return device(*this, window_size, name);
   }
 
-  [[nodiscard]] reg_bank<MaxRegs> &bank() & noexcept RELOCO_LIFETIMEBOUND { return bank_; }
+  /** @brief The device interface: one access to the register page, through the script's hooks. */
+  [[nodiscard]] bus_status access(std::uint64_t offset, txn &t) const noexcept {
+    return bank_.access(offset, t, *this);
+  }
+
+  [[nodiscard]] const reg_bank<MaxRegs> &bank() const & noexcept RELOCO_LIFETIMEBOUND { return bank_; }
   [[nodiscard]] irq_out &irq() & noexcept RELOCO_LIFETIMEBOUND { return irq_; }
-  [[nodiscard]] timer_queue<MaxTimers> &timers() & noexcept RELOCO_LIFETIMEBOUND { return timers_; }
+  [[nodiscard]] const irq_out &irq() const & noexcept RELOCO_LIFETIMEBOUND { return irq_; }
+  [[nodiscard]] const timer_queue<MaxTimers> &timers() const & noexcept RELOCO_LIFETIMEBOUND { return timers_; }
 
   /** @brief Advances simulated time, running script timers that become due. Returns how many fired. */
-  std::size_t advance(std::uint64_t ticks) noexcept { return timers_.advance(ticks); }
+  std::size_t advance(std::uint64_t ticks) const noexcept { return timers_.advance(ticks); }
 
   /** @brief Resets registers, cancels script timers, drops the interrupt line, then runs `on_reset`. */
-  void reset() noexcept { bank_.reset(); }
+  void reset() const noexcept {
+    bank_.reset();
+    run_reset();
+  }
 
   [[nodiscard]] bool loaded() const noexcept { return loaded_; }
   [[nodiscard]] std::size_t register_count() const noexcept { return count_; }
-  [[nodiscard]] unsigned error_count() const noexcept { return errors_; }
-  [[nodiscard]] reloco::string_view last_error() const & noexcept RELOCO_LIFETIMEBOUND { return last_error_.view(); }
-  reloco::string_view last_error() const && = delete;
+  [[nodiscard]] unsigned error_count() const noexcept { return errors_.get(); }
+  /** @brief A copy of the last error message (empty if none). */
+  [[nodiscard]] reloco::inline_string<192> last_error() const noexcept {
+    const auto text = last_error_.borrow();
+    return *text;
+  }
 
 private:
+  // One script timer: the callback the queue calls (it reaches the block through owner).
   struct RELOCO_POINTER timer_cb {
-    reloco::optional<lua_block &> owner{};
-    int ref = LUA_NOREF;
-    bool used = false;
-    bool periodic = false;
-    timer_handle handle{};
+    reloco::optional<const lua_block &> owner{};
+    reloco::cell<int> ref{LUA_NOREF};
+    reloco::cell<bool> used{false};
+    reloco::cell<bool> periodic{false};
+    reloco::cell<timer_handle> handle{};
+
+    void operator()(std::uint64_t now) const noexcept { owner->fire(*this, now); }
   };
   struct hook_refs {
     int on_read = LUA_NOREF;
@@ -260,8 +277,6 @@ private:
     for (std::size_t i = 0; i < MaxTimers; ++i)
       timer_cbs_[i].owner = *this;
     L_ = engine.state();
-    bank_.set_context(this);
-    bank_.set_reset_hook(&reset_trampoline);
   }
 
   // Drops every registry reference this block holds, so a shared VM does not accumulate garbage.
@@ -281,10 +296,11 @@ private:
     }
   }
 
-  void record_error(const char *msg) noexcept {
-    ++errors_;
-    last_error_.clear();
-    (void)last_error_.try_assign(reloco::string_view(msg != nullptr ? msg : "unknown error"));
+  void record_error(const char *msg) const noexcept {
+    errors_.set(errors_.get() + 1);
+    auto text = last_error_.borrow_mut();
+    text->clear();
+    (void)text->try_assign(reloco::string_view(msg != nullptr ? msg : "unknown error"));
   }
 
   reloco::result<void> fail(const char *msg) noexcept {
@@ -337,6 +353,11 @@ private:
       ref = LUA_NOREF;
     }
   }
+  static void release_ref(lua_State *L, const reloco::cell<int> &ref) noexcept {
+    int r = ref.get();
+    release_ref(L, r);
+    ref.set(r);
+  }
 
   // Stack on entry and exit: [definition]. On failure nothing extra is left behind.
   reloco::result<void> parse_definition() noexcept {
@@ -380,8 +401,8 @@ private:
         d.lock_mask = field_u32("lock", 0);
         hooks_[i].on_read = field_fn_ref("on_read");
         hooks_[i].on_write = field_fn_ref("on_write");
-        d.on_read = hooks_[i].on_read != LUA_NOREF ? &read_trampoline : nullptr;
-        d.on_write = hooks_[i].on_write != LUA_NOREF ? &write_trampoline : nullptr;
+        d.hook_read = hooks_[i].on_read != LUA_NOREF;
+        d.hook_write = hooks_[i].on_write != LUA_NOREF;
         defs_[i] = d;
         lua_getfield(L_, -1, "name"); // [def, names, regs, entry, name]
         if (lua_type(L_, -1) == LUA_TSTRING) {
@@ -419,7 +440,7 @@ private:
   }
 
   // Calls the function below @p nargs arguments on the stack; on success leaves @p nres results.
-  [[nodiscard]] bool call(int nargs, int nres) noexcept {
+  [[nodiscard]] bool call(int nargs, int nres) const noexcept {
     RELOCO_UNSAFE("L_ is the live VM from the engine, which outlives this block; the stack layout is as commented") {
       if (lua_pcall(L_, nargs, nres, 0) == LUA_OK)
         return true;
@@ -429,14 +450,14 @@ private:
     }
   }
 
-  void push_self() noexcept {
+  void push_self() const noexcept {
     RELOCO_UNSAFE("L_ is the live VM from the engine, which outlives this block; the stack layout is as commented") {
       lua_rawgeti(L_, LUA_REGISTRYINDEX, self_ref_);
     }
   }
 
   // Pops the call result; returns it if it is an integer, else @p fallback.
-  [[nodiscard]] std::uint32_t pop_u32_or(std::uint32_t fallback) noexcept {
+  [[nodiscard]] std::uint32_t pop_u32_or(std::uint32_t fallback) const noexcept {
     RELOCO_UNSAFE("L_ is the live VM from the engine, which outlives this block; the stack layout is as commented") {
       int isnum = 0;
       const lua_Integer v = lua_tointegerx(L_, -1, &isnum);
@@ -445,7 +466,9 @@ private:
     }
   }
 
-  std::uint32_t run_read(std::size_t index, std::uint32_t value) noexcept {
+  template <std::size_t> friend class sim::reg_bank; // the bank calls on_read/on_write
+
+  std::uint32_t on_read(std::size_t index, std::uint32_t value) const noexcept {
     RELOCO_UNSAFE("L_ is the live VM from the engine, which outlives this block; the stack layout is as commented") {
       lua_rawgeti(L_, LUA_REGISTRYINDEX, hooks_[index].on_read);
       push_self();
@@ -454,8 +477,8 @@ private:
     }
   }
 
-  std::uint32_t run_write(std::size_t index, std::uint32_t old_value, std::uint32_t new_value,
-                          std::uint32_t raw) noexcept {
+  std::uint32_t on_write(std::size_t index, std::uint32_t old_value, std::uint32_t new_value,
+                         std::uint32_t raw) const noexcept {
     RELOCO_UNSAFE("L_ is the live VM from the engine, which outlives this block; the stack layout is as commented") {
       lua_rawgeti(L_, LUA_REGISTRYINDEX, hooks_[index].on_write);
       push_self();
@@ -466,7 +489,7 @@ private:
     }
   }
 
-  void run_reset() noexcept {
+  void run_reset() const noexcept {
     RELOCO_UNSAFE("L_ is the live VM from the engine, which outlives this block; the stack layout is as commented") {
       // Hardware reset cancels pending timers and drops the interrupt line before the script observes it.
       timers_.reset();
@@ -482,61 +505,40 @@ private:
   }
 
   // Static, given the state: releasing one slot borrows only it, not the whole block it is part of.
-  static void release_timer(lua_State *L, timer_cb &cb) noexcept {
+  static void release_timer(lua_State *L, const timer_cb &cb) noexcept {
     if (L != nullptr)
       release_ref(L, cb.ref);
-    cb.used = false;
-    cb.periodic = false;
+    cb.used.set(false);
+    cb.periodic.set(false);
   }
 
-  static std::uint32_t read_trampoline(void *ctx, std::size_t index, std::uint32_t value) noexcept {
-    RELOCO_UNSAFE(
-        "ctx is the lua_block that registered this trampoline (bank_.set_context(this) / try_schedule(&cb))") {
-      return static_cast<lua_block *>(ctx)->run_read(index, value);
-    }
-  }
-  static std::uint32_t write_trampoline(void *ctx, std::size_t index, std::uint32_t old_value, std::uint32_t new_value,
-                                        std::uint32_t raw) noexcept {
-    RELOCO_UNSAFE(
-        "ctx is the lua_block that registered this trampoline (bank_.set_context(this) / try_schedule(&cb))") {
-      return static_cast<lua_block *>(ctx)->run_write(index, old_value, new_value, raw);
-    }
-  }
-  static void reset_trampoline(void *ctx) noexcept {
-    RELOCO_UNSAFE(
-        "ctx is the lua_block that registered this trampoline (bank_.set_context(this) / try_schedule(&cb))") {
-      static_cast<lua_block *>(ctx)->run_reset();
-    }
-  }
-
-  static void timer_trampoline(void *ctx, std::uint64_t now) noexcept {
-    RELOCO_UNSAFE(
-        "ctx is the lua_block that registered this trampoline (bank_.set_context(this) / try_schedule(&cb))") {
-      auto &cb = *static_cast<timer_cb *>(ctx);
-      lua_block &blk = *cb.owner;
-      const int ref = cb.ref;
-      const bool periodic = cb.periodic;
-      lua_rawgeti(blk.L_, LUA_REGISTRYINDEX, ref);
-      blk.push_self();
-      lua_pushinteger(blk.L_, to_lua(now));
-      (void)blk.call(2, 0);
+  // Runs the script callback of timer @p cb, due at @p now.
+  void fire(const timer_cb &cb, std::uint64_t now) const noexcept {
+    RELOCO_UNSAFE("L_ is the live VM from the engine, which outlives this block; the stack layout is as commented") {
+      const int ref = cb.ref.get();
+      const bool periodic = cb.periodic.get();
+      lua_rawgeti(L_, LUA_REGISTRYINDEX, ref);
+      push_self();
+      lua_pushinteger(L_, to_lua(now));
+      (void)call(2, 0);
       // The callback may have cancelled (and even re-used) this slot; only retire a one-shot we still own.
-      if (!periodic && cb.used && cb.ref == ref)
-        release_timer(blk.L_, cb);
+      if (!periodic && cb.used.get() && cb.ref.get() == ref)
+        release_timer(L_, cb);
     }
   }
 
   // ---- Lua-side methods of `self` ----
 
-  static lua_block &self_of(lua_State *L RELOCO_LIFETIMEBOUND) noexcept {
+  // The block is shared (`&self`) while a script runs: hooks and timers reach it through const references.
+  static const lua_block &self_of(lua_State *L RELOCO_LIFETIMEBOUND) noexcept {
     RELOCO_UNSAFE("Lua calls this as a method of the self table built by make_self, so upvalue 1 is this block and the "
                   "stack holds its arguments") {
-      return *static_cast<lua_block *>(lua_touserdata(L, lua_upvalueindex(1)));
+      return *static_cast<const lua_block *>(lua_touserdata(L, lua_upvalueindex(1)));
     }
   }
 
   // Resolves a register name (string) or byte offset (integer) at stack index @p arg to a register index.
-  std::size_t reg_arg(lua_State *L, int arg) noexcept {
+  std::size_t reg_arg(lua_State *L, int arg) const noexcept {
     RELOCO_UNSAFE("L_ is the live VM from the engine, which outlives this block; the stack layout is as commented") {
       if (lua_type(L, arg) == LUA_TSTRING) {
         lua_rawgeti(L, LUA_REGISTRYINDEX, names_ref_);
@@ -563,7 +565,7 @@ private:
   static int l_get(lua_State *L) noexcept {
     RELOCO_UNSAFE("Lua calls this as a method of the self table built by make_self, so upvalue 1 is this block and the "
                   "stack holds its arguments") {
-      lua_block &b = self_of(L);
+      const lua_block &b = self_of(L);
       lua_pushinteger(L, to_lua(b.bank_.value(b.reg_arg(L, 2))));
       return 1;
     }
@@ -571,7 +573,7 @@ private:
   static int l_set(lua_State *L) noexcept {
     RELOCO_UNSAFE("Lua calls this as a method of the self table built by make_self, so upvalue 1 is this block and the "
                   "stack holds its arguments") {
-      lua_block &b = self_of(L);
+      const lua_block &b = self_of(L);
       b.bank_.set_value(b.reg_arg(L, 2), to_u32(luaL_checkinteger(L, 3)));
       return 0;
     }
@@ -579,7 +581,7 @@ private:
   static int l_set_bits(lua_State *L) noexcept {
     RELOCO_UNSAFE("Lua calls this as a method of the self table built by make_self, so upvalue 1 is this block and the "
                   "stack holds its arguments") {
-      lua_block &b = self_of(L);
+      const lua_block &b = self_of(L);
       b.bank_.set_bits(b.reg_arg(L, 2), to_u32(luaL_checkinteger(L, 3)));
       return 0;
     }
@@ -587,7 +589,7 @@ private:
   static int l_clear_bits(lua_State *L) noexcept {
     RELOCO_UNSAFE("Lua calls this as a method of the self table built by make_self, so upvalue 1 is this block and the "
                   "stack holds its arguments") {
-      lua_block &b = self_of(L);
+      const lua_block &b = self_of(L);
       b.bank_.clear_bits(b.reg_arg(L, 2), to_u32(luaL_checkinteger(L, 3)));
       return 0;
     }
@@ -616,7 +618,7 @@ private:
   static int l_after(lua_State *L) noexcept {
     RELOCO_UNSAFE("Lua calls this as a method of the self table built by make_self, so upvalue 1 is this block and the "
                   "stack holds its arguments") {
-      lua_block &b = self_of(L);
+      const lua_block &b = self_of(L);
       const lua_Integer ticks = luaL_checkinteger(L, 2);
       luaL_checktype(L, 3, LUA_TFUNCTION);
       const lua_Integer period = luaL_optinteger(L, 4, 0);
@@ -624,22 +626,22 @@ private:
         return luaL_error(L, "ticks and period must be >= 0");
       std::size_t slot = MaxTimers;
       for (std::size_t i = 0; i < MaxTimers; ++i) {
-        if (!b.timer_cbs_[i].used) {
+        if (!b.timer_cbs_[i].used.get()) {
           slot = i;
           break;
         }
       }
       if (slot == MaxTimers)
         return luaL_error(L, "no free timer slot");
-      timer_cb &cb = b.timer_cbs_[slot];
-      const auto h = b.timers_.try_schedule(to_u64(ticks), &timer_trampoline, &cb, to_u64(period));
+      const timer_cb &cb = b.timer_cbs_[slot];
+      const auto h = b.timers_.try_schedule(to_u64(ticks), timer_fn(cb), to_u64(period));
       if (!h)
         return luaL_error(L, "timer queue full");
       lua_pushvalue(L, 3);
-      cb.ref = luaL_ref(L, LUA_REGISTRYINDEX);
-      cb.periodic = period != 0;
-      cb.used = true;
-      cb.handle = *h;
+      cb.ref.set(luaL_ref(L, LUA_REGISTRYINDEX));
+      cb.periodic.set(period != 0);
+      cb.used.set(true);
+      cb.handle.set(*h);
       lua_pushinteger(L, to_lua(slot));
       return 1;
     }
@@ -647,15 +649,15 @@ private:
   static int l_cancel(lua_State *L) noexcept {
     RELOCO_UNSAFE("Lua calls this as a method of the self table built by make_self, so upvalue 1 is this block and the "
                   "stack holds its arguments") {
-      lua_block &b = self_of(L);
+      const lua_block &b = self_of(L);
       const lua_Integer slot = luaL_checkinteger(L, 2);
       if (slot < 0 || static_cast<std::size_t>(to_u64(slot)) >= MaxTimers ||
-          !b.timer_cbs_[static_cast<std::size_t>(to_u64(slot))].used) {
+          !b.timer_cbs_[static_cast<std::size_t>(to_u64(slot))].used.get()) {
         lua_pushboolean(L, 0);
         return 1;
       }
-      timer_cb &cb = b.timer_cbs_[static_cast<std::size_t>(to_u64(slot))];
-      const bool ok = static_cast<bool>(b.timers_.cancel(cb.handle));
+      const timer_cb &cb = b.timer_cbs_[static_cast<std::size_t>(to_u64(slot))];
+      const bool ok = static_cast<bool>(b.timers_.cancel(cb.handle.get()));
       release_timer(b.L_, cb);
       lua_pushboolean(L, ok ? 1 : 0);
       return 1;
@@ -669,13 +671,13 @@ private:
   timer_queue<MaxTimers> timers_{};
   reloco::array<hook_refs, MaxRegs> hooks_{};
   reloco::array<timer_cb, MaxTimers> timer_cbs_{};
-  reloco::inline_string<192> last_error_{};
+  reloco::ref_cell<reloco::inline_string<192>> last_error_{};
   lua_State *L_ = nullptr;
   int names_ref_ = LUA_NOREF;
   int reset_ref_ = LUA_NOREF;
   int self_ref_ = LUA_NOREF;
   std::size_t count_ = 0;
-  unsigned errors_ = 0;
+  reloco::cell<unsigned> errors_{0};
   bool loaded_ = false;
 };
 

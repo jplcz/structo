@@ -152,7 +152,7 @@ protected:
   }
 
   alignas(16) reloco::array<std::byte, 0x4000> bytes_{};
-  gmem mem_{bytes_.data(), bytes_.size(), gaddr{kBase}};
+  gmem mem_{reloco::span<std::byte>(bytes_), gaddr{kBase}};
   ram_store store_;
   blk_t blk_{store_};
   dev_t_ dev_{mem_, blk_};

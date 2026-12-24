@@ -73,44 +73,39 @@
 namespace structo::hw {
 
 template <typename Backend> class RELOCO_POINTER polled_net_device {
-  // State shared by the two awaiter kinds. Lives in the awaiting coroutine's frame.
-  struct RELOCO_POINTER op_base {
-    polled_net_device *dev = nullptr;
-    std::coroutine_handle<> waiter{};
-    bool parked = false;
-  };
-
 public:
-  /** @brief Awaitable returned by `receive()`; resumes with `result<size_t>` (frame length). */
-  class [[nodiscard]] RELOCO_POINTER receive_awaiter : op_base {
+  /**
+   * @brief Awaitable returned by `receive()`; resumes with `result<size_t>` (frame length).
+   *
+   * A pinned link, as a tokio waiter under `Pin` and `Drop`: it does not move (co_await keeps it in the awaiting
+   * frame), and a parked one takes itself out of the device as it is destroyed, so the device never points at a
+   * dead awaiter.
+   */
+  class [[nodiscard]] RELOCO_PIN_LINK RELOCO_POINTER receive_awaiter {
   public:
     receive_awaiter(polled_net_device &d RELOCO_LIFETIMEBOUND, span<std::uint8_t> buf RELOCO_LIFETIMEBOUND) noexcept
-        : buf_(buf), res_(reloco::unexpected(error::try_again)) {
-      this->dev = &d;
-    }
+        : dev_(d), buf_(buf), res_(reloco::unexpected(error::try_again)) {}
     receive_awaiter(const receive_awaiter &) = delete;
     receive_awaiter &operator=(const receive_awaiter &) = delete;
-    // Move is only valid before the awaiter is awaited (it is moved into the frame by co_await).
-    receive_awaiter(receive_awaiter &&o) noexcept : op_base(o), buf_(o.buf_), res_(std::move(o.res_)) {
-      o.dev = nullptr;
-    }
+    receive_awaiter(receive_awaiter &&) = delete;
+    receive_awaiter &operator=(receive_awaiter &&) = delete;
     ~receive_awaiter() {
-      if (this->parked && this->dev)
-        this->dev->rx_ = nullptr;
+      if (parked_)
+        dev_.rx_ = nullptr;
     }
 
     bool await_ready() noexcept {
-      res_ = this->dev->be_->try_receive(buf_);
+      res_ = dev_.be_.try_receive(buf_);
       return !(!res_ && res_.error() == error::try_again);
     }
-    bool await_suspend(std::coroutine_handle<> h RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-      if (this->dev->rx_) {
+    bool await_suspend(std::coroutine_handle<> h) noexcept {
+      if (dev_.rx_ != nullptr) {
         res_ = reloco::unexpected(error::busy);
         return false;
       }
-      this->waiter = h;
-      this->parked = true;
-      this->dev->rx_ = this;
+      waiter_ = h;
+      parked_ = true;
+      RELOCO_UNSAFE("a pinned link: the awaiter clears the device's slot as it is destroyed") { dev_.rx_ = this; }
       return true;
     }
     result<std::size_t> await_resume() noexcept {
@@ -119,55 +114,60 @@ public:
 
   private:
     friend class polled_net_device;
+    polled_net_device &dev_;
+    std::coroutine_handle<> waiter_{};
+    bool parked_ = false;
     span<std::uint8_t> buf_;
     result<std::size_t> res_;
   };
 
-  /** @brief Awaitable returned by `send()`; resumes with `result<void>`. */
-  class [[nodiscard]] RELOCO_POINTER send_awaiter : op_base {
+  /** @brief Awaitable returned by `send()`; resumes with `result<void>`. A pinned link, as `receive_awaiter`. */
+  class [[nodiscard]] RELOCO_PIN_LINK RELOCO_POINTER send_awaiter {
   public:
     send_awaiter(polled_net_device &d RELOCO_LIFETIMEBOUND,
                  span<const std::uint8_t> frame RELOCO_LIFETIMEBOUND) noexcept
-        : frame_(frame), res_(reloco::unexpected(error::try_again)) {
-      this->dev = &d;
-    }
+        : dev_(d), frame_(frame), res_(reloco::unexpected(error::try_again)) {}
     send_awaiter(const send_awaiter &) = delete;
     send_awaiter &operator=(const send_awaiter &) = delete;
-    send_awaiter(send_awaiter &&o) noexcept : op_base(o), frame_(o.frame_), res_(std::move(o.res_)) { o.dev = nullptr; }
+    send_awaiter(send_awaiter &&) = delete;
+    send_awaiter &operator=(send_awaiter &&) = delete;
     ~send_awaiter() {
-      if (this->parked && this->dev)
-        this->dev->tx_ = nullptr;
+      if (parked_)
+        dev_.tx_ = nullptr;
     }
 
     bool await_ready() noexcept {
-      res_ = this->dev->be_->try_send(frame_);
+      res_ = dev_.be_.try_send(frame_);
       return !(!res_ && res_.error() == error::try_again);
     }
-    bool await_suspend(std::coroutine_handle<> h RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-      if (this->dev->tx_) {
+    bool await_suspend(std::coroutine_handle<> h) noexcept {
+      if (dev_.tx_ != nullptr) {
         res_ = reloco::unexpected(error::busy);
         return false;
       }
-      this->waiter = h;
-      this->parked = true;
-      this->dev->tx_ = this;
+      waiter_ = h;
+      parked_ = true;
+      RELOCO_UNSAFE("a pinned link: the awaiter clears the device's slot as it is destroyed") { dev_.tx_ = this; }
       return true;
     }
     result<void> await_resume() noexcept { return std::move(res_); }
 
   private:
     friend class polled_net_device;
+    polled_net_device &dev_;
+    std::coroutine_handle<> waiter_{};
+    bool parked_ = false;
     span<const std::uint8_t> frame_;
     result<void> res_;
   };
 
-  explicit polled_net_device(Backend &be RELOCO_LIFETIMEBOUND) noexcept : be_(&be) {}
+  explicit polled_net_device(Backend &be RELOCO_LIFETIMEBOUND) noexcept : be_(be) {}
   polled_net_device(const polled_net_device &) = delete;
   polled_net_device &operator=(const polled_net_device &) = delete;
 
-  [[nodiscard]] Backend &backend() const & noexcept RELOCO_LIFETIMEBOUND { return *be_; }
-
-  [[nodiscard]] Backend &backend() const && = delete;
+  [[nodiscard]] Backend &backend() & noexcept RELOCO_LIFETIMEBOUND { return be_; }
+  [[nodiscard]] const Backend &backend() const & noexcept RELOCO_LIFETIMEBOUND { return be_; }
+  [[nodiscard]] Backend &backend() && = delete;
 
   /** @brief Awaits one received frame copied into `buf` (must stay valid until resumed). */
   [[nodiscard]] receive_awaiter receive(span<std::uint8_t> buf RELOCO_LIFETIMEBOUND) noexcept RELOCO_LIFETIMEBOUND {
@@ -191,29 +191,36 @@ public:
    */
   std::size_t poll() noexcept {
     std::size_t resumed = 0;
-    if (auto *op = rx_) {
-      op->res_ = be_->try_receive(op->buf_);
-      if (!(!op->res_ && op->res_.error() == error::try_again)) {
-        rx_ = nullptr;
-        op->parked = false;
-        ++resumed;
-        op->waiter.resume(); // may park new operations
+    if (rx_ != nullptr) {
+      RELOCO_UNSAFE("a parked awaiter is a pinned link that clears rx_ as it is destroyed: rx_ names a live one") {
+        receive_awaiter &op = *rx_;
+        op.res_ = be_.try_receive(op.buf_);
+        if (!(!op.res_ && op.res_.error() == error::try_again)) {
+          rx_ = nullptr;
+          op.parked_ = false;
+          ++resumed;
+          op.waiter_.resume(); // may park new operations
+        }
       }
     }
-    if (auto *op = tx_) {
-      op->res_ = be_->try_send(op->frame_);
-      if (!(!op->res_ && op->res_.error() == error::try_again)) {
-        tx_ = nullptr;
-        op->parked = false;
-        ++resumed;
-        op->waiter.resume();
+    if (tx_ != nullptr) {
+      RELOCO_UNSAFE("a parked awaiter is a pinned link that clears tx_ as it is destroyed: tx_ names a live one") {
+        send_awaiter &op = *tx_;
+        op.res_ = be_.try_send(op.frame_);
+        if (!(!op.res_ && op.res_.error() == error::try_again)) {
+          tx_ = nullptr;
+          op.parked_ = false;
+          ++resumed;
+          op.waiter_.resume();
+        }
       }
     }
     return resumed;
   }
 
 private:
-  Backend *be_;
+  Backend &be_;
+  // The parked awaiters: links to pinned nodes that clear them as they go.
   receive_awaiter *rx_ = nullptr;
   send_awaiter *tx_ = nullptr;
 };

@@ -165,8 +165,9 @@ public:
 
   ~softc_allocator_context() noexcept { (void)trim(0); }
 
+  RELOCO_UNSAFE("callers free the block exactly once, through this context")
   [[nodiscard]] reloco::result<reloco::mem_block>
-  try_allocate_block(std::size_t bytes, std::size_t alignment) noexcept RELOCO_LIFETIMEBOUND {
+  try_allocate_block(std::size_t bytes, std::size_t alignment) const noexcept RELOCO_LIFETIMEBOUND {
     const std::size_t idx = find_bucket(bytes);
     if (idx == bucket_count) {
       RELOCO_UNSAFE("the request is too large for any class, so upstream_ serves it; allocate takes no block of ours") {
@@ -219,7 +220,7 @@ public:
 
   RELOCO_UNSAFE("callers pass a block this allocator returned, with a size in [requested, block size], and do not "
                 "use it afterwards")
-  void deallocate_block(void *ptr RELOCO_LIFETIME_CAPTURE_BY_THIS, std::size_t bytes) noexcept {
+  void deallocate_block(void *ptr RELOCO_LIFETIME_CAPTURE_BY_THIS, std::size_t bytes) const noexcept {
     if (find_bucket(bytes) == bucket_count) {
       RELOCO_UNSAFE("this function's contract: its size says upstream_ handed it out directly, with bytes") {
         upstream_.deallocate(ptr, bytes);
@@ -259,7 +260,8 @@ public:
   }
 
   [[nodiscard]] RELOCO_UNSAFE("callers pass a live block this allocator returned, with its current size")
-      reloco::result<std::size_t> try_expand_in_place(void *ptr, std::size_t old_size, std::size_t new_size) noexcept {
+      reloco::result<std::size_t> try_expand_in_place(void *ptr, std::size_t old_size,
+                                                      std::size_t new_size) const noexcept {
     const std::size_t idx = find_bucket(old_size);
     if (idx == bucket_count) {
       if (!upstream_.can_expand_in_place())
@@ -284,7 +286,7 @@ public:
       "callers pass a live block this allocator returned, with its size, and use only the result afterwards")
       reloco::result<reloco::mem_block> try_reallocate_block(
           void *ptr RELOCO_LIFETIME_CAPTURE_BY_THIS RELOCO_LIFETIMEBOUND, std::size_t old_size, std::size_t new_size,
-          std::size_t alignment) noexcept RELOCO_LIFETIMEBOUND {
+          std::size_t alignment) const noexcept RELOCO_LIFETIMEBOUND {
     if (find_bucket(old_size) == bucket_count) {
       if (!upstream_.can_reallocate())
         return reloco::unexpected(reloco::error::allocation_failed);
@@ -343,7 +345,7 @@ public:
     (void)trim(max_bytes);
   }
 
-  [[nodiscard]] softc_allocator_stats stats() noexcept {
+  [[nodiscard]] softc_allocator_stats stats() const noexcept {
     softc_allocator_stats s;
     const reloco::unique_lock<Lock> locked(lock_);
     s.cached_bytes = cached_bytes_;
@@ -383,7 +385,7 @@ private:
   }
 
   // Both pops run with lock_ held and update the cache accounting.
-  [[nodiscard]] void *pop_normal(std::size_t idx) noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] void *pop_normal(std::size_t idx) const noexcept RELOCO_LIFETIMEBOUND {
     void *ptr = heads_[idx];
     if (ptr == nullptr)
       return nullptr;
@@ -405,15 +407,25 @@ private:
   std::size_t offset_;
   std::size_t max_cached_bytes_;
   std::size_t borrow_percent_;
-  reloco::array<void *, bucket_count> heads_{};
-  std::size_t cached_bytes_ = 0;
-  std::size_t cached_blocks_ = 0;
-  std::uint64_t hits_ = 0;
-  std::uint64_t misses_ = 0;
-  std::uint64_t borrowed_ = 0;
-  std::uint64_t returned_ = 0;
+  // The free lists and their accounting change through shared access (allocator operations take `&self`), each only
+  // under lock_.
+  RELOCO_UNSAFE("changed only under lock_, and no reference to it leaves a call")
+  mutable reloco::array<void *, bucket_count> heads_{};
+  RELOCO_UNSAFE("changed only under lock_, and no reference to it leaves a call")
+  mutable std::size_t cached_bytes_ = 0;
+  RELOCO_UNSAFE("changed only under lock_, and no reference to it leaves a call")
+  mutable std::size_t cached_blocks_ = 0;
+  RELOCO_UNSAFE("changed only under lock_, and no reference to it leaves a call")
+  mutable std::uint64_t hits_ = 0;
+  RELOCO_UNSAFE("changed only under lock_, and no reference to it leaves a call")
+  mutable std::uint64_t misses_ = 0;
+  RELOCO_UNSAFE("changed only under lock_, and no reference to it leaves a call")
+  mutable std::uint64_t borrowed_ = 0;
+  RELOCO_UNSAFE("changed only under lock_, and no reference to it leaves a call")
+  mutable std::uint64_t returned_ = 0;
   bool zero_;
-  RELOCO_NO_UNIQUE_ADDRESS Lock lock_{};
+  RELOCO_UNSAFE("a lock synchronizes itself: allocating through a shared context only locks and unlocks it")
+  RELOCO_NO_UNIQUE_ADDRESS mutable Lock lock_{};
 };
 
 /** @brief Tag identifying the `softc_allocator<Lock, BlockSizes...>` backend. */
@@ -427,7 +439,8 @@ template <typename Lock, std::size_t... BlockSizes>
 struct allocator_traits<structo::softc_allocator_tag<Lock, BlockSizes...>> {
   using context_type = structo::softc_allocator_context<Lock, BlockSizes...>;
 
-  [[nodiscard]] static result<mem_block> allocate(value_ref<context_type> ctx, std::size_t bytes,
+  RELOCO_UNSAFE("callers free the block exactly once, through this allocator")
+  [[nodiscard]] static result<mem_block> allocate(value_ref<const context_type> ctx, std::size_t bytes,
                                                   std::size_t alignment) noexcept {
     RELOCO_UNSAFE(
         "ctx is the context this handle was built from, which outlives the handle (allocator_ref's contract)") {
@@ -436,7 +449,7 @@ struct allocator_traits<structo::softc_allocator_tag<Lock, BlockSizes...>> {
   }
 
   RELOCO_UNSAFE("callers pass a block this allocator returned, with its size, and do not use it afterwards")
-  static void deallocate(value_ref<context_type> ctx, void *ptr, std::size_t bytes) noexcept {
+  static void deallocate(value_ref<const context_type> ctx, void *ptr, std::size_t bytes) noexcept {
     RELOCO_UNSAFE("ctx is the context this handle was built from, which outlives the handle (allocator_ref's "
                   "contract); the caller passes a block from it (this function's contract)") {
       ctx->deallocate_block(ptr, bytes);
@@ -444,7 +457,7 @@ struct allocator_traits<structo::softc_allocator_tag<Lock, BlockSizes...>> {
   }
 
   [[nodiscard]] RELOCO_UNSAFE("callers pass a live block this allocator returned, with its current size") static result<
-      std::size_t> expand_in_place(value_ref<context_type> ctx, void *ptr, std::size_t old_size,
+      std::size_t> expand_in_place(value_ref<const context_type> ctx, void *ptr, std::size_t old_size,
                                    std::size_t new_size) noexcept {
     RELOCO_UNSAFE("ctx is the context this handle was built from, which outlives the handle (allocator_ref's "
                   "contract); the caller passes a live block from it (this function's contract)") {
@@ -452,12 +465,11 @@ struct allocator_traits<structo::softc_allocator_tag<Lock, BlockSizes...>> {
     }
   }
 
-  [[nodiscard]] RELOCO_UNSAFE("callers pass a live block this allocator returned, with its size, and use only the "
-                              "result afterwards") static result<mem_block> reallocate(value_ref<context_type> ctx,
-                                                                                       void *ptr RELOCO_LIFETIMEBOUND,
-                                                                                       std::size_t old_size,
-                                                                                       std::size_t new_size,
-                                                                                       std::size_t alignment) noexcept {
+  [[nodiscard]] RELOCO_UNSAFE(
+      "callers pass a live block this allocator returned, with its size, and use only the "
+      "result afterwards") static result<mem_block> reallocate(value_ref<const context_type> ctx,
+                                                               void *ptr RELOCO_LIFETIMEBOUND, std::size_t old_size,
+                                                               std::size_t new_size, std::size_t alignment) noexcept {
     RELOCO_UNSAFE("ctx is the context this handle was built from, which outlives the handle (allocator_ref's "
                   "contract); the caller passes a live block from it (this function's contract)") {
       return ctx->try_reallocate_block(ptr, old_size, new_size, alignment);
@@ -493,7 +505,7 @@ public:
 
   /** @brief A handle to the allocator, which is Sync: `Lock` is a real lock. */
   template <typename L = Lock, std::enable_if_t<reloco::is_sync_v<L>, int> = 0>
-  [[nodiscard]] constexpr reloco::allocator_ref ref() & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] constexpr reloco::allocator_ref ref() const & noexcept RELOCO_LIFETIMEBOUND {
     return reloco::allocator_ref(softc_allocator_tag<Lock, BlockSizes...>{}, context_);
   }
   /** @brief A handle to the allocator, which is not Sync: `Lock` excludes nothing (see
@@ -501,12 +513,12 @@ public:
   template <typename L = Lock, std::enable_if_t<!reloco::is_sync_v<L>, int> = 0>
   [[nodiscard]] RELOCO_UNSAFE("callers keep the handle, and every container built from it, on this allocator's "
                               "thread: the lock excludes nothing") constexpr reloco::allocator_ref
-      ref() & noexcept RELOCO_LIFETIMEBOUND {
+      ref() const & noexcept RELOCO_LIFETIMEBOUND {
     RELOCO_UNSAFE("this function is itself unsafe, with the same contract") {
       return reloco::allocator_ref::unsynchronized(softc_allocator_tag<Lock, BlockSizes...>{}, context_);
     }
   }
-  reloco::allocator_ref ref() && = delete;
+  reloco::allocator_ref ref() const && = delete;
 
   /** @brief Gives cached blocks back to upstream until at most @p keep_bytes stay cached; returns bytes released. */
   std::size_t trim(std::size_t keep_bytes = 0) noexcept { return context_.trim(keep_bytes); }
@@ -514,7 +526,7 @@ public:
   /** @brief Sets the hard cache cap and trims down to it immediately. */
   void set_max_cached_bytes(std::size_t max_bytes) noexcept { context_.set_max_cached_bytes(max_bytes); }
 
-  [[nodiscard]] softc_allocator_stats stats() noexcept { return context_.stats(); }
+  [[nodiscard]] softc_allocator_stats stats() const noexcept { return context_.stats(); }
 
 private:
   softc_allocator_context<Lock, BlockSizes...> context_;

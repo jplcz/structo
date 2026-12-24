@@ -20,6 +20,7 @@
 #include "sysregs_generated.hpp"
 
 #include <cstdint>
+#include <reloco/lifetime.hpp>
 
 #if defined(__arm__) && !defined(__aarch64__)
 
@@ -60,12 +61,12 @@ template <generic_timer_kind Kind, typename Ctl, typename Cval, bool Virtual, bo
   [[nodiscard]] std::uint64_t count() const noexcept { return generic_timer_detail::count<Virtual>(); }
   [[nodiscard]] std::uint32_t ctl() const noexcept { return Ctl::read().raw; }
   void set_ctl(std::uint32_t value) const noexcept {
-    Ctl{value}.write();
+    RELOCO_UNSAFE("a timer register only schedules interrupts: no memory changes value") { Ctl{value}.write(); }
     isb();
   }
   [[nodiscard]] std::uint64_t cval() const noexcept { return Cval::read().raw; }
   void set_cval(std::uint64_t value) const noexcept {
-    Cval{value}.write();
+    RELOCO_UNSAFE("a timer register only schedules interrupts: no memory changes value") { Cval{value}.write(); }
     isb();
   }
 };
@@ -109,25 +110,35 @@ struct generic_timer_control_regs {
   }
   [[nodiscard]] std::uint64_t cntfrq() const noexcept { return sysreg_raw::cntfrq::read().raw; }
   void set_cntfrq(std::uint64_t v) const noexcept {
-    sysreg_raw::cntfrq{static_cast<std::uint32_t>(v)}.write();
+    RELOCO_UNSAFE("a timer register only schedules interrupts: no memory changes value") {
+      sysreg_raw::cntfrq{static_cast<std::uint32_t>(v)}.write();
+    }
     generic_timer_detail::isb();
   }
   [[nodiscard]] std::uint64_t scr() const noexcept { return sysreg_raw::scr::read().raw; }
+  RELOCO_UNSAFE("the secure configuration decides which world owns memory: the caller keeps every live borrow inside "
+                "the world it switches to")
   void set_scr(std::uint64_t v) const noexcept { sysreg_raw::scr{static_cast<std::uint32_t>(v)}.write(); }
   [[nodiscard]] std::uint64_t cnthctl() const noexcept { return sysreg_raw::cnthctl::read().raw; }
   void set_cnthctl(std::uint64_t v) const noexcept {
-    sysreg_raw::cnthctl{static_cast<std::uint32_t>(v)}.write();
+    RELOCO_UNSAFE("a timer register only schedules interrupts: no memory changes value") {
+      sysreg_raw::cnthctl{static_cast<std::uint32_t>(v)}.write();
+    }
     generic_timer_detail::isb();
   }
   [[nodiscard]] bool e2h() const noexcept { return false; }
   [[nodiscard]] std::uint64_t cntvoff() const noexcept { return sysreg_raw::cntvoff::read().raw; }
   void set_cntvoff(std::uint64_t v) const noexcept {
-    sysreg_raw::cntvoff{v}.write();
+    RELOCO_UNSAFE("a timer register only schedules interrupts: no memory changes value") {
+      sysreg_raw::cntvoff{v}.write();
+    }
     generic_timer_detail::isb();
   }
   [[nodiscard]] std::uint64_t cntkctl() const noexcept { return sysreg_raw::cntkctl::read().raw; }
   void set_cntkctl(std::uint64_t v) const noexcept {
-    sysreg_raw::cntkctl{static_cast<std::uint32_t>(v)}.write();
+    RELOCO_UNSAFE("a timer register only schedules interrupts: no memory changes value") {
+      sysreg_raw::cntkctl{static_cast<std::uint32_t>(v)}.write();
+    }
     generic_timer_detail::isb();
   }
 };

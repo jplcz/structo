@@ -26,7 +26,9 @@
  * `baud_rate` that rounds to a zero or overflowing divisor.
  *
  * @code
- * structo::arch::x86::port_io_backend backend{};
+ * structo::arch::x86::port_io_backend backend = [] {
+ *   RELOCO_UNSAFE("ring 0, and these ports are ours") { return structo::arch::x86::port_io_backend{}; }
+ * }();
  * structo::io_space_ref<structo::port_io_space> ports(backend);
  * structo::arch::x86::ns16550_uart uart_chip(ports, structo::arch::x86::ns16550_uart::com1_base);
  * structo::hw::uart_ref uart(uart_chip);
@@ -77,7 +79,8 @@ public:
   /** @brief Binds this driver to @p ports and the 8-register window
    * starting at @p base (one of the `comN_base` constants, or a custom
    * MMIO-mapped/passthrough base a hypervisor relocates the chip to). */
-  explicit ns16550_uart(structo::io_space_ref<structo::port_io_space> ports, std::uint16_t base = com1_base) noexcept
+  explicit ns16550_uart(structo::io_space_ref<structo::port_io_space> ports RELOCO_LIFETIMEBOUND,
+                        std::uint16_t base = com1_base) noexcept
       : ports_(ports), base_(base) {}
 
   /** @brief Applies @p cfg: word length, parity, stop bits (packed into

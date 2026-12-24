@@ -13,10 +13,17 @@
 // field, a `<name>()` getter plus a `set_<name>()` fluent setter -- `test()`/
 // `set_bit()` for a 1-bit field, `get()`/`set()` otherwise. A register with
 // an empty `fields` list only exposes `raw`.
+//
+// `read()` is safe: it only copies the register out. `write()` is unsafe (as
+// Rust's `x86_64::registers` writes are): a system register controls how the
+// CPU translates, protects and orders memory, so the caller must know the new
+// value keeps every live borrow valid.
 
 #pragma once
 
 #include <cstdint>
+
+#include <reloco/lifetime.hpp>
 #include <structo/arch/pte_field.hpp>
 
 namespace structo::arch::arm64::sysreg_raw {
@@ -28,9 +35,13 @@ struct afsr0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static afsr0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C5_C1_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C5_C1_0" : "=r"(value));
+    }
     return afsr0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C5_C1_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -42,9 +53,13 @@ struct afsr0_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static afsr0_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C5_C1_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C5_C1_0" : "=r"(value));
+    }
     return afsr0_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C5_C1_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -56,9 +71,13 @@ struct afsr1_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static afsr1_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C5_C1_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C5_C1_1" : "=r"(value));
+    }
     return afsr1_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C5_C1_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -70,9 +89,13 @@ struct afsr1_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static afsr1_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C5_C1_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C5_C1_1" : "=r"(value));
+    }
     return afsr1_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C5_C1_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -84,9 +107,13 @@ struct amair_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static amair_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C10_C3_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C10_C3_0" : "=r"(value));
+    }
     return amair_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C10_C3_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -98,9 +125,13 @@ struct amair_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static amair_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C10_C3_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C10_C3_0" : "=r"(value));
+    }
     return amair_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C10_C3_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -112,9 +143,13 @@ struct apdakey_hi_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static apdakey_hi_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C2_C2_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C2_C2_1" : "=r"(value));
+    }
     return apdakey_hi_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C2_C2_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -126,9 +161,13 @@ struct apdakey_lo_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static apdakey_lo_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C2_C2_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C2_C2_0" : "=r"(value));
+    }
     return apdakey_lo_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C2_C2_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -140,9 +179,13 @@ struct apdbkey_hi_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static apdbkey_hi_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C2_C2_3" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C2_C2_3" : "=r"(value));
+    }
     return apdbkey_hi_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C2_C2_3, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -154,9 +197,13 @@ struct apdbkey_lo_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static apdbkey_lo_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C2_C2_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C2_C2_2" : "=r"(value));
+    }
     return apdbkey_lo_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C2_C2_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -168,9 +215,13 @@ struct apgakey_hi_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static apgakey_hi_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C2_C3_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C2_C3_1" : "=r"(value));
+    }
     return apgakey_hi_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C2_C3_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -182,9 +233,13 @@ struct apgakey_lo_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static apgakey_lo_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C2_C3_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C2_C3_0" : "=r"(value));
+    }
     return apgakey_lo_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C2_C3_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -196,9 +251,13 @@ struct apiakey_hi_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static apiakey_hi_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C2_C1_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C2_C1_1" : "=r"(value));
+    }
     return apiakey_hi_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C2_C1_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -210,9 +269,13 @@ struct apiakey_lo_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static apiakey_lo_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C2_C1_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C2_C1_0" : "=r"(value));
+    }
     return apiakey_lo_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C2_C1_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -224,9 +287,13 @@ struct apibkey_hi_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static apibkey_hi_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C2_C1_3" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C2_C1_3" : "=r"(value));
+    }
     return apibkey_hi_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C2_C1_3, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -238,9 +305,13 @@ struct apibkey_lo_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static apibkey_lo_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C2_C1_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C2_C1_2" : "=r"(value));
+    }
     return apibkey_lo_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C2_C1_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -252,9 +323,13 @@ struct ccsidr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static ccsidr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_1_C0_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_1_C0_C0_0" : "=r"(value));
+    }
     return ccsidr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_1_C0_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -266,9 +341,13 @@ struct clidr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static clidr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_1_C0_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_1_C0_C0_1" : "=r"(value));
+    }
     return clidr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_1_C0_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -280,9 +359,13 @@ struct cntkctl_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntkctl_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C14_C1_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C14_C1_0" : "=r"(value));
+    }
     return cntkctl_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C14_C1_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -294,9 +377,13 @@ struct actlr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static actlr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C1_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C1_C0_1" : "=r"(value));
+    }
     return actlr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C1_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -311,12 +398,12 @@ struct par_el1 {
   };
 
   [[nodiscard]] constexpr bool f() const noexcept { return bits::f::test(raw); }
-  constexpr auto &set_f(bool value) & noexcept {
+  constexpr auto &set_f(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::f::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t fst() const noexcept { return bits::fst::get(raw); }
-  constexpr auto &set_fst(std::uint64_t value) & noexcept {
+  constexpr auto &set_fst(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::fst::set(raw, value);
     return *this;
   }
@@ -324,9 +411,13 @@ struct par_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static par_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C7_C4_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C7_C4_0" : "=r"(value));
+    }
     return par_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C7_C4_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -338,9 +429,13 @@ struct tpidr_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static tpidr_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C13_C0_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C13_C0_2" : "=r"(value));
+    }
     return tpidr_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C13_C0_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -352,9 +447,13 @@ struct tpidr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static tpidr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C13_C0_4" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C13_C0_4" : "=r"(value));
+    }
     return tpidr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C13_C0_4, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -366,9 +465,13 @@ struct cntkctl_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntkctl_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C14_C1_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C14_C1_0" : "=r"(value));
+    }
     return cntkctl_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C14_C1_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -380,9 +483,13 @@ struct cntp_ctl_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntp_ctl_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C14_C2_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C14_C2_1" : "=r"(value));
+    }
     return cntp_ctl_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C14_C2_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -394,9 +501,13 @@ struct cntp_ctl_el02 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntp_ctl_el02 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C14_C2_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C14_C2_1" : "=r"(value));
+    }
     return cntp_ctl_el02{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C14_C2_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -408,9 +519,13 @@ struct cntp_cval_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntp_cval_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C14_C2_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C14_C2_2" : "=r"(value));
+    }
     return cntp_cval_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C14_C2_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -422,9 +537,13 @@ struct cntp_cval_el02 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntp_cval_el02 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C14_C2_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C14_C2_2" : "=r"(value));
+    }
     return cntp_cval_el02{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C14_C2_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -436,9 +555,13 @@ struct cntp_tval_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntp_tval_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C14_C2_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C14_C2_0" : "=r"(value));
+    }
     return cntp_tval_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C14_C2_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -450,9 +573,13 @@ struct cntpct_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntpct_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C14_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C14_C0_1" : "=r"(value));
+    }
     return cntpct_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C14_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -464,9 +591,13 @@ struct cntpctss_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntpctss_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C14_C0_5" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C14_C0_5" : "=r"(value));
+    }
     return cntpctss_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C14_C0_5, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -478,9 +609,13 @@ struct cntv_ctl_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntv_ctl_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C14_C3_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C14_C3_1" : "=r"(value));
+    }
     return cntv_ctl_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C14_C3_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -492,9 +627,13 @@ struct cntv_ctl_el02 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntv_ctl_el02 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C14_C3_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C14_C3_1" : "=r"(value));
+    }
     return cntv_ctl_el02{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C14_C3_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -506,9 +645,13 @@ struct cntv_cval_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntv_cval_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C14_C3_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C14_C3_2" : "=r"(value));
+    }
     return cntv_cval_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C14_C3_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -520,9 +663,13 @@ struct cntv_cval_el02 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntv_cval_el02 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C14_C3_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C14_C3_2" : "=r"(value));
+    }
     return cntv_cval_el02{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C14_C3_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -534,9 +681,13 @@ struct cntvctss_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntvctss_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C14_C0_6" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C14_C0_6" : "=r"(value));
+    }
     return cntvctss_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C14_C0_6, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -548,9 +699,13 @@ struct contextidr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static contextidr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C13_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C13_C0_1" : "=r"(value));
+    }
     return contextidr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C13_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -562,9 +717,13 @@ struct contextidr_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static contextidr_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C13_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C13_C0_1" : "=r"(value));
+    }
     return contextidr_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C13_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -581,22 +740,22 @@ struct cpacr_el1 {
   };
 
   [[nodiscard]] constexpr std::uint64_t zen() const noexcept { return bits::zen::get(raw); }
-  constexpr auto &set_zen(std::uint64_t value) & noexcept {
+  constexpr auto &set_zen(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::zen::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t fpen() const noexcept { return bits::fpen::get(raw); }
-  constexpr auto &set_fpen(std::uint64_t value) & noexcept {
+  constexpr auto &set_fpen(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::fpen::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t smen() const noexcept { return bits::smen::get(raw); }
-  constexpr auto &set_smen(std::uint64_t value) & noexcept {
+  constexpr auto &set_smen(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::smen::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tta() const noexcept { return bits::tta::test(raw); }
-  constexpr auto &set_tta(bool value) & noexcept {
+  constexpr auto &set_tta(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tta::set_bit(raw, value);
     return *this;
   }
@@ -604,9 +763,13 @@ struct cpacr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static cpacr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C1_C0_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C1_C0_2" : "=r"(value));
+    }
     return cpacr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C1_C0_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -618,9 +781,13 @@ struct cpacr_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static cpacr_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C1_C0_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C1_C0_2" : "=r"(value));
+    }
     return cpacr_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C1_C0_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -632,9 +799,13 @@ struct csselr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static csselr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_2_C0_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_2_C0_C0_0" : "=r"(value));
+    }
     return csselr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_2_C0_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -646,9 +817,13 @@ struct ctr_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static ctr_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C0_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C0_C0_1" : "=r"(value));
+    }
     return ctr_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C0_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -660,9 +835,13 @@ struct dbgauthstatus_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static dbgauthstatus_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S2_0_C7_C14_6" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S2_0_C7_C14_6" : "=r"(value));
+    }
     return dbgauthstatus_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S2_0_C7_C14_6, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -674,9 +853,13 @@ struct dbgclaimclr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static dbgclaimclr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S2_0_C7_C9_6" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S2_0_C7_C9_6" : "=r"(value));
+    }
     return dbgclaimclr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S2_0_C7_C9_6, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -688,9 +871,13 @@ struct dbgclaimset_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static dbgclaimset_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S2_0_C7_C8_6" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S2_0_C7_C8_6" : "=r"(value));
+    }
     return dbgclaimset_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S2_0_C7_C8_6, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -702,9 +889,13 @@ struct dbgprcr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static dbgprcr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S2_0_C1_C4_4" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S2_0_C1_C4_4" : "=r"(value));
+    }
     return dbgprcr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S2_0_C1_C4_4, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -716,9 +907,13 @@ struct elr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static elr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C4_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C4_C0_1" : "=r"(value));
+    }
     return elr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C4_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -730,9 +925,13 @@ struct elr_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static elr_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C4_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C4_C0_1" : "=r"(value));
+    }
     return elr_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C4_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -744,9 +943,13 @@ struct sp_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static sp_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C4_C1_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C4_C1_0" : "=r"(value));
+    }
     return sp_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C4_C1_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -758,9 +961,13 @@ struct esr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static esr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C5_C2_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C5_C2_0" : "=r"(value));
+    }
     return esr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C5_C2_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -772,9 +979,13 @@ struct esr_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static esr_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C5_C2_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C5_C2_0" : "=r"(value));
+    }
     return esr_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C5_C2_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -786,9 +997,13 @@ struct far_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static far_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C6_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C6_C0_0" : "=r"(value));
+    }
     return far_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C6_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -800,9 +1015,13 @@ struct far_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static far_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C6_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C6_C0_0" : "=r"(value));
+    }
     return far_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C6_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -817,12 +1036,12 @@ struct gcr_el1 {
   };
 
   [[nodiscard]] constexpr std::uint64_t excl() const noexcept { return bits::excl::get(raw); }
-  constexpr auto &set_excl(std::uint64_t value) & noexcept {
+  constexpr auto &set_excl(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::excl::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool rrnd() const noexcept { return bits::rrnd::test(raw); }
-  constexpr auto &set_rrnd(bool value) & noexcept {
+  constexpr auto &set_rrnd(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::rrnd::set_bit(raw, value);
     return *this;
   }
@@ -830,9 +1049,13 @@ struct gcr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static gcr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C1_C0_6" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C1_C0_6" : "=r"(value));
+    }
     return gcr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C1_C0_6, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -844,9 +1067,13 @@ struct gmid_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static gmid_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_1_C0_C0_4" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_1_C0_C0_4" : "=r"(value));
+    }
     return gmid_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_1_C0_C0_4, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -858,9 +1085,13 @@ struct icc_sgi1_r_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_sgi1_r_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C11_5" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C11_5" : "=r"(value));
+    }
     return icc_sgi1_r_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C11_5, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -872,9 +1103,13 @@ struct id_aa64_afr0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_afr0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C5_4" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C5_4" : "=r"(value));
+    }
     return id_aa64_afr0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C5_4, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -886,9 +1121,13 @@ struct id_aa64_afr1_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_afr1_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C5_5" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C5_5" : "=r"(value));
+    }
     return id_aa64_afr1_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C5_5, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -900,9 +1139,13 @@ struct id_aa64_dfr0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_dfr0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C5_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C5_0" : "=r"(value));
+    }
     return id_aa64_dfr0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C5_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -914,9 +1157,13 @@ struct id_aa64_dfr1_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_dfr1_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C5_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C5_1" : "=r"(value));
+    }
     return id_aa64_dfr1_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C5_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -928,9 +1175,13 @@ struct id_aa64_isar0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_isar0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C6_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C6_0" : "=r"(value));
+    }
     return id_aa64_isar0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C6_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -942,9 +1193,13 @@ struct id_aa64_isar1_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_isar1_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C6_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C6_1" : "=r"(value));
+    }
     return id_aa64_isar1_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C6_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -956,9 +1211,13 @@ struct id_aa64_isar2_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_isar2_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C6_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C6_2" : "=r"(value));
+    }
     return id_aa64_isar2_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C6_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -970,9 +1229,13 @@ struct id_aa64_mmfr0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_mmfr0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C7_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C7_0" : "=r"(value));
+    }
     return id_aa64_mmfr0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C7_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -984,9 +1247,13 @@ struct id_aa64_mmfr1_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_mmfr1_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C7_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C7_1" : "=r"(value));
+    }
     return id_aa64_mmfr1_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C7_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -998,9 +1265,13 @@ struct id_aa64_mmfr2_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_mmfr2_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C7_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C7_2" : "=r"(value));
+    }
     return id_aa64_mmfr2_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C7_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1012,9 +1283,13 @@ struct id_aa64_mmfr3_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_mmfr3_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C7_3" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C7_3" : "=r"(value));
+    }
     return id_aa64_mmfr3_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C7_3, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1026,9 +1301,13 @@ struct id_aa64_mmfr4_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_mmfr4_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C7_4" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C7_4" : "=r"(value));
+    }
     return id_aa64_mmfr4_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C7_4, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1040,9 +1319,13 @@ struct id_aa64_pfr0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_pfr0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C4_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C4_0" : "=r"(value));
+    }
     return id_aa64_pfr0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C4_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1054,9 +1337,13 @@ struct id_aa64_pfr1_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_pfr1_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C4_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C4_1" : "=r"(value));
+    }
     return id_aa64_pfr1_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C4_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1068,9 +1355,13 @@ struct id_aa64_pfr2_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_pfr2_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C4_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C4_2" : "=r"(value));
+    }
     return id_aa64_pfr2_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C4_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1082,9 +1373,13 @@ struct id_aa64_zfr0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64_zfr0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C4_4" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C4_4" : "=r"(value));
+    }
     return id_aa64_zfr0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C4_4, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1096,9 +1391,13 @@ struct id_isar5_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_isar5_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C2_5" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C2_5" : "=r"(value));
+    }
     return id_isar5_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C2_5, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1119,42 +1418,42 @@ struct mair_el1 {
   };
 
   [[nodiscard]] constexpr std::uint64_t attr0() const noexcept { return bits::attr0::get(raw); }
-  constexpr auto &set_attr0(std::uint64_t value) & noexcept {
+  constexpr auto &set_attr0(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::attr0::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t attr1() const noexcept { return bits::attr1::get(raw); }
-  constexpr auto &set_attr1(std::uint64_t value) & noexcept {
+  constexpr auto &set_attr1(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::attr1::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t attr2() const noexcept { return bits::attr2::get(raw); }
-  constexpr auto &set_attr2(std::uint64_t value) & noexcept {
+  constexpr auto &set_attr2(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::attr2::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t attr3() const noexcept { return bits::attr3::get(raw); }
-  constexpr auto &set_attr3(std::uint64_t value) & noexcept {
+  constexpr auto &set_attr3(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::attr3::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t attr4() const noexcept { return bits::attr4::get(raw); }
-  constexpr auto &set_attr4(std::uint64_t value) & noexcept {
+  constexpr auto &set_attr4(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::attr4::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t attr5() const noexcept { return bits::attr5::get(raw); }
-  constexpr auto &set_attr5(std::uint64_t value) & noexcept {
+  constexpr auto &set_attr5(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::attr5::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t attr6() const noexcept { return bits::attr6::get(raw); }
-  constexpr auto &set_attr6(std::uint64_t value) & noexcept {
+  constexpr auto &set_attr6(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::attr6::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t attr7() const noexcept { return bits::attr7::get(raw); }
-  constexpr auto &set_attr7(std::uint64_t value) & noexcept {
+  constexpr auto &set_attr7(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::attr7::set(raw, value);
     return *this;
   }
@@ -1162,9 +1461,13 @@ struct mair_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static mair_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C10_C2_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C10_C2_0" : "=r"(value));
+    }
     return mair_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C10_C2_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1176,9 +1479,13 @@ struct mair_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static mair_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C10_C2_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C10_C2_0" : "=r"(value));
+    }
     return mair_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C10_C2_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1190,9 +1497,13 @@ struct mdccint_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static mdccint_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S2_0_C0_C2_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S2_0_C0_C2_0" : "=r"(value));
+    }
     return mdccint_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S2_0_C0_C2_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1204,9 +1515,13 @@ struct mdccsr_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static mdccsr_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S2_3_C0_C1_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S2_3_C0_C1_0" : "=r"(value));
+    }
     return mdccsr_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S2_3_C0_C1_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1218,9 +1533,13 @@ struct mdscr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static mdscr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S2_0_C0_C2_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S2_0_C0_C2_2" : "=r"(value));
+    }
     return mdscr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S2_0_C0_C2_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1232,9 +1551,13 @@ struct midr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static midr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C0_0" : "=r"(value));
+    }
     return midr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1246,9 +1569,13 @@ struct mpidr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static mpidr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C0_5" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C0_5" : "=r"(value));
+    }
     return mpidr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C0_5, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1260,9 +1587,13 @@ struct mvfr0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static mvfr0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C3_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C3_0" : "=r"(value));
+    }
     return mvfr0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C3_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1274,9 +1605,13 @@ struct mvfr1_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static mvfr1_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C3_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C3_1" : "=r"(value));
+    }
     return mvfr1_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C3_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1288,9 +1623,13 @@ struct osdlr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static osdlr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S2_0_C1_C3_4" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S2_0_C1_C3_4" : "=r"(value));
+    }
     return osdlr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S2_0_C1_C3_4, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1302,9 +1641,13 @@ struct oslar_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static oslar_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S2_0_C1_C0_4" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S2_0_C1_C0_4" : "=r"(value));
+    }
     return oslar_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S2_0_C1_C0_4, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1316,9 +1659,13 @@ struct oslsr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static oslsr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S2_0_C1_C1_4" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S2_0_C1_C1_4" : "=r"(value));
+    }
     return oslsr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S2_0_C1_C1_4, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1330,9 +1677,13 @@ struct pmbidr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmbidr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C9_C10_7" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C9_C10_7" : "=r"(value));
+    }
     return pmbidr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C9_C10_7, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1344,9 +1695,13 @@ struct pmblimitr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmblimitr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C9_C10_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C9_C10_0" : "=r"(value));
+    }
     return pmblimitr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C9_C10_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1358,9 +1713,13 @@ struct pmbptr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmbptr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C9_C10_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C9_C10_1" : "=r"(value));
+    }
     return pmbptr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C9_C10_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1372,9 +1731,13 @@ struct pmbsr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmbsr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C9_C10_3" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C9_C10_3" : "=r"(value));
+    }
     return pmbsr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C9_C10_3, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1386,9 +1749,13 @@ struct pmccfiltr_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmccfiltr_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C14_C15_7" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C14_C15_7" : "=r"(value));
+    }
     return pmccfiltr_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C14_C15_7, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1400,9 +1767,13 @@ struct pmccntr_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmccntr_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C9_C13_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C9_C13_0" : "=r"(value));
+    }
     return pmccntr_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C9_C13_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1414,9 +1785,13 @@ struct pmceid0_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmceid0_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C9_C12_6" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C9_C12_6" : "=r"(value));
+    }
     return pmceid0_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C9_C12_6, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1428,9 +1803,13 @@ struct pmceid1_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmceid1_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C9_C12_7" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C9_C12_7" : "=r"(value));
+    }
     return pmceid1_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C9_C12_7, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1442,9 +1821,13 @@ struct pmcntenclr_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmcntenclr_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C9_C12_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C9_C12_2" : "=r"(value));
+    }
     return pmcntenclr_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C9_C12_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1456,9 +1839,13 @@ struct pmcntenset_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmcntenset_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C9_C12_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C9_C12_1" : "=r"(value));
+    }
     return pmcntenset_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C9_C12_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1470,9 +1857,13 @@ struct pmcr_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmcr_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C9_C12_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C9_C12_0" : "=r"(value));
+    }
     return pmcr_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C9_C12_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1484,9 +1875,13 @@ struct pmintenclr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmintenclr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C9_C14_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C9_C14_2" : "=r"(value));
+    }
     return pmintenclr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C9_C14_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1498,9 +1893,13 @@ struct pmintenset_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmintenset_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C9_C14_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C9_C14_1" : "=r"(value));
+    }
     return pmintenset_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C9_C14_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1512,9 +1911,13 @@ struct pmmir_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmmir_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C9_C14_6" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C9_C14_6" : "=r"(value));
+    }
     return pmmir_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C9_C14_6, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1526,9 +1929,13 @@ struct pmovsclr_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmovsclr_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C9_C12_3" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C9_C12_3" : "=r"(value));
+    }
     return pmovsclr_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C9_C12_3, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1540,9 +1947,13 @@ struct pmovsset_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmovsset_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C9_C14_3" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C9_C14_3" : "=r"(value));
+    }
     return pmovsset_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C9_C14_3, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1554,9 +1965,13 @@ struct pmscr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmscr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C9_C9_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C9_C9_0" : "=r"(value));
+    }
     return pmscr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C9_C9_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1568,9 +1983,13 @@ struct pmselr_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmselr_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C9_C12_5" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C9_C12_5" : "=r"(value));
+    }
     return pmselr_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C9_C12_5, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1582,9 +2001,13 @@ struct pmsevfr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmsevfr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C9_C9_5" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C9_C9_5" : "=r"(value));
+    }
     return pmsevfr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C9_C9_5, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1596,9 +2019,13 @@ struct pmsfcr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmsfcr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C9_C9_4" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C9_C9_4" : "=r"(value));
+    }
     return pmsfcr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C9_C9_4, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1610,9 +2037,13 @@ struct pmsicr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmsicr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C9_C9_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C9_C9_2" : "=r"(value));
+    }
     return pmsicr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C9_C9_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1624,9 +2055,13 @@ struct pmsidr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmsidr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C9_C9_7" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C9_C9_7" : "=r"(value));
+    }
     return pmsidr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C9_C9_7, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1638,9 +2073,13 @@ struct pmsirr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmsirr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C9_C9_3" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C9_C9_3" : "=r"(value));
+    }
     return pmsirr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C9_C9_3, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1652,9 +2091,13 @@ struct pmslatfr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmslatfr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C9_C9_6" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C9_C9_6" : "=r"(value));
+    }
     return pmslatfr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C9_C9_6, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1666,9 +2109,13 @@ struct pmsnevfr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmsnevfr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C9_C9_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C9_C9_1" : "=r"(value));
+    }
     return pmsnevfr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C9_C9_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1680,9 +2127,13 @@ struct pmswinc_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmswinc_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C9_C12_4" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C9_C12_4" : "=r"(value));
+    }
     return pmswinc_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C9_C12_4, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1694,9 +2145,13 @@ struct pmuserenr_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmuserenr_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C9_C14_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C9_C14_0" : "=r"(value));
+    }
     return pmuserenr_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C9_C14_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1708,9 +2163,13 @@ struct pmxevcntr_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmxevcntr_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C9_C13_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C9_C13_2" : "=r"(value));
+    }
     return pmxevcntr_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C9_C13_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1722,9 +2181,13 @@ struct pmxevtyper_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static pmxevtyper_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C9_C13_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C9_C13_1" : "=r"(value));
+    }
     return pmxevtyper_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C9_C13_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1739,12 +2202,12 @@ struct rgsr_el1 {
   };
 
   [[nodiscard]] constexpr std::uint64_t tag() const noexcept { return bits::tag::get(raw); }
-  constexpr auto &set_tag(std::uint64_t value) & noexcept {
+  constexpr auto &set_tag(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tag::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t seed() const noexcept { return bits::seed::get(raw); }
-  constexpr auto &set_seed(std::uint64_t value) & noexcept {
+  constexpr auto &set_seed(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::seed::set(raw, value);
     return *this;
   }
@@ -1752,9 +2215,13 @@ struct rgsr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static rgsr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C1_C0_5" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C1_C0_5" : "=r"(value));
+    }
     return rgsr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C1_C0_5, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1766,9 +2233,13 @@ struct rndrrs {
 #if defined(__aarch64__)
   [[nodiscard]] static rndrrs read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C2_C4_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C2_C4_1" : "=r"(value));
+    }
     return rndrrs{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C2_C4_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1795,72 +2266,72 @@ struct sctlr_el1 {
   };
 
   [[nodiscard]] constexpr bool m() const noexcept { return bits::m::test(raw); }
-  constexpr auto &set_m(bool value) & noexcept {
+  constexpr auto &set_m(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::m::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool a() const noexcept { return bits::a::test(raw); }
-  constexpr auto &set_a(bool value) & noexcept {
+  constexpr auto &set_a(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::a::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool c() const noexcept { return bits::c::test(raw); }
-  constexpr auto &set_c(bool value) & noexcept {
+  constexpr auto &set_c(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::c::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool sa() const noexcept { return bits::sa::test(raw); }
-  constexpr auto &set_sa(bool value) & noexcept {
+  constexpr auto &set_sa(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sa::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool i() const noexcept { return bits::i::test(raw); }
-  constexpr auto &set_i(bool value) & noexcept {
+  constexpr auto &set_i(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::i::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool enda() const noexcept { return bits::enda::test(raw); }
-  constexpr auto &set_enda(bool value) & noexcept {
+  constexpr auto &set_enda(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::enda::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool endb() const noexcept { return bits::endb::test(raw); }
-  constexpr auto &set_endb(bool value) & noexcept {
+  constexpr auto &set_endb(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::endb::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool enia() const noexcept { return bits::enia::test(raw); }
-  constexpr auto &set_enia(bool value) & noexcept {
+  constexpr auto &set_enia(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::enia::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool enib() const noexcept { return bits::enib::test(raw); }
-  constexpr auto &set_enib(bool value) & noexcept {
+  constexpr auto &set_enib(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::enib::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t tcf0() const noexcept { return bits::tcf0::get(raw); }
-  constexpr auto &set_tcf0(std::uint64_t value) & noexcept {
+  constexpr auto &set_tcf0(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tcf0::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t tcf() const noexcept { return bits::tcf::get(raw); }
-  constexpr auto &set_tcf(std::uint64_t value) & noexcept {
+  constexpr auto &set_tcf(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tcf::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ata0() const noexcept { return bits::ata0::test(raw); }
-  constexpr auto &set_ata0(bool value) & noexcept {
+  constexpr auto &set_ata0(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ata0::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ata() const noexcept { return bits::ata::test(raw); }
-  constexpr auto &set_ata(bool value) & noexcept {
+  constexpr auto &set_ata(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ata::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool wxn() const noexcept { return bits::wxn::test(raw); }
-  constexpr auto &set_wxn(bool value) & noexcept {
+  constexpr auto &set_wxn(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::wxn::set_bit(raw, value);
     return *this;
   }
@@ -1868,9 +2339,13 @@ struct sctlr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static sctlr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C1_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C1_C0_0" : "=r"(value));
+    }
     return sctlr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C1_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1882,9 +2357,13 @@ struct sctlr_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static sctlr_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C1_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C1_C0_0" : "=r"(value));
+    }
     return sctlr_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C1_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1896,9 +2375,13 @@ struct spsr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static spsr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C4_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C4_C0_0" : "=r"(value));
+    }
     return spsr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C4_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1910,9 +2393,13 @@ struct spsr_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static spsr_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C4_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C4_C0_0" : "=r"(value));
+    }
     return spsr_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C4_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1924,9 +2411,13 @@ struct revidr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static revidr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C0_6" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C0_6" : "=r"(value));
+    }
     return revidr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C0_6, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1938,9 +2429,13 @@ struct tco {
 #if defined(__aarch64__)
   [[nodiscard]] static tco read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C4_C2_7" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C4_C2_7" : "=r"(value));
+    }
     return tco{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C4_C2_7, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -1972,97 +2467,97 @@ struct tcr_el1 {
   };
 
   [[nodiscard]] constexpr std::uint64_t t0sz() const noexcept { return bits::t0sz::get(raw); }
-  constexpr auto &set_t0sz(std::uint64_t value) & noexcept {
+  constexpr auto &set_t0sz(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::t0sz::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool epd0() const noexcept { return bits::epd0::test(raw); }
-  constexpr auto &set_epd0(bool value) & noexcept {
+  constexpr auto &set_epd0(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::epd0::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t irgn0() const noexcept { return bits::irgn0::get(raw); }
-  constexpr auto &set_irgn0(std::uint64_t value) & noexcept {
+  constexpr auto &set_irgn0(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::irgn0::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t orgn0() const noexcept { return bits::orgn0::get(raw); }
-  constexpr auto &set_orgn0(std::uint64_t value) & noexcept {
+  constexpr auto &set_orgn0(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::orgn0::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t sh0() const noexcept { return bits::sh0::get(raw); }
-  constexpr auto &set_sh0(std::uint64_t value) & noexcept {
+  constexpr auto &set_sh0(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sh0::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t tg0() const noexcept { return bits::tg0::get(raw); }
-  constexpr auto &set_tg0(std::uint64_t value) & noexcept {
+  constexpr auto &set_tg0(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tg0::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t t1sz() const noexcept { return bits::t1sz::get(raw); }
-  constexpr auto &set_t1sz(std::uint64_t value) & noexcept {
+  constexpr auto &set_t1sz(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::t1sz::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool a1() const noexcept { return bits::a1::test(raw); }
-  constexpr auto &set_a1(bool value) & noexcept {
+  constexpr auto &set_a1(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::a1::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool epd1() const noexcept { return bits::epd1::test(raw); }
-  constexpr auto &set_epd1(bool value) & noexcept {
+  constexpr auto &set_epd1(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::epd1::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t irgn1() const noexcept { return bits::irgn1::get(raw); }
-  constexpr auto &set_irgn1(std::uint64_t value) & noexcept {
+  constexpr auto &set_irgn1(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::irgn1::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t orgn1() const noexcept { return bits::orgn1::get(raw); }
-  constexpr auto &set_orgn1(std::uint64_t value) & noexcept {
+  constexpr auto &set_orgn1(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::orgn1::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t sh1() const noexcept { return bits::sh1::get(raw); }
-  constexpr auto &set_sh1(std::uint64_t value) & noexcept {
+  constexpr auto &set_sh1(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sh1::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t tg1() const noexcept { return bits::tg1::get(raw); }
-  constexpr auto &set_tg1(std::uint64_t value) & noexcept {
+  constexpr auto &set_tg1(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tg1::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t ips() const noexcept { return bits::ips::get(raw); }
-  constexpr auto &set_ips(std::uint64_t value) & noexcept {
+  constexpr auto &set_ips(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ips::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool as() const noexcept { return bits::as::test(raw); }
-  constexpr auto &set_as(bool value) & noexcept {
+  constexpr auto &set_as(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::as::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tbi0() const noexcept { return bits::tbi0::test(raw); }
-  constexpr auto &set_tbi0(bool value) & noexcept {
+  constexpr auto &set_tbi0(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tbi0::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tbi1() const noexcept { return bits::tbi1::test(raw); }
-  constexpr auto &set_tbi1(bool value) & noexcept {
+  constexpr auto &set_tbi1(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tbi1::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ha() const noexcept { return bits::ha::test(raw); }
-  constexpr auto &set_ha(bool value) & noexcept {
+  constexpr auto &set_ha(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ha::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool hd() const noexcept { return bits::hd::test(raw); }
-  constexpr auto &set_hd(bool value) & noexcept {
+  constexpr auto &set_hd(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::hd::set_bit(raw, value);
     return *this;
   }
@@ -2070,9 +2565,13 @@ struct tcr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static tcr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C2_C0_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C2_C0_2" : "=r"(value));
+    }
     return tcr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C2_C0_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2084,9 +2583,13 @@ struct tcr_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static tcr_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C2_C0_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C2_C0_2" : "=r"(value));
+    }
     return tcr_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C2_C0_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2101,12 +2604,12 @@ struct tfsre0_el1 {
   };
 
   [[nodiscard]] constexpr bool tf0() const noexcept { return bits::tf0::test(raw); }
-  constexpr auto &set_tf0(bool value) & noexcept {
+  constexpr auto &set_tf0(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tf0::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tf1() const noexcept { return bits::tf1::test(raw); }
-  constexpr auto &set_tf1(bool value) & noexcept {
+  constexpr auto &set_tf1(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tf1::set_bit(raw, value);
     return *this;
   }
@@ -2114,9 +2617,13 @@ struct tfsre0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static tfsre0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C5_C6_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C5_C6_1" : "=r"(value));
+    }
     return tfsre0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C5_C6_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2131,12 +2638,12 @@ struct tfsr_el1 {
   };
 
   [[nodiscard]] constexpr bool tf0() const noexcept { return bits::tf0::test(raw); }
-  constexpr auto &set_tf0(bool value) & noexcept {
+  constexpr auto &set_tf0(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tf0::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tf1() const noexcept { return bits::tf1::test(raw); }
-  constexpr auto &set_tf1(bool value) & noexcept {
+  constexpr auto &set_tf1(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tf1::set_bit(raw, value);
     return *this;
   }
@@ -2144,9 +2651,13 @@ struct tfsr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static tfsr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C5_C6_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C5_C6_0" : "=r"(value));
+    }
     return tfsr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C5_C6_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2162,17 +2673,17 @@ struct ttbr0_el1 {
   };
 
   [[nodiscard]] constexpr bool cnp() const noexcept { return bits::cnp::test(raw); }
-  constexpr auto &set_cnp(bool value) & noexcept {
+  constexpr auto &set_cnp(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::cnp::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t baddr() const noexcept { return bits::baddr::get(raw); }
-  constexpr auto &set_baddr(std::uint64_t value) & noexcept {
+  constexpr auto &set_baddr(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::baddr::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t asid() const noexcept { return bits::asid::get(raw); }
-  constexpr auto &set_asid(std::uint64_t value) & noexcept {
+  constexpr auto &set_asid(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::asid::set(raw, value);
     return *this;
   }
@@ -2180,9 +2691,13 @@ struct ttbr0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static ttbr0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C2_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C2_C0_0" : "=r"(value));
+    }
     return ttbr0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C2_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2194,9 +2709,13 @@ struct ttbr0_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static ttbr0_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C2_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C2_C0_0" : "=r"(value));
+    }
     return ttbr0_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C2_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2212,17 +2731,17 @@ struct ttbr1_el1 {
   };
 
   [[nodiscard]] constexpr bool cnp() const noexcept { return bits::cnp::test(raw); }
-  constexpr auto &set_cnp(bool value) & noexcept {
+  constexpr auto &set_cnp(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::cnp::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t baddr() const noexcept { return bits::baddr::get(raw); }
-  constexpr auto &set_baddr(std::uint64_t value) & noexcept {
+  constexpr auto &set_baddr(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::baddr::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t asid() const noexcept { return bits::asid::get(raw); }
-  constexpr auto &set_asid(std::uint64_t value) & noexcept {
+  constexpr auto &set_asid(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::asid::set(raw, value);
     return *this;
   }
@@ -2230,9 +2749,13 @@ struct ttbr1_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static ttbr1_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C2_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C2_C0_1" : "=r"(value));
+    }
     return ttbr1_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C2_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2244,9 +2767,13 @@ struct ttbr1_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static ttbr1_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C2_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C2_C0_1" : "=r"(value));
+    }
     return ttbr1_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C2_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2258,9 +2785,13 @@ struct vbar_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static vbar_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C0_0" : "=r"(value));
+    }
     return vbar_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2272,9 +2803,13 @@ struct vbar_el12 {
 #if defined(__aarch64__)
   [[nodiscard]] static vbar_el12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_5_C12_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_5_C12_C0_0" : "=r"(value));
+    }
     return vbar_el12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_5_C12_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2286,9 +2821,13 @@ struct zcr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static zcr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C1_C2_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C1_C2_0" : "=r"(value));
+    }
     return zcr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C1_C2_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2300,9 +2839,13 @@ struct sctlr_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static sctlr_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C1_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C1_C0_0" : "=r"(value));
+    }
     return sctlr_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C1_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2314,9 +2857,13 @@ struct actlr_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static actlr_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C1_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C1_C0_1" : "=r"(value));
+    }
     return actlr_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C1_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2340,57 +2887,57 @@ struct scr_el3 {
   };
 
   [[nodiscard]] constexpr bool ns() const noexcept { return bits::ns::test(raw); }
-  constexpr auto &set_ns(bool value) & noexcept {
+  constexpr auto &set_ns(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ns::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool irq() const noexcept { return bits::irq::test(raw); }
-  constexpr auto &set_irq(bool value) & noexcept {
+  constexpr auto &set_irq(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::irq::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool fiq() const noexcept { return bits::fiq::test(raw); }
-  constexpr auto &set_fiq(bool value) & noexcept {
+  constexpr auto &set_fiq(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::fiq::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ea() const noexcept { return bits::ea::test(raw); }
-  constexpr auto &set_ea(bool value) & noexcept {
+  constexpr auto &set_ea(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ea::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool smd() const noexcept { return bits::smd::test(raw); }
-  constexpr auto &set_smd(bool value) & noexcept {
+  constexpr auto &set_smd(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::smd::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool hce() const noexcept { return bits::hce::test(raw); }
-  constexpr auto &set_hce(bool value) & noexcept {
+  constexpr auto &set_hce(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::hce::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool sif() const noexcept { return bits::sif::test(raw); }
-  constexpr auto &set_sif(bool value) & noexcept {
+  constexpr auto &set_sif(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sif::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool rw() const noexcept { return bits::rw::test(raw); }
-  constexpr auto &set_rw(bool value) & noexcept {
+  constexpr auto &set_rw(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::rw::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool st() const noexcept { return bits::st::test(raw); }
-  constexpr auto &set_st(bool value) & noexcept {
+  constexpr auto &set_st(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::st::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool twi() const noexcept { return bits::twi::test(raw); }
-  constexpr auto &set_twi(bool value) & noexcept {
+  constexpr auto &set_twi(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::twi::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool twe() const noexcept { return bits::twe::test(raw); }
-  constexpr auto &set_twe(bool value) & noexcept {
+  constexpr auto &set_twe(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::twe::set_bit(raw, value);
     return *this;
   }
@@ -2398,9 +2945,13 @@ struct scr_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static scr_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C1_C1_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C1_C1_0" : "=r"(value));
+    }
     return scr_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C1_C1_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2412,9 +2963,13 @@ struct sder32_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static sder32_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C1_C1_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C1_C1_1" : "=r"(value));
+    }
     return sder32_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C1_C1_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2426,9 +2981,13 @@ struct cptr_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static cptr_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C1_C1_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C1_C1_2" : "=r"(value));
+    }
     return cptr_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C1_C1_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2440,9 +2999,13 @@ struct mdcr_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static mdcr_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C1_C3_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C1_C3_1" : "=r"(value));
+    }
     return mdcr_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C1_C3_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2454,9 +3017,13 @@ struct ttbr0_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static ttbr0_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C2_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C2_C0_0" : "=r"(value));
+    }
     return ttbr0_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C2_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2468,9 +3035,13 @@ struct tcr_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static tcr_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C2_C0_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C2_C0_2" : "=r"(value));
+    }
     return tcr_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C2_C0_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2482,9 +3053,13 @@ struct spsr_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static spsr_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C4_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C4_C0_0" : "=r"(value));
+    }
     return spsr_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C4_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2496,9 +3071,13 @@ struct elr_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static elr_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C4_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C4_C0_1" : "=r"(value));
+    }
     return elr_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C4_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2510,9 +3089,13 @@ struct sp_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static sp_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C4_C1_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C4_C1_0" : "=r"(value));
+    }
     return sp_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C4_C1_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2524,9 +3107,13 @@ struct afsr0_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static afsr0_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C5_C1_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C5_C1_0" : "=r"(value));
+    }
     return afsr0_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C5_C1_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2538,9 +3125,13 @@ struct afsr1_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static afsr1_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C5_C1_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C5_C1_1" : "=r"(value));
+    }
     return afsr1_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C5_C1_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2552,9 +3143,13 @@ struct esr_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static esr_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C5_C2_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C5_C2_0" : "=r"(value));
+    }
     return esr_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C5_C2_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2566,9 +3161,13 @@ struct far_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static far_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C6_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C6_C0_0" : "=r"(value));
+    }
     return far_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C6_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2580,9 +3179,13 @@ struct mair_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static mair_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C10_C2_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C10_C2_0" : "=r"(value));
+    }
     return mair_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C10_C2_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2594,9 +3197,13 @@ struct amair_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static amair_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C10_C3_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C10_C3_0" : "=r"(value));
+    }
     return amair_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C10_C3_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2608,9 +3215,13 @@ struct vbar_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static vbar_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C12_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C12_C0_0" : "=r"(value));
+    }
     return vbar_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C12_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2622,9 +3233,13 @@ struct rvbar_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static rvbar_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C12_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C12_C0_1" : "=r"(value));
+    }
     return rvbar_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C12_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2636,9 +3251,13 @@ struct rmr_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static rmr_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C12_C0_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C12_C0_2" : "=r"(value));
+    }
     return rmr_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C12_C0_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2650,9 +3269,13 @@ struct vpidr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static vpidr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C0_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C0_C0_0" : "=r"(value));
+    }
     return vpidr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C0_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2664,9 +3287,13 @@ struct vmpidr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static vmpidr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C0_C0_5" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C0_C0_5" : "=r"(value));
+    }
     return vmpidr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C0_C0_5, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2685,32 +3312,32 @@ struct sctlr_el2 {
   };
 
   [[nodiscard]] constexpr bool m() const noexcept { return bits::m::test(raw); }
-  constexpr auto &set_m(bool value) & noexcept {
+  constexpr auto &set_m(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::m::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool a() const noexcept { return bits::a::test(raw); }
-  constexpr auto &set_a(bool value) & noexcept {
+  constexpr auto &set_a(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::a::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool c() const noexcept { return bits::c::test(raw); }
-  constexpr auto &set_c(bool value) & noexcept {
+  constexpr auto &set_c(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::c::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool sa() const noexcept { return bits::sa::test(raw); }
-  constexpr auto &set_sa(bool value) & noexcept {
+  constexpr auto &set_sa(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sa::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool i() const noexcept { return bits::i::test(raw); }
-  constexpr auto &set_i(bool value) & noexcept {
+  constexpr auto &set_i(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::i::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool wxn() const noexcept { return bits::wxn::test(raw); }
-  constexpr auto &set_wxn(bool value) & noexcept {
+  constexpr auto &set_wxn(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::wxn::set_bit(raw, value);
     return *this;
   }
@@ -2718,9 +3345,13 @@ struct sctlr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static sctlr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C1_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C1_C0_0" : "=r"(value));
+    }
     return sctlr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C1_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2732,9 +3363,13 @@ struct actlr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static actlr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C1_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C1_C0_1" : "=r"(value));
+    }
     return actlr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C1_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2766,97 +3401,97 @@ struct hcr_el2 {
   };
 
   [[nodiscard]] constexpr bool vm() const noexcept { return bits::vm::test(raw); }
-  constexpr auto &set_vm(bool value) & noexcept {
+  constexpr auto &set_vm(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::vm::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool swio() const noexcept { return bits::swio::test(raw); }
-  constexpr auto &set_swio(bool value) & noexcept {
+  constexpr auto &set_swio(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::swio::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ptw() const noexcept { return bits::ptw::test(raw); }
-  constexpr auto &set_ptw(bool value) & noexcept {
+  constexpr auto &set_ptw(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ptw::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool fmo() const noexcept { return bits::fmo::test(raw); }
-  constexpr auto &set_fmo(bool value) & noexcept {
+  constexpr auto &set_fmo(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::fmo::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool imo() const noexcept { return bits::imo::test(raw); }
-  constexpr auto &set_imo(bool value) & noexcept {
+  constexpr auto &set_imo(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::imo::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool amo() const noexcept { return bits::amo::test(raw); }
-  constexpr auto &set_amo(bool value) & noexcept {
+  constexpr auto &set_amo(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::amo::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t bsu() const noexcept { return bits::bsu::get(raw); }
-  constexpr auto &set_bsu(std::uint64_t value) & noexcept {
+  constexpr auto &set_bsu(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::bsu::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool dc() const noexcept { return bits::dc::test(raw); }
-  constexpr auto &set_dc(bool value) & noexcept {
+  constexpr auto &set_dc(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::dc::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool twi() const noexcept { return bits::twi::test(raw); }
-  constexpr auto &set_twi(bool value) & noexcept {
+  constexpr auto &set_twi(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::twi::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool twe() const noexcept { return bits::twe::test(raw); }
-  constexpr auto &set_twe(bool value) & noexcept {
+  constexpr auto &set_twe(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::twe::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tsc() const noexcept { return bits::tsc::test(raw); }
-  constexpr auto &set_tsc(bool value) & noexcept {
+  constexpr auto &set_tsc(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tsc::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ttlb() const noexcept { return bits::ttlb::test(raw); }
-  constexpr auto &set_ttlb(bool value) & noexcept {
+  constexpr auto &set_ttlb(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ttlb::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tvm() const noexcept { return bits::tvm::test(raw); }
-  constexpr auto &set_tvm(bool value) & noexcept {
+  constexpr auto &set_tvm(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tvm::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tge() const noexcept { return bits::tge::test(raw); }
-  constexpr auto &set_tge(bool value) & noexcept {
+  constexpr auto &set_tge(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tge::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tdz() const noexcept { return bits::tdz::test(raw); }
-  constexpr auto &set_tdz(bool value) & noexcept {
+  constexpr auto &set_tdz(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tdz::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool trvm() const noexcept { return bits::trvm::test(raw); }
-  constexpr auto &set_trvm(bool value) & noexcept {
+  constexpr auto &set_trvm(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::trvm::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool rw() const noexcept { return bits::rw::test(raw); }
-  constexpr auto &set_rw(bool value) & noexcept {
+  constexpr auto &set_rw(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::rw::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool cd() const noexcept { return bits::cd::test(raw); }
-  constexpr auto &set_cd(bool value) & noexcept {
+  constexpr auto &set_cd(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::cd::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool id() const noexcept { return bits::id::test(raw); }
-  constexpr auto &set_id(bool value) & noexcept {
+  constexpr auto &set_id(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::id::set_bit(raw, value);
     return *this;
   }
@@ -2864,9 +3499,13 @@ struct hcr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static hcr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C1_C1_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C1_C1_0" : "=r"(value));
+    }
     return hcr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C1_C1_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2878,9 +3517,13 @@ struct mdcr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static mdcr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C1_C1_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C1_C1_1" : "=r"(value));
+    }
     return mdcr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C1_C1_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2896,17 +3539,17 @@ struct cptr_el2 {
   };
 
   [[nodiscard]] constexpr bool tfp() const noexcept { return bits::tfp::test(raw); }
-  constexpr auto &set_tfp(bool value) & noexcept {
+  constexpr auto &set_tfp(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tfp::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tz() const noexcept { return bits::tz::test(raw); }
-  constexpr auto &set_tz(bool value) & noexcept {
+  constexpr auto &set_tz(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tz::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tta() const noexcept { return bits::tta::test(raw); }
-  constexpr auto &set_tta(bool value) & noexcept {
+  constexpr auto &set_tta(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tta::set_bit(raw, value);
     return *this;
   }
@@ -2914,9 +3557,13 @@ struct cptr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static cptr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C1_C1_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C1_C1_2" : "=r"(value));
+    }
     return cptr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C1_C1_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2928,9 +3575,13 @@ struct hstr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static hstr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C1_C1_3" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C1_C1_3" : "=r"(value));
+    }
     return hstr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C1_C1_3, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2942,9 +3593,13 @@ struct ttbr0_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static ttbr0_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C2_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C2_C0_0" : "=r"(value));
+    }
     return ttbr0_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C2_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2956,9 +3611,13 @@ struct ttbr1_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static ttbr1_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C2_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C2_C0_1" : "=r"(value));
+    }
     return ttbr1_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C2_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -2977,32 +3636,32 @@ struct tcr_el2 {
   };
 
   [[nodiscard]] constexpr std::uint64_t t0sz() const noexcept { return bits::t0sz::get(raw); }
-  constexpr auto &set_t0sz(std::uint64_t value) & noexcept {
+  constexpr auto &set_t0sz(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::t0sz::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t irgn0() const noexcept { return bits::irgn0::get(raw); }
-  constexpr auto &set_irgn0(std::uint64_t value) & noexcept {
+  constexpr auto &set_irgn0(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::irgn0::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t orgn0() const noexcept { return bits::orgn0::get(raw); }
-  constexpr auto &set_orgn0(std::uint64_t value) & noexcept {
+  constexpr auto &set_orgn0(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::orgn0::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t sh0() const noexcept { return bits::sh0::get(raw); }
-  constexpr auto &set_sh0(std::uint64_t value) & noexcept {
+  constexpr auto &set_sh0(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sh0::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t tg0() const noexcept { return bits::tg0::get(raw); }
-  constexpr auto &set_tg0(std::uint64_t value) & noexcept {
+  constexpr auto &set_tg0(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tg0::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t ps() const noexcept { return bits::ps::get(raw); }
-  constexpr auto &set_ps(std::uint64_t value) & noexcept {
+  constexpr auto &set_ps(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ps::set(raw, value);
     return *this;
   }
@@ -3010,9 +3669,13 @@ struct tcr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static tcr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C2_C0_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C2_C0_2" : "=r"(value));
+    }
     return tcr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C2_C0_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3028,17 +3691,17 @@ struct vttbr_el2 {
   };
 
   [[nodiscard]] constexpr bool cnp() const noexcept { return bits::cnp::test(raw); }
-  constexpr auto &set_cnp(bool value) & noexcept {
+  constexpr auto &set_cnp(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::cnp::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t baddr() const noexcept { return bits::baddr::get(raw); }
-  constexpr auto &set_baddr(std::uint64_t value) & noexcept {
+  constexpr auto &set_baddr(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::baddr::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t vmid() const noexcept { return bits::vmid::get(raw); }
-  constexpr auto &set_vmid(std::uint64_t value) & noexcept {
+  constexpr auto &set_vmid(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::vmid::set(raw, value);
     return *this;
   }
@@ -3046,9 +3709,13 @@ struct vttbr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static vttbr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C2_C1_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C2_C1_0" : "=r"(value));
+    }
     return vttbr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C2_C1_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3071,52 +3738,52 @@ struct vtcr_el2 {
   };
 
   [[nodiscard]] constexpr std::uint64_t t0sz() const noexcept { return bits::t0sz::get(raw); }
-  constexpr auto &set_t0sz(std::uint64_t value) & noexcept {
+  constexpr auto &set_t0sz(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::t0sz::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t sl0() const noexcept { return bits::sl0::get(raw); }
-  constexpr auto &set_sl0(std::uint64_t value) & noexcept {
+  constexpr auto &set_sl0(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sl0::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t irgn0() const noexcept { return bits::irgn0::get(raw); }
-  constexpr auto &set_irgn0(std::uint64_t value) & noexcept {
+  constexpr auto &set_irgn0(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::irgn0::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t orgn0() const noexcept { return bits::orgn0::get(raw); }
-  constexpr auto &set_orgn0(std::uint64_t value) & noexcept {
+  constexpr auto &set_orgn0(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::orgn0::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t sh0() const noexcept { return bits::sh0::get(raw); }
-  constexpr auto &set_sh0(std::uint64_t value) & noexcept {
+  constexpr auto &set_sh0(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sh0::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t tg0() const noexcept { return bits::tg0::get(raw); }
-  constexpr auto &set_tg0(std::uint64_t value) & noexcept {
+  constexpr auto &set_tg0(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tg0::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t ps() const noexcept { return bits::ps::get(raw); }
-  constexpr auto &set_ps(std::uint64_t value) & noexcept {
+  constexpr auto &set_ps(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ps::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool vs() const noexcept { return bits::vs::test(raw); }
-  constexpr auto &set_vs(bool value) & noexcept {
+  constexpr auto &set_vs(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::vs::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ha() const noexcept { return bits::ha::test(raw); }
-  constexpr auto &set_ha(bool value) & noexcept {
+  constexpr auto &set_ha(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ha::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool hd() const noexcept { return bits::hd::test(raw); }
-  constexpr auto &set_hd(bool value) & noexcept {
+  constexpr auto &set_hd(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::hd::set_bit(raw, value);
     return *this;
   }
@@ -3124,9 +3791,13 @@ struct vtcr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static vtcr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C2_C1_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C2_C1_2" : "=r"(value));
+    }
     return vtcr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C2_C1_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3138,9 +3809,13 @@ struct spsr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static spsr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C4_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C4_C0_0" : "=r"(value));
+    }
     return spsr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C4_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3152,9 +3827,13 @@ struct elr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static elr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C4_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C4_C0_1" : "=r"(value));
+    }
     return elr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C4_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3166,9 +3845,13 @@ struct ifsr32_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static ifsr32_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C5_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C5_C0_1" : "=r"(value));
+    }
     return ifsr32_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C5_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3180,9 +3863,13 @@ struct afsr0_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static afsr0_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C5_C1_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C5_C1_0" : "=r"(value));
+    }
     return afsr0_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C5_C1_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3194,9 +3881,13 @@ struct afsr1_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static afsr1_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C5_C1_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C5_C1_1" : "=r"(value));
+    }
     return afsr1_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C5_C1_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3212,17 +3903,17 @@ struct esr_el2 {
   };
 
   [[nodiscard]] constexpr std::uint64_t iss() const noexcept { return bits::iss::get(raw); }
-  constexpr auto &set_iss(std::uint64_t value) & noexcept {
+  constexpr auto &set_iss(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::iss::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool il() const noexcept { return bits::il::test(raw); }
-  constexpr auto &set_il(bool value) & noexcept {
+  constexpr auto &set_il(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::il::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t ec() const noexcept { return bits::ec::get(raw); }
-  constexpr auto &set_ec(std::uint64_t value) & noexcept {
+  constexpr auto &set_ec(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ec::set(raw, value);
     return *this;
   }
@@ -3230,9 +3921,13 @@ struct esr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static esr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C5_C2_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C5_C2_0" : "=r"(value));
+    }
     return esr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C5_C2_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3244,9 +3939,13 @@ struct far_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static far_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C6_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C6_C0_0" : "=r"(value));
+    }
     return far_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C6_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3258,9 +3957,13 @@ struct hpfar_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static hpfar_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C6_C0_4" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C6_C0_4" : "=r"(value));
+    }
     return hpfar_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C6_C0_4, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3272,9 +3975,13 @@ struct mair_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static mair_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C10_C2_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C10_C2_0" : "=r"(value));
+    }
     return mair_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C10_C2_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3286,9 +3993,13 @@ struct amair_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static amair_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C10_C3_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C10_C3_0" : "=r"(value));
+    }
     return amair_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C10_C3_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3300,9 +4011,13 @@ struct vbar_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static vbar_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C12_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C12_C0_0" : "=r"(value));
+    }
     return vbar_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C12_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3314,9 +4029,13 @@ struct rvbar_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static rvbar_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C12_C0_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C12_C0_1" : "=r"(value));
+    }
     return rvbar_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C12_C0_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3328,9 +4047,13 @@ struct rmr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static rmr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C12_C0_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C12_C0_2" : "=r"(value));
+    }
     return rmr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C12_C0_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3342,9 +4065,13 @@ struct tpidr_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static tpidr_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C13_C0_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C13_C0_2" : "=r"(value));
+    }
     return tpidr_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C13_C0_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3356,9 +4083,13 @@ struct cnthctl_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static cnthctl_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C14_C1_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C14_C1_0" : "=r"(value));
+    }
     return cnthctl_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C14_C1_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3370,9 +4101,13 @@ struct cntvoff_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntvoff_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C14_C0_3" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C14_C0_3" : "=r"(value));
+    }
     return cntvoff_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C14_C0_3, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3397,62 +4132,62 @@ struct fpcr {
   };
 
   [[nodiscard]] constexpr bool ioe() const noexcept { return bits::ioe::test(raw); }
-  constexpr auto &set_ioe(bool value) & noexcept {
+  constexpr auto &set_ioe(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ioe::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool dze() const noexcept { return bits::dze::test(raw); }
-  constexpr auto &set_dze(bool value) & noexcept {
+  constexpr auto &set_dze(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::dze::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ofe() const noexcept { return bits::ofe::test(raw); }
-  constexpr auto &set_ofe(bool value) & noexcept {
+  constexpr auto &set_ofe(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ofe::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ufe() const noexcept { return bits::ufe::test(raw); }
-  constexpr auto &set_ufe(bool value) & noexcept {
+  constexpr auto &set_ufe(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ufe::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ixe() const noexcept { return bits::ixe::test(raw); }
-  constexpr auto &set_ixe(bool value) & noexcept {
+  constexpr auto &set_ixe(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ixe::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ide() const noexcept { return bits::ide::test(raw); }
-  constexpr auto &set_ide(bool value) & noexcept {
+  constexpr auto &set_ide(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ide::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t len() const noexcept { return bits::len::get(raw); }
-  constexpr auto &set_len(std::uint64_t value) & noexcept {
+  constexpr auto &set_len(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::len::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t stride() const noexcept { return bits::stride::get(raw); }
-  constexpr auto &set_stride(std::uint64_t value) & noexcept {
+  constexpr auto &set_stride(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::stride::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t rmode() const noexcept { return bits::rmode::get(raw); }
-  constexpr auto &set_rmode(std::uint64_t value) & noexcept {
+  constexpr auto &set_rmode(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::rmode::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool fz() const noexcept { return bits::fz::test(raw); }
-  constexpr auto &set_fz(bool value) & noexcept {
+  constexpr auto &set_fz(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::fz::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool dn() const noexcept { return bits::dn::test(raw); }
-  constexpr auto &set_dn(bool value) & noexcept {
+  constexpr auto &set_dn(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::dn::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ahp() const noexcept { return bits::ahp::test(raw); }
-  constexpr auto &set_ahp(bool value) & noexcept {
+  constexpr auto &set_ahp(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ahp::set_bit(raw, value);
     return *this;
   }
@@ -3460,9 +4195,13 @@ struct fpcr {
 #if defined(__aarch64__)
   [[nodiscard]] static fpcr read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C4_C4_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C4_C4_0" : "=r"(value));
+    }
     return fpcr{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C4_C4_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3486,57 +4225,57 @@ struct fpsr {
   };
 
   [[nodiscard]] constexpr bool ioc() const noexcept { return bits::ioc::test(raw); }
-  constexpr auto &set_ioc(bool value) & noexcept {
+  constexpr auto &set_ioc(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ioc::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool dzc() const noexcept { return bits::dzc::test(raw); }
-  constexpr auto &set_dzc(bool value) & noexcept {
+  constexpr auto &set_dzc(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::dzc::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ofc() const noexcept { return bits::ofc::test(raw); }
-  constexpr auto &set_ofc(bool value) & noexcept {
+  constexpr auto &set_ofc(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ofc::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ufc() const noexcept { return bits::ufc::test(raw); }
-  constexpr auto &set_ufc(bool value) & noexcept {
+  constexpr auto &set_ufc(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ufc::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ixc() const noexcept { return bits::ixc::test(raw); }
-  constexpr auto &set_ixc(bool value) & noexcept {
+  constexpr auto &set_ixc(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ixc::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool idc() const noexcept { return bits::idc::test(raw); }
-  constexpr auto &set_idc(bool value) & noexcept {
+  constexpr auto &set_idc(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::idc::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool qc() const noexcept { return bits::qc::test(raw); }
-  constexpr auto &set_qc(bool value) & noexcept {
+  constexpr auto &set_qc(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::qc::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool v() const noexcept { return bits::v::test(raw); }
-  constexpr auto &set_v(bool value) & noexcept {
+  constexpr auto &set_v(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::v::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool c() const noexcept { return bits::c::test(raw); }
-  constexpr auto &set_c(bool value) & noexcept {
+  constexpr auto &set_c(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::c::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool z() const noexcept { return bits::z::test(raw); }
-  constexpr auto &set_z(bool value) & noexcept {
+  constexpr auto &set_z(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::z::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool n() const noexcept { return bits::n::test(raw); }
-  constexpr auto &set_n(bool value) & noexcept {
+  constexpr auto &set_n(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::n::set_bit(raw, value);
     return *this;
   }
@@ -3544,9 +4283,13 @@ struct fpsr {
 #if defined(__aarch64__)
   [[nodiscard]] static fpsr read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C4_C4_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C4_C4_1" : "=r"(value));
+    }
     return fpsr{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C4_C4_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3558,9 +4301,13 @@ struct icc_pmr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_pmr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C4_C6_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C4_C6_0" : "=r"(value));
+    }
     return icc_pmr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C4_C6_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3572,9 +4319,13 @@ struct icc_iar0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_iar0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C8_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C8_0" : "=r"(value));
+    }
     return icc_iar0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C8_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3586,9 +4337,13 @@ struct icc_eoir0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_eoir0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C8_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C8_1" : "=r"(value));
+    }
     return icc_eoir0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C8_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3600,9 +4355,13 @@ struct icc_hppir0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_hppir0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C8_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C8_2" : "=r"(value));
+    }
     return icc_hppir0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C8_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3614,9 +4373,13 @@ struct icc_bpr0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_bpr0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C8_3" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C8_3" : "=r"(value));
+    }
     return icc_bpr0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C8_3, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3628,9 +4391,13 @@ struct icc_dir_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_dir_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C11_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C11_1" : "=r"(value));
+    }
     return icc_dir_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C11_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3642,9 +4409,13 @@ struct icc_rpr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_rpr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C11_3" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C11_3" : "=r"(value));
+    }
     return icc_rpr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C11_3, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3656,9 +4427,13 @@ struct icc_asgi1r_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_asgi1r_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C11_6" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C11_6" : "=r"(value));
+    }
     return icc_asgi1r_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C11_6, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3670,9 +4445,13 @@ struct icc_sgi0r_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_sgi0r_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C11_7" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C11_7" : "=r"(value));
+    }
     return icc_sgi0r_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C11_7, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3684,9 +4463,13 @@ struct icc_iar1_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_iar1_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C12_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C12_0" : "=r"(value));
+    }
     return icc_iar1_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C12_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3698,9 +4481,13 @@ struct icc_eoir1_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_eoir1_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C12_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C12_1" : "=r"(value));
+    }
     return icc_eoir1_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C12_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3712,9 +4499,13 @@ struct icc_hppir1_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_hppir1_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C12_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C12_2" : "=r"(value));
+    }
     return icc_hppir1_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C12_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3726,9 +4517,13 @@ struct icc_bpr1_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_bpr1_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C12_3" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C12_3" : "=r"(value));
+    }
     return icc_bpr1_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C12_3, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3740,9 +4535,13 @@ struct icc_ctlr_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_ctlr_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C12_4" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C12_4" : "=r"(value));
+    }
     return icc_ctlr_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C12_4, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3754,9 +4553,13 @@ struct icc_sre_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_sre_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C12_5" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C12_5" : "=r"(value));
+    }
     return icc_sre_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C12_5, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3768,9 +4571,13 @@ struct icc_igrpen0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_igrpen0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C12_6" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C12_6" : "=r"(value));
+    }
     return icc_igrpen0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C12_6, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3782,9 +4589,13 @@ struct icc_igrpen1_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_igrpen1_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C12_C12_7" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C12_C12_7" : "=r"(value));
+    }
     return icc_igrpen1_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C12_C12_7, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3796,9 +4607,13 @@ struct icc_sre_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_sre_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C12_C9_5" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C12_C9_5" : "=r"(value));
+    }
     return icc_sre_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C12_C9_5, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3810,9 +4625,13 @@ struct icc_ctlr_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_ctlr_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C12_C12_4" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C12_C12_4" : "=r"(value));
+    }
     return icc_ctlr_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C12_C12_4, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3824,9 +4643,13 @@ struct icc_sre_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_sre_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C12_C12_5" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C12_C12_5" : "=r"(value));
+    }
     return icc_sre_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C12_C12_5, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3838,9 +4661,13 @@ struct icc_igrpen1_el3 {
 #if defined(__aarch64__)
   [[nodiscard]] static icc_igrpen1_el3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_6_C12_C12_7" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_6_C12_C12_7" : "=r"(value));
+    }
     return icc_igrpen1_el3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_6_C12_C12_7, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3852,9 +4679,13 @@ struct cntfrq_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntfrq_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C14_C0_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C14_C0_0" : "=r"(value));
+    }
     return cntfrq_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C14_C0_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3866,9 +4697,13 @@ struct cntvct_el0 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntvct_el0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_3_C14_C0_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_3_C14_C0_2" : "=r"(value));
+    }
     return cntvct_el0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_3_C14_C0_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3880,9 +4715,13 @@ struct cnthp_ctl_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static cnthp_ctl_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C14_C2_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C14_C2_1" : "=r"(value));
+    }
     return cnthp_ctl_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C14_C2_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3894,9 +4733,13 @@ struct cnthp_cval_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static cnthp_cval_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C14_C2_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C14_C2_2" : "=r"(value));
+    }
     return cnthp_cval_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C14_C2_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3908,9 +4751,13 @@ struct cnthv_ctl_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static cnthv_ctl_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C14_C3_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C14_C3_1" : "=r"(value));
+    }
     return cnthv_ctl_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C14_C3_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3922,9 +4769,13 @@ struct cnthv_cval_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static cnthv_cval_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C14_C3_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C14_C3_2" : "=r"(value));
+    }
     return cnthv_cval_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C14_C3_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3936,9 +4787,13 @@ struct cntps_ctl_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntps_ctl_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_7_C14_C2_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_7_C14_C2_1" : "=r"(value));
+    }
     return cntps_ctl_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_7_C14_C2_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3950,9 +4805,13 @@ struct cntps_cval_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static cntps_cval_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_7_C14_C2_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_7_C14_C2_2" : "=r"(value));
+    }
     return cntps_cval_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_7_C14_C2_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3964,9 +4823,13 @@ struct cnthps_ctl_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static cnthps_ctl_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C14_C5_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C14_C5_1" : "=r"(value));
+    }
     return cnthps_ctl_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C14_C5_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3978,9 +4841,13 @@ struct cnthps_cval_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static cnthps_cval_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C14_C5_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C14_C5_2" : "=r"(value));
+    }
     return cnthps_cval_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C14_C5_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -3992,9 +4859,13 @@ struct cnthvs_ctl_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static cnthvs_ctl_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C14_C4_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C14_C4_1" : "=r"(value));
+    }
     return cnthvs_ctl_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C14_C4_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -4006,9 +4877,13 @@ struct cnthvs_cval_el2 {
 #if defined(__aarch64__)
   [[nodiscard]] static cnthvs_cval_el2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_4_C14_C4_2" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_4_C14_C4_2" : "=r"(value));
+    }
     return cnthvs_cval_el2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_4_C14_C4_2, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -4020,9 +4895,13 @@ struct id_aa64pfr0_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64pfr0_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C4_0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C4_0" : "=r"(value));
+    }
     return id_aa64pfr0_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C4_0, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };
@@ -4034,9 +4913,13 @@ struct id_aa64mmfr1_el1 {
 #if defined(__aarch64__)
   [[nodiscard]] static id_aa64mmfr1_el1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mrs %0, S3_0_C0_C7_1" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mrs %0, S3_0_C0_C7_1" : "=r"(value));
+    }
     return id_aa64mmfr1_el1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("msr S3_0_C0_C7_1, %0" ::"r"(raw) : "memory"); }
 #endif // defined(__aarch64__)
 };

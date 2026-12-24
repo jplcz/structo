@@ -113,7 +113,7 @@ public:
 
   /** @brief Services queue @p qidx (0 = inflate, 1 = deflate). */
   template <typename QueueView, typename Mem>
-  [[nodiscard]] reloco::result<void> process(Mem &mem, std::uint32_t qidx, QueueView &q) noexcept {
+  [[nodiscard]] reloco::result<void> process(const Mem &mem, std::uint32_t qidx, QueueView &q) noexcept {
     const bool inflate = qidx == 0;
     for (;;) {
       auto popped = q.try_pop(reloco::span<typename QueueView::segment>(segs_.data(), segs_.size()));
@@ -129,7 +129,7 @@ public:
   }
 
 private:
-  template <typename Mem, typename Chain> void handle(Mem &mem, const Chain &c, bool inflate) noexcept {
+  template <typename Mem, typename Chain> void handle(const Mem &mem, const Chain &c, bool inflate) noexcept {
     if (c.readable_bytes % 4 != 0 || c.readable_bytes > balloon::max_pfns_per_message * 4) {
       ++stats_.bad_messages;
       return;

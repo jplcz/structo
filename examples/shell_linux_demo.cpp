@@ -20,70 +20,26 @@
 
 #if RELOCO_HAS_COROUTINES
 
-#include <cstdio>
-#include <ctime>
+#include "posix_console.hpp"
 
-#include <poll.h>
-#include <termios.h>
-#include <unistd.h>
+#include <atomic>
 
-#include <reloco/lifetime.hpp>
-
-// Example code indexes raw buffers freely; bounds are checked by the surrounding logic.
+#include <microfmt/microfmt.hpp>
+#include <reloco/array.hpp>
+#include <reloco/ptr.hpp>
 
 using namespace structo;
 using namespace structo::bootldr;
 
 namespace {
 
-// stdin/stdout as a polled UART; `rx_ready` has to peek, so one byte is read ahead.
-struct tty_uart {
-  bool have = false;
-  std::uint8_t byte = 0;
-};
+// Set by "exit" and "reset": the poller stops the reactor (a Sync static, as Rust's AtomicBool).
+std::atomic<bool> quit{false};
 
-// Sleeps until a key arrives (or 20 ms passed) instead of spinning: the shell polls the terminal.
-void idle() noexcept {
-  pollfd p{STDIN_FILENO, POLLIN, 0};
-  (void)::poll(&p, 1, 20);
-}
-
-} // namespace
-
-template <> struct structo::hw::uart_traits<tty_uart> {
-  static reloco::result<void> configure(tty_uart &, const uart_config &) noexcept { return {}; }
-  static reloco::result<bool> tx_ready(tty_uart &) noexcept { return true; }
-  static reloco::result<bool> rx_ready(tty_uart &u) noexcept {
-    if (u.have)
-      return true;
-    pollfd p{STDIN_FILENO, POLLIN, 0};
-    if (::poll(&p, 1, 0) > 0 && ::read(STDIN_FILENO, &u.byte, 1) == 1)
-      u.have = true;
-    return u.have;
-  }
-  static reloco::result<void> try_put_byte(tty_uart &, std::uint8_t v) noexcept {
-    return ::write(STDOUT_FILENO, &v, 1) == 1 ? reloco::result<void>{}
-                                              : reloco::result<void>(reloco::unexpected(reloco::error::invalid_state));
-  }
-  static reloco::result<std::uint8_t> try_get_byte(tty_uart &u) noexcept {
-    if (!u.have)
-      return reloco::unexpected(reloco::error::try_again);
-    u.have = false;
-    return u.byte;
-  }
-};
-
-namespace {
-
-bool g_quit = false;
-
-// `exit`: leaves the main loop (which restores the terminal).
 reloco::local_task<void> exit_cmd(command_call &) noexcept {
-  g_quit = true;
+  quit = true;
   co_return;
 }
-
-alignas(8) std::uint8_t g_scratch[256];
 
 } // namespace
 
@@ -92,43 +48,40 @@ int main() {
   if (!r.open())
     return 1;
 
-  termios saved{};
-  if (::tcgetattr(STDIN_FILENO, &saved) != 0) {
-    (void)!::write(STDERR_FILENO, "stdin must be a terminal\n", 25);
+  auto terminal = demo::raw_terminal::enable(); // the terminal's mode comes back as it goes
+  if (!terminal) {
+    (void)reloco::c_fd::err().write_all("stdin must be a terminal\n");
     return 1;
   }
-  termios raw = saved;
-  ::cfmakeraw(&raw);
-  (void)::tcsetattr(STDIN_FILENO, TCSANOW, &raw);
 
   // Commands before the shell they are lent to: the shell borrows them, so they outlive it.
   generic_commands_hooks hooks;
-  hooks.reset = [](void *) noexcept { g_quit = true; }; // "reset" just quits the demo
+  hooks.reset = [](void *) noexcept { quit = true; }; // "reset" just quits the demo
   generic_commands cmds{hooks};
   shell_command exit_command{"exit", "exit: leave the demo", exit_cmd};
 
-  tty_uart uart;
+  demo::tty_uart uart;
   shell sh{r, hw::uart_ref(uart)};
   (void)cmds.add_all(sh);
   (void)sh.add(exit_command);
 
-  char addr[24];
-  const auto n = std::snprintf(addr, sizeof addr, "%#lx", reinterpret_cast<unsigned long>(g_scratch));
-  (void)sh.context().set("buf", reloco::string_view(addr, static_cast<std::size_t>(n)));
+  // A scratch buffer for md/mw/fill, named by its address.
+  alignas(8) reloco::array<std::uint8_t, 256> scratch{};
+  microfmt::c_string_sink<24> addr;
+  microfmt::format_to(addr.as_sink(), "{:#x}", reloco::ptr::expose_provenance(scratch.data()));
+  (void)sh.context().set("buf", addr.view());
 
   // The shell holds the console: write through it.
   (void)sh.write("structo shell demo; 'help' lists commands, $buf is a scratch buffer\n");
   reactor::poller wait_for_input;
   wait_for_input.on_poll([&r](const reactor::poller &) noexcept {
-    idle();
-    if (g_quit)
+    demo::wait_for_stdin(20);
+    if (quit)
       r.stop(); // "exit" or "reset"
   });
   wait_for_input.start(r);
   if (sh.start())
     (void)r.run();
-
-  (void)::tcsetattr(STDIN_FILENO, TCSANOW, &saved);
   return 0;
 }
 

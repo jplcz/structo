@@ -107,6 +107,8 @@
 #include <reloco/duration.hpp>
 #include <reloco/error.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 
 #include <atomic>
 #include <cstdint>
@@ -186,7 +188,7 @@ public:
    */
   [[nodiscard]] static result<time_manager>
   try_create(time_source_ref counter RELOCO_LIFETIMEBOUND, vdso_clock_source source,
-             vdso_clock_page *vdso_page RELOCO_LIFETIMEBOUND = nullptr) noexcept {
+             reloco::optional<vdso_clock_page &> vdso_page RELOCO_LIFETIMEBOUND = {}) noexcept {
     if (!counter)
       return reloco::unexpected(error::unsupported_operation);
 
@@ -195,7 +197,7 @@ public:
       return reloco::unexpected(caps.error());
     if (caps->clock_hz == 0)
       return reloco::unexpected(error::invalid_argument);
-    if (vdso_page != nullptr && (!caps->is_monotonic || caps->is_per_cpu))
+    if (vdso_page && (!caps->is_monotonic || caps->is_per_cpu))
       return reloco::unexpected(error::invalid_argument);
 
     return time_manager(counter, source, *caps, vdso_page);
@@ -213,11 +215,12 @@ public:
     if (!raw)
       return reloco::unexpected(raw.error());
 
-    publish(monotonic_slot_, raw.value(), initial_monotonic);
-    publish(realtime_slot_, raw.value(), initial_monotonic + rtc_offset_);
-    if (vdso_page_ != nullptr) {
-      publish(vdso_page_->slot(vdso_clock_id::monotonic), raw.value(), initial_monotonic);
-      publish(vdso_page_->slot(vdso_clock_id::realtime), raw.value(), initial_monotonic + rtc_offset_);
+    publish(monotonic_slot_, source_, caps_.clock_hz, raw.value(), initial_monotonic);
+    publish(realtime_slot_, source_, caps_.clock_hz, raw.value(), initial_monotonic + rtc_offset_);
+    if (vdso_page_) {
+      publish(vdso_page_->slot(vdso_clock_id::monotonic), source_, caps_.clock_hz, raw.value(), initial_monotonic);
+      publish(vdso_page_->slot(vdso_clock_id::realtime), source_, caps_.clock_hz, raw.value(),
+              initial_monotonic + rtc_offset_);
     }
     started_ = true;
     return {};
@@ -244,9 +247,9 @@ public:
 
     const cycles ref_counter{monotonic_slot_.reference_counter};
     const duration new_realtime = current_monotonic + rtc_offset_;
-    publish(realtime_slot_, ref_counter, new_realtime);
-    if (vdso_page_ != nullptr)
-      publish(vdso_page_->slot(vdso_clock_id::realtime), ref_counter, new_realtime);
+    publish(realtime_slot_, source_, caps_.clock_hz, ref_counter, new_realtime);
+    if (vdso_page_)
+      publish(vdso_page_->slot(vdso_clock_id::realtime), source_, caps_.clock_hz, ref_counter, new_realtime);
     return {};
   }
 
@@ -276,11 +279,12 @@ public:
     const duration new_monotonic = reference_instant(monotonic_slot_) + elapsed.value();
     const duration new_realtime = new_monotonic + rtc_offset_;
 
-    publish(monotonic_slot_, sample.new_high_water, new_monotonic);
-    publish(realtime_slot_, sample.new_high_water, new_realtime);
-    if (vdso_page_ != nullptr) {
-      publish(vdso_page_->slot(vdso_clock_id::monotonic), sample.new_high_water, new_monotonic);
-      publish(vdso_page_->slot(vdso_clock_id::realtime), sample.new_high_water, new_realtime);
+    publish(monotonic_slot_, source_, caps_.clock_hz, sample.new_high_water, new_monotonic);
+    publish(realtime_slot_, source_, caps_.clock_hz, sample.new_high_water, new_realtime);
+    if (vdso_page_) {
+      publish(vdso_page_->slot(vdso_clock_id::monotonic), source_, caps_.clock_hz, sample.new_high_water,
+              new_monotonic);
+      publish(vdso_page_->slot(vdso_clock_id::realtime), source_, caps_.clock_hz, sample.new_high_water, new_realtime);
     }
     return {};
   }
@@ -321,7 +325,7 @@ public:
       return reloco::unexpected(new_caps.error());
     if (new_caps->clock_hz == 0)
       return reloco::unexpected(error::invalid_argument);
-    if (vdso_page_ != nullptr && (!new_caps->is_monotonic || new_caps->is_per_cpu))
+    if (vdso_page_ && (!new_caps->is_monotonic || new_caps->is_per_cpu))
       return reloco::unexpected(error::invalid_argument);
 
     // Finalize elapsed time against the outgoing counter/capabilities first, so the switch neither loses nor
@@ -348,11 +352,11 @@ public:
     caps_ = new_caps.value();
 
     const duration switch_realtime = switch_monotonic + rtc_offset_;
-    publish(monotonic_slot_, raw_new.value(), switch_monotonic);
-    publish(realtime_slot_, raw_new.value(), switch_realtime);
-    if (vdso_page_ != nullptr) {
-      publish(vdso_page_->slot(vdso_clock_id::monotonic), raw_new.value(), switch_monotonic);
-      publish(vdso_page_->slot(vdso_clock_id::realtime), raw_new.value(), switch_realtime);
+    publish(monotonic_slot_, source_, caps_.clock_hz, raw_new.value(), switch_monotonic);
+    publish(realtime_slot_, source_, caps_.clock_hz, raw_new.value(), switch_realtime);
+    if (vdso_page_) {
+      publish(vdso_page_->slot(vdso_clock_id::monotonic), source_, caps_.clock_hz, raw_new.value(), switch_monotonic);
+      publish(vdso_page_->slot(vdso_clock_id::realtime), source_, caps_.clock_hz, raw_new.value(), switch_realtime);
     }
     return {};
   }
@@ -423,7 +427,7 @@ private:
   };
 
   time_manager(time_source_ref counter RELOCO_LIFETIMEBOUND, vdso_clock_source source, time_source_capabilities caps,
-               vdso_clock_page *vdso_page RELOCO_LIFETIMEBOUND) noexcept
+               reloco::optional<vdso_clock_page &> vdso_page RELOCO_LIFETIMEBOUND) noexcept
       : counter_(counter), source_(source), caps_(caps), vdso_page_(vdso_page) {}
 
   [[nodiscard]] static duration reference_instant(const vdso_clock_slot &slot) noexcept {
@@ -442,8 +446,10 @@ private:
     to.reference_subsec_nanos = from.reference_subsec_nanos;
   }
 
-  void publish(vdso_clock_slot &slot, cycles counter, duration reference_time) noexcept {
-    vdso_clock_writer{slot}.publish(source_, caps_.clock_hz, counter, reference_time);
+  // Static, as Rust's associated fn: the slot it writes is often one of this object's own fields.
+  static void publish(vdso_clock_slot &slot, vdso_clock_source source, std::uint64_t clock_hz, cycles counter,
+                      duration reference_time) noexcept {
+    vdso_clock_writer{slot}.publish(source, clock_hz, counter, reference_time);
   }
 
   /**
@@ -563,7 +569,7 @@ private:
   time_source_ref counter_{};
   vdso_clock_source source_{vdso_clock_source::none};
   time_source_capabilities caps_{};
-  vdso_clock_page *vdso_page_ = nullptr;
+  reloco::optional<vdso_clock_page &> vdso_page_{};
   vdso_clock_slot monotonic_slot_{};
   vdso_clock_slot realtime_slot_{};
   duration rtc_offset_{};

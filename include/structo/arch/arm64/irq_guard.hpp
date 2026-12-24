@@ -16,6 +16,7 @@
  */
 
 #include <cstdint>
+#include <reloco/lifetime.hpp>
 
 #if defined(__aarch64__)
 
@@ -31,11 +32,16 @@ struct irq_traits {
 
   [[nodiscard]] static flags_type hw_save_irqs() noexcept {
     std::uint64_t daif;
-    asm volatile("mrs %0, daif" : "=r"(daif));
-    asm volatile("msr daifset, #0xf" ::: "memory");
+    RELOCO_UNSAFE("saves the interrupt state and masks interrupts: no memory changes value") {
+      asm volatile("mrs %0, daif" : "=r"(daif));
+    }
+    RELOCO_UNSAFE("saves the interrupt state and masks interrupts: no memory changes value") {
+      asm volatile("msr daifset, #0xf" ::: "memory");
+    }
     return daif;
   }
 
+  RELOCO_UNSAFE("writes the interrupt state back; the caller passes what hw_save_irqs returned on this CPU")
   static void hw_restore_irqs(flags_type daif) noexcept { asm volatile("msr daif, %0" : : "r"(daif) : "memory"); }
 };
 

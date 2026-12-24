@@ -36,9 +36,9 @@
  * observes of its own loads/stores becoming globally visible, and what
  * it is guaranteed to observe of another core's), distinct from a
  * compiler/language-level ordering constraint -- pair with
- * `std::atomic`/`std::atomic_thread_fence` (or a plain `asm volatile("" ::: "memory")`
- * compiler barrier) for code that also needs to stop the compiler itself
- * from reordering the surrounding non-atomic accesses.
+ * `std::atomic`/`std::atomic_thread_fence` (or a plain `RELOCO_UNSAFE("a fence instruction only orders memory accesses;
+ * it reads and writes none") { asm volatile("" ::: "memory")` compiler barrier) for code that also needs to stop the
+ * compiler itself from reordering the surrounding non-atomic accesses.
  *
  * x86/x86-64's own memory model (TSO, modulo store-buffer forwarding)
  * already orders most same-core load/store pairs without any of these
@@ -48,10 +48,12 @@
  * architectures that need an explicit barrier far more often (ARM,
  * RISC-V).
  *
- * Only compiled on a real x86/x86-64 target (`__i386__`/`__x86_64__`);
+ * Only compiled on a real x86/x86-64 target (`__i386__`/`__x86_64__`); }
  * on every other host this header is an intentional no-op so it stays
  * header-check-clean cross-compiled from any machine.
  */
+
+#include <reloco/lifetime.hpp>
 
 #if defined(__i386__) || defined(__x86_64__)
 
@@ -64,13 +66,25 @@ namespace structo::arch::x86 {
  */
 struct barrier_traits {
   /** @brief Orders all prior loads/stores before all subsequent loads/stores (`MFENCE`). */
-  static void hw_full_barrier() noexcept { asm volatile("mfence" ::: "memory"); }
+  static void hw_full_barrier() noexcept {
+    RELOCO_UNSAFE("a fence instruction only orders memory accesses; it reads and writes none") {
+      asm volatile("mfence" ::: "memory");
+    }
+  }
 
   /** @brief Orders prior loads before subsequent loads (`LFENCE`); does not order stores. */
-  static void hw_read_barrier() noexcept { asm volatile("lfence" ::: "memory"); }
+  static void hw_read_barrier() noexcept {
+    RELOCO_UNSAFE("a fence instruction only orders memory accesses; it reads and writes none") {
+      asm volatile("lfence" ::: "memory");
+    }
+  }
 
   /** @brief Orders prior stores before subsequent stores (`SFENCE`); does not order loads. */
-  static void hw_write_barrier() noexcept { asm volatile("sfence" ::: "memory"); }
+  static void hw_write_barrier() noexcept {
+    RELOCO_UNSAFE("a fence instruction only orders memory accesses; it reads and writes none") {
+      asm volatile("sfence" ::: "memory");
+    }
+  }
 };
 
 } // namespace structo::arch::x86

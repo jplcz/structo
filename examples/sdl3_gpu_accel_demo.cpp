@@ -27,14 +27,13 @@
 #include <structo/hypervisor/mmio_framebuffer_device.hpp>
 #include <structo/hypervisor/mmio_gpu_command_buffer_device.hpp>
 
-#include <SDL3/SDL.h>
+#include "sdl3_app.hpp"
 
 #include <cmath>
-#include <cstdio>
 
+#include <reloco/array.hpp>
+#include <reloco/c_file.hpp>
 #include <reloco/lifetime.hpp>
-
-// Example code indexes raw buffers freely; bounds are checked by the surrounding logic.
 
 namespace {
 
@@ -105,42 +104,36 @@ void fill_frame_commands(mmio_gpu_command_buffer_device &accel, double t) noexce
   (void)accel.set_count(n);
 }
 
+// Prints @p what to stderr: how a step that is not SDL's fails.
+int fail(reloco::string_view what) {
+  microfmt::println(reloco::c_file::err(), "{} failed", what);
+  return 1;
+}
+
 } // namespace
 
 int main() {
-  if (!SDL_Init(SDL_INIT_VIDEO)) {
-    std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+  auto sdl = sdl3::context::init(SDL_INIT_VIDEO);
+  if (!sdl)
     return 1;
-  }
-
-  SDL_Window *window = SDL_CreateWindow("structo: gpu_accel_ref + mmio_gpu_command_buffer_device",
-                                        static_cast<int>(window_width), static_cast<int>(window_height), 0);
-  SDL_Renderer *renderer = window != nullptr ? SDL_CreateRenderer(window, nullptr) : nullptr;
-  if (window == nullptr || renderer == nullptr) {
-    std::fprintf(stderr, "SDL window/renderer creation failed: %s\n", SDL_GetError());
-    SDL_Quit();
+  auto window = sdl3::window::create(*sdl, "structo: gpu_accel_ref + mmio_gpu_command_buffer_device", window_width,
+                                     window_height);
+  if (!window)
     return 1;
-  }
-
-  SDL_Texture *texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING,
-                                           static_cast<int>(window_width), static_cast<int>(window_height));
-  if (texture == nullptr) {
-    std::fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError());
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
+  auto renderer = sdl3::renderer::create(*window);
+  if (!renderer)
     return 1;
-  }
+  auto texture = sdl3::texture::create_streaming_rgba32(*renderer, window_width, window_height);
+  if (!texture)
+    return 1;
 
   // `mmio_framebuffer_device<rgba8888>` owns a page-aligned pixel buffer the "guest" renders into -- a real
   // hypervisor would map this straight into guest physical memory; here, this host simply reads it back
   // every frame via `pixels().raw()`. `rgba8888`'s in-memory byte order (R, G, B, A) matches
   // `SDL_PIXELFORMAT_RGBA32` exactly, so no per-pixel conversion is needed before `SDL_UpdateTexture`.
   auto fb_maker = mmio_framebuffer_device<rgba8888>::try_create(window_width, window_height);
-  if (!fb_maker.has_value()) {
-    std::fprintf(stderr, "mmio_framebuffer_device::try_create failed\n");
-    return 1;
-  }
+  if (!fb_maker.has_value())
+    return fail("mmio_framebuffer_device::try_create");
   auto fb = std::move(fb_maker.value());
 
   // `gpu_accel_ref` binds the command buffer device's drawing target to that same framebuffer's software
@@ -149,48 +142,31 @@ int main() {
   gpu_accel_ref gpu(fb.pixels());
 
   auto accel_maker = mmio_gpu_command_buffer_device::try_create(gpu, max_commands_per_frame);
-  if (!accel_maker.has_value()) {
-    std::fprintf(stderr, "mmio_gpu_command_buffer_device::try_create failed\n");
-    return 1;
-  }
+  if (!accel_maker.has_value())
+    return fail("mmio_gpu_command_buffer_device::try_create");
   auto accel = std::move(accel_maker.value());
 
   bool running = true;
   double t = 0.0;
   while (running) {
-    SDL_Event ev{};
-    while (SDL_PollEvent(&ev)) {
-      if (ev.type == SDL_EVENT_QUIT || (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE)) {
+    while (const auto ev = sdl3::poll_event())
+      if (ev->quits())
         running = false;
-      }
-    }
 
     // Stand-in for a guest driver: stage this frame's commands directly into the mapped command buffer
     // with ordinary stores (no VM exit per command) ...
     fill_frame_commands(accel, t);
     // ... then trigger their synchronous execution with a single trapped MMIO write to the `execute`
     // doorbell register, exactly as a real guest driver would.
-    std::byte doorbell[4] = {};
+    const reloco::array<std::byte, 4> doorbell{};
     // The MMIO view borrows `accel` mutably, so it is made for this access only (lent per call): the commands
     // above were staged through `accel` itself.
     (void)mmio_device_ref(accel).try_write(mmio_gpu_command_buffer_device::control_off_execute,
-                                           reloco::span<const std::byte>(doorbell, 4));
+                                           reloco::span<const std::byte>(doorbell));
 
-    RELOCO_UNSAFE("SDL copies the pixels during the call, and nothing draws into the surface until it returns") {
-      const auto pixels = fb.pixels().raw();
-      (void)SDL_UpdateTexture(texture, nullptr, pixels.data(), static_cast<int>(fb.pixels().stride_bytes()));
-    }
-    SDL_RenderClear(renderer);
-    SDL_RenderTexture(renderer, texture, nullptr, nullptr);
-    SDL_RenderPresent(renderer);
-
-    SDL_Delay(16); // ~60 FPS
+    sdl3::show(*renderer, *texture, fb.pixels());
+    sdl3::delay_ms(16); // ~60 FPS
     t += 0.03;
   }
-
-  SDL_DestroyTexture(texture);
-  SDL_DestroyRenderer(renderer);
-  SDL_DestroyWindow(window);
-  SDL_Quit();
   return 0;
 }

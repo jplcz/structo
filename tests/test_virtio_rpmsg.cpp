@@ -128,7 +128,7 @@ protected:
   }
 
   alignas(16) reloco::array<std::byte, 0x4000> bytes_{};
-  gmem mem_{bytes_.data(), bytes_.size(), gaddr{kBase}};
+  gmem mem_{reloco::span<std::byte>(bytes_), gaddr{kBase}};
   rpmsg_t rpmsg_;
   dev_t_ dev_{mem_, rpmsg_};
   reloco::array<reloco::array<split_driver_slot, kQ>, 2> slots_{};

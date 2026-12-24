@@ -180,13 +180,13 @@ public:
 
   /** @brief Enables (or disables) source @p id in its target hart's context. */
   [[nodiscard]] reloco::result<void> set_enabled(std::uint32_t id, bool enabled) noexcept {
-    RELOCO_ASSIGN_OR_RETURN(hw::irq_source * src, checked(id));
-    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t c, context_of(target_of(*src)));
+    RELOCO_ASSIGN_OR_RETURN(hw::irq_source & src, checked(id));
+    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t c, context_of(target_of(src)));
     return set_enable_bit(c, id, enabled);
   }
   [[nodiscard]] reloco::result<bool> enabled(std::uint32_t id) noexcept {
-    RELOCO_ASSIGN_OR_RETURN(hw::irq_source * src, checked(id));
-    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t c, context_of(target_of(*src)));
+    RELOCO_ASSIGN_OR_RETURN(hw::irq_source & src, checked(id));
+    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t c, context_of(target_of(src)));
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t w, regs_.read(enable_reg(c, id)));
     return (w & irq::detail::bit_of(id)) != 0;
   }
@@ -220,9 +220,9 @@ public:
   }
   /** @brief Routes source @p id to hart @p hart: its enable moves to that hart's context. */
   [[nodiscard]] reloco::result<void> set_target(std::uint32_t id, std::uint32_t hart) noexcept {
-    RELOCO_ASSIGN_OR_RETURN(hw::irq_source * src, checked(id));
+    RELOCO_ASSIGN_OR_RETURN(hw::irq_source & src, checked(id));
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t to, context_of(hart));
-    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t from, context_of(target_of(*src)));
+    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t from, context_of(target_of(src)));
     if (from != to) {
       RELOCO_ASSIGN_OR_RETURN(const std::uint32_t w, regs_.read(enable_reg(from, id)));
       if ((w & irq::detail::bit_of(id)) != 0) {
@@ -230,7 +230,7 @@ public:
         RELOCO_RETURN_IF_ERROR(set_enable_bit(to, id, true));
       }
     }
-    src->set_target_cpu(hart);
+    src.set_target_cpu(hart);
     return {};
   }
   [[nodiscard]] reloco::result<void> route_to_current(std::uint32_t id) noexcept {
@@ -282,7 +282,7 @@ public:
         // Complete first: the PLIC ignores the completion of a source not enabled for the context.
         (void)regs_.write(context_reg(*c, plic_regs::claim), id);
         (void)set_enable_bit(*c, id, false);
-        if (hw::irq_source *src = table_.get(id))
+        if (const reloco::optional<hw::irq_source &> src = table_.get(id))
           src->set_enabled(false);
         continue;
       }
@@ -300,8 +300,8 @@ public:
    * leaves it enabled if @p unmask, masked otherwise.
    */
   [[nodiscard]] reloco::result<void> complete_deferred(std::uint32_t id, bool unmask = true) noexcept {
-    RELOCO_ASSIGN_OR_RETURN(hw::irq_source * src, checked(id));
-    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t c, context_of(target_of(*src)));
+    RELOCO_ASSIGN_OR_RETURN(hw::irq_source & src, checked(id));
+    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t c, context_of(target_of(src)));
     RELOCO_RETURN_IF_ERROR(set_enable_bit(c, id, true));
     RELOCO_RETURN_IF_ERROR(regs_.write(context_reg(c, plic_regs::claim), id));
     return unmask ? reloco::result<void>{} : set_enable_bit(c, id, false);
@@ -392,12 +392,12 @@ private:
   [[nodiscard]] reloco::result<void> ready() const noexcept {
     return initialized_ ? reloco::result<void>{} : reloco::unexpected(reloco::error::invalid_argument);
   }
-  [[nodiscard]] reloco::result<hw::irq_source *> checked(std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::result<hw::irq_source &> checked(std::uint32_t id) noexcept {
     RELOCO_RETURN_IF_ERROR(ready());
-    hw::irq_source *src = table_.get(id);
-    if (src == nullptr)
+    const reloco::optional<hw::irq_source &> src = table_.get(id);
+    if (!src)
       return reloco::unexpected(reloco::error::out_of_range);
-    return src;
+    return *src;
   }
   [[nodiscard]] reloco::result<std::uint32_t> current_context() const noexcept {
     RELOCO_RETURN_IF_ERROR(ready());

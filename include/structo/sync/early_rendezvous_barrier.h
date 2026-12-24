@@ -82,7 +82,18 @@
 #include <stddef.h>
 
 #ifdef __cplusplus
+#include <reloco/lifetime.hpp>
+// For C++ callers: the entry point takes raw pointers, so calling it is unsafe code (wrap it, as
+// early_rendezvous_barrier.hpp does); the state members are zero-initialized even at automatic storage.
+#define STRUCTO_EARLY_RENDEZVOUS_NOEXCEPT noexcept
+#define STRUCTO_EARLY_RENDEZVOUS_ZERO = 0u
+#define STRUCTO_EARLY_RENDEZVOUS_UNSAFE                                                                                \
+  RELOCO_UNSAFE("state points to a live barrier state every participant shares; user_data is what on_spin expects")
 extern "C" {
+#else
+#define STRUCTO_EARLY_RENDEZVOUS_NOEXCEPT
+#define STRUCTO_EARLY_RENDEZVOUS_ZERO
+#define STRUCTO_EARLY_RENDEZVOUS_UNSAFE
 #endif
 
 /**
@@ -92,8 +103,8 @@ extern "C" {
  * guidance (section attributes, etc.).
  */
 struct structo_early_rendezvous_state {
-  unsigned int arrived{};
-  unsigned int generation{};
+  unsigned int arrived STRUCTO_EARLY_RENDEZVOUS_ZERO;
+  unsigned int generation STRUCTO_EARLY_RENDEZVOUS_ZERO;
 };
 
 /** @brief Designated-initializer-friendly zero value, equivalent to the implicit zero-initialization of a static
@@ -124,10 +135,10 @@ struct structo_early_rendezvous_state {
  * wave (the "leader" -- the one whose arrival completed it); `0` for
  * every other participant in the same wave.
  */
-static inline int structo_early_rendezvous_wait(struct structo_early_rendezvous_state *state, size_t num_cores,
-                                                void (*spin_wait)(void),
-                                                void (*on_spin)(size_t arrived, void *user_data),
-                                                void *user_data) noexcept {
+STRUCTO_EARLY_RENDEZVOUS_UNSAFE static inline int
+structo_early_rendezvous_wait(struct structo_early_rendezvous_state *state, size_t num_cores, void (*spin_wait)(void),
+                              void (*on_spin)(size_t arrived, void *user_data),
+                              void *user_data) STRUCTO_EARLY_RENDEZVOUS_NOEXCEPT {
   // NOLINTNEXTLINE(reloco-banned-construct): plain C header; C-style casts are idiomatic here.
   const unsigned int threshold = (num_cores == 0) ? 1u : (unsigned int)num_cores;
   const unsigned int generation = __atomic_load_n(&state->generation, __ATOMIC_ACQUIRE);

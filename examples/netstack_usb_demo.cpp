@@ -44,26 +44,23 @@
 #include "usb_linux_fake.hpp"
 
 #include <csignal>
-#include <cstdlib>
-#include <reloco/array.hpp>
+#include <microfmt/formatters/reloco.hpp> // formats reloco::error by name
+#include <reloco/command_line.hpp>
+#include <reloco/optional_ref.hpp>
 #include <reloco/span.hpp>
 #include <reloco/string_view.hpp>
+#include <utility>
 
 using namespace structo;
 
 namespace {
 
-microfmt::log::stdout_color_sink<512> console;
-microfmt::log::basic_logger<1, 1024> logger("usbnet", console.as_sink());
+// Shared by every function here, as a Rust `static`: the sink and the logger are Sync, used through `&self`.
+const microfmt::log::stdout_color_sink<512> console;
+const microfmt::log::basic_logger<1, 1024> logger("usbnet", console.as_sink());
 
 constexpr std::size_t ip_mtu = 1500;
 
-volatile std::sig_atomic_t stop_requested = 0;
-volatile std::sig_atomic_t toggle_requested = 0;
-void on_stop(int) { stop_requested = 1; }
-void on_usr1(int) { toggle_requested = 1; }
-
-// Settings the driver coroutines need; handed to them through the usb_driver `ctx` pointer.
 struct app_config {
   net::ipv4_address ip{192, 168, 78, 2}; // ecm mode only; ppp gets its address from the peer
   std::uint16_t port = 7;
@@ -71,7 +68,7 @@ struct app_config {
 
 // --- logging -----------------------------------------------------------------------------------------
 
-void log_ipv4(const char *dir, reloco::span<const std::uint8_t> p) {
+void log_ipv4(reloco::string_view dir, reloco::span<const std::uint8_t> p) {
   const std::size_t len = p.size();
   if (len < 20) {
     logger.warn("{} runt datagram, {} bytes", dir, len);
@@ -89,7 +86,7 @@ void log_ipv4(const char *dir, reloco::span<const std::uint8_t> p) {
 }
 
 // Logged where the Ethernet frame crosses the fake USB wire.
-void log_eth_frame(const char *dir, reloco::span<const std::uint8_t> f) {
+void log_eth_frame(reloco::string_view dir, reloco::span<const std::uint8_t> f) {
   const std::size_t len = f.size();
   if (len < 14) {
     logger.warn("{} runt frame, {} bytes", dir, len);
@@ -183,21 +180,21 @@ reloco::local_task<void> serve_until_gone(bootldr::netstack<Mtu> &net, const boo
   (void)co_await reloco::io::wait_event(io, dev.gone_event());
 }
 
-void announce(const bootldr::usb_attached_device &dev, const char *what) {
+void announce(const bootldr::usb_attached_device &dev, reloco::string_view what) {
   const auto &d = dev.device().descriptor();
   logger.info("{} on port {}: {:04x}:{:04x}", what, dev.port(), d.vendor_id, d.product_id);
 }
 
 // --- driver 1: CDC-ECM -> Ethernet -> IPv4 -------------------------------------------------------------
 
-bool match_ecm(void *, const usb::usb_device &d) noexcept {
+bool match_ecm(const app_config &, const usb::usb_device &d) noexcept {
   return d.config().find_interface(usb::usb_class::cdc, usb::cdc::subclass_ecm).has_value();
 }
 
 // Spawned by the usb_stack when an ECM adapter shows up. Everything it owns lives in this coroutine
 // frame, so returning (after the unplug) tears the whole network down.
-reloco::local_task<void> ecm_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
-  const auto &app = *static_cast<const app_config *>(ctx);
+reloco::local_task<void> ecm_driver(const app_config &app, bootldr::usb_stack &stack,
+                                    bootldr::usb_device_ptr dev) noexcept {
   usb::cdc_ecm ecm;
   if (auto r = co_await ecm.attach(dev->device()); !r) {
     logger.error("ECM attach failed: error {}", static_cast<int>(r.error()));
@@ -228,12 +225,12 @@ reloco::local_task<void> ecm_driver(void *ctx, bootldr::usb_stack &stack, bootld
 
 // --- driver 2: CDC-ACM -> UART -> PPP -> IPv4 ----------------------------------------------------------
 
-bool match_acm(void *, const usb::usb_device &d) noexcept {
+bool match_acm(const app_config &, const usb::usb_device &d) noexcept {
   return d.config().find_interface(usb::usb_class::cdc, usb::cdc::subclass_acm).has_value();
 }
 
-reloco::local_task<void> ppp_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
-  const auto &app = *static_cast<const app_config *>(ctx);
+reloco::local_task<void> ppp_driver(const app_config &app, bootldr::usb_stack &stack,
+                                    bootldr::usb_device_ptr dev) noexcept {
   const bootldr::reactor &io = stack.io();
   usb::cdc_acm<512, 512> acm;
   if (auto r = co_await acm.attach(dev->device()); !r) {
@@ -276,14 +273,16 @@ reloco::local_task<void> ppp_driver(void *ctx, bootldr::usb_stack &stack, bootld
 
 // --- demo plumbing -----------------------------------------------------------------------------------
 
-void on_usb_event(void *, bootldr::usb_event_kind kind, unsigned port, const bootldr::usb_attached_device *dev,
-                  const reloco::result<void> &st) noexcept {
+void on_usb_event(const app_config &, bootldr::usb_event_kind kind, unsigned port,
+                  reloco::optional<const bootldr::usb_attached_device &> dev, const reloco::result<void> &st) noexcept {
   switch (kind) {
   case bootldr::usb_event_kind::attached:
-    announce(*dev, "device attached, driver started");
+    if (dev)
+      announce(*dev, "device attached, driver started");
     break;
   case bootldr::usb_event_kind::unclaimed:
-    announce(*dev, "device attached, no driver");
+    if (dev)
+      announce(*dev, "device attached, no driver");
     break;
   case bootldr::usb_event_kind::detached:
     logger.warn("device detached from port {}", port);
@@ -296,35 +295,37 @@ void on_usb_event(void *, bootldr::usb_event_kind kind, unsigned port, const boo
 }
 
 // Runs once per scheduler round: services the fake controller and plays with the cable.
+// The board: the cable (plugged by SIGUSR1, the --cycle timer and once at start) and the controller's IRQ.
 struct board {
-  usbfake::hcd *hcd;
-  usbfake::device *dev;
+  usbfake::hcd &hcd;
+  usbfake::device &dev;
   std::uint64_t cycle_ms = 0;
   std::uint64_t next_toggle = 0;
+  bool toggle = true; // the board plugs the cable on its first round (the stack holds the controller)
 };
 
-void service(void *p) noexcept {
-  auto &b = *static_cast<board *>(p);
-  const std::uint64_t now = usbfake::now_ms(nullptr);
+void service(board &b) noexcept {
+  const std::uint64_t now = usbfake::now_ms();
   if (b.cycle_ms && now >= b.next_toggle) {
-    toggle_requested = 1;
+    b.toggle = true;
     b.next_toggle = now + b.cycle_ms;
   }
-  if (toggle_requested) {
-    toggle_requested = 0;
-    if (b.hcd->plugged()) {
+  if (demo::signal_flags::take(SIGUSR1))
+    b.toggle = true;
+  if (b.toggle) {
+    b.toggle = false;
+    if (b.hcd.plugged()) {
       logger.warn("-- cable pulled --");
-      b.hcd->unplug();
+      b.hcd.unplug();
     } else {
       logger.warn("-- cable plugged --");
-      b.hcd->plug(*b.dev);
+      b.hcd.plug(b.dev);
     }
     logger.flush();
   }
-  b.hcd->pump();
+  b.hcd.pump();
 }
 
-// Parses "A.B.C.D" (trailing text is ignored, as sscanf did).
 bool parse_ip(reloco::string_view text, net::ipv4_address &out) {
   reloco::array<std::uint8_t, 4> octets{};
   std::size_t pos = 0;
@@ -350,17 +351,7 @@ bool parse_ip(reloco::string_view text, net::ipv4_address &out) {
 }
 
 // Lenient decimal parse (stops at the first non-digit, like atoi for non-negative input).
-std::uint64_t parse_uint(reloco::string_view text) noexcept {
-  std::uint64_t v = 0;
-  for (const char c : text) {
-    if (c < '0' || c > '9')
-      break;
-    v = v * 10 + static_cast<std::uint64_t>(c - '0');
-  }
-  return v;
-}
-
-int usage(const char *argv0) {
+int usage(reloco::string_view argv0) {
   logger.error("usage: {} [--mode ecm|ppp] [--tap NAME] [--ip A.B.C.D] [--port N] [--cycle SEC] [-v]", argv0);
   logger.flush();
   return 2;
@@ -369,51 +360,65 @@ int usage(const char *argv0) {
 } // namespace
 
 int main(int argc, char **argv) {
+  reloco::command_line args;
+  RELOCO_UNSAFE("main's own argc and argv") { args = reloco::command_line(argc, argv); }
+  const reloco::string_view argv0 = args.empty() ? reloco::string_view("netstack_usb_demo") : args.program();
   bool ppp = false;
-  const char *tap_name = "structo1";
+  reloco::string_view tap_name = "structo1";
   unsigned cycle_s = 0;
   app_config app;
-  const reloco::span<char *> args{argv, static_cast<std::size_t>(argc)};
-  const char *argv0 = args.empty() ? "netstack_usb_demo" : args[0];
   for (std::size_t i = 1; i < args.size(); ++i) {
-    const reloco::string_view arg{args[i]};
-    const bool has_value = i + 1 < args.size();
-    if (arg == "--mode" && has_value) {
-      const reloco::string_view mode{args[++i]};
-      if (mode == "ppp")
-        ppp = true;
-      else if (mode != "ecm")
-        return usage(argv0);
-    } else if (arg == "--tap" && has_value) {
-      tap_name = args[++i];
-    } else if (arg == "--ip" && has_value) {
-      if (!parse_ip(args[++i], app.ip))
-        return usage(argv0);
-    } else if (arg == "--port" && has_value) {
-      app.port = static_cast<std::uint16_t>(parse_uint(args[++i]));
-    } else if (arg == "--cycle" && has_value) {
-      cycle_s = static_cast<unsigned>(parse_uint(args[++i]));
-    } else if (arg == "-v") {
+    const reloco::string_view arg = args[i];
+    if (arg == "-v") {
       logger.set_level(microfmt::log::level::debug);
+      continue;
+    }
+    if (i + 1 >= args.size())
+      return usage(argv0);
+    ++i;
+    const reloco::string_view value = args[i];
+    if (arg == "--mode" && (value == "ppp" || value == "ecm")) {
+      ppp = value == "ppp";
+    } else if (arg == "--tap") {
+      tap_name = value;
+    } else if (arg == "--ip") {
+      if (!parse_ip(value, app.ip))
+        return usage(argv0);
+    } else if (arg == "--port") {
+      app.port = reloco::command_line::parse_integer<std::uint16_t>(value).value_or(0);
+    } else if (arg == "--cycle") {
+      cycle_s = reloco::command_line::parse_integer<unsigned>(value).value_or(0);
     } else {
       return usage(argv0);
     }
   }
 
-  // The "wire" side of the fake device.
-  reloco::array<char, 128> slave{};
-  int fd = ppp ? usbfake::open_pty(slave) : usbfake::open_tap(tap_name);
-  if (fd < 0) {
-    logger.error("{} failed (errno {}){}", ppp ? "open pty" : "open TAP", errno,
-                 ppp ? "" : ": needs /dev/net/tun and CAP_NET_ADMIN or a pre-created interface");
-    logger.flush();
-    return 1;
+  // The "wire" side of the fake device: a pseudo-terminal for PPP, a TAP interface for Ethernet.
+  reloco::optional<demo::pty_master> pty;
+  reloco::optional<reloco::owned_c_fd> tap;
+  if (ppp) {
+    auto p = demo::pty_master::open();
+    if (!p) {
+      logger.error("open pty failed: {}", p.error());
+      logger.flush();
+      return 1;
+    }
+    pty.emplace(std::move(*p));
+  } else {
+    auto t = demo::open_tap(tap_name);
+    if (!t) {
+      logger.error("open TAP failed: {}: needs /dev/net/tun and CAP_NET_ADMIN or a pre-created interface", t.error());
+      logger.flush();
+      return 1;
+    }
+    tap.emplace(std::move(*t));
   }
+  const reloco::c_fd wire = pty ? (*pty).fd() : (*tap).borrow();
 
   // Declaration order matters: the controller and device must outlive the reactor (whose coroutines
   // still reference them) and the stack.
-  usbfake::ecm_device ecm_dev{fd, "025354555342", &log_eth_frame};
-  usbfake::acm_device acm_dev{fd};
+  usbfake::ecm_device ecm_dev{wire, "025354555342", &log_eth_frame};
+  usbfake::acm_device acm_dev{wire};
   usbfake::device &dev = ppp ? static_cast<usbfake::device &>(acm_dev) : static_cast<usbfake::device &>(ecm_dev);
   usbfake::hcd hcd;
   hw::usb_host_controller_ref hcd_ref{hcd};
@@ -426,44 +431,39 @@ int main(int argc, char **argv) {
   ucfg.poll_ms = 20;
   ucfg.debounce_ms = 50;
   // The board (the cable and the controller's IRQ) before the stack that polls it.
-  board brd{&hcd, &dev, cycle_s * 1000u, usbfake::now_ms(nullptr) + cycle_s * 1000u};
+  board brd{hcd, dev, cycle_s * 1000u, usbfake::now_ms() + cycle_s * 1000u};
   bootldr::usb_stack stack{r, hcd_ref, ucfg};
-  stack.set_event_handler(&on_usb_event, nullptr);
-  if (!stack.add_driver({&match_ecm, &ecm_driver, nullptr, &app}) ||
-      !stack.add_driver({&match_acm, &ppp_driver, nullptr, &app}) ||
-      !stack.poll_with([&brd]() noexcept { service(&brd); }) || !stack.start()) {
+  stack.on_event<&on_usb_event>(std::as_const(app));
+  if (!stack.add_driver(bootldr::usb_driver::bind<&match_ecm, &ecm_driver>(std::as_const(app))) ||
+      !stack.add_driver(bootldr::usb_driver::bind<&match_acm, &ppp_driver>(std::as_const(app))) ||
+      !stack.poll_with([&brd]() noexcept { service(brd); }) || !stack.start()) {
     logger.error("cannot start the USB stack");
     logger.flush();
     return 1;
   }
 
-  std::signal(SIGINT, on_stop);
-  std::signal(SIGTERM, on_stop);
-  std::signal(SIGUSR1, on_usr1);
-  {
-    logger.info("============================================================");
-    if (ppp) {
-      logger.info(">>> NEXT STEP: run this in another terminal <<<");
-      logger.info("    sudo pppd {} 115200 192.168.7.1:192.168.7.2 noauth local nodetach", slave.data());
-      logger.info("    (the board keeps retrying until pppd answers)");
-      logger.info("then test: echo hi | nc -u -w1 192.168.7.2 {}   # echo; {} = upper-case", app.port, app.port + 1);
-    } else {
-      logger.info(">>> NEXT STEP: run this in another terminal <<<");
-      logger.info("    sudo ip addr add 192.168.78.1/24 dev {} && sudo ip link set {} up", tap_name, tap_name);
-      logger.info("then test: echo hi | nc -u -w1 <--ip address> {}   # echo; {} = upper-case", app.port, app.port + 1);
-    }
-    logger.info("============================================================");
+  for (const int sig : {SIGINT, SIGTERM, SIGUSR1})
+    (void)demo::signal_flags::watch(sig);
+  logger.info("============================================================");
+  logger.info(">>> NEXT STEP: run this in another terminal <<<");
+  if (pty) {
+    logger.info("    sudo pppd {} 115200 192.168.7.1:192.168.7.2 noauth local nodetach", (*pty).slave());
+    logger.info("    (the board keeps retrying until pppd answers)");
+    logger.info("then test: echo hi | nc -u -w1 192.168.7.2 {}   # echo; {} = upper-case", app.port, app.port + 1);
+  } else {
+    logger.info("    sudo ip addr add 192.168.78.1/24 dev {} && sudo ip link set {} up", tap_name, tap_name);
+    logger.info("then test: echo hi | nc -u -w1 <--ip address> {}   # echo; {} = upper-case", app.port, app.port + 1);
   }
+  logger.info("============================================================");
   logger.info("plugging the fake USB {} adapter (kill -USR1 {} toggles the cable)", ppp ? "serial" : "Ethernet",
-              ::getpid());
+              demo::process_id());
   logger.flush();
-  toggle_requested = 1; // the board plugs the cable on its next round (the stack holds the controller)
 
   // Every round: sleep until the host side has data (or a few ms) instead of spinning.
   bootldr::reactor::poller each_round;
-  each_round.on_poll([&r, &fd](const bootldr::reactor::poller &) noexcept {
-    usbfake::wait_readable(&fd);
-    if (stop_requested)
+  each_round.on_poll([&r, wire](const bootldr::reactor::poller &) noexcept {
+    (void)demo::readable(wire, 5);
+    if (demo::signal_flags::raised(SIGINT) || demo::signal_flags::raised(SIGTERM))
       r.stop();
   });
   each_round.start(r);
@@ -477,7 +477,6 @@ int main(int argc, char **argv) {
     (void)r.poll();
   logger.info("bye");
   logger.flush();
-  ::close(fd);
   return 0;
 }
 

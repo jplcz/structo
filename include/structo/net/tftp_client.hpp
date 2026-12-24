@@ -25,9 +25,10 @@
  * structo::net::tftp_client tftp{49200};              // local UDP port for this client
  * tftp.start_read({192, 168, 7, 1}, "boot.bin", now_ms()); // server address, remote file, current time
  *
- * reloco::local_task<void> rx(structo::net::ipv4_node<1006> &ip, structo::net::tftp_client &tftp) {
+ * reloco::local_task<void> rx(const structo::net::ipv4_node<1006> &ip, structo::net::tftp_client &tftp) {
+ *   reloco::array<std::uint8_t, 1006> buf{};
  *   while (!tftp.finished() && !tftp.failed()) {
- *     auto pkt = co_await co_await ip.receive();
+ *     auto pkt = co_await co_await ip.receive(buf);
  *     // Returns ignored for packets that aren't part of the transfer.
  *     if (tftp.handle(pkt, now_ms()) == structo::net::tftp_event::data)
  *       flash_write(tftp.data()); // valid until the next handle()
@@ -264,7 +265,7 @@ private:
  * when nothing is due.
  */
 template <std::size_t Mtu>
-[[nodiscard]] reloco::local_task<void> tftp_send_due(ipv4_node<Mtu> &node, tftp_client &client,
+[[nodiscard]] reloco::local_task<void> tftp_send_due(const ipv4_node<Mtu> &node, tftp_client &client,
                                                      std::uint64_t now_ms) noexcept {
   auto msg = client.poll(now_ms);
   if (!msg)

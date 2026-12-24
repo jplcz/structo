@@ -80,6 +80,7 @@
 
 #include <cstddef>
 
+#include <reloco/array.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/error.hpp>
 #include <reloco/lifetime.hpp>
@@ -210,8 +211,8 @@ private:
     return existing > candidate; // deterministic tie-break: ascending CPU index
   }
 
-  std::size_t order_[MaxCpus][MaxCpus]{};
-  std::size_t count_[MaxCpus]{};
+  reloco::array<reloco::array<std::size_t, MaxCpus>, MaxCpus> order_{};
+  reloco::array<std::size_t, MaxCpus> count_{};
 };
 
 

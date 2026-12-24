@@ -227,10 +227,7 @@ private:
     ++length;
   if (length == t.payload.size())
     return reloco::unexpected(error::invalid_argument); // No terminating NUL.
-  const auto text = t.payload.first(length);
-  // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-  // the surrounding contract.
-  return string_view(reinterpret_cast<const char *>(text.data()), length);
+  return string_view::from_bytes(t.payload.first(length));
 }
 
 /** @brief Folds every `ATAG_MEM` of @p list into @p map as `memory_kind::usable`. */

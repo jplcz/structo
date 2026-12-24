@@ -34,8 +34,8 @@
  * }
  *
  * // Streaming: `sink` is called with every block (<= 512 bytes) in order; return an error to abort the transfer.
- * reloco::result<void> sink(void *ctx, reloco::span<const std::uint8_t> block) noexcept;
- * //   total = co_await co_await tftp.get(server, "boot.bin", sink, &my_flash_writer);
+ * struct flash_sink { reloco::result<void> operator()(reloco::span<const std::uint8_t> block) noexcept; };
+ * //   total = co_await co_await tftp.get(server, "boot.bin", my_flash_sink);
  * @endcode
  */
 
@@ -61,15 +61,8 @@ struct tftp_options {
 
 class RELOCO_OWNER tftp_client {
 public:
-  /** Receives each downloaded block in order; an error aborts the transfer and is its result. */
-  using sink_fn = reloco::result<void> (*)(void *ctx, reloco::span<const std::uint8_t> block) noexcept;
-  /** Fills `block` (up to its size, 512) with the next upload data and returns the byte count; a count below
-   * the block size ends the upload (0 is valid). */
-  using source_fn = reloco::result<std::size_t> (*)(void *ctx, reloco::span<std::uint8_t> block) noexcept;
-
-  explicit tftp_client(udp_demux &stack RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
-                       const tftp_options &opts = {}) noexcept
-      : stack_(&stack), opts_(opts), sock_(stack, opts.max_queue) {}
+  explicit tftp_client(const udp_demux &stack RELOCO_LIFETIMEBOUND, const tftp_options &opts = {}) noexcept
+      : stack_(stack), opts_(opts), sock_(stack, opts.max_queue) {}
 
   /** @brief Code of the last ERROR packet the server sent (0 if none). */
   [[nodiscard]] std::uint16_t server_error() const noexcept { return server_error_; }
@@ -77,13 +70,17 @@ public:
   [[nodiscard]] std::size_t transferred() const noexcept { return transferred_; }
   [[nodiscard]] bool busy() const noexcept { return busy_; }
 
-  /** @brief Downloads `filename`, calling `sink` per block; completes with the total size. */
+  /**
+   * @brief Downloads `filename`, calling `sink` per block; completes with the total size. `sink` (Rust's
+   * `impl FnMut(&[u8]) -> Result<()>`) receives each block in order; an error aborts the transfer and is its result.
+   */
+  template <typename Sink>
   [[nodiscard]] reloco::local_task<std::size_t> get(net::ipv4_address server, reloco::string_view filename,
-                                                    sink_fn sink, void *ctx) noexcept {
+                                                    Sink &sink RELOCO_LIFETIMEBOUND) noexcept {
     if (busy_)
       co_await reloco::unexpected(reloco::error::busy);
-    const busy_guard guard{busy_};
     reset();
+    const busy_guard guard{busy_};
     auto b = sock_.bind(0);
     if (!b)
       co_await reloco::unexpected(b.error());
@@ -95,7 +92,7 @@ public:
       closer &operator=(const closer &) = delete;
       closer(closer &&) = delete;
       closer &operator=(closer &&) = delete;
-    } const close_on_exit{sock_}; // the socket is reached through it from here on
+    } close_on_exit{sock_}; // the socket is reached through it from here on
 
     reloco::array<std::uint8_t, net::tftp_max_packet> tx{};
     reloco::array<std::uint8_t, net::tftp_max_packet + 8> rx{};
@@ -109,16 +106,16 @@ public:
     unsigned retries = 0;
 
     co_await co_await close_on_exit.s.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
-    std::uint64_t deadline = now_ms(stack_->io()) + opts_.timeout_ms;
+    std::uint64_t deadline = now_ms(stack_.io()) + opts_.timeout_ms;
     for (;;) {
-      auto r = co_await wait_datagram(reloco::span<std::uint8_t>(rx), deadline);
+      auto r = co_await wait_datagram(close_on_exit.s, stack_, reloco::span<std::uint8_t>(rx), deadline);
       if (!r) {
         if (r.error() != reloco::error::timed_out || ++retries > opts_.max_retries)
           co_await reloco::unexpected(r.error());
         // Silence: repeat our last packet (the request, or the latest ACK).
         co_await co_await close_on_exit.s.send_to(server, peer_port,
                                                   reloco::span<const std::uint8_t>(tx.data(), tx_len));
-        deadline = now_ms(stack_->io()) + opts_.timeout_ms;
+        deadline = now_ms(stack_.io()) + opts_.timeout_ms;
         continue;
       }
       if (r->source != server || r->truncated || (tid_known && r->source_port != peer_port))
@@ -126,8 +123,10 @@ public:
       auto p = net::parse_tftp(reloco::span<const std::uint8_t>(rx.data(), r->size));
       if (!p)
         continue;
-      if (p->opcode == net::tftp_error)
+      if (p->opcode == net::tftp_error) {
+        server_error_ = p->error_code;
         co_await reloco::unexpected(remote_error(p->error_code));
+      }
       if (p->opcode != net::tftp_data)
         continue;
       if (!tid_known) {
@@ -137,7 +136,7 @@ public:
         tid_known = true;
       }
       if (p->block == static_cast<std::uint16_t>(block + 1)) {
-        auto s = sink(ctx, p->data);
+        auto s = sink(p->data);
         if (!s)
           co_await reloco::unexpected(s.error());
         transferred_ += p->data.size();
@@ -149,12 +148,12 @@ public:
                                                   reloco::span<const std::uint8_t>(tx.data(), tx_len));
         if (p->data.size() < net::tftp_block_size)
           co_return transferred_;
-        deadline = now_ms(stack_->io()) + opts_.timeout_ms;
+        deadline = now_ms(stack_.io()) + opts_.timeout_ms;
       } else if (p->block == block && block != 0) {
         // The server did not see our ACK: send it again.
         co_await co_await close_on_exit.s.send_to(server, peer_port,
                                                   reloco::span<const std::uint8_t>(tx.data(), tx_len));
-        deadline = now_ms(stack_->io()) + opts_.timeout_ms;
+        deadline = now_ms(stack_.io()) + opts_.timeout_ms;
       }
     }
   }
@@ -163,16 +162,21 @@ public:
   [[nodiscard]] reloco::local_task<std::size_t> get(net::ipv4_address server, reloco::string_view filename,
                                                     reloco::span<std::uint8_t> dst) noexcept {
     mem_sink ms{dst, 0};
-    co_return co_await co_await get(server, filename, &mem_sink::put, &ms);
+    co_return co_await co_await get(server, filename, ms);
   }
 
-  /** @brief Uploads to `filename`, pulling blocks from `source`; completes with the total size. */
+  /**
+   * @brief Uploads to `filename`, pulling blocks from `source`; completes with the total size. `source` (Rust's
+   * `impl FnMut(&mut [u8]) -> Result<usize>`) fills its block (up to 512 bytes) with the next data and returns the
+   * byte count; a count below the block size ends the upload (0 is valid).
+   */
+  template <typename Source>
   [[nodiscard]] reloco::local_task<std::size_t> put(net::ipv4_address server, reloco::string_view filename,
-                                                    source_fn source, void *ctx) noexcept {
+                                                    Source &source RELOCO_LIFETIMEBOUND) noexcept {
     if (busy_)
       co_await reloco::unexpected(reloco::error::busy);
-    const busy_guard guard{busy_};
     reset();
+    const busy_guard guard{busy_};
     auto b = sock_.bind(0);
     if (!b)
       co_await reloco::unexpected(b.error());
@@ -184,7 +188,7 @@ public:
       closer &operator=(const closer &) = delete;
       closer(closer &&) = delete;
       closer &operator=(closer &&) = delete;
-    } const close_on_exit{sock_}; // the socket is reached through it from here on
+    } close_on_exit{sock_}; // the socket is reached through it from here on
 
     reloco::array<std::uint8_t, net::tftp_max_packet> tx{};
     reloco::array<std::uint8_t, net::tftp_max_packet + 8> rx{};
@@ -201,15 +205,15 @@ public:
     unsigned retries = 0;
 
     co_await co_await close_on_exit.s.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
-    std::uint64_t deadline = now_ms(stack_->io()) + opts_.timeout_ms;
+    std::uint64_t deadline = now_ms(stack_.io()) + opts_.timeout_ms;
     for (;;) {
-      auto r = co_await wait_datagram(reloco::span<std::uint8_t>(rx), deadline);
+      auto r = co_await wait_datagram(close_on_exit.s, stack_, reloco::span<std::uint8_t>(rx), deadline);
       if (!r) {
         if (r.error() != reloco::error::timed_out || ++retries > opts_.max_retries)
           co_await reloco::unexpected(r.error());
         co_await co_await close_on_exit.s.send_to(server, peer_port,
                                                   reloco::span<const std::uint8_t>(tx.data(), tx_len));
-        deadline = now_ms(stack_->io()) + opts_.timeout_ms;
+        deadline = now_ms(stack_.io()) + opts_.timeout_ms;
         continue;
       }
       if (r->source != server || r->truncated || (tid_known && r->source_port != peer_port))
@@ -217,8 +221,10 @@ public:
       auto p = net::parse_tftp(reloco::span<const std::uint8_t>(rx.data(), r->size));
       if (!p)
         continue;
-      if (p->opcode == net::tftp_error)
+      if (p->opcode == net::tftp_error) {
+        server_error_ = p->error_code;
         co_await reloco::unexpected(remote_error(p->error_code));
+      }
       if (p->opcode != net::tftp_ack)
         continue;
       if (!tid_known) {
@@ -234,7 +240,7 @@ public:
       if (final_block)
         co_return transferred_;
 
-      auto n = source(ctx, reloco::span<std::uint8_t>(blk));
+      auto n = source(reloco::span<std::uint8_t>(blk));
       if (!n)
         co_await reloco::unexpected(n.error());
       block_len = *n < net::tftp_block_size ? *n : net::tftp_block_size;
@@ -245,7 +251,7 @@ public:
       tx_len = *d;
       retries = 0;
       co_await co_await close_on_exit.s.send_to(server, peer_port, reloco::span<const std::uint8_t>(tx.data(), tx_len));
-      deadline = now_ms(stack_->io()) + opts_.timeout_ms;
+      deadline = now_ms(stack_.io()) + opts_.timeout_ms;
     }
   }
 
@@ -253,20 +259,18 @@ public:
   [[nodiscard]] reloco::local_task<std::size_t> put(net::ipv4_address server, reloco::string_view filename,
                                                     reloco::span<const std::uint8_t> src) noexcept {
     mem_source ms{src, 0};
-    co_return co_await co_await put(server, filename, &mem_source::get, &ms);
+    co_return co_await co_await put(server, filename, ms);
   }
 
 private:
   struct RELOCO_POINTER mem_sink {
     reloco::span<std::uint8_t> dst;
     std::size_t used{};
-    static reloco::result<void> put(void *c, reloco::span<const std::uint8_t> b) noexcept {
-      auto &m = *static_cast<mem_sink *>(c);
-      if (b.size() > m.dst.size() - m.used)
+    reloco::result<void> operator()(reloco::span<const std::uint8_t> b) noexcept {
+      if (b.size() > dst.size() - used)
         return reloco::unexpected(reloco::error::out_of_range);
-      for (std::size_t i = 0; i < b.size(); ++i)
-        m.dst[m.used + i] = b[i];
-      m.used += b.size();
+      dst.subspan(used, b.size()).copy_from(b);
+      used += b.size();
       return {};
     }
   };
@@ -274,13 +278,11 @@ private:
   struct RELOCO_POINTER mem_source {
     reloco::span<const std::uint8_t> src;
     std::size_t used{};
-    static reloco::result<std::size_t> get(void *c, reloco::span<std::uint8_t> b) noexcept {
-      auto &m = *static_cast<mem_source *>(c);
-      const std::size_t left = m.src.size() - m.used;
+    reloco::result<std::size_t> operator()(reloco::span<std::uint8_t> b) noexcept {
+      const std::size_t left = src.size() - used;
       const std::size_t n = left < b.size() ? left : b.size();
-      for (std::size_t i = 0; i < n; ++i)
-        b[i] = m.src[m.used + i];
-      m.used += n;
+      b.first(n).copy_from(src.subspan(used, n));
+      used += n;
       return n;
     }
   };
@@ -302,8 +304,8 @@ private:
     transferred_ = 0;
   }
 
-  reloco::error remote_error(std::uint16_t code) noexcept {
-    server_error_ = code;
+  // The error a server's ERROR packet code maps to (the caller records the code in server_error_).
+  static reloco::error remote_error(std::uint16_t code) noexcept {
     switch (code) {
     case 1:
       return reloco::error::not_found;
@@ -315,12 +317,16 @@ private:
   }
 
   // Awaits one datagram until `deadline_ms`; `error::timed_out` afterwards.
-  reloco::local_task<udp_received> wait_datagram(reloco::span<std::uint8_t> buf, std::uint64_t deadline_ms) noexcept {
-    const std::uint64_t now = now_ms(stack_->io());
-    co_return co_await co_await sock_.receive_from(buf, deadline_ms > now ? deadline_ms - now : 0);
+  // Static: the transfer lends the socket it holds, while its busy guard borrows this client.
+  static reloco::local_task<udp_received> wait_datagram(udp_socket &sock RELOCO_LIFETIMEBOUND,
+                                                        const udp_demux &stack RELOCO_LIFETIMEBOUND,
+                                                        reloco::span<std::uint8_t> buf RELOCO_LIFETIMEBOUND,
+                                                        std::uint64_t deadline_ms) noexcept {
+    const std::uint64_t now = now_ms(stack.io());
+    co_return co_await co_await sock.receive_from(buf, deadline_ms > now ? deadline_ms - now : 0);
   }
 
-  udp_demux *stack_{};
+  const udp_demux &stack_;
   tftp_options opts_;
   udp_socket sock_;
   std::uint16_t server_error_ = 0;

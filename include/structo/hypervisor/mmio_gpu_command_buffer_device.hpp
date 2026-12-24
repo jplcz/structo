@@ -84,11 +84,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <reloco/allocator.hpp>
+#include <reloco/boxed_slice.hpp>
 #include <reloco/default_allocator.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
+
 #include <utility>
 
 namespace structo::hypervisor {
@@ -139,6 +141,13 @@ struct gpu_command {
          (static_cast<std::uint32_t>(c.b) << 8) | static_cast<std::uint32_t>(c.a);
 }
 
+namespace detail {
+// The `T` at byte @p at of a command slot; one past a short slot reads as 0 (callers pass command_slot_size bytes).
+template <typename T> [[nodiscard]] T slot_field(span<const std::byte> slot, std::size_t at) noexcept {
+  return at < slot.size() ? reloco::read_from_prefix<T>(slot.subspan(at)).value_or(T{}) : T{};
+}
+} // namespace detail
+
 /**
  * @brief Decodes one @ref gpu_command from a @ref mmio_gpu_command_buffer_device::command_slot_size-byte
  * slot, field-by-field (no reliance on `gpu_command`'s in-memory layout matching the wire format, matching
@@ -148,15 +157,12 @@ struct gpu_command {
  */
 [[nodiscard]] inline gpu_command decode_gpu_command(span<const std::byte> slot) noexcept {
   gpu_command cmd;
-  std::uint32_t opcode_raw = 0;
-  // Every offset+4 is within the documented command_slot_size (24) bytes the caller must pass.
-  __builtin_memcpy(&opcode_raw, slot.data() + 0, 4);
-  cmd.opcode = static_cast<gpu_command_opcode>(opcode_raw);
-  __builtin_memcpy(&cmd.x0, slot.data() + 4, 4);
-  __builtin_memcpy(&cmd.y0, slot.data() + 8, 4);
-  __builtin_memcpy(&cmd.x1, slot.data() + 12, 4);
-  __builtin_memcpy(&cmd.y1, slot.data() + 16, 4);
-  __builtin_memcpy(&cmd.color, slot.data() + 20, 4);
+  cmd.opcode = static_cast<gpu_command_opcode>(detail::slot_field<std::uint32_t>(slot, 0));
+  cmd.x0 = detail::slot_field<std::int32_t>(slot, 4);
+  cmd.y0 = detail::slot_field<std::int32_t>(slot, 8);
+  cmd.x1 = detail::slot_field<std::int32_t>(slot, 12);
+  cmd.y1 = detail::slot_field<std::int32_t>(slot, 16);
+  cmd.color = detail::slot_field<std::uint32_t>(slot, 20);
   return cmd;
 }
 
@@ -165,14 +171,17 @@ struct gpu_command {
  * commands into @ref mmio_gpu_command_buffer_device::command_buffer() itself rather than relying on the
  * guest driver to. */
 inline void encode_gpu_command(const gpu_command &cmd, span<std::byte> slot) noexcept {
-  auto opcode_raw = static_cast<std::uint32_t>(cmd.opcode);
-  // Every offset+4 is within the documented command_slot_size (24) bytes the caller must pass.
-  __builtin_memcpy(slot.data() + 0, &opcode_raw, 4);
-  __builtin_memcpy(slot.data() + 4, &cmd.x0, 4);
-  __builtin_memcpy(slot.data() + 8, &cmd.y0, 4);
-  __builtin_memcpy(slot.data() + 12, &cmd.x1, 4);
-  __builtin_memcpy(slot.data() + 16, &cmd.y1, 4);
-  __builtin_memcpy(slot.data() + 20, &cmd.color, 4);
+  const auto opcode_raw = static_cast<std::uint32_t>(cmd.opcode);
+  // The caller passes command_slot_size (24) bytes; each store is a checked subspan.
+  const auto put = [slot](std::size_t at, const auto &value) noexcept {
+    slot.subspan(at, sizeof(value)).copy_from(reloco::from_ref(value).as_bytes());
+  };
+  put(0, opcode_raw);
+  put(4, cmd.x0);
+  put(8, cmd.y0);
+  put(12, cmd.x1);
+  put(16, cmd.y1);
+  put(20, cmd.color);
 }
 
 /** @brief Dispatches one decoded @ref gpu_command to @p target, per the per-opcode operand-reuse rules
@@ -240,42 +249,26 @@ public:
       allocator_ref alloc RELOCO_LIFETIMEBOUND = default_allocator()) noexcept
       : alloc_(alloc) {}
 
+  // A moved-from device is empty and unbound, as a fresh one.
   mmio_gpu_command_buffer_device(mmio_gpu_command_buffer_device &&other) noexcept
-      : alloc_(other.alloc_), owned_base_(other.owned_base_), owned_size_(other.owned_size_),
-        capacity_(other.capacity_), count_(other.count_), last_executed_(other.last_executed_), target_(other.target_) {
-    other.owned_base_ = nullptr;
-    other.owned_size_ = 0;
-    other.capacity_ = 0;
-    other.count_ = 0;
-    other.last_executed_ = 0;
-    other.target_ = hw::gpu_accel_ref();
-  }
+      : alloc_(other.alloc_), buffer_(std::move(other.buffer_)), capacity_(std::exchange(other.capacity_, 0)),
+        count_(std::exchange(other.count_, 0)), last_executed_(std::exchange(other.last_executed_, 0)),
+        target_(std::exchange(other.target_, hw::gpu_accel_ref())) {}
 
   mmio_gpu_command_buffer_device &operator=(mmio_gpu_command_buffer_device &&other) noexcept {
-    if (this != &other) {
-      release();
-      alloc_ = other.alloc_;
-      owned_base_ = other.owned_base_;
-      owned_size_ = other.owned_size_;
-      capacity_ = other.capacity_;
-      count_ = other.count_;
-      last_executed_ = other.last_executed_;
-      target_ = other.target_;
-      other.owned_base_ = nullptr;
-      other.owned_size_ = 0;
-      other.capacity_ = 0;
-      other.count_ = 0;
-      other.last_executed_ = 0;
-      other.target_ = hw::gpu_accel_ref();
-    }
+    alloc_ = other.alloc_;
+    buffer_ = std::move(other.buffer_);
+    capacity_ = std::exchange(other.capacity_, 0);
+    count_ = std::exchange(other.count_, 0);
+    last_executed_ = std::exchange(other.last_executed_, 0);
+    target_ = std::exchange(other.target_, hw::gpu_accel_ref());
     return *this;
   }
 
-  // Owns at most one unique allocation; not copyable, same as mmio_text_console/mmio_framebuffer_device.
+  // Owns its command buffer; not copyable, same as mmio_text_console/mmio_framebuffer_device.
   mmio_gpu_command_buffer_device(const mmio_gpu_command_buffer_device &) = delete;
   mmio_gpu_command_buffer_device &operator=(const mmio_gpu_command_buffer_device &) = delete;
-
-  ~mmio_gpu_command_buffer_device() noexcept { release(); }
+  ~mmio_gpu_command_buffer_device() = default;
 
   /**
    * @brief Fallible allocation factory: allocates and owns a page-aligned command buffer.
@@ -300,20 +293,12 @@ public:
     mmio_gpu_command_buffer_device dev(alloc);
     const std::size_t bytes = capacity * command_slot_size;
     const std::size_t aligned_bytes = (bytes + page_size - 1) & ~(page_size - 1);
-
-    // allocate() returns a block of at least aligned_bytes, which is only checked for failure here.
-    auto res = alloc.allocate(aligned_bytes, page_size);
-    if (!res) {
-      return reloco::unexpected(res.error());
+    // Zeroed: every slot decodes as `nop` until the guest fills it in.
+    auto buffer = reloco::boxed_slice<std::byte>::try_allocate_aligned(alloc, aligned_bytes, std::byte{0}, page_size);
+    if (!buffer) {
+      return reloco::unexpected(buffer.error());
     }
-
-    // Sole owner of res->ptr/res->size, recorded directly here. See mmio_text_console.hpp's docs for why
-    // ownership is never recovered indirectly through some other composed view later on.
-    dev.owned_base_ = static_cast<std::byte *>(res->ptr);
-    dev.owned_size_ = res->size; // the allocator's absorbed size -- what deallocate() must be called with
-    for (std::byte &b : span<std::byte>(dev.owned_base_, dev.owned_size_)) {
-      b = std::byte{0}; // every slot decodes as `nop` until the guest fills it in
-    }
+    dev.buffer_ = std::move(*buffer);
     dev.capacity_ = capacity;
     dev.target_ = target;
     return dev;
@@ -358,9 +343,7 @@ public:
    * VM exit per command. Spans the full page-aligned owned block (which may be somewhat larger than
    * `capacity() * command_slot_size` after page rounding), mirroring `mmio_framebuffer_device::pixels()`'s
    * own "expose the whole owned block" convention. */
-  [[nodiscard]] span<std::byte> command_buffer() & noexcept RELOCO_LIFETIMEBOUND {
-    return span<std::byte>(owned_base_, owned_size_);
-  }
+  [[nodiscard]] span<std::byte> command_buffer() & noexcept RELOCO_LIFETIMEBOUND { return span<std::byte>(buffer_); }
 
   /**
    * @brief Synchronously decodes and executes @ref count() commands from the front of @ref
@@ -371,9 +354,9 @@ public:
    */
   std::size_t execute_pending() noexcept {
     const std::size_t n = count_;
-    const span<std::byte> buf = command_buffer();
+    const span<const std::byte> buf(buffer_); // the buffer only: the target and counters stay free
     for (std::size_t i = 0; i < n; ++i) {
-      const span<std::byte> slot = buf.subspan(i * command_slot_size, command_slot_size);
+      const span<const std::byte> slot = buf.subspan(i * command_slot_size, command_slot_size);
       const gpu_command cmd = decode_gpu_command(slot);
       execute_gpu_command(target_, cmd);
     }
@@ -390,21 +373,8 @@ public:
   }
 
 private:
-  void release() noexcept {
-    if (owned_base_ != nullptr) {
-      // owned_base_/owned_size_ are exactly the block returned by allocate().
-      alloc_.deallocate(owned_base_, owned_size_);
-      owned_base_ = nullptr;
-      owned_size_ = 0;
-      capacity_ = 0;
-      count_ = 0;
-      last_executed_ = 0;
-    }
-  }
-
   allocator_ref alloc_;
-  std::byte *owned_base_ = nullptr; // sole owner; see try_allocate's docs
-  std::size_t owned_size_ = 0;      // the allocator's absorbed size -- what deallocate() must be called with
+  reloco::boxed_slice<std::byte> buffer_; // page-aligned, page-rounded; see try_allocate's docs
   std::size_t capacity_ = 0;
   std::size_t count_ = 0;
   std::size_t last_executed_ = 0;
@@ -437,8 +407,7 @@ template <> struct mmio_device_traits<mmio_gpu_command_buffer_device> {
     if (dst.size() != sizeof(value)) {
       return reloco::unexpected(error::invalid_argument);
     }
-    // dst.size() was checked equal to sizeof(value) above.
-    __builtin_memcpy(dst.data(), &value, sizeof(value));
+    dst.copy_from(reloco::from_ref(value).as_bytes()); // dst.size() == sizeof(value), checked above
     return {};
   }
 
@@ -446,9 +415,7 @@ template <> struct mmio_device_traits<mmio_gpu_command_buffer_device> {
     if (src.size() != sizeof(std::uint32_t)) {
       return reloco::unexpected(error::invalid_argument);
     }
-    std::uint32_t value = {};
-    // src.size() was checked equal to sizeof(value) above.
-    __builtin_memcpy(&value, src.data(), sizeof(value));
+    const std::uint32_t value = reloco::read_from_prefix<std::uint32_t>(src).value_or(0); // 4 bytes, checked above
     switch (offset) {
     case device::control_off_count:
       return d.set_count(value);

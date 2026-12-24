@@ -261,9 +261,10 @@ TEST_F(DhcpNode, LeasesAddressOverSlip) {
   EXPECT_FALSE(ip.configured());
 
   // Application task: consume DHCP replies, hand everything else back.
-  auto app = [](ipv4_node<600> &n, dhcp_client &d) -> reloco::local_task<void> {
+  auto app = [](const ipv4_node<600> &n, dhcp_client &d) -> reloco::local_task<void> {
+    reloco::array<std::uint8_t, 600> buf{};
     for (;;) {
-      auto pkt = co_await co_await n.receive();
+      auto pkt = co_await co_await n.receive(buf.as_span());
       (void)d.handle(n, pkt, 0);
     }
   };

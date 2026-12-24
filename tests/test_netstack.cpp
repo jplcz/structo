@@ -244,18 +244,6 @@ TEST_F(Netstack, UdpSendFailsWithoutAddress) {
   EXPECT_EQ(err, reloco::error::invalid_state);
 }
 
-TEST_F(Netstack, SocketOutlivingStackIsDetached) {
-  alignas(bootldr::udp_socket) unsigned char storage[sizeof(bootldr::udp_socket)];
-  bootldr::udp_socket *sock = nullptr;
-  {
-    bootldr::netstack<mtu> net{r, nic};
-    sock = new (storage) bootldr::udp_socket{net};
-    ASSERT_TRUE(sock->bind(100).has_value());
-  }
-  EXPECT_EQ(sock->bind(101).error(), reloco::error::invalid_state);
-  sock->~udp_socket();
-}
-
 TEST_F(Netstack, StaticAddressIsReadyAndAnswersPing) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board, {255, 255, 255, 0}, host);
@@ -327,13 +315,10 @@ TEST_F(Netstack, UnhandledDatagramsAreDroppedOrPassedToHandler) {
   EXPECT_EQ(net.stats().rx_dropped, 1u);
 
   seen s;
-  net.set_packet_handler(
-      [](void *ctx, const ipv4_packet &p) noexcept {
-        auto *out = static_cast<seen *>(ctx);
-        ++out->count;
-        out->protocol = p.header.protocol;
-      },
-      &s);
+  net.set_packet_handler([&s](const ipv4_packet &p) noexcept {
+    ++s.count;
+    s.protocol = p.header.protocol;
+  });
   inject(ip_packet(ip_proto_udp, host, board, payload));
   step();
   EXPECT_EQ(s.count, 1);

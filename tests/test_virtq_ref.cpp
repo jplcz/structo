@@ -46,7 +46,7 @@ TEST(VirtqMemoryRefTest, UnboundFailsEverything) {
 
 TEST(VirtqMemoryRefTest, ForwardsToBackend) {
   alignas(16) reloco::array<std::byte, 64> bytes{};
-  ring_mem mem(bytes.data(), bytes.size(), ring_addr{kHostBase});
+  ring_mem mem(reloco::span<std::byte>(bytes), ring_addr{kHostBase});
   virtq_memory_ref<ring_space> ref(mem);
   ASSERT_TRUE(static_cast<bool>(ref));
 
@@ -84,7 +84,7 @@ using guest_mem = translating_virtq_memory<guest_translator, ring_mem>;
 class VirtqTranslatedTest : public ::testing::Test {
 protected:
   alignas(4096) reloco::array<std::byte, 4096> ring_bytes_{};
-  ring_mem host_{ring_bytes_.data(), ring_bytes_.size(), ring_addr{kHostBase}};
+  ring_mem host_{reloco::span<std::byte>(ring_bytes_), ring_addr{kHostBase}};
   guest_mem mem_{guest_translator(guest_policy{}), host_};
   using traits = virtq_memory_traits<guest_mem, guest_space>;
 };
@@ -166,7 +166,7 @@ TEST_F(VirtqTranslatedTest, RingBeyondMappedWindowIsRejectedAtUse) {
 class VirtqRefTest : public ::testing::Test {
 protected:
   alignas(4096) reloco::array<std::byte, 4096> ring_bytes_{};
-  ring_mem mem_{ring_bytes_.data(), ring_bytes_.size(), ring_addr{kHostBase}};
+  ring_mem mem_{reloco::span<std::byte>(ring_bytes_), ring_addr{kHostBase}};
   reloco::array<chain_segment<buf_space>, kQ> segs_{};
 };
 

@@ -148,7 +148,7 @@ TEST_F(SchedWorldHandoffTest, OnWorldEnteredForcesResumeHintIntoPlace) {
   task other{{}, 0, 3};
   sched::enqueue(other);
 
-  h.on_world_entered(at(0), world_entry_kind::cooperative, &resumed);
+  h.on_world_entered(at(0), world_entry_kind::cooperative, resumed);
   EXPECT_EQ(sched::pick_next()->id, 2); // resume hint wins over other, never-enqueued and all
   EXPECT_EQ(sched::pick_next()->id, 3);
 }
@@ -156,7 +156,7 @@ TEST_F(SchedWorldHandoffTest, OnWorldEnteredForcesResumeHintIntoPlace) {
 TEST_F(SchedWorldHandoffTest, OnBlockClearsAStaleResumeHintBeforeItsEverDispatched) {
   handoff h(world_thread);
   task resumed{{}, 0, 2};
-  h.on_world_entered(at(0), world_entry_kind::cooperative, &resumed);
+  h.on_world_entered(at(0), world_entry_kind::cooperative, resumed);
 
   // resumed blocks (e.g. needs a lock) before pick_next ever consumed its force_next pin.
   sched::on_block(resumed);

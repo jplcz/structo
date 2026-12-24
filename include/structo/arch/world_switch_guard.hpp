@@ -139,7 +139,7 @@ public:
   /** @brief Restores the captured snapshot, unless already unlocked/moved-from. */
   ~world_switch_guard() noexcept {
     if (m_armed) {
-      Traits::restore(m_state);
+      RELOCO_UNSAFE("m_state is the snapshot this guard took on this CPU") { Traits::restore(m_state); }
     }
   }
 
@@ -154,7 +154,7 @@ public:
   world_switch_guard &operator=(world_switch_guard &&other) noexcept {
     if (this != &other) {
       if (m_armed) {
-        Traits::restore(m_state);
+        RELOCO_UNSAFE("m_state is the snapshot this guard took on this CPU") { Traits::restore(m_state); }
       }
       m_state = std::move(other.m_state);
       m_armed = std::exchange(other.m_armed, false);
@@ -168,7 +168,7 @@ public:
    */
   void unlock() noexcept {
     if (m_armed) {
-      Traits::restore(m_state);
+      RELOCO_UNSAFE("m_state is the snapshot this guard took on this CPU") { Traits::restore(m_state); }
       m_armed = false;
     }
   }

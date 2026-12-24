@@ -3,8 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
-#define RELOCO_BEGIN_UNSAFE_CODE
-#define RELOCO_END_UNSAFE_CODE
+#define RELOCO_UNSAFE(reason)
 namespace structo::kobj {
 struct kobj_ref { void *obj; };
 struct errno_positive {};

@@ -92,8 +92,10 @@
 #include <structo/sync/spin_lock_traits.hpp>
 
 #include <reloco/atomic_context.hpp>
+#include <reloco/detail/assert.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
+#include <reloco/unsafe_cell.hpp>
 
 #include <type_traits>
 #include <utility>
@@ -160,18 +162,20 @@ public:
       return *this;
     }
 
-    [[nodiscard]] const T &operator*() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
-    [[nodiscard]] const T *operator->() const noexcept RELOCO_LIFETIMEBOUND { return &m_owner->m_value; }
+    [[nodiscard]] const T &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return value(); }
+    [[nodiscard]] const T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return &value(); }
 
     /** @brief Read-only access to the protected value; equivalent to `*this` with `const` emphasized at the call site.
      */
-    [[nodiscard]] const T &get() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
+    [[nodiscard]] const T &get() const & noexcept RELOCO_LIFETIMEBOUND { return value(); }
 
     /** @brief Early explicit release before scope exit: releases the reader slot first, then the `IrqLocker`;
      * idempotent. */
     void unlock() noexcept {
       if (m_owner != nullptr) {
-        m_owner->m_lock.read_unlock();
+        RELOCO_UNSAFE("m_owner is the mutex whose read lock this guard holds; released once, as m_owner is cleared") {
+          m_owner->m_lock.read_unlock();
+        }
         m_owner = nullptr;
       }
       m_irq.unlock();
@@ -197,18 +201,25 @@ public:
     // from `try_read_lock()`'s `std::in_place` construction; still
     // effectively unreachable from outside this file, since `adopt_t` itself
     // is a private nested type only `guarded_rw_spin_mutex` (a friend) can name.
-    read_guard(adopt_t, IrqLocker &&irq, guarded_rw_spin_mutex &owner RELOCO_LIFETIMEBOUND) noexcept
+    read_guard(adopt_t, IrqLocker &&irq, const guarded_rw_spin_mutex &owner RELOCO_LIFETIMEBOUND) noexcept
         : m_irq(std::move(irq)), m_owner(&owner) {}
 
   private:
     friend class guarded_rw_spin_mutex;
 
-    explicit read_guard(guarded_rw_spin_mutex &owner RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_owner(&owner) {
-      m_owner->m_lock.read_lock();
+    explicit read_guard(const guarded_rw_spin_mutex &owner RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_owner(&owner) {
+      owner.m_lock.read_lock();
+    }
+
+    [[nodiscard]] const T &value() const noexcept {
+      RELOCO_ASSERT(m_owner != nullptr, "guarded_rw_spin_mutex read_guard used after unlock() or a move");
+      RELOCO_UNSAFE("this guard holds a read lock of m_owner (checked not null), so only readers reach the value") {
+        return m_owner->m_value.get();
+      }
     }
 
     IrqLocker m_irq;
-    guarded_rw_spin_mutex *m_owner{nullptr};
+    const guarded_rw_spin_mutex *m_owner{nullptr};
   };
 
   /**
@@ -243,23 +254,26 @@ public:
       return *this;
     }
 
-    [[nodiscard]] T &operator*() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
-    [[nodiscard]] T *operator->() const noexcept RELOCO_LIFETIMEBOUND { return &m_owner->m_value; }
+    [[nodiscard]] T &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return value(); }
+    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return &value(); }
 
     /** @brief Read-only access to the protected value; equivalent to `*this` with `const` emphasized at the call site.
      */
-    [[nodiscard]] const T &get() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
+    [[nodiscard]] const T &get() const & noexcept RELOCO_LIFETIMEBOUND { return value(); }
     /** @brief Mutable access to the protected value; equivalent to `*this`, spelled out for parity with `get()`. */
-    [[nodiscard]] T &get_mut() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
+    [[nodiscard]] T &get_mut() const & noexcept RELOCO_LIFETIMEBOUND { return value(); }
 
     /** @brief Early explicit release before scope exit: releases the writer side first, then the `IrqLocker`;
      * idempotent. */
     void unlock() noexcept {
       if (m_owner != nullptr) {
-        if constexpr (write_uses_node) {
-          m_owner->m_lock.write_unlock(*m_node);
-        } else {
-          m_owner->m_lock.write_unlock();
+        RELOCO_UNSAFE("m_owner is the mutex whose write lock this guard holds (and m_node the node it was taken "
+                      "with); released once, as m_owner is cleared") {
+          if constexpr (write_uses_node) {
+            m_owner->m_lock.write_unlock(*m_node);
+          } else {
+            m_owner->m_lock.write_unlock();
+          }
         }
         m_owner = nullptr;
       }
@@ -286,37 +300,45 @@ public:
     // them from `try_write_lock()`'s `std::in_place` construction; still
     // effectively unreachable from outside this file, since `adopt_t` itself
     // is a private nested type only `guarded_rw_spin_mutex` (a friend) can name.
-    write_guard(adopt_t, IrqLocker &&irq, guarded_rw_spin_mutex &owner RELOCO_LIFETIMEBOUND) noexcept
+    write_guard(adopt_t, IrqLocker &&irq, const guarded_rw_spin_mutex &owner RELOCO_LIFETIMEBOUND) noexcept
         : m_irq(std::move(irq)), m_owner(&owner) {}
-    write_guard(adopt_t, IrqLocker &&irq, guarded_rw_spin_mutex &owner RELOCO_LIFETIMEBOUND,
+    write_guard(adopt_t, IrqLocker &&irq, const guarded_rw_spin_mutex &owner RELOCO_LIFETIMEBOUND,
                 node &n RELOCO_LIFETIMEBOUND) noexcept
         : m_irq(std::move(irq)), m_owner(&owner), m_node(&n) {}
 
   private:
     friend class guarded_rw_spin_mutex;
 
-    explicit write_guard(guarded_rw_spin_mutex &owner RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_owner(&owner) {
-      m_owner->m_lock.write_lock();
+    explicit write_guard(const guarded_rw_spin_mutex &owner RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_owner(&owner) {
+      owner.m_lock.write_lock();
     }
-    write_guard(guarded_rw_spin_mutex &owner RELOCO_LIFETIMEBOUND, node &n RELOCO_LIFETIMEBOUND) noexcept
+    write_guard(const guarded_rw_spin_mutex &owner RELOCO_LIFETIMEBOUND, node &n RELOCO_LIFETIMEBOUND) noexcept
         : m_irq(), m_owner(&owner), m_node(&n) {
-      m_owner->m_lock.write_lock(n);
+      owner.m_lock.write_lock(n);
+    }
+
+    [[nodiscard]] T &value() const noexcept {
+      RELOCO_ASSERT(m_owner != nullptr, "guarded_rw_spin_mutex write_guard used after unlock() or a move");
+      RELOCO_UNSAFE(
+          "this guard holds the write lock of m_owner (checked not null), so no other guard reaches the value") {
+        return m_owner->m_value.get();
+      }
     }
 
     IrqLocker m_irq;
-    guarded_rw_spin_mutex *m_owner{nullptr};
+    const guarded_rw_spin_mutex *m_owner{nullptr};
     node *m_node{nullptr};
   };
 
   /** @brief Engages `IrqLocker`, then blocks until a shared (read) slot is acquired; see `RwLock::read_lock()`. */
-  [[nodiscard]] read_guard read_lock() & noexcept RELOCO_LIFETIMEBOUND { return read_guard(*this); }
+  [[nodiscard]] read_guard read_lock() const & noexcept RELOCO_LIFETIMEBOUND { return read_guard(*this); }
 
   /**
    * @brief Engages `IrqLocker`, then attempts to acquire a shared
    * (read) slot without spinning; see `RwLock::try_read_lock()`. If
    * that fails, `IrqLocker` is released immediately before returning.
    */
-  [[nodiscard]] reloco::optional<read_guard> try_read_lock() & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] reloco::optional<read_guard> try_read_lock() const & noexcept RELOCO_LIFETIMEBOUND {
     IrqLocker irq;
     if (!m_lock.try_read_lock()) {
       return reloco::nullopt;
@@ -327,14 +349,14 @@ public:
   /** @brief Engages `IrqLocker`, then blocks until the exclusive (write) side is acquired; see `RwLock::write_lock()`.
    */
   template <bool B = write_uses_node, std::enable_if_t<!B, int> = 0>
-  [[nodiscard]] write_guard write_lock() & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] write_guard write_lock() const & noexcept RELOCO_LIFETIMEBOUND {
     return write_guard(*this);
   }
 
   /** @brief `queue_rw_spin_lock`-shaped overload: enqueues `n` onto the writer admission queue; see
    * `RwLock::write_lock(node&)`. */
   template <bool B = write_uses_node, std::enable_if_t<B, int> = 0>
-  [[nodiscard]] write_guard write_lock(node &n RELOCO_LIFETIMEBOUND) & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] write_guard write_lock(node &n RELOCO_LIFETIMEBOUND) const & noexcept RELOCO_LIFETIMEBOUND {
     return write_guard(*this, n);
   }
 
@@ -344,7 +366,7 @@ public:
    * that fails, `IrqLocker` is released immediately before returning.
    */
   template <bool B = write_uses_node, std::enable_if_t<!B, int> = 0>
-  [[nodiscard]] reloco::optional<write_guard> try_write_lock() & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] reloco::optional<write_guard> try_write_lock() const & noexcept RELOCO_LIFETIMEBOUND {
     IrqLocker irq;
     if (!m_lock.try_write_lock()) {
       return reloco::nullopt;
@@ -355,7 +377,7 @@ public:
   /** @brief `queue_rw_spin_lock`-shaped overload of `try_write_lock()`; see `RwLock::try_write_lock(node&)`. */
   template <bool B = write_uses_node, std::enable_if_t<B, int> = 0>
   [[nodiscard]] reloco::optional<write_guard>
-  try_write_lock(node &n RELOCO_LIFETIMEBOUND) & noexcept RELOCO_LIFETIMEBOUND {
+  try_write_lock(node &n RELOCO_LIFETIMEBOUND) const & noexcept RELOCO_LIFETIMEBOUND {
     IrqLocker irq;
     if (!m_lock.try_write_lock(n)) {
       return reloco::nullopt;
@@ -390,17 +412,17 @@ public:
    */
   [[nodiscard]] RELOCO_UNSAFE("callers hold no guard of this mutex while the reference lives")
       T &unsafe_get_mut() & noexcept RELOCO_LIFETIMEBOUND {
-    return m_value;
+    return m_value.get_mut();
   }
 
   /** @brief Runs `f(const T&, token)`, `f(const T&)` or `f()` with a shared slot held. */
-  template <typename F> decltype(auto) with_read_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+  template <typename F> decltype(auto) with_read_lock(F &&f RELOCO_ATOMIC_CALLBACK) const & noexcept {
     auto g = read_lock();
     return detail::invoke_with_value(f, *g, g.token());
   }
 
   /** @brief Runs `f(T&, token)`, `f(T&)` or `f()` with the writer side held; queue-based locks use an internal node. */
-  template <typename F> decltype(auto) with_write_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+  template <typename F> decltype(auto) with_write_lock(F &&f RELOCO_ATOMIC_CALLBACK) const & noexcept {
     if constexpr (write_uses_node) {
       node n;
       auto g = write_lock(n);
@@ -412,8 +434,11 @@ public:
   }
 
 private:
-  T m_value;
-  RwLock m_lock;
+  // Changed through shared access only under the lock, which the guards hold (Rust's RwLock<T> holds an
+  // UnsafeCell<T>).
+  reloco::unsafe_cell<T> m_value;
+  RELOCO_UNSAFE("a lock: the guards lock and unlock it through shared access, and its own operations synchronize")
+  mutable RwLock m_lock;
 };
 
 } // namespace structo::sync

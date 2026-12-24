@@ -129,6 +129,8 @@
 #include <reloco/array.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
+#include <reloco/span.hpp>
+#include <reloco/string_view.hpp>
 #include <type_traits>
 #include <utility>
 
@@ -256,9 +258,9 @@ enum class kasan_bug : std::uint8_t {
 
 /** @brief A global variable, as described by the compiler. */
 struct kasan_global_info {
-  const char *name{nullptr};   ///< Source name (Clang and GCC both give it).
-  const char *module{nullptr}; ///< Translation unit.
-  const char *file{nullptr};   ///< Defining file (GCC only; else null).
+  reloco::string_view name{};   ///< Source name (Clang and GCC both give it).
+  reloco::string_view module{}; ///< Translation unit.
+  reloco::string_view file{};   ///< Defining file (GCC only; else empty).
   std::uint32_t line{0};
   std::uintptr_t address{0};
   std::size_t size{0};
@@ -393,7 +395,10 @@ public:
 
   /** @brief Reads the shadow byte of @p address (which must be tracked). */
   STRUCTO_KASAN_NO_SANITIZE [[nodiscard]] static std::uint8_t shadow_of(std::uintptr_t address) noexcept {
-    return *reinterpret_cast<const volatile std::uint8_t *>(shadow_address(address));
+    RELOCO_UNSAFE(
+        "shadow_address() maps a tracked address into the shadow region Traits keeps mapped for the whole run") {
+      return *reinterpret_cast<const volatile std::uint8_t *>(shadow_address(address));
+    }
   }
 
   /** @brief Sets the shadow of `[address, address + size)`, rounded out to granules, to @p value. */
@@ -501,11 +506,12 @@ public:
     deliver(make_report(classify(bad), address, size, is_write, bad, return_address, fatal));
   }
 
-  /** @brief `__asan_register_globals`: poisons each global's trailing redzone and remembers the descriptors. */
+  /** @brief `__asan_register_globals`: poisons each global's trailing redzone and remembers the descriptors.
+   * Unsafe: the table is the compiler's, and is kept (by address) for the reports. */
+  RELOCO_UNSAFE("globals points to count descriptors that live until unregister_globals is called with them")
   STRUCTO_KASAN_NO_SANITIZE static void register_globals(const detail::asan_global *globals,
                                                          std::size_t count) noexcept {
-    for (std::size_t i = 0; i < count; ++i) {
-      const detail::asan_global &g = globals[i];
+    for (const detail::asan_global &g : reloco::span<const detail::asan_global>(globals, count)) {
       const std::uintptr_t rounded = (g.beg + g.size + kasan_granule - 1) & ~std::uintptr_t{kasan_granule - 1};
       unpoison(g.beg, g.size);
       if (g.beg + g.size_with_redzone > rounded) {
@@ -838,16 +844,18 @@ public:
         continue;
       }
       const std::size_t count = tables::tables[t].count.load(std::memory_order_relaxed);
-      for (std::size_t i = 0; i < count; ++i) {
-        const detail::asan_global &g = globals[i];
-        if (address >= g.beg && address - g.beg < g.size_with_redzone) {
-          out = kasan_global_info{g.name,
-                                  g.module_name,
-                                  g.location != nullptr ? g.location->filename : nullptr,
-                                  g.location != nullptr ? static_cast<std::uint32_t>(g.location->line) : 0U,
-                                  g.beg,
-                                  static_cast<std::size_t>(g.size)};
-          return true;
+      RELOCO_UNSAFE("register_globals stored this table of count descriptors (the compiler's, with their C strings "
+                    "and locations), which lives until it is unregistered") {
+        for (const detail::asan_global &g : reloco::span<const detail::asan_global>(globals, count)) {
+          if (address >= g.beg && address - g.beg < g.size_with_redzone) {
+            out = kasan_global_info{c_text(g.name),
+                                    c_text(g.module_name),
+                                    g.location != nullptr ? c_text(g.location->filename) : reloco::string_view{},
+                                    g.location != nullptr ? static_cast<std::uint32_t>(g.location->line) : 0U,
+                                    g.beg,
+                                    static_cast<std::size_t>(g.size)};
+            return true;
+          }
         }
       }
     }
@@ -855,6 +863,12 @@ public:
   }
 
 private:
+  // A descriptor's C string (or nothing for null).
+  RELOCO_UNSAFE("text is null or a NUL-terminated string that outlives the view")
+  [[nodiscard]] static reloco::string_view c_text(const char *text) noexcept {
+    return text != nullptr ? reloco::string_view(text) : reloco::string_view{};
+  }
+
   static constexpr std::uintptr_t null_page = 4096;
   static constexpr std::uintptr_t granule_mask = kasan_granule - 1;
 
@@ -930,9 +944,12 @@ private:
   }
 
   STRUCTO_KASAN_NO_SANITIZE static void set_shadow(std::uintptr_t shadow, std::uint8_t value) noexcept {
-    volatile std::uint8_t *byte = reinterpret_cast<volatile std::uint8_t *>(shadow);
-    if (*byte != value) {
-      *byte = value;
+    RELOCO_UNSAFE("callers pass a shadow byte's address, from shadow_address(), inside the shadow region Traits "
+                  "keeps mapped for the whole run") {
+      volatile std::uint8_t *byte = reinterpret_cast<volatile std::uint8_t *>(shadow);
+      if (*byte != value) {
+        *byte = value;
+      }
     }
   }
 
@@ -1125,9 +1142,9 @@ template <> struct formatter<structo::rt::kasan_report> {
     }
     if (r.has_global) {
       microfmt::format_to(out, "\nThe buggy address belongs to the variable {}+{:#x}/{:#x}",
-                          r.global.name != nullptr ? r.global.name : "?", r.first_bad - r.global.address,
-                          r.global.size);
-      if (r.global.file != nullptr) {
+                          r.global.name.empty() ? reloco::string_view("?") : r.global.name,
+                          r.first_bad - r.global.address, r.global.size);
+      if (!r.global.file.empty()) {
         microfmt::format_to(out, " ({}:{})", r.global.file, r.global.line);
       }
     }
@@ -1248,7 +1265,9 @@ template <> struct formatter<structo::rt::kasan_report> {
   }                                                                                                                    \
   STRUCTO_KASAN_NO_SANITIZE void __asan_register_globals(const ::structo::rt::detail::asan_global *g,                  \
                                                          std::size_t n) noexcept {                                     \
-    ::structo::rt::kasan_runtime<Traits>::register_globals(g, n);                                                      \
+    RELOCO_UNSAFE("the compiler passes a translation unit's descriptor table, alive until it is unregistered") {       \
+      ::structo::rt::kasan_runtime<Traits>::register_globals(g, n);                                                    \
+    }                                                                                                                  \
   }                                                                                                                    \
   STRUCTO_KASAN_NO_SANITIZE void __asan_unregister_globals(const ::structo::rt::detail::asan_global *g,                \
                                                            std::size_t n) noexcept {                                   \

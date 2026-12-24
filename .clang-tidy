@@ -6,7 +6,8 @@
 # annotation, atomic-context), as errors. The plugin cannot be loaded from this file; pass
 # --load=<libreloco-tidy.so>. CI runs it in reloco's image (ghcr.io/jplcz/reloco/tidy, RELOCO_TIDY_PLUGIN).
 #
-# HeaderFilterRegex is limited to this repository's own headers: the dependencies are checked in their own trees.
+# HeaderFilterRegex is limited to this repository's own headers (the examples' too): the dependencies are checked in
+# their own trees.
 Checks: '-*,reloco-*'
 WarningsAsErrors: '*'
-HeaderFilterRegex: '.*/structo/(include|src)/.*'
+HeaderFilterRegex: '.*/structo/(include|src|examples)/.*'

@@ -60,6 +60,7 @@
  * @endcode
  */
 
+#include <reloco/lifetime.hpp>
 #include <structo/arch/arm64/sysregs_generated.hpp>
 
 #if defined(__aarch64__)
@@ -133,6 +134,8 @@ struct vm_guest_el1_state {
   }
 
   /** @brief Write every member register back to hardware. */
+  RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                "its memory mappings and protections valid")
   void restore() const noexcept {
     sctlr_el1.write();
     actlr_el1.write();
@@ -200,6 +203,8 @@ struct vm_hyp_el2_state {
   }
 
   /** @brief Write every member register back to hardware. */
+  RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                "its memory mappings and protections valid")
   void restore() const noexcept {
     hcr_el2.write();
     mdcr_el2.write();
@@ -224,6 +229,8 @@ struct vm_sysreg_state {
     return vm_sysreg_state{vm_guest_el1_state::save(), vm_hyp_el2_state::save()};
   }
 
+  RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                "its memory mappings and protections valid")
   void restore() const noexcept {
     el1.restore();
     el2.restore();
@@ -241,6 +248,8 @@ struct vcpu_sysreg_traits {
 
   [[nodiscard]] static state_type save() noexcept { return state_type::save(); }
 
+  RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                "its memory mappings and protections valid")
   static void restore(const state_type &state) noexcept { state.restore(); }
 };
 

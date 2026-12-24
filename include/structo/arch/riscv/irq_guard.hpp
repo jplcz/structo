@@ -19,6 +19,7 @@
  */
 
 #include <cstdint>
+#include <reloco/lifetime.hpp>
 
 #if defined(__riscv)
 
@@ -33,10 +34,13 @@ struct irq_traits {
 
   [[nodiscard]] static flags_type hw_save_irqs() noexcept {
     unsigned long sstatus;
-    asm volatile("csrrci %0, sstatus, 0x2" : "=r"(sstatus) : : "memory"); // clear SIE (bit 1), return prior value
+    RELOCO_UNSAFE("saves the interrupt state and masks interrupts: no memory changes value") {
+      asm volatile("csrrci %0, sstatus, 0x2" : "=r"(sstatus) : : "memory");
+    } // clear SIE (bit 1), return prior value
     return sstatus;
   }
 
+  RELOCO_UNSAFE("writes the interrupt state back; the caller passes what hw_save_irqs returned on this CPU")
   static void hw_restore_irqs(flags_type sstatus) noexcept {
     asm volatile("csrs sstatus, %0" : : "r"(sstatus & 0x2ul) : "memory"); // restore SIE only if it was previously set
   }

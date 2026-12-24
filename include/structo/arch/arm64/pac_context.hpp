@@ -67,6 +67,7 @@
 
 #include <cstdint>
 
+#include <reloco/lifetime.hpp>
 #include <structo/arch/arm64/sysregs_generated.hpp>
 
 #if defined(__aarch64__)
@@ -108,7 +109,9 @@ struct pac_regs {
     sctlr.set_enib(true);
     sctlr.set_enda(true);
     sctlr.set_endb(true);
-    sctlr.write();
+    RELOCO_UNSAFE("pointer authentication only adds faults on forged pointers: no memory changes value") {
+      sctlr.write();
+    }
   }
 
   static void disable() noexcept {
@@ -117,7 +120,9 @@ struct pac_regs {
     sctlr.set_enib(false);
     sctlr.set_enda(false);
     sctlr.set_endb(false);
-    sctlr.write();
+    RELOCO_UNSAFE("pointer authentication only adds faults on forged pointers: no memory changes value") {
+      sctlr.write();
+    }
   }
 
   static void save_context(state_type &state) noexcept {
@@ -133,6 +138,8 @@ struct pac_regs {
     state.apga.hi = sysreg_raw::apgakey_hi_el1::read().raw;
   }
 
+  RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                "its memory mappings and protections valid")
   static void restore_context(const state_type &state) noexcept {
     sysreg_raw::apiakey_lo_el1{state.apia.lo}.write();
     sysreg_raw::apiakey_hi_el1{state.apia.hi}.write();

@@ -70,6 +70,7 @@
 #include <reloco/iterator.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 
 #include <cstddef>
 #include <type_traits>
@@ -208,10 +209,10 @@ public:
   class RELOCO_POINTER iterator {
   public:
     iterator() noexcept = default;
-    iterator(const page_queue *q RELOCO_LIFETIMEBOUND, reloco::optional<handle_type> cur) noexcept : q_(q), cur_(cur) {}
+    iterator(const page_queue &q RELOCO_LIFETIMEBOUND, reloco::optional<handle_type> cur) noexcept : q_(q), cur_(cur) {}
     [[nodiscard]] handle_type operator*() const noexcept { return *cur_; }
     iterator &operator++() noexcept {
-      cur_ = q_->next(*cur_);
+      cur_ = (*q_).next(*cur_);
       return *this;
     }
     [[nodiscard]] friend bool operator==(const iterator &a, const iterator &b) noexcept {
@@ -223,28 +224,28 @@ public:
     [[nodiscard]] friend bool operator!=(const iterator &a, const iterator &b) noexcept { return !(a == b); }
 
   private:
-    const page_queue *q_{nullptr};
+    reloco::optional<const page_queue &> q_{};
     reloco::optional<handle_type> cur_{};
   };
 
-  [[nodiscard]] iterator begin() const noexcept RELOCO_LIFETIMEBOUND { return {this, front()}; }
-  [[nodiscard]] iterator end() const noexcept RELOCO_LIFETIMEBOUND { return {this, reloco::nullopt}; }
+  [[nodiscard]] iterator begin() const noexcept RELOCO_LIFETIMEBOUND { return {*this, front()}; }
+  [[nodiscard]] iterator end() const noexcept RELOCO_LIFETIMEBOUND { return {*this, reloco::nullopt}; }
 
   /** `reloco::iterator_adaptor` over real pages (compose with `.take()`, `.map()`, ...); lock stays held. */
   class RELOCO_POINTER page_walk : public reloco::iterator_adaptor<page_walk, handle_type> {
   public:
     using item_type = handle_type;
-    explicit page_walk(const page_queue &q RELOCO_LIFETIMEBOUND) noexcept : q_(&q), cur_(q.front()) {}
+    explicit page_walk(const page_queue &q RELOCO_LIFETIMEBOUND) noexcept : q_(q), cur_(q.front()) {}
     [[nodiscard]] reloco::optional<handle_type> next_impl() noexcept {
       auto out = cur_;
       if (out) {
-        cur_ = q_->next(*out);
+        cur_ = q_.next(*out);
       }
       return out;
     }
 
   private:
-    const page_queue *q_;
+    const page_queue &q_;
     reloco::optional<handle_type> cur_;
   };
   [[nodiscard]] page_walk pages() const noexcept RELOCO_LIFETIMEBOUND { return page_walk(*this); }
@@ -253,22 +254,22 @@ public:
   class RELOCO_POINTER scan_ops_type {
   public:
     using handle_type = typename page_queue::handle_type;
-    explicit scan_ops_type(page_queue &q RELOCO_LIFETIMEBOUND) noexcept : q_(&q) {}
-    [[nodiscard]] reloco::optional<handle_type> first() noexcept { return q_->front(); }
+    explicit scan_ops_type(page_queue &q RELOCO_LIFETIMEBOUND) noexcept : q_(q) {}
+    [[nodiscard]] reloco::optional<handle_type> first() noexcept { return q_.front(); }
     [[nodiscard]] reloco::optional<handle_type> next_after(handle_type pos) noexcept {
-      return q_->skip_markers(q_->list_.next(pos)); // 'pos' may be a marker, so no page assertion here
+      return q_.skip_markers(q_.list_.next(pos)); // 'pos' may be a marker, so no page assertion here
     }
     void insert_after(handle_type pos, handle_type marker) noexcept {
       RELOCO_ASSERT(PageView::os_traits_type::is_marker(marker), "scan marker must be a marker descriptor");
-      q_->list_.insert_after(pos, marker);
+      q_.list_.insert_after(pos, marker);
     }
     void remove(handle_type marker) noexcept {
       RELOCO_ASSERT(PageView::os_traits_type::is_marker(marker), "scan marker must be a marker descriptor");
-      q_->list_.remove(marker);
+      q_.list_.remove(marker);
     }
 
   private:
-    page_queue *q_;
+    page_queue &q_;
   };
   [[nodiscard]] scan_ops_type scan_ops() noexcept RELOCO_LIFETIMEBOUND { return scan_ops_type(*this); }
 
@@ -312,10 +313,16 @@ public:
     return wrap(access::next(static_cast<const T *>(p)));
   }
 
+  // Pointer handles (Rust's `UnsafeRef<T>`): the list cannot know what a handle points to, so taking one is unsafe.
+  RELOCO_UNSAFE("each handle points to a live descriptor, linked into this list or into none")
   void push_front(T *p) noexcept { list_.push_front(*p); }
+  RELOCO_UNSAFE("each handle points to a live descriptor, linked into this list or into none")
   void push_back(T *p) noexcept { list_.push_back(*p); }
+  RELOCO_UNSAFE("each handle points to a live descriptor, linked into this list or into none")
   void insert_after(T *pos, T *p) noexcept { list_.insert_after(*pos, *p); }
+  RELOCO_UNSAFE("each handle points to a live descriptor, linked into this list or into none")
   void insert_before(T *pos, T *p) noexcept { list_.insert_before(*pos, *p); }
+  RELOCO_UNSAFE("each handle points to a live descriptor, linked into this list or into none")
   void remove(T *p) noexcept { list_.remove(*p); }
   [[nodiscard]] reloco::optional<T *> pop_front() noexcept { return wrap(list_.pop_front()); }
 

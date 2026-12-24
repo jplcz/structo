@@ -27,6 +27,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <reloco/array.hpp>
+#include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 
 namespace structo {
 namespace examples {
@@ -36,10 +38,12 @@ namespace fonts {
 struct dejavu_sans_mono_8x8 {
   static constexpr std::size_t glyph_width = 8;
   static constexpr std::size_t glyph_height = 8;
+  /** @brief One glyph: `glyph_height` rows, bit 7 of each the leftmost pixel. */
+  using glyph = reloco::array<std::uint8_t, glyph_height>;
 
-  [[nodiscard]] static const std::uint8_t *glyph_bitmap(char ch) noexcept {
-    static constexpr reloco::array<std::uint8_t, 8> blank{{0, 0, 0, 0, 0, 0, 0, 0}};
-    static constexpr reloco::array<reloco::array<std::uint8_t, 8>, 95> glyphs{{
+  [[nodiscard]] static const glyph &glyph_bitmap(char ch) noexcept {
+    static constexpr glyph blank{{0, 0, 0, 0, 0, 0, 0, 0}};
+    static constexpr reloco::array<glyph, 95> glyphs{{
         // 0x20 (non-printable)
         //   |........|
         //   |........|
@@ -993,9 +997,9 @@ struct dejavu_sans_mono_8x8 {
     }};
     auto code = static_cast<unsigned char>(ch);
     if (code < 0x20 || code > 0x7E) {
-      return blank.data();
+      return blank;
     }
-    return glyphs[code - 0x20].data();
+    return glyphs[code - 0x20];
   }
 };
 

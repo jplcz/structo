@@ -40,6 +40,8 @@
 #include <reloco/detail/compat.hpp>
 #include <reloco/error.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/value_ptr.hpp>
+#include <structo/detail/erased_context.hpp>
 
 #include <cstdint>
 #include <memory>
@@ -78,25 +80,25 @@ public:
   [[nodiscard]] reloco::result<std::uint16_t> read(unsigned phy, unsigned reg) const noexcept {
     if (read_ == nullptr)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    return read_(ctx_, phy, reg);
+    return read_(ctx_.get(), phy, reg);
   }
 
   [[nodiscard]] reloco::result<void> write(unsigned phy, unsigned reg, std::uint16_t value) const noexcept {
     if (write_ == nullptr)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    return write_(ctx_, phy, reg, value);
+    return write_(ctx_.get(), phy, reg, value);
   }
 
 private:
   template <typename B> static reloco::result<std::uint16_t> do_read(void *c, unsigned phy, unsigned reg) noexcept {
-    return mdio_traits<B>::read(*static_cast<B *>(c), phy, reg);
+    return mdio_traits<B>::read(::structo::detail::erased_as<B>(c), phy, reg);
   }
   template <typename B>
   static reloco::result<void> do_write(void *c, unsigned phy, unsigned reg, std::uint16_t v) noexcept {
-    return mdio_traits<B>::write(*static_cast<B *>(c), phy, reg, v);
+    return mdio_traits<B>::write(::structo::detail::erased_as<B>(c), phy, reg, v);
   }
 
-  void *ctx_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
   reloco::result<std::uint16_t> (*read_)(void *, unsigned, unsigned) noexcept = nullptr;
   reloco::result<void> (*write_)(void *, unsigned, unsigned, std::uint16_t) noexcept = nullptr;
 };

@@ -22,6 +22,7 @@
  * @endcode
  */
 
+#include <reloco/cell.hpp>
 #include <reloco/lifetime.hpp>
 
 namespace structo::sim {
@@ -36,7 +37,7 @@ public:
   void connect(irq_sink_fn sink, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     sink_ = sink;
     ctx_ = ctx;
-    if (sink_ != nullptr && level_)
+    if (sink_ != nullptr && level_.get())
       sink_(ctx_, true);
   }
 
@@ -46,33 +47,34 @@ public:
     ctx_ = nullptr;
   }
 
-  /** @brief Drives the line; the sink is called only if the level changed. */
-  void set(bool level) noexcept {
-    if (level == level_)
+  /** @brief Drives the line; the sink is called only if the level changed. Shared (`&self`): the block that owns
+   * the line drives it from its const operations. */
+  void set(bool level) const noexcept {
+    if (level == level_.get())
       return;
-    level_ = level;
-    ++changes_;
+    level_.set(level);
+    changes_.set(changes_.get() + 1);
     if (sink_ != nullptr)
-      sink_(ctx_, level_);
+      sink_(ctx_, level);
   }
 
   /** @brief Produces a rising then falling edge (the line is forced low first if it was high). Ends low. */
-  void pulse() noexcept {
+  void pulse() const noexcept {
     set(false);
     set(true);
     set(false);
   }
 
-  [[nodiscard]] bool level() const noexcept { return level_; }
+  [[nodiscard]] bool level() const noexcept { return level_.get(); }
 
   /** @brief Number of level changes since construction (handy in tests). */
-  [[nodiscard]] unsigned changes() const noexcept { return changes_; }
+  [[nodiscard]] unsigned changes() const noexcept { return changes_.get(); }
 
 private:
   irq_sink_fn sink_ = nullptr;
   void *ctx_ = nullptr;
-  bool level_ = false;
-  unsigned changes_ = 0;
+  reloco::cell<bool> level_{false};
+  reloco::cell<unsigned> changes_{0};
 };
 
 } // namespace structo::sim

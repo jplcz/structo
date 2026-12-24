@@ -115,28 +115,27 @@ public:
     if (blob.size() < fmt::header_size)
       return reloco::unexpected(reloco::error::invalid_argument);
 
-    const std::byte *base = blob.data();
-    if (fmt::load_le32(base + fmt::header_offset::magic) != fmt::magic)
+    if (fmt::load_le32(blob, fmt::header_offset::magic) != fmt::magic)
       return reloco::unexpected(reloco::error::invalid_argument);
 
-    const auto addr_width = static_cast<std::uint8_t>(base[fmt::header_offset::addr_width]);
+    const auto addr_width = static_cast<std::uint8_t>(blob[fmt::header_offset::addr_width]);
     if (addr_width != 4 && addr_width != 8)
       return reloco::unexpected(reloco::error::invalid_argument);
 
-    const auto max_name_len = static_cast<std::uint8_t>(base[fmt::header_offset::max_name_len]);
-    const auto truncation_marker = static_cast<std::uint8_t>(base[fmt::header_offset::truncation_marker]);
-    const auto group_size = fmt::load_le16(base + fmt::header_offset::group_size);
-    const auto symbol_count = fmt::load_le32(base + fmt::header_offset::symbol_count);
-    const auto checkpoint_count = fmt::load_le32(base + fmt::header_offset::checkpoint_count);
-    const auto checkpoint_table_offset = fmt::load_le32(base + fmt::header_offset::checkpoint_table_offset);
-    const auto entry_stream_offset = fmt::load_le32(base + fmt::header_offset::entry_stream_offset);
-    const auto entry_stream_size = fmt::load_le32(base + fmt::header_offset::entry_stream_size);
-    const auto build_id_offset = fmt::load_le32(base + fmt::header_offset::build_id_offset);
-    const auto build_id_size = static_cast<std::uint8_t>(base[fmt::header_offset::build_id_size]);
-    const auto payload_crc32 = fmt::load_le32(base + fmt::header_offset::payload_crc32);
-    const auto huffman_table_offset = fmt::load_le32(base + fmt::header_offset::huffman_table_offset);
-    const auto huffman_table_size = fmt::load_le32(base + fmt::header_offset::huffman_table_size);
-    const auto huffman_symbol_count = fmt::load_le16(base + fmt::header_offset::huffman_symbol_count);
+    const auto max_name_len = static_cast<std::uint8_t>(blob[fmt::header_offset::max_name_len]);
+    const auto truncation_marker = static_cast<std::uint8_t>(blob[fmt::header_offset::truncation_marker]);
+    const auto group_size = fmt::load_le16(blob, fmt::header_offset::group_size);
+    const auto symbol_count = fmt::load_le32(blob, fmt::header_offset::symbol_count);
+    const auto checkpoint_count = fmt::load_le32(blob, fmt::header_offset::checkpoint_count);
+    const auto checkpoint_table_offset = fmt::load_le32(blob, fmt::header_offset::checkpoint_table_offset);
+    const auto entry_stream_offset = fmt::load_le32(blob, fmt::header_offset::entry_stream_offset);
+    const auto entry_stream_size = fmt::load_le32(blob, fmt::header_offset::entry_stream_size);
+    const auto build_id_offset = fmt::load_le32(blob, fmt::header_offset::build_id_offset);
+    const auto build_id_size = static_cast<std::uint8_t>(blob[fmt::header_offset::build_id_size]);
+    const auto payload_crc32 = fmt::load_le32(blob, fmt::header_offset::payload_crc32);
+    const auto huffman_table_offset = fmt::load_le32(blob, fmt::header_offset::huffman_table_offset);
+    const auto huffman_table_size = fmt::load_le32(blob, fmt::header_offset::huffman_table_size);
+    const auto huffman_symbol_count = fmt::load_le16(blob, fmt::header_offset::huffman_symbol_count);
 
     if (group_size == 0 || (symbol_count == 0) != (checkpoint_count == 0))
       return reloco::unexpected(reloco::error::invalid_argument);
@@ -156,8 +155,7 @@ public:
     if (huffman_symbol_count != 0) {
       if (huffman_table_size < 1)
         return reloco::unexpected(reloco::error::invalid_argument);
-      const std::byte *table = base + huffman_table_offset;
-      max_code_len = static_cast<std::uint8_t>(table[0]);
+      max_code_len = static_cast<std::uint8_t>(blob[huffman_table_offset]);
       if (max_code_len == 0 || max_code_len > fmt::huffman_max_code_len_limit)
         return reloco::unexpected(reloco::error::invalid_argument);
       const std::size_t expected_table_size =
@@ -230,7 +228,7 @@ public:
       return true;
     if (running_build_id.size() != build_id_size_)
       return false;
-    const std::byte *stored = blob_.data() + build_id_offset_;
+    const auto stored = blob_.subspan(build_id_offset_, build_id_size_);
     for (std::size_t i = 0; i < build_id_size_; ++i) {
       if (stored[i] != running_build_id[i])
         return false;
@@ -261,14 +259,14 @@ public:
       return reloco::nullopt;
 
     const std::size_t record_size = debug_symtab::detail::checkpoint_record_size(addr_width_);
-    const std::byte *checkpoints = blob_.data() + checkpoint_table_offset_;
+    const auto checkpoints = blob_.subspan(checkpoint_table_offset_, checkpoint_count_ * record_size);
 
     // Binary search for the last checkpoint with address <= addr.
     std::size_t lo = 0;
     std::size_t hi = checkpoint_count_;
     while (lo < hi) {
       const std::size_t mid = lo + (hi - lo) / 2;
-      const std::uint64_t mid_addr = debug_symtab::detail::load_le_addr(checkpoints + mid * record_size, addr_width_);
+      const std::uint64_t mid_addr = debug_symtab::detail::load_le_addr(checkpoints, mid * record_size, addr_width_);
       if (mid_addr <= addr)
         lo = mid + 1;
       else
@@ -278,9 +276,11 @@ public:
       return reloco::nullopt; // addr precedes every symbol.
     const std::size_t checkpoint_index = lo - 1;
 
-    const std::byte *checkpoint_record = checkpoints + checkpoint_index * record_size;
-    const std::uint64_t group_start_addr = debug_symtab::detail::load_le_addr(checkpoint_record, addr_width_);
-    const std::uint32_t group_stream_offset = debug_symtab::detail::load_le32(checkpoint_record + addr_width_);
+    const std::size_t checkpoint_record = checkpoint_index * record_size;
+    const std::uint64_t group_start_addr =
+        debug_symtab::detail::load_le_addr(checkpoints, checkpoint_record, addr_width_);
+    const std::uint32_t group_stream_offset =
+        debug_symtab::detail::load_le32(checkpoints, checkpoint_record + addr_width_);
 
     const std::uint32_t entries_in_group =
         (checkpoint_index + 1 == checkpoint_count_)
@@ -373,8 +373,8 @@ private:
    * in raw-fallback mode, where a name aliases `stream`/the blob
    * directly instead). */
   [[nodiscard]] reloco::optional<name_record>
-  read_name_record(reloco::span<const std::byte> stream RELOCO_LIFETIMEBOUND, std::size_t &pos,
-                   reloco::array<std::byte, debug_symtab::detail::max_name_len_limit> &name_buffer,
+  read_name_record(reloco::span<const std::byte> stream RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY(last_name),
+                   std::size_t &pos, reloco::array<std::byte, debug_symtab::detail::max_name_len_limit> &name_buffer,
                    reloco::span<const std::byte> &last_name, bool &last_name_truncated,
                    bool &last_name_valid) const noexcept {
     if (pos >= stream.size())

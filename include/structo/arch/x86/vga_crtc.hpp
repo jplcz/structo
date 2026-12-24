@@ -20,7 +20,9 @@
  * start / cursor-disable bit 5) and `0x0B` (cursor end).
  *
  * @code
- * structo::arch::x86::port_io_backend backend{};
+ * structo::arch::x86::port_io_backend backend = [] {
+ *   RELOCO_UNSAFE("ring 0, and these ports are ours") { return structo::arch::x86::port_io_backend{}; }
+ * }();
  * structo::io_space_ref<structo::port_io_space> ports(backend);
  * structo::arch::x86::vga_crtc crtc(ports);
  * (void)crtc.enable_cursor(14, 15); // underline-style cursor shape
@@ -85,8 +87,8 @@ public:
    * port pair (defaults to the color/CGA-compatible pair; pass
    * `mono_index_port`/`mono_data_port` for a monochrome adapter).
    */
-  explicit vga_crtc(structo::io_space_ref<structo::port_io_space> ports, std::uint16_t index_port = color_index_port,
-                    std::uint16_t data_port = color_data_port) noexcept
+  explicit vga_crtc(structo::io_space_ref<structo::port_io_space> ports RELOCO_LIFETIMEBOUND,
+                    std::uint16_t index_port = color_index_port, std::uint16_t data_port = color_data_port) noexcept
       : ports_(ports), index_port_(index_port), data_port_(data_port) {}
 
   /**

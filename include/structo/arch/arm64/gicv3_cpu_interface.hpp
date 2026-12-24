@@ -16,6 +16,7 @@
 #include "sysregs_generated.hpp"
 
 #include <cstdint>
+#include <reloco/lifetime.hpp>
 
 #if defined(__aarch64__)
 
@@ -57,15 +58,21 @@ public:
   void write_sre(el level, std::uint64_t value) noexcept {
     switch (level) {
     case el::el3:
-      sysreg_raw::icc_sre_el3{value}.write();
+      RELOCO_UNSAFE("a GIC CPU-interface register only routes interrupts: no memory changes value") {
+        sysreg_raw::icc_sre_el3{value}.write();
+      }
       return;
     case el::el2:
-      sysreg_raw::icc_sre_el2{value}.write();
+      RELOCO_UNSAFE("a GIC CPU-interface register only routes interrupts: no memory changes value") {
+        sysreg_raw::icc_sre_el2{value}.write();
+      }
       return;
     case el::el1:
       break;
     }
-    sysreg_raw::icc_sre_el1{value}.write();
+    RELOCO_UNSAFE("a GIC CPU-interface register only routes interrupts: no memory changes value") {
+      sysreg_raw::icc_sre_el1{value}.write();
+    }
   }
 
   void write_pmr(std::uint32_t value) noexcept { sysreg_raw::icc_pmr_el1{value}.write(); }

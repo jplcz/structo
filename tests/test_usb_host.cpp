@@ -394,15 +394,15 @@ TEST(UsbDefs, FindInterfaceAndEndpoints) {
   ASSERT_TRUE(comm.has_value());
   EXPECT_EQ(comm->number, 0);
   EXPECT_EQ(comm->endpoint_count, 1u);
-  EXPECT_NE(comm->find_endpoint(usb_transfer_type::interrupt, usb_direction::in), nullptr);
+  EXPECT_TRUE(comm->find_endpoint(usb_transfer_type::interrupt, usb_direction::in).has_value());
   auto cs = cv.find_cs_descriptor(*comm, 0);
   ASSERT_TRUE(cs.has_value());
   EXPECT_EQ(cs->size(), 5u);
   auto data = cv.find_interface(usb::usb_class::cdc_data);
   ASSERT_TRUE(data.has_value());
   EXPECT_EQ(data->endpoint_count, 2u);
-  const auto *in = data->find_endpoint(usb_transfer_type::bulk, usb_direction::in);
-  ASSERT_NE(in, nullptr);
+  const auto in = data->find_endpoint(usb_transfer_type::bulk, usb_direction::in);
+  ASSERT_TRUE(in.has_value());
   EXPECT_EQ(in->number(), 2);
   EXPECT_EQ(in->max_packet, 64);
   EXPECT_EQ(cv.find_interface(usb::usb_class::mass_storage).error(), reloco::error::not_found);
@@ -944,12 +944,11 @@ struct pump_ctx {
   fake_hcd *hcd;
   unsigned calls = 0;
 };
-void pump_hcd(void *c) noexcept {
-  auto *p = static_cast<pump_ctx *>(c);
-  ++p->calls;
-  p->hcd->pump();
+void pump_hcd(pump_ctx &p) noexcept {
+  ++p.calls;
+  p.hcd->pump();
 }
-void pump_nothing(void *c) noexcept { ++static_cast<pump_ctx *>(c)->calls; }
+void pump_nothing(pump_ctx &p) noexcept { ++p.calls; }
 
 TEST(UsbMassStorage, BlockingAdapterThroughBlockDeviceRef) {
   fixture f;
@@ -960,7 +959,8 @@ TEST(UsbMassStorage, BlockingAdapterThroughBlockDeviceRef) {
   ASSERT_TRUE(run(f.hcd, msc.attach(f.dev)).has_value());
 
   pump_ctx pc{&f.hcd};
-  usb::usb_msc_block_device disk{msc, &pump_hcd, &pc, 100};
+  auto disk_pump = [&pc]() noexcept { pump_hcd(pc); };
+  usb::usb_msc_block_device disk{msc, disk_pump, 100};
   hw::block_device_ref blk{disk};
   EXPECT_EQ(blk.block_size(), 512u);
   EXPECT_EQ(blk.block_count(), 64u);
@@ -992,7 +992,8 @@ TEST(UsbMassStorage, BlockingAdapterTimesOutAndCancels) {
   f.hcd.defer = true;
 
   pump_ctx pc{&f.hcd};
-  usb::usb_msc_block_device disk{msc, &pump_nothing, &pc, 10};
+  auto disk_pump = [&pc]() noexcept { pump_nothing(pc); };
+  usb::usb_msc_block_device disk{msc, disk_pump, 10};
   hw::block_device_ref blk{disk};
   bytes buf = make_bytes(512, 0);
   auto r = blk.try_read_blocks(0, reloco::span<std::byte>(reinterpret_cast<std::byte *>(buf.data()), buf.size()));

@@ -30,13 +30,11 @@
 
 #include <reloco/vector.hpp>
 
-#include <SDL3/SDL.h>
+#include "sdl3_app.hpp"
 
-#include <cstdio>
-
+#include <reloco/c_file.hpp>
+#include <reloco/command_line.hpp>
 #include <reloco/lifetime.hpp>
-
-// Example code indexes raw buffers freely; bounds are checked by the surrounding logic.
 
 namespace {
 
@@ -50,39 +48,33 @@ using structo::hypervisor::mmio_framebuffer_device;
 constexpr std::size_t window_width = 1024;
 constexpr std::size_t window_height = 768;
 
+// Prints @p what to stderr: how a step that is not SDL's fails.
+int fail(reloco::string_view what) {
+  microfmt::println(reloco::c_file::err(), "{} failed", what);
+  return 1;
+}
+
 template <typename Font> int run() {
-  if (!SDL_Init(SDL_INIT_VIDEO)) {
-    std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+  auto sdl = sdl3::context::init(SDL_INIT_VIDEO);
+  if (!sdl)
     return 1;
-  }
-
-  SDL_Window *window = SDL_CreateWindow("structo: vt100_terminal + framebuffer_console", static_cast<int>(window_width),
-                                        static_cast<int>(window_height), 0);
-  SDL_Renderer *renderer = window != nullptr ? SDL_CreateRenderer(window, nullptr) : nullptr;
-  if (window == nullptr || renderer == nullptr) {
-    std::fprintf(stderr, "SDL window/renderer creation failed: %s\n", SDL_GetError());
-    SDL_Quit();
+  auto window =
+      sdl3::window::create(*sdl, "structo: vt100_terminal + framebuffer_console", window_width, window_height);
+  if (!window)
     return 1;
-  }
-
-  SDL_Texture *texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING,
-                                           static_cast<int>(window_width), static_cast<int>(window_height));
-  if (texture == nullptr) {
-    std::fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError());
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
+  auto renderer = sdl3::renderer::create(*window);
+  if (!renderer)
     return 1;
-  }
+  auto texture = sdl3::texture::create_streaming_rgba32(*renderer, window_width, window_height);
+  if (!texture)
+    return 1;
 
   // `mmio_framebuffer_device<rgba8888>` owns the page-aligned pixel buffer `framebuffer_console` rasterizes
   // onto -- a real hypervisor would map this straight into guest physical memory; here, this host simply
   // reads it back every frame via `pixels().raw()`, same as `sdl3_gpu_accel_demo.cpp`.
   auto fb_maker = mmio_framebuffer_device<rgba8888>::try_create(window_width, window_height);
-  if (!fb_maker.has_value()) {
-    std::fprintf(stderr, "mmio_framebuffer_device::try_create failed\n");
-    return 1;
-  }
+  if (!fb_maker.has_value())
+    return fail("mmio_framebuffer_device::try_create");
   auto fb = std::move(fb_maker.value());
 
   // `framebuffer_console` needs a caller-owned `columns() * rows()` shadow cell grid (pixels are
@@ -92,22 +84,15 @@ template <typename Font> int run() {
   const std::size_t cols = window_width / Font::glyph_width;
   const std::size_t rows = window_height / Font::glyph_height;
   auto cells_maker = reloco::vector<console_cell>::try_create(cols * rows);
-  if (!cells_maker.has_value()) {
-    std::fprintf(stderr, "reloco::vector<console_cell>::try_create failed\n");
-    return 1;
-  }
+  if (!cells_maker.has_value())
+    return fail("reloco::vector<console_cell>::try_create");
   auto cells = std::move(cells_maker.value());
-  if (auto resized = cells.try_resize(cols * rows); !resized.has_value()) {
-    std::fprintf(stderr, "reloco::vector<console_cell>::try_resize failed\n");
-    return 1;
-  }
+  if (auto resized = cells.try_resize(cols * rows); !resized.has_value())
+    return fail("reloco::vector<console_cell>::try_resize");
 
-  auto console_maker = framebuffer_console<rgba8888, Font>::try_create(
-      fb.pixels(), reloco::span<console_cell>(cells.data(), cells.size()));
-  if (!console_maker.has_value()) {
-    std::fprintf(stderr, "framebuffer_console::try_create failed\n");
-    return 1;
-  }
+  auto console_maker = framebuffer_console<rgba8888, Font>::try_create(fb.pixels(), reloco::span<console_cell>(cells));
+  if (!console_maker.has_value())
+    return fail("framebuffer_console::try_create");
   auto console = std::move(console_maker.value());
 
   console_ref cref(console);
@@ -127,12 +112,9 @@ template <typename Font> int run() {
   std::uint64_t tick = 0;
   std::uint64_t last_tick_ms = 0;
   while (running) {
-    SDL_Event ev{};
-    while (SDL_PollEvent(&ev)) {
-      if (ev.type == SDL_EVENT_QUIT || (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE)) {
+    while (const auto ev = sdl3::poll_event())
+      if (ev->quits())
         running = false;
-      }
-    }
 
     // Once a second: two fixed-position "live" fields, cursor repositioned via CUP and the remainder of
     // each line erased via `\x1b[K` -- updated strictly in place, with no trailing `\r\n` of their own, so
@@ -140,7 +122,7 @@ template <typename Font> int run() {
     // scrolling trigger `vt100_terminal`'s strict VT100 `\n` honors) would otherwise scroll every row of
     // the whole screen, banner included, on every single tick -- there is no per-region scroll support to
     // confine it to just a log area.
-    const std::uint64_t now_ms = SDL_GetTicks();
+    const std::uint64_t now_ms = sdl3::ticks_ms();
     if (now_ms - last_tick_ms >= 1000) {
       last_tick_ms = now_ms;
       (void)microfmt::format_to(term.as_sink(), "\x1b[5;1H\x1b[1;33muptime: {:4}s\x1b[0m\x1b[K", tick);
@@ -148,27 +130,16 @@ template <typename Font> int run() {
       ++tick;
     }
 
-    RELOCO_UNSAFE("SDL copies the pixels during the call, and nothing draws into the surface until it returns") {
-      const auto pixels = fb.pixels().raw();
-      (void)SDL_UpdateTexture(texture, nullptr, pixels.data(), static_cast<int>(fb.pixels().stride_bytes()));
-    }
-    SDL_RenderClear(renderer);
-    SDL_RenderTexture(renderer, texture, nullptr, nullptr);
-    SDL_RenderPresent(renderer);
-
-    SDL_Delay(16); // ~60 FPS
+    sdl3::show(*renderer, *texture, fb.pixels());
+    sdl3::delay_ms(16); // ~60 FPS
   }
-
-  SDL_DestroyTexture(texture);
-  SDL_DestroyRenderer(renderer);
-  SDL_DestroyWindow(window);
-  SDL_Quit();
   return 0;
 }
 
 } // namespace
 
 int main(int argc, char **argv) {
-  return structo::examples::fonts::select_font(argc, argv,
-                                               [](auto tag) { return run<typename decltype(tag)::type>(); });
+  reloco::command_line args;
+  RELOCO_UNSAFE("main's own argc and argv") { args = reloco::command_line(argc, argv); }
+  return structo::examples::fonts::select_font(args, [](auto tag) { return run<typename decltype(tag)::type>(); });
 }

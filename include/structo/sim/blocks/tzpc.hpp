@@ -32,7 +32,9 @@
 #include "../sim_types.hpp"
 
 #include <reloco/array.hpp>
+#include <reloco/cell.hpp>
 #include <reloco/error.hpp>
+#include <reloco/function_ref.hpp>
 #include <reloco/lifetime.hpp>
 
 #include <cstddef>
@@ -52,49 +54,56 @@ inline constexpr std::size_t tzpc_idx_decprot = 1; // 3 banks x (status, set, cl
 inline constexpr std::size_t tzpc_idx_id = tzpc_idx_decprot + 3 * tzp::decprot_banks;
 inline constexpr std::size_t tzpc_reg_count = tzpc_idx_id + 8;
 
-[[nodiscard]] constexpr reloco::array<reg_def, tzpc_reg_count> make_tzpc_defs(reg_write_fn wr) noexcept {
+[[nodiscard]] constexpr reloco::array<reg_def, tzpc_reg_count> make_tzpc_defs() noexcept {
   reloco::array<reg_def, tzpc_reg_count> d{};
-  d[tzpc_idx_r0size] = reg_def{tzp::reg_r0size, 0x200, ~tzp::r0size_mask, 0, 0, 0, nullptr, nullptr};
+  constexpr bool wr = true;
+  d[tzpc_idx_r0size] = reg_def{tzp::reg_r0size, 0x200, ~tzp::r0size_mask, 0, 0, 0, false, false};
   for (std::size_t b = 0; b < tzp::decprot_banks; ++b) {
     const std::uint32_t off = tzp::decprot_status_offset(static_cast<unsigned>(b));
     const std::size_t i = tzpc_idx_decprot + 3 * b;
-    d[i + 0] = reg_def{off, 0, 0xffff'ffffu, 0, 0, 0, nullptr, nullptr};           // status: read-only
-    d[i + 1] = reg_def{off + tzp::decprot_set_offset, 0, 0, 0, 0, 0, nullptr, wr}; // set: write-only trigger
-    d[i + 2] = reg_def{off + tzp::decprot_clr_offset, 0, 0, 0, 0, 0, nullptr, wr}; // clear: write-only trigger
+    d[i + 0] = reg_def{off, 0, 0xffff'ffffu, 0, 0, 0, false, false};             // status: read-only
+    d[i + 1] = reg_def{off + tzp::decprot_set_offset, 0, 0, 0, 0, 0, false, wr}; // set: write-only trigger
+    d[i + 2] = reg_def{off + tzp::decprot_clr_offset, 0, 0, 0, 0, 0, false, wr}; // clear: write-only trigger
   }
   // PERIPHID0..3 (model values) then the standard PrimeCell PCELLID0..3 = 0xB105F00D.
   const reloco::array<std::uint32_t, 8> ids{{0x70, 0x10, 0x04, 0x00, 0x0d, 0xf0, 0x05, 0xb1}};
   for (std::size_t k = 0; k < 8; ++k)
-    d[tzpc_idx_id + k] = reg_def{
-        static_cast<std::uint32_t>(tzp::reg_periph_id0 + 4 * k), ids[k], 0xffff'ffffu, 0, 0, 0, nullptr, nullptr};
+    d[tzpc_idx_id + k] =
+        reg_def{static_cast<std::uint32_t>(tzp::reg_periph_id0 + 4 * k), ids[k], 0xffff'ffffu, 0, 0, 0, false, false};
   return d;
 }
 
+inline constexpr reloco::array<reg_def, tzpc_reg_count> tzpc_defs = make_tzpc_defs();
+
 } // namespace detail
 
-/** @brief TZPC model. Owns its register bank, so it is neither copyable nor movable. */
+/** @brief TZPC model. Owns its register bank, so it is neither copyable nor movable. Shared (Rust `&self`), its
+ * state in the bank's cells. */
 class RELOCO_OWNER tzpc {
 public:
   /** @brief Capacity of the peripheral address-range table used by `try_map_peripheral()` / `attach()`. */
   static constexpr std::size_t max_ranges = 32;
 
-  tzpc() noexcept : defs_(detail::make_tzpc_defs(&hook_write)), bank_(defs_) {
-    bank_.set_context(this);
-    bank_.set_reset_hook(&hook_reset);
-    bank_.reset();
-  }
+  tzpc() noexcept : bank_(detail::tzpc_defs) { reset(); }
   tzpc(const tzpc &) = delete;
   tzpc &operator=(const tzpc &) = delete;
   tzpc(tzpc &&) = delete;
   tzpc &operator=(tzpc &&) = delete;
 
   /** @brief When `true` (the default) the register page rejects non-secure accesses with `bus_status::denied`. */
-  void set_secure_only_registers(bool secure_only) noexcept { secure_only_ = secure_only; }
+  void set_secure_only_registers(bool secure_only) const noexcept { secure_only_.set(secure_only); }
 
   /** @brief The register page as a mappable device of @p window_size bytes. */
   [[nodiscard]] device registers(const char *RELOCO_STATIC_STR name = "tzpc",
-                                 std::uint64_t window_size = 0x1000) & noexcept RELOCO_LIFETIMEBOUND {
-    return device(&reg_ops, this, window_size, name);
+                                 std::uint64_t window_size = 0x1000) const & noexcept RELOCO_LIFETIMEBOUND {
+    return device(*this, window_size, name);
+  }
+
+  /** @brief The device interface: one access to the register page. */
+  [[nodiscard]] bus_status access(std::uint64_t offset, txn &t) const noexcept {
+    if (secure_only_.get() && t.state == security_state::non_secure)
+      return bus_status::denied;
+    return bank_.access(offset, t, *this);
   }
 
   /** @brief Installs the DECPROT change notification (`nullptr` clears it). */
@@ -103,7 +112,12 @@ public:
     hook_ctx_ = ctx;
   }
 
-  void reset() noexcept { bank_.reset(); }
+  /** @brief Back to power-on state; the change hook hears every bank's status. */
+  void reset() const noexcept {
+    bank_.reset();
+    for (unsigned b = 0; b < detail::tzp::decprot_banks; ++b)
+      notify(b);
+  }
 
   /** @brief DECPROT status word of @p bank; `out_of_range` beyond bank 2. */
   [[nodiscard]] reloco::result<std::uint32_t> try_decprot(unsigned bank) const noexcept {
@@ -159,69 +173,54 @@ public:
 
   /** @brief Adds the protection filter to @p b (all of its mappings). Fails with the bus's own error. */
   template <std::size_t M, std::size_t F>
-  [[nodiscard]] reloco::result<void> attach(bus<M, F> &b) noexcept RELOCO_LIFETIME_CAPTURE_BY(b) {
-    return b.try_add_filter(&bus_filter, this);
+  [[nodiscard]] reloco::result<void> attach(bus<M, F> &b) const noexcept RELOCO_LIFETIME_CAPTURE_BY(b) {
+    return b.try_add_filter(bus_filter_fn(reloco::nontype<&tzpc::allows>, *this));
   }
 
   /** @brief The register bank (hardware side: bypasses masks), for tests and tooling. */
-  [[nodiscard]] reg_bank<detail::tzpc_reg_count> &bank() & noexcept RELOCO_LIFETIMEBOUND { return bank_; }
-  [[nodiscard]] reg_bank<detail::tzpc_reg_count> &bank() && = delete;
+  [[nodiscard]] const reg_bank<detail::tzpc_reg_count> &bank() const & noexcept RELOCO_LIFETIMEBOUND { return bank_; }
+  const reg_bank<detail::tzpc_reg_count> &bank() const && = delete;
 
 private:
+  template <std::size_t> friend class reg_bank; // the bank calls on_read/on_write
+
   struct range {
     std::uint64_t base = 0;
     std::uint64_t size = 0;
     unsigned peripheral = 0;
   };
 
-  void notify(unsigned bank) noexcept {
+  void notify(unsigned bank) const noexcept {
     if (hook_ != nullptr)
       hook_(hook_ctx_, bank, bank_.value(detail::tzpc_idx_decprot + 3 * bank));
   }
 
-  static std::uint32_t hook_write(void *ctx, std::size_t index, std::uint32_t /*old_value*/,
-                                  std::uint32_t /*new_value*/, std::uint32_t raw) noexcept {
-    auto &s = *static_cast<tzpc *>(ctx);
+  static constexpr std::uint32_t on_read(std::size_t, std::uint32_t value) noexcept { return value; }
+
+  std::uint32_t on_write(std::size_t index, std::uint32_t /*old_value*/, std::uint32_t /*new_value*/,
+                         std::uint32_t raw) const noexcept {
     const std::size_t rel = index - detail::tzpc_idx_decprot;
     const auto bank = static_cast<unsigned>((rel / 3) & 0xffu);
     const std::size_t status = detail::tzpc_idx_decprot + 3 * bank;
-    const std::uint32_t before = s.bank_.value(status);
+    const std::uint32_t before = bank_.value(status);
     if (rel % 3 == 1)
-      s.bank_.set_bits(status, raw);
+      bank_.set_bits(status, raw);
     else
-      s.bank_.clear_bits(status, raw);
-    if (s.bank_.value(status) != before)
-      s.notify(bank);
+      bank_.clear_bits(status, raw);
+    if (bank_.value(status) != before)
+      notify(bank);
     return 0; // the set/clear registers are write-only triggers and read as zero
   }
 
-  static void hook_reset(void *ctx) noexcept {
-    auto &s = *static_cast<tzpc *>(ctx);
-    for (unsigned b = 0; b < detail::tzp::decprot_banks; ++b)
-      s.notify(b);
-  }
-
-  static bool bus_filter(void *ctx, const txn &t, std::size_t /*mapping*/) noexcept {
-    return static_cast<const tzpc *>(ctx)->permits(t);
-  }
-
-  static bus_status reg_access(void *ctx, std::uint64_t offset, txn *t) noexcept {
-    auto &s = *static_cast<tzpc *>(ctx);
-    if (s.secure_only_ && t->state == security_state::non_secure)
-      return bus_status::denied;
-    return s.bank_.access(offset, t);
-  }
-  static void reg_reset(void *ctx) noexcept { static_cast<tzpc *>(ctx)->reset(); }
-  static constexpr device_ops reg_ops{&reg_access, &reg_reset};
+  bool allows(const txn &t, std::size_t /*mapping*/) const noexcept { return permits(t); }
 
   tzpc_change_fn hook_ = nullptr;
   void *hook_ctx_ = nullptr;
 
-  reloco::array<reg_def, detail::tzpc_reg_count> defs_;
   reg_bank<detail::tzpc_reg_count> bank_;
   reloco::array<range, max_ranges> ranges_{};
   std::size_t range_count_ = 0;
-  bool secure_only_ = true;
+  reloco::cell<bool> secure_only_{true};
 };
 
 } // namespace structo::sim

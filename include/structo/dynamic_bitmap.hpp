@@ -47,6 +47,7 @@
 
 #include <cstddef>
 #include <reloco/allocator.hpp>
+#include <reloco/boxed_slice.hpp>
 #include <reloco/default_allocator.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
@@ -62,38 +63,25 @@ using namespace reloco;
  * @brief Runtime-sized bitmap managing its own heap-allocated
  * `unsigned long[]` buffer. Move-only; see the @file-level docs.
  */
-class dynamic_bitmap : public bitmap_ops<dynamic_bitmap> {
+class RELOCO_OWNER dynamic_bitmap : public bitmap_ops<dynamic_bitmap> {
 public:
   /** @brief Constructs an empty (`nbits() == 0`), storage-less bitmap bound to `alloc`. Never fails. */
   constexpr explicit dynamic_bitmap(allocator_ref alloc RELOCO_LIFETIMEBOUND = default_allocator()) noexcept
       : alloc_(alloc) {}
 
   dynamic_bitmap(dynamic_bitmap &&other) noexcept
-      : alloc_(other.alloc_), words_(other.words_), word_count_(other.word_count_), nbits_(other.nbits_) {
-    other.words_ = nullptr;
-    other.word_count_ = 0;
-    other.nbits_ = 0;
-  }
+      : alloc_(other.alloc_), words_(std::move(other.words_)), nbits_(std::exchange(other.nbits_, 0)) {}
 
   dynamic_bitmap &operator=(dynamic_bitmap &&other) noexcept {
-    if (this != &other) {
-      release();
-      alloc_ = other.alloc_;
-      words_ = other.words_;
-      word_count_ = other.word_count_;
-      nbits_ = other.nbits_;
-      other.words_ = nullptr;
-      other.word_count_ = 0;
-      other.nbits_ = 0;
-    }
+    alloc_ = other.alloc_;
+    words_ = std::move(other.words_);
+    nbits_ = std::exchange(other.nbits_, 0);
     return *this;
   }
 
   // Use `try_clone()`/`try_clone(allocator_ref)` for an explicit, fallible copy.
   dynamic_bitmap(const dynamic_bitmap &) = delete;
   dynamic_bitmap &operator=(const dynamic_bitmap &) = delete;
-
-  ~dynamic_bitmap() noexcept { release(); }
 
   /**
    * @brief Fallible allocation factory.
@@ -110,16 +98,12 @@ public:
       return bm;
     }
 
-    // allocate() returns a block of exactly wc words and is only checked for failure here.
-    auto res = alloc.allocate(wc * sizeof(unsigned long), alignof(unsigned long));
+    auto res = boxed_slice<unsigned long>::try_allocate(alloc, wc, 0UL);
     if (!res) {
       return reloco::unexpected(res.error());
     }
-
-    bm.words_ = static_cast<unsigned long *>(res->ptr);
-    bm.word_count_ = wc;
+    bm.words_ = std::move(*res);
     bm.nbits_ = nbits;
-    bm.clear_all();
     return bm;
   }
 
@@ -143,30 +127,15 @@ public:
 
   // ---- `bitmap_ops<Derived>` contract ----
 
-  [[nodiscard]] span<unsigned long> words() & noexcept RELOCO_LIFETIMEBOUND {
-    return span<unsigned long>(words_, word_count_);
-  }
-  [[nodiscard]] span<const unsigned long> words() const & noexcept RELOCO_LIFETIMEBOUND {
-    return span<const unsigned long>(words_, word_count_);
-  }
+  [[nodiscard]] span<unsigned long> words() & noexcept RELOCO_LIFETIMEBOUND { return words_.as_span(); }
+  [[nodiscard]] span<const unsigned long> words() const & noexcept RELOCO_LIFETIMEBOUND { return words_.as_span(); }
 
   [[nodiscard]] span<const unsigned long> words() const && = delete;
   [[nodiscard]] std::size_t nbits() const noexcept { return nbits_; }
 
 private:
-  void release() noexcept {
-    if (words_ != nullptr) {
-      // Releases exactly the word_count_ words obtained in try_allocate().
-      alloc_.deallocate(words_, word_count_ * sizeof(unsigned long));
-      words_ = nullptr;
-      word_count_ = 0;
-      nbits_ = 0;
-    }
-  }
-
   allocator_ref alloc_;
-  unsigned long *words_ = nullptr;
-  std::size_t word_count_ = 0;
+  boxed_slice<unsigned long> words_{};
   std::size_t nbits_ = 0;
 };
 

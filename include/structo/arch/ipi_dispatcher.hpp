@@ -167,13 +167,16 @@
  * @endcode
  */
 
+#include <reloco/array.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/function_ref.hpp>
+#include <reloco/guarded_mutex.hpp>
 #include <reloco/intrusive_c_list.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 #include <reloco/span.hpp>
 #include <reloco/spin_lock.hpp>
 #include <reloco/unique_lock.hpp>
@@ -290,6 +293,8 @@ private:
  * `[0, MaxReasons)`.
  */
 template <typename MaskT, std::size_t MaxReasons> struct ipi_percpu_state {
+  // Every field is atomic, so the dispatcher reaches each CPU's state through shared references (Rust's `&self`
+  // atomics): the owning CPU and the senders targeting it never need exclusive access.
   static_assert(MaxReasons >= 1, "ipi_percpu_state requires at least one reason");
 
   using message_type = ipi_message<MaskT>;
@@ -297,19 +302,19 @@ template <typename MaskT, std::size_t MaxReasons> struct ipi_percpu_state {
   /** @brief One reason's remote-writable generation counter alongside
    * this CPU's own, purely-local last-observed value. */
   struct reason_slot {
-    std::atomic<std::uint64_t> generation{0};
-    std::uint64_t last_seen{0};
+    mutable std::atomic<std::uint64_t> generation{0};
+    mutable std::atomic<std::uint64_t> last_seen{0}; ///< Relaxed: only this CPU (or its online reset) touches it.
   };
 
-  reason_slot reasons[MaxReasons]{};
+  reloco::array<reason_slot, MaxReasons> reasons{};
 
   /** @brief Head of this CPU's own lock-free unicast Treiber stack. */
-  std::atomic<message_type *> unicast_head{nullptr};
+  mutable std::atomic<message_type *> unicast_head{nullptr};
 
   /** @brief Last-observed value of the shared multicast queue's
    * generation counter; purely local, read-modify-write only by this
    * CPU, used to skip the shared lock entirely when nothing changed. */
-  std::uint64_t last_seen_multicast_generation{0};
+  mutable std::atomic<std::uint64_t> last_seen_multicast_generation{0}; ///< Relaxed, as reason_slot::last_seen.
 };
 
 // Reason indices are bounds-checked against MaxReasons (assert/early-return) before indexing the per-CPU slot array.
@@ -363,13 +368,14 @@ public:
    */
   static void on_cpu_online(std::size_t cpu, const mask_type &mask) noexcept {
     (void)mask;
-    state_type *state = PerCpu::get(cpu);
+    const state_type &state = state_of(cpu);
     for (std::size_t reason = 0; reason < MaxReasons; ++reason) {
-      state->reasons[reason].generation.store(0, std::memory_order_relaxed);
-      state->reasons[reason].last_seen = 0;
+      state.reasons[reason].generation.store(0, std::memory_order_relaxed);
+      state.reasons[reason].last_seen.store(0, std::memory_order_relaxed);
     }
-    state->unicast_head.store(nullptr, std::memory_order_relaxed);
-    state->last_seen_multicast_generation = multicast_generation_.load(std::memory_order_acquire);
+    state.unicast_head.store(nullptr, std::memory_order_relaxed);
+    state.last_seen_multicast_generation.store(multicast_generation_.load(std::memory_order_acquire),
+                                               std::memory_order_relaxed);
   }
 
   /**
@@ -384,23 +390,26 @@ public:
    */
   static void on_cpu_offline(std::size_t cpu, const mask_type &mask) noexcept {
     (void)mask;
-    state_type *state = PerCpu::get(cpu);
+    const state_type &state = state_of(cpu);
 
-    message_type *node = state->unicast_head.exchange(nullptr, std::memory_order_acq_rel);
+    message_type *node = state.unicast_head.exchange(nullptr, std::memory_order_acq_rel);
     while (node != nullptr) {
-      message_type *next = node->link_.next;
-      abort_claim(*node); // never runs fn_
-      node = next;
+      RELOCO_UNSAFE("the stack links messages pushed by push_unicast; each stays alive and in place until its "
+                    "targets complete it (the sender waits for that), and only this CPU pops this stack") {
+        message_type *next = node->link_.next;
+        abort_claim(*node); // never runs fn_
+        node = next;
+      }
     }
 
-    reloco::unique_lock<reloco::spin_lock> guard(multicast_lock_);
-    for (auto it = multicast_queue_.begin(); it != multicast_queue_.end();) {
+    auto queue = multicast_.lock();
+    for (auto it = queue->begin(); it != queue->end();) {
       message_type &msg = *it;
       ++it; // advance before a possible removal below
       if (msg.pending_.test(cpu)) {
         msg.pending_.clear(cpu);
         if (msg.pending_.none()) {
-          multicast_queue_.remove(msg);
+          queue->remove(msg);
         }
         abort_claim(msg); // never runs fn_
       }
@@ -420,12 +429,12 @@ public:
    * to, so `poll()`/`poll_reasons()` is always how a target discovers
    * *which* reason(s) fired. */
   static void poll_reasons(std::size_t executing_cpu) noexcept {
-    state_type *state = PerCpu::get(executing_cpu);
+    const state_type &state = state_of(executing_cpu);
     for (std::size_t reason = 0; reason < MaxReasons; ++reason) {
-      auto &slot = state->reasons[reason];
+      auto &slot = state.reasons[reason];
       const std::uint64_t current = slot.generation.load(std::memory_order_acquire);
-      if (current != slot.last_seen) {
-        slot.last_seen = current;
+      if (current != slot.last_seen.load(std::memory_order_relaxed)) {
+        slot.last_seen.store(current, std::memory_order_relaxed);
         Handlers::invoke(static_cast<reason_type>(reason), executing_cpu);
       }
     }
@@ -456,7 +465,7 @@ public:
   static reloco::result<void> notify(const mask_type &targets, reason_type reason) noexcept {
     RELOCO_ASSERT(reason < MaxReasons, "ipi_dispatcher: reason out of range");
     for (std::size_t cpu : targets) {
-      PerCpu::get(cpu)->reasons[reason].generation.fetch_add(1, std::memory_order_release);
+      state_of(cpu).reasons[reason].generation.fetch_add(1, std::memory_order_release);
     }
     return Sender::send_ipi(targets.words(), static_cast<std::uint32_t>(reason));
   }
@@ -482,8 +491,8 @@ public:
 
     msg.pending_ = targets;
     {
-      reloco::unique_lock<reloco::spin_lock> guard(multicast_lock_);
-      multicast_queue_.push_front(msg);
+      auto queue = multicast_.lock();
+      queue->push_front(msg);
     }
     multicast_generation_.fetch_add(1, std::memory_order_release);
   }
@@ -546,24 +555,27 @@ private:
   /** @brief Lock-free push of @p msg onto `target_cpu`'s own unicast
    * Treiber stack. */
   static void push_unicast(std::size_t target_cpu, message_type &msg) noexcept {
-    state_type *state = PerCpu::get(target_cpu);
-    message_type *head = state->unicast_head.load(std::memory_order_relaxed);
+    const state_type &state = state_of(target_cpu);
+    message_type *head = state.unicast_head.load(std::memory_order_relaxed);
     do {
       msg.link_.next = head;
     } while (
-        !state->unicast_head.compare_exchange_weak(head, &msg, std::memory_order_release, std::memory_order_relaxed));
+        !state.unicast_head.compare_exchange_weak(head, &msg, std::memory_order_release, std::memory_order_relaxed));
   }
 
   /** @brief Drains `executing_cpu`'s own unicast stack (lock-free),
    * running each message's callback then decrementing its completion
    * counter. */
   static void poll_unicast(std::size_t executing_cpu) noexcept {
-    state_type *state = PerCpu::get(executing_cpu);
-    message_type *node = state->unicast_head.exchange(nullptr, std::memory_order_acquire);
+    const state_type &state = state_of(executing_cpu);
+    message_type *node = state.unicast_head.exchange(nullptr, std::memory_order_acquire);
     while (node != nullptr) {
-      message_type *next = node->link_.next;
-      run_claim(*node, executing_cpu);
-      node = next;
+      RELOCO_UNSAFE("the stack links messages pushed by push_unicast; each stays alive and in place until its "
+                    "targets complete it (the sender waits for that), and only this CPU pops this stack") {
+        message_type *next = node->link_.next;
+        run_claim(*node, executing_cpu);
+        node = next;
+      }
     }
   }
 
@@ -572,8 +584,9 @@ private:
    * shared lock if the multicast generation counter hasn't moved since
    * last observed. */
   static void poll_multicast(std::size_t executing_cpu) noexcept {
-    state_type *state = PerCpu::get(executing_cpu);
-    if (multicast_generation_.load(std::memory_order_acquire) == state->last_seen_multicast_generation) {
+    const state_type &state = state_of(executing_cpu);
+    if (multicast_generation_.load(std::memory_order_acquire) ==
+        state.last_seen_multicast_generation.load(std::memory_order_relaxed)) {
       return;
     }
 
@@ -591,25 +604,32 @@ private:
     // already cleared -- nothing else needs the message to itself
     // remain untouched while its callback runs.
     for (;;) {
-      message_type *claimed = nullptr;
+      // The claimed message outlives the lock: the claim (its ref_count), not the queue, keeps it alive.
+      message_type *claimed_message = nullptr;
       {
-        reloco::unique_lock<reloco::spin_lock> guard(multicast_lock_);
-        state->last_seen_multicast_generation = multicast_generation_.load(std::memory_order_relaxed);
-        for (auto &msg : multicast_queue_) {
+        auto queue = multicast_.lock();
+        state.last_seen_multicast_generation.store(multicast_generation_.load(std::memory_order_relaxed),
+                                                   std::memory_order_relaxed);
+        reloco::optional<message_type &> claimed{};
+        for (auto &msg : *queue) {
           if (msg.pending_.test(executing_cpu)) {
-            msg.pending_.clear(executing_cpu);
-            if (msg.pending_.none()) {
-              multicast_queue_.remove(msg);
-            }
-            claimed = &msg;
+            claimed = msg;
             break;
           }
         }
+        if (!claimed) {
+          break;
+        }
+        claimed->pending_.clear(executing_cpu);
+        if (claimed->pending_.none()) {
+          queue->remove(*claimed);
+        }
+        claimed_message = claimed.as_ptr();
       }
-      if (claimed == nullptr) {
-        break;
+      RELOCO_UNSAFE("this CPU claimed the message under the lock: its sender keeps it alive and in place until "
+                    "every claim is released, and run_claim releases this one last") {
+        run_claim(*claimed_message, executing_cpu);
       }
-      run_claim(*claimed, executing_cpu);
     }
   }
 
@@ -626,8 +646,17 @@ private:
    * callback -- used only to abort stray messages on hotplug teardown. */
   static void abort_claim(message_type &msg) noexcept { msg.ref_count_.fetch_sub(1, std::memory_order_release); }
 
-  static inline reloco::spin_lock multicast_lock_{};
-  static inline reloco::c_list<message_type, &message_type::link_> multicast_queue_{};
+  // The kernel's per-CPU state of cpu (Rust: a `&'static` the per-CPU area hands out).
+  [[nodiscard]] static const state_type &state_of(std::size_t cpu) noexcept {
+    RELOCO_UNSAFE("PerCpu::get(cpu) is cpu's state in the kernel's per-CPU memory, alive for the whole run; its "
+                  "fields change only atomically") {
+      return *PerCpu::get(cpu);
+    }
+  }
+
+  // The shared multicast queue, a Rust `static MULTICAST: Mutex<List>`.
+  static inline const reloco::guarded_mutex<reloco::c_list<message_type, &message_type::link_>, reloco::spin_lock>
+      multicast_{};
   static inline std::atomic<std::uint64_t> multicast_generation_{0};
 };
 

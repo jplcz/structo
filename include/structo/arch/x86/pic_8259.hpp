@@ -29,7 +29,9 @@
  * `pre_ithread`/`post_ithread`.
  *
  * @code
- * structo::arch::x86::port_io_backend backend{};
+ * structo::arch::x86::port_io_backend backend = [] {
+ *   RELOCO_UNSAFE("ring 0, and these ports are ours") { return structo::arch::x86::port_io_backend{}; }
+ * }();
  * structo::io_space_ref<structo::port_io_space> ports(backend);
  * structo::arch::x86::pic_8259 pic(ports);
  *
@@ -99,7 +101,7 @@ public:
    * command/data ports above. Does not itself touch hardware --
    * call `init()` once before relying on any `irqc_traits` operation.
    */
-  explicit pic_8259(structo::io_space_ref<structo::port_io_space> ports) noexcept
+  explicit pic_8259(structo::io_space_ref<structo::port_io_space> ports RELOCO_LIFETIMEBOUND) noexcept
       : ports_(ports), lines_(make_lines(std::make_index_sequence<num_lines>{})) {}
 
   pic_8259(const pic_8259 &) = delete;
@@ -219,8 +221,9 @@ template <> struct irqc_traits<structo::arch::x86::pic_8259> {
     return {};
   }
 
-  [[nodiscard]] static reloco::result<void> setup_intr(pic_8259 &pic, irq_source &src, irq_config cfg,
-                                                       reloco::function_ref<void(irq_source &)> handler) noexcept {
+  [[nodiscard]] static reloco::result<void>
+  setup_intr(pic_8259 &pic, irq_source &src, irq_config cfg,
+             reloco::function_ref<void(irq_source &)> handler RELOCO_LIFETIME_CAPTURE_BY(src)) noexcept {
     // Trigger/polarity is fixed in hardware (edge, active-high) on a stock 8259; `cfg`
     // is recorded purely for `irq_source::config()`'s own bookkeeping, same as any
     // other backend that cannot actually vary it.
@@ -236,7 +239,7 @@ template <> struct irqc_traits<structo::arch::x86::pic_8259> {
     return {};
   }
 
-  [[nodiscard]] static reloco::result<std::reference_wrapper<irq_source>> map_intr(pic_8259 &pic,
+  [[nodiscard]] static reloco::result<std::reference_wrapper<irq_source>> map_intr(pic_8259 &pic RELOCO_LIFETIMEBOUND,
                                                                                    const irq_map_data &data) noexcept {
     if (data.kind != irq_map_kind::gsi || data.gsi >= pic_8259::num_lines)
       return reloco::unexpected(reloco::error::not_found);

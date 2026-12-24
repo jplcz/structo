@@ -26,6 +26,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <reloco/array.hpp>
+#include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 
 namespace structo {
 namespace examples {
@@ -36,6 +38,8 @@ struct terminus_8x16 {
   static constexpr std::size_t glyph_width = 8;
   static constexpr std::size_t glyph_height = 16;
   static constexpr std::size_t glyph_count = 913;
+  /** @brief One glyph: `glyph_height` rows, bit 7 of each the leftmost pixel. */
+  using glyph = reloco::array<std::uint8_t, glyph_height>;
 
   /** @brief The code points it has, in ascending order. */
   static constexpr reloco::array<char32_t, 913> codepoints{{
@@ -157,7 +161,7 @@ struct terminus_8x16 {
   }};
 
   /** @brief Their glyphs, in the same order: `glyph_height` rows each. */
-  static constexpr reloco::array<reloco::array<std::uint8_t, 16>, 913> glyphs{{
+  static constexpr reloco::array<glyph, 913> glyphs{{
       // 0x20 (non-printable)
       //   |........|
       //   |........|
@@ -3506,8 +3510,8 @@ struct terminus_8x16 {
       {{0x00, 0x00, 0x7E, 0x42, 0x42, 0x42, 0x42, 0x42, 0x42, 0x42, 0x42, 0x7E, 0x00, 0x00, 0x00, 0x00}},
   }};
 
-  /** @brief The glyph of @p cp, or null if the font lacks it. */
-  [[nodiscard]] static const std::uint8_t *glyph_bitmap_unicode(char32_t cp) noexcept {
+  /** @brief The glyph of @p cp, or none if the font lacks it. */
+  [[nodiscard]] static reloco::optional<const glyph &> glyph_bitmap_unicode(char32_t cp) noexcept {
     std::size_t lo = 0;
     std::size_t hi = glyph_count;
     while (lo < hi) {
@@ -3518,14 +3522,19 @@ struct terminus_8x16 {
         hi = mid;
       }
     }
-    return lo < glyph_count && codepoints[lo] == cp ? glyphs[lo].data() : nullptr;
+    if (lo < glyph_count && codepoints[lo] == cp) {
+      return glyphs[lo];
+    }
+    return reloco::nullopt;
   }
 
   /** @brief The glyph of byte @p ch read as Latin-1; blank if the font lacks it. */
-  [[nodiscard]] static const std::uint8_t *glyph_bitmap(char ch) noexcept {
-    static constexpr reloco::array<std::uint8_t, 16> blank{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
-    const std::uint8_t *g = glyph_bitmap_unicode(static_cast<unsigned char>(ch));
-    return g != nullptr ? g : blank.data();
+  [[nodiscard]] static const glyph &glyph_bitmap(char ch) noexcept {
+    static constexpr glyph blank{{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
+    if (const auto g = glyph_bitmap_unicode(static_cast<unsigned char>(ch))) {
+      return *g;
+    }
+    return blank;
   }
 };
 

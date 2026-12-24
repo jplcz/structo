@@ -258,7 +258,7 @@ public:
 
   /** @brief Services queue @p qidx (0 = deliver staged messages, 1 = dispatch guest messages). */
   template <typename QueueView, typename Mem>
-  [[nodiscard]] reloco::result<void> process(Mem &mem, std::uint32_t qidx, QueueView &q) noexcept {
+  [[nodiscard]] reloco::result<void> process(const Mem &mem, std::uint32_t qidx, QueueView &q) noexcept {
     return qidx == 0 ? flush(mem, q) : receive(mem, q);
   }
 
@@ -275,7 +275,7 @@ private:
     reloco::array<std::byte, MaxPayload> data{};
   };
 
-  template <typename Mem, typename QueueView> reloco::result<void> flush(Mem &mem, QueueView &q) noexcept {
+  template <typename Mem, typename QueueView> reloco::result<void> flush(const Mem &mem, QueueView &q) noexcept {
     while (count_ != 0) {
       auto popped = q.try_pop(reloco::span<typename QueueView::segment>(segs_.data(), segs_.size()));
       if (!popped)
@@ -312,7 +312,7 @@ private:
     return {};
   }
 
-  template <typename Mem, typename QueueView> reloco::result<void> receive(Mem &mem, QueueView &q) noexcept {
+  template <typename Mem, typename QueueView> reloco::result<void> receive(const Mem &mem, QueueView &q) noexcept {
     for (;;) {
       auto popped = q.try_pop(reloco::span<typename QueueView::segment>(segs_.data(), segs_.size()));
       if (!popped)
@@ -326,7 +326,7 @@ private:
     }
   }
 
-  template <typename Mem, typename Chain> void handle(Mem &mem, const Chain &c) noexcept {
+  template <typename Mem, typename Chain> void handle(const Mem &mem, const Chain &c) noexcept {
     if (c.readable_bytes < rpmsg::header_size ||
         !try_read_chain(mem, c.readable, 0, reloco::span<std::byte>(rx_hdr_.data(), rx_hdr_.size()))) {
       ++stats_.rx_malformed;

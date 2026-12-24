@@ -42,7 +42,9 @@
  * directly re-reading the chip.
  *
  * @code
- * structo::arch::x86::port_io_backend backend{};
+ * structo::arch::x86::port_io_backend backend = [] {
+ *   RELOCO_UNSAFE("ring 0, and these ports are ours") { return structo::arch::x86::port_io_backend{}; }
+ * }();
  * structo::io_space_ref<structo::port_io_space> ports(backend);
  * structo::arch::x86::pit_8253 pit(ports);
  *
@@ -102,7 +104,8 @@ public:
 
   /** @brief Binds this driver to @p ports and channel 0's data port. Does
    * not itself touch hardware until `try_start` first programs it. */
-  explicit pit_8253(structo::io_space_ref<structo::port_io_space> ports) noexcept : ports_(ports) {}
+  explicit pit_8253(structo::io_space_ref<structo::port_io_space> ports RELOCO_LIFETIMEBOUND) noexcept
+      : ports_(ports) {}
 
   pit_8253(const pit_8253 &) = delete;
   pit_8253 &operator=(const pit_8253 &) = delete;
@@ -200,7 +203,8 @@ private:
     return caps;
   }
 
-  [[nodiscard]] reloco::result<void> set_callback(reloco::function_ref<void()> cb) noexcept {
+  [[nodiscard]] reloco::result<void>
+  set_callback(reloco::function_ref<void()> cb RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     callback_ = cb;
     return {};
   }
@@ -233,7 +237,8 @@ template <> struct timer_traits<structo::arch::x86::pit_8253> {
   [[nodiscard]] static reloco::result<timer_capabilities> capabilities(pit_8253 &pit) noexcept {
     return pit.capabilities();
   }
-  [[nodiscard]] static reloco::result<void> set_callback(pit_8253 &pit, reloco::function_ref<void()> cb) noexcept {
+  [[nodiscard]] static reloco::result<void>
+  set_callback(pit_8253 &pit, reloco::function_ref<void()> cb RELOCO_LIFETIME_CAPTURE_BY(pit)) noexcept {
     return pit.set_callback(cb);
   }
   [[nodiscard]] static reloco::result<void> clear_callback(pit_8253 &pit) noexcept { return pit.clear_callback(); }

@@ -53,8 +53,9 @@
 #include <reloco/array.hpp>
 #include <reloco/call_location.hpp>
 #include <reloco/detail/assert.hpp>
+#include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 #include <reloco/span.hpp>
-#include <reloco/value_ptr.hpp>
 
 #if __cplusplus < 202002L && !defined(_MSVC_LANG)
 #error "structo/log_line_buffer.hpp needs C++20 (microfmt's extended log sinks use concepts)"
@@ -255,66 +256,60 @@ class RELOCO_POINTER log_line_buffer_ref {
 public:
   constexpr log_line_buffer_ref() noexcept = default;
   explicit log_line_buffer_ref(log_line_buffer_base &buf RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : buf_(&buf) {}
+      : buf_(buf) {}
   log_line_buffer_ref(log_line_buffer_base &&) = delete; // a temporary would dangle
 
-  [[nodiscard]] explicit operator bool() const noexcept { return static_cast<bool>(buf_); }
+  [[nodiscard]] explicit operator bool() const noexcept { return buf_.has_value(); }
 
-  /** @brief The referenced buffer, or `nullptr` when empty. */
-  [[nodiscard]] log_line_buffer_base *get() const noexcept { return buf_.get(); }
+  /** @brief The referenced buffer, if any. */
+  [[nodiscard]] reloco::optional<log_line_buffer_base &> get() const noexcept { return buf_; }
 
-  // Every forwarding call below is a no-op on an empty reference (as_sink() returns a sink that discards).
-  void set_upstream(microfmt::log::extended_log_sink u) const noexcept {
-    if (buf_) {
+  // Every forwarding call below is a no-op on an empty reference (as_sink() returns a sink that discards). The
+  // mutating ones take the handle mutably, as Rust's `&mut self` on a `&mut` the handle holds.
+  void set_upstream(microfmt::log::extended_log_sink u RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
+    if (buf_)
       buf_->set_upstream(u);
-    }
   }
-  void set_level(microfmt::log::level l) const noexcept {
-    if (buf_) {
+  void set_level(microfmt::log::level l) & noexcept {
+    if (buf_)
       buf_->set_level(l);
-    }
   }
-  void set_logger_name(microfmt::string_view n RELOCO_LIFETIME_CAPTURE_BY_THIS) const noexcept {
-    if (buf_) {
+  void set_logger_name(microfmt::string_view n RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
+    if (buf_)
       buf_->set_logger_name(n);
-    }
   }
-  void set_meta(const microfmt::log::log_meta &m) const noexcept {
-    if (buf_) {
+  void set_meta(const microfmt::log::log_meta &m) & noexcept {
+    if (buf_)
       buf_->set_meta(m);
-    }
   }
-  void set_location(reloco::call_location_ref l) const noexcept {
-    if (buf_) {
+  void set_location(reloco::call_location_ref l) & noexcept {
+    if (buf_)
       buf_->set_location(l);
-    }
   }
   [[nodiscard]] std::size_t pending() const noexcept { return buf_ ? buf_->pending() : 0; }
   [[nodiscard]] std::size_t capacity() const noexcept { return buf_ ? buf_->capacity() : 0; }
-  void write(microfmt::string_view t) const noexcept {
-    if (buf_) {
+  void write(microfmt::string_view t) & noexcept {
+    if (buf_)
       buf_->write(t);
-    }
   }
-  void put(char c) const noexcept {
-    if (buf_) {
+  void put(char c) & noexcept {
+    if (buf_)
       buf_->put(c);
-    }
   }
-  template <typename... Args> void print(microfmt::string_view fmt, const Args &...args) const noexcept {
-    if (buf_) {
+  template <typename... Args> void print(microfmt::string_view fmt, const Args &...args) & noexcept {
+    if (buf_)
       buf_->print(fmt, args...);
-    }
   }
-  [[nodiscard]] microfmt::sink as_sink() const noexcept { return buf_ ? buf_->as_sink() : microfmt::sink{}; }
-  void flush() const noexcept {
-    if (buf_) {
+  [[nodiscard]] microfmt::sink as_sink() & noexcept RELOCO_LIFETIMEBOUND {
+    return buf_ ? buf_->as_sink() : microfmt::sink{};
+  }
+  void flush() & noexcept {
+    if (buf_)
       buf_->flush();
-    }
   }
 
 private:
-  reloco::value_ptr<log_line_buffer_base> buf_{};
+  reloco::optional<log_line_buffer_base &> buf_{};
 };
 
 } // namespace structo

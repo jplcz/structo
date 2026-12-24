@@ -88,6 +88,8 @@
 #include <reloco/detail/assert.hpp>
 #include <reloco/iterator.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 #include <reloco/span.hpp>
 
 namespace structo::arch {
@@ -132,7 +134,7 @@ public:
      * `step` that was never bound to a real table slot.
      */
     [[nodiscard]] constexpr Entry &entry() const & noexcept RELOCO_LIFETIMEBOUND {
-      RELOCO_ASSERT(entry_ != nullptr, "page_table_level_range::step::entry(): step is not bound to a table slot");
+      RELOCO_ASSERT(entry_.has_value(), "page_table_level_range::step::entry(): step is not bound to a table slot");
       return *entry_;
     }
 
@@ -149,10 +151,10 @@ public:
     friend class page_table_level_range;
     constexpr step(std::size_t index, Entry &entry RELOCO_LIFETIMEBOUND, AddrInt entry_base, AddrInt range_start,
                    AddrInt range_end) noexcept
-        : index_(index), entry_(&entry), entry_base_(entry_base), range_start_(range_start), range_end_(range_end) {}
+        : index_(index), entry_(entry), entry_base_(entry_base), range_start_(range_start), range_end_(range_end) {}
 
     std::size_t index_{0};
-    Entry *entry_{nullptr};
+    reloco::optional<Entry &> entry_{};
     AddrInt entry_base_{0};
     AddrInt range_start_{0};
     AddrInt range_end_{0};
@@ -184,7 +186,7 @@ public:
      * advances, then hands the item on) cannot invalidate or overwrite a previously returned step.
      */
     [[nodiscard]] constexpr step operator*() const noexcept {
-      RELOCO_ASSERT(owner_ != nullptr && idx_ < entry_count,
+      RELOCO_ASSERT(owner_.has_value() && idx_ < entry_count,
                     "page_table_level_range::iterator: dereferencing an invalid or past-the-end iterator");
       return make_step();
     }
@@ -207,19 +209,20 @@ public:
 
   private:
     friend class page_table_level_range;
-    constexpr iterator(const page_table_level_range *owner RELOCO_LIFETIMEBOUND, std::size_t idx) noexcept
+    constexpr iterator(const page_table_level_range &owner RELOCO_LIFETIMEBOUND, std::size_t idx) noexcept
         : owner_(owner), idx_(idx) {}
 
     /** @brief Builds the step for `idx_`; only called after the bounds assertion. */
     [[nodiscard]] constexpr step make_step() const noexcept {
-      const AddrInt base = owner_->table_base_ + static_cast<AddrInt>(idx_) * entry_span;
+      const page_table_level_range &owner = *owner_;
+      const AddrInt base = owner.table_base_ + static_cast<AddrInt>(idx_) * entry_span;
       const AddrInt window_end = base + entry_span;
-      const AddrInt clipped_start = base > owner_->start_ ? base : owner_->start_;
-      const AddrInt clipped_end = window_end < owner_->end_ ? window_end : owner_->end_;
-      return step(idx_, owner_->table_[idx_], base, clipped_start, clipped_end);
+      const AddrInt clipped_start = base > owner.start_ ? base : owner.start_;
+      const AddrInt clipped_end = window_end < owner.end_ ? window_end : owner.end_;
+      return step(idx_, owner.table_[idx_], base, clipped_start, clipped_end);
     }
 
-    const page_table_level_range *owner_{nullptr};
+    reloco::optional<const page_table_level_range &> owner_{};
     std::size_t idx_{0};
   };
 
@@ -256,8 +259,8 @@ public:
     end_idx_ = static_cast<std::size_t>((clipped_end - table_base_ + entry_span - 1) / entry_span);
   }
 
-  [[nodiscard]] constexpr iterator begin() const & noexcept RELOCO_LIFETIMEBOUND { return iterator(this, begin_idx_); }
-  [[nodiscard]] constexpr iterator end() const & noexcept RELOCO_LIFETIMEBOUND { return iterator(this, end_idx_); }
+  [[nodiscard]] constexpr iterator begin() const & noexcept RELOCO_LIFETIMEBOUND { return iterator(*this, begin_idx_); }
+  [[nodiscard]] constexpr iterator end() const & noexcept RELOCO_LIFETIMEBOUND { return iterator(*this, end_idx_); }
   constexpr iterator begin() const && noexcept = delete;
   constexpr iterator end() const && noexcept = delete;
 

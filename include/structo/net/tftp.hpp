@@ -133,9 +133,7 @@ inline void tftp_put16(span<std::uint8_t> out, std::size_t at, std::uint16_t v) 
     if (len > 0 && d[d.size() - 1] == 0)
       --len; // strip the terminator
     const auto tail = d.subspan(4);
-    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-    // the surrounding contract.
-    p.message = reloco::string_view(reinterpret_cast<const char *>(tail.data()), len);
+    p.message = reloco::string_view::from_bytes(tail.first(len));
     return p;
   }
   default:

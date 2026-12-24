@@ -49,6 +49,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/span.hpp>
 
 #include "status.hpp"
 
@@ -69,7 +70,12 @@ struct foreign_class {
     using driver_type = std::remove_pointer_t<decltype(Driver)>;
 
     /// The C class object the declaration names.
-    [[nodiscard]] static constexpr driver_type &driver() noexcept { return *Driver; }
+    [[nodiscard]] static constexpr driver_type &driver() noexcept {
+        static_assert(Driver != nullptr, "foreign_class names a C class object");
+        RELOCO_UNSAFE("Driver is the address of a C class object with static storage, checked non-null") {
+            return *Driver;
+        }
+    }
 };
 
 /// The list of method tags of an interface; generated as `Iface::tags`.
@@ -194,20 +200,20 @@ inline constexpr method_entry<Tag, Fn> method{};
 class RELOCO_POINTER class_ref {
 public:
     constexpr class_ref() noexcept = default;  // empty: finds nothing
-    constexpr class_ref(const detail::entry *e, std::size_t n) noexcept : e_(e), n_(n) {}
+    constexpr explicit class_ref(reloco::span<const detail::entry> entries RELOCO_LIFETIMEBOUND) noexcept
+        : entries_(entries) {}
 
     /// The implementation of `Tag` or nullptr.
     template <class Tag>
     [[nodiscard]] void (*find() const noexcept)() noexcept {
-        for (std::size_t i = 0; i < n_; ++i)
-            if (e_[i].tag == detail::tag_id<Tag>())
-                return e_[i].fn;
+        for (const detail::entry &e : entries_)
+            if (e.tag == detail::tag_id<Tag>())
+                return e.fn;
         return nullptr;
     }
 
 private:
-    const detail::entry *e_ = nullptr;
-    std::size_t n_ = 0;
+    reloco::span<const detail::entry> entries_{};
 };
 
 /// The method table of class `T` implementing `Tags...`. Built by `make_class`.
@@ -222,7 +228,7 @@ public:
 
     /// The lookup view; it points into this table, so the class must outlive it (and a temporary class is rejected).
     [[nodiscard]] class_ref ref() const & noexcept RELOCO_LIFETIMEBOUND {
-        return class_ref(table_.data_, sizeof...(Tags));
+        return class_ref(table_.as_span().first(sizeof...(Tags)));
     }
     class_ref ref() const && = delete;
 
@@ -263,7 +269,9 @@ struct caller<Tag, R(P...) noexcept> {
         if (auto f = c.template find<Tag>())
             return restore<R(void *, P...) noexcept>(f)(obj, static_cast<P &&>(p)...);
         if constexpr (has_default<Tag>::value)
-            return Tag::default_impl(kobj_ref{obj}, static_cast<P &&>(p)...);
+            RELOCO_UNSAFE("obj is the object the C caller dispatched on; the default receives it as its self") {
+                return Tag::default_impl(kobj_ref{obj}, static_cast<P &&>(p)...);
+            }
         __builtin_trap();  // unreachable through bind_handle(): completeness is checked at compile time
     }
 

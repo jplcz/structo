@@ -58,7 +58,8 @@ struct virtq_completion {
  * into @p dst. `error::out_of_range` if the segments are too short.
  */
 template <typename BufMem, typename BufSpace>
-[[nodiscard]] reloco::result<void> try_read_chain(BufMem &mem, reloco::span<const chain_segment<BufSpace>> segments,
+[[nodiscard]] reloco::result<void> try_read_chain(const BufMem &mem,
+                                                  reloco::span<const chain_segment<BufSpace>> segments,
                                                   std::uint64_t offset, reloco::span<std::byte> dst) noexcept {
   std::size_t done = 0;
   for (const auto &seg : segments) {
@@ -88,7 +89,8 @@ template <typename BufMem, typename BufSpace>
  * `error::out_of_range` if the segments are too short.
  */
 template <typename BufMem, typename BufSpace>
-[[nodiscard]] reloco::result<void> try_write_chain(BufMem &mem, reloco::span<const chain_segment<BufSpace>> segments,
+[[nodiscard]] reloco::result<void> try_write_chain(const BufMem &mem,
+                                                   reloco::span<const chain_segment<BufSpace>> segments,
                                                    std::uint64_t offset, reloco::span<const std::byte> src) noexcept {
   std::size_t done = 0;
   for (const auto &seg : segments) {

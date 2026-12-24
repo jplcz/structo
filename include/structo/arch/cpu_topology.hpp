@@ -41,6 +41,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <reloco/array.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/error.hpp>
 #include <reloco/lifetime.hpp>
@@ -169,7 +170,7 @@ public:
   }
 
 private:
-  LevelId m_ids[max_cpus][max_levels]{};
+  reloco::array<reloco::array<LevelId, max_levels>, max_cpus> m_ids{};
   std::size_t m_level_count{0};
 };
 

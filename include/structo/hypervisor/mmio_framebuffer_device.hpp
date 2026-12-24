@@ -84,10 +84,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <reloco/allocator.hpp>
+#include <reloco/boxed_slice.hpp>
 #include <reloco/default_allocator.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/mem.hpp>
 #include <reloco/span.hpp>
 #include <utility>
 
@@ -154,28 +156,16 @@ public:
   constexpr explicit mmio_framebuffer_device(allocator_ref alloc RELOCO_LIFETIMEBOUND = default_allocator()) noexcept
       : alloc_(alloc) {}
 
+  // A moved-from device is empty, as a fresh one; the pixels stay where they are (on the heap).
   mmio_framebuffer_device(mmio_framebuffer_device &&other) noexcept
-      : alloc_(other.alloc_), owned_base_(other.owned_base_), owned_size_(other.owned_size_), fb_(std::move(other.fb_)),
-        dirty_(other.dirty_) {
-    other.owned_base_ = nullptr;
-    other.owned_size_ = 0;
-    other.fb_ = hw::framebuffer<PixelFormat>();
-    other.dirty_ = false;
-  }
+      : alloc_(other.alloc_), owned_(std::move(other.owned_)), fb_(std::exchange(other.fb_, {})),
+        dirty_(std::exchange(other.dirty_, false)) {}
 
   mmio_framebuffer_device &operator=(mmio_framebuffer_device &&other) noexcept {
-    if (this != &other) {
-      release();
-      alloc_ = other.alloc_;
-      owned_base_ = other.owned_base_;
-      owned_size_ = other.owned_size_;
-      fb_ = std::move(other.fb_);
-      dirty_ = other.dirty_;
-      other.owned_base_ = nullptr;
-      other.owned_size_ = 0;
-      other.fb_ = hw::framebuffer<PixelFormat>();
-      other.dirty_ = false;
-    }
+    fb_ = std::exchange(other.fb_, {}); // the view goes first: it may view what owned_ is about to free
+    alloc_ = other.alloc_;
+    owned_ = std::move(other.owned_);
+    dirty_ = std::exchange(other.dirty_, false);
     return *this;
   }
 
@@ -184,7 +174,7 @@ public:
   mmio_framebuffer_device(const mmio_framebuffer_device &) = delete;
   mmio_framebuffer_device &operator=(const mmio_framebuffer_device &) = delete;
 
-  ~mmio_framebuffer_device() noexcept { release(); }
+  ~mmio_framebuffer_device() = default; // fb_, declared after owned_, goes first
 
   /**
    * @brief Fallible allocation factory: allocates and owns a page-aligned backing block.
@@ -209,24 +199,20 @@ public:
     const std::size_t pixel_bytes = stride * height;
     const std::size_t aligned_bytes = (pixel_bytes + page_size - 1) & ~(page_size - 1);
 
-    // allocate() returns a block of at least aligned_bytes, which is only checked for failure here.
-    auto res = alloc.allocate(aligned_bytes, page_size);
-    if (!res) {
-      return reloco::unexpected(res.error());
+    auto owned = reloco::boxed_slice<std::byte>::try_allocate_aligned(alloc, aligned_bytes, std::byte{0}, page_size);
+    if (!owned) {
+      return reloco::unexpected(owned.error());
     }
-
-    // Sole owner of res->ptr/res->size, recorded directly here -- never recovered indirectly through fb_
-    // (a non-owning view over a leading sub-span of it). See mmio_text_console.hpp's docs for why.
-    dev.owned_base_ = static_cast<std::byte *>(res->ptr);
-    dev.owned_size_ = res->size; // the allocator's absorbed size -- what deallocate() must be called with
-    for (std::byte &b : span<std::byte>(dev.owned_base_, dev.owned_size_)) {
-      b = std::byte{0};
+    dev.owned_ = std::move(*owned);
+    // The view is unbound from owned_: the block is on the heap, so it stays put as the device moves, and fb_
+    // (declared after owned_, cleared first on assignment) never outlives it (as a `yoke` over a `Box<[u8]>`).
+    span<std::byte> pixels;
+    RELOCO_UNSAFE("owned_ is a heap block that does not move with the device, and fb_ goes before it") {
+      pixels = reloco::unsafe_unbound(span<std::byte>(dev.owned_));
     }
-
-    auto fb =
-        hw::framebuffer<PixelFormat>::try_create(span<std::byte>(dev.owned_base_, pixel_bytes), width, height, stride);
+    auto fb = hw::framebuffer<PixelFormat>::try_create(pixels.first(pixel_bytes), width, height, stride);
     // Cannot fail here: width/height are already non-zero and stride == width * bytes_per_pixel exactly, and
-    // the span passed in is exactly stride * height bytes, well within owned_size_.
+    // the span passed in is exactly stride * height bytes, within the owned block.
     dev.fb_ = std::move(*fb);
     return dev;
   }
@@ -266,7 +252,7 @@ public:
     }
 
     mmio_framebuffer_device dev;
-    dev.fb_ = std::move(*fb); // owned_base_ stays null: this device never frees external_memory
+    dev.fb_ = std::move(*fb); // owned_ stays empty: this device never frees external_memory
     return dev;
   }
 
@@ -283,7 +269,7 @@ public:
 
   /** @brief Whether this device owns its backing allocation (`try_allocate`/`try_create`) as opposed to
    * being bound over external memory (`try_bind_external`). */
-  [[nodiscard]] bool owns_allocation() const noexcept { return owned_base_ != nullptr; }
+  [[nodiscard]] bool owns_allocation() const noexcept { return !owned_.empty(); }
 
   /** @brief Reports, then clears, whether the guest has written to `control_off_present` since the last
    * call -- a hint a polling hypervisor main loop can use to only re-blit/present when the guest actually
@@ -301,19 +287,8 @@ public:
   void mark_dirty() noexcept { dirty_ = true; }
 
 private:
-  void release() noexcept {
-    if (owned_base_ != nullptr) {
-      // owned_base_/owned_size_ are exactly the block returned by allocate().
-      alloc_.deallocate(owned_base_, owned_size_);
-      owned_base_ = nullptr;
-      owned_size_ = 0;
-      fb_ = hw::framebuffer<PixelFormat>();
-    }
-  }
-
   allocator_ref alloc_;
-  std::byte *owned_base_ = nullptr; // null when bound over external memory; sole owner otherwise
-  std::size_t owned_size_ = 0;      // the allocator's absorbed size -- what deallocate() must be called with
+  reloco::boxed_slice<std::byte> owned_; // empty when bound over external memory
   hw::framebuffer<PixelFormat> fb_{};
   bool dirty_ = false;
 };
@@ -357,8 +332,7 @@ template <typename PixelFormat> struct mmio_device_traits<mmio_framebuffer_devic
     if (dst.size() != sizeof(value)) {
       return reloco::unexpected(error::invalid_argument);
     }
-    // dst.size() was checked equal to sizeof(value) above.
-    __builtin_memcpy(dst.data(), &value, sizeof(value));
+    dst.copy_from(reloco::from_ref(value).as_bytes()); // dst.size() == sizeof(value), checked above
     return {};
   }
 

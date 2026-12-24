@@ -145,16 +145,21 @@ public:
    * it is typically a field inside the owning vCPU's own long-lived
    * object, not a temporary.
    */
+  RELOCO_UNSAFE("guest_state holds register values for the guest being entered: the caller keeps the host's memory "
+                "mappings and protections in force for it (the guest's own translation regime is the hypervisor's to "
+                "validate)")
   explicit vcpu_entry_guard(state_type &guest_state RELOCO_LIFETIMEBOUND) noexcept
-      : m_guest_state(&guest_state), m_host_state(Traits::save()), m_armed(true) {
+      : m_guest_state(guest_state), m_host_state(Traits::save()), m_armed(true) {
     Traits::restore(guest_state);
   }
 
   /** @brief Saves the live (guest) registers back into the persistent snapshot, then restores the host's own. */
   ~vcpu_entry_guard() noexcept {
     if (m_armed) {
-      *m_guest_state = Traits::save();
-      Traits::restore(m_host_state);
+      m_guest_state = Traits::save();
+      RELOCO_UNSAFE("m_host_state is the snapshot this guard took of the host on this CPU") {
+        Traits::restore(m_host_state);
+      }
     }
   }
 
@@ -166,19 +171,8 @@ public:
       : m_guest_state(other.m_guest_state), m_host_state(std::move(other.m_host_state)),
         m_armed(std::exchange(other.m_armed, false)) {}
 
-  /** @brief Restores this guard's own state first, then takes over `other`'s; `other` is left disarmed. */
-  vcpu_entry_guard &operator=(vcpu_entry_guard &&other) noexcept {
-    if (this != &other) {
-      if (m_armed) {
-        *m_guest_state = Traits::save();
-        Traits::restore(m_host_state);
-      }
-      m_guest_state = other.m_guest_state;
-      m_host_state = std::move(other.m_host_state);
-      m_armed = std::exchange(other.m_armed, false);
-    }
-    return *this;
-  }
+  /** @brief Not assignable: the guard borrows its guest state for its whole life (Rust's `&'a mut State`). */
+  vcpu_entry_guard &operator=(vcpu_entry_guard &&) = delete;
 
   /**
    * @brief Early explicit save-guest/restore-host before scope exit.
@@ -186,8 +180,10 @@ public:
    */
   void unlock() noexcept {
     if (m_armed) {
-      *m_guest_state = Traits::save();
-      Traits::restore(m_host_state);
+      m_guest_state = Traits::save();
+      RELOCO_UNSAFE("m_host_state is the snapshot this guard took of the host on this CPU") {
+        Traits::restore(m_host_state);
+      }
       m_armed = false;
     }
   }
@@ -201,7 +197,7 @@ public:
   [[nodiscard]] constexpr const state_type &host_state() const && = delete;
 
 private:
-  state_type *m_guest_state;
+  state_type &m_guest_state;
   state_type m_host_state{};
   bool m_armed{false};
 };
@@ -225,6 +221,7 @@ private:
  * @return Whatever `f` returns, forwarded unchanged.
  */
 template <typename Traits, typename F>
+RELOCO_UNSAFE("guest_state holds register values for the guest being entered (see vcpu_entry_guard's constructor)")
 decltype(auto) with_vcpu_entry(typename Traits::state_type &guest_state, F &&f) noexcept {
   vcpu_entry_guard<Traits> guard(guest_state);
 

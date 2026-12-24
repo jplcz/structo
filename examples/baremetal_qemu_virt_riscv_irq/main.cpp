@@ -72,10 +72,13 @@ constexpr std::uint32_t soft_msi = 201;
 constexpr irq_config level{irq_trigger::level, irq_polarity::active_high};
 constexpr irq_config edge{irq_trigger::edge, irq_polarity::active_high};
 
+RELOCO_UNSAFE("the QEMU virt machine maps this device window for the whole run")
 structo::mmio_space_backend chip_window(reinterpret_cast<void *>(chip_base), 0x200'0000);
 structo::io_space_ref<structo::device_io_space> chip_regs(chip_window);
+RELOCO_UNSAFE("the QEMU virt machine maps this device window for the whole run")
 structo::mmio_space_backend imsic_m_window(reinterpret_cast<void *>(imsic_m_base), 0x1000);
 structo::io_space_ref<structo::device_io_space> imsic_m_regs(imsic_m_window);
+RELOCO_UNSAFE("the QEMU virt machine maps this device window for the whole run")
 structo::mmio_space_backend imsic_s_window(reinterpret_cast<void *>(imsic_s_base), 0x1000);
 structo::io_space_ref<structo::device_io_space> imsic_s_regs(imsic_s_window);
 
@@ -451,6 +454,7 @@ template <typename D> void hand_over(D &d) noexcept {
 // One window over the core-local devices: the CLINT or ACLINT MSWI/MTIMER at 0x0200'0000, the SSWI at 0x02f0'0000.
 constexpr std::uint64_t local_base = 0x0200'0000;
 constexpr std::uint64_t local_size = 0x100'0000;
+RELOCO_UNSAFE("the QEMU virt machine maps this device window for the whole run")
 structo::mmio_space_backend local_window(reinterpret_cast<void *>(static_cast<std::uintptr_t>(local_base)), local_size);
 structo::io_space_ref<structo::device_io_space> local_regs(local_window);
 

@@ -98,6 +98,7 @@
 #include <reloco/error.hpp>
 #include <reloco/flat_hash_map.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/ptr.hpp>
 #include <reloco/spin_lock.hpp>
 #include <type_traits>
 #include <utility>
@@ -169,7 +170,7 @@ struct slot_map_mapper {
     if (!res)
       return reloco::unexpected(res.error());
     busy_table().set(i);
-    void *vaddr = static_cast<std::byte *>(ArchHooks::slot_base(i)) + page_offset;
+    void *vaddr = reloco::ptr::wrapping_byte_add(ArchHooks::slot_base(i), page_offset);
     return mapped_slot{i, vaddr};
   }
 
@@ -391,7 +392,7 @@ struct shared_slot_map_mapper {
       if (found) {
         entry &e = *found;
         ++e.refcount;
-        void *vaddr = static_cast<std::byte *>(ArchHooks::slot_base(e.slot)) + page_offset;
+        void *vaddr = reloco::ptr::wrapping_byte_add(ArchHooks::slot_base(e.slot), page_offset);
         ls.lock.unlock();
         return mapped_slot{e.slot, vaddr};
       }
@@ -429,7 +430,7 @@ struct shared_slot_map_mapper {
       ls.data.busy.set(free_slot);
       ls.data.free_hint = free_slot + 1; // Next acquire() resumes just past this one.
 
-      void *vaddr = static_cast<std::byte *>(ArchHooks::slot_base(free_slot)) + page_offset;
+      void *vaddr = reloco::ptr::wrapping_byte_add(ArchHooks::slot_base(free_slot), page_offset);
       ls.lock.unlock();
       return mapped_slot{free_slot, vaddr};
     }
@@ -526,7 +527,10 @@ public:
   [[nodiscard]] constexpr bool is_null() const noexcept { return paddr_.is_null(); }
   constexpr explicit operator bool() const noexcept { return !paddr_.is_null(); }
 
-  [[nodiscard]] static result<slot_map_ptr> from_paddr(phys_type phys) noexcept {
+  // Unsafe, as Rust's ptr::with_exposed_provenance: the address becomes a T the guards dereference, so callers
+  // ensure it names a live T (validate_phys only rejects addresses outside the mapper's window).
+  [[nodiscard]] RELOCO_UNSAFE("callers ensure the address names a live T for as long as the pointer is "
+                              "used") static result<slot_map_ptr> from_paddr(phys_type phys) noexcept {
     if (phys.is_null()) {
       return slot_map_ptr{};
     }
@@ -576,7 +580,7 @@ public:
     // if actually called, mirroring `std::shared_ptr<void>::operator*()`.
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(m_ptr != nullptr, "null dereference");
-      return *m_ptr;
+      RELOCO_UNSAFE("m_ptr maps the live T its pointer's unsafe from_paddr/from_virt vouched for") { return *m_ptr; }
     }
 
     /** @brief Early explicit unmap before scope exit. Idempotent. */

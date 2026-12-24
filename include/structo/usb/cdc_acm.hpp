@@ -30,6 +30,7 @@
 #include "event.hpp"
 #include "usb_host.hpp"
 
+#include <reloco/optional_ref.hpp>
 #include <reloco/value_ptr.hpp>
 
 #if RELOCO_HAS_COROUTINES
@@ -60,7 +61,7 @@ public:
   static constexpr std::size_t max_packet_limit = 512;
 
   /** @brief Finds the comm + data interfaces, asserts DTR/RTS and sends the current line coding. */
-  [[nodiscard]] reloco::local_task<void> attach(const usb_device &dev) noexcept {
+  [[nodiscard]] reloco::local_task<void> attach(const usb_device &dev RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     config_view cfg = dev.config();
     auto comm = cfg.find_interface(usb_class::cdc, cdc::subclass_acm);
     if (!comm)
@@ -68,15 +69,15 @@ public:
     const auto data = cfg.find_interface(usb_class::cdc_data);
     if (!data)
       co_await reloco::unexpected(data.error());
-    const endpoint_descriptor *in = data->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::in);
-    const endpoint_descriptor *out = data->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::out);
-    if (in == nullptr || out == nullptr)
+    const auto in = data->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::in);
+    const auto out = data->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::out);
+    if (!in || !out)
       co_await reloco::unexpected(reloco::error::not_found);
     if (in->max_packet == 0 || in->max_packet > max_packet_limit || out->max_packet == 0 ||
         out->max_packet > max_packet_limit)
       co_await reloco::unexpected(reloco::error::invalid_argument);
 
-    dev_ = &dev;
+    dev_ = dev;
     in_ = dev.pipe_for(*in);
     out_ = dev.pipe_for(*out);
 
@@ -190,7 +191,7 @@ private:
     return b;
   }
 
-  const usb_device *dev_ = nullptr;
+  reloco::optional<const usb_device &> dev_; // set by attach(): the device the pumps talk to
   hw::usb_pipe in_{};
   hw::usb_pipe out_{};
   std::uint8_t comm_if_ = 0;

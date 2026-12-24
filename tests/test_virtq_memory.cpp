@@ -24,7 +24,7 @@ constexpr std::size_t kSize = 256;
 class VirtqMemoryTest : public ::testing::Test {
 protected:
   alignas(16) reloco::array<std::byte, kSize> backing_{};
-  guest_mem mem_{backing_.data(), kSize, guest_addr{kBase}};
+  guest_mem mem_{reloco::span<std::byte>(backing_).first(kSize), guest_addr{kBase}};
 };
 
 TEST_F(VirtqMemoryTest, UnboundFails) {

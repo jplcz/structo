@@ -311,16 +311,21 @@ def render_source(mod: Module, name: str = "input.kif", preview: bool = True) ->
             "// Proxies: give the C++ header a callable symbol for each default (C signature, C self type).",
             f"namespace {ns} {{",
             'extern "C" {',
-            "RELOCO_BEGIN_UNSAFE_CODE  // kobj_ref -> the C self type",
         ]
         for i, m in proxies:
             self_t = cxx_type(i.self_type) if i.self_type else "void *"
             args = ", ".join(([] if m.static else [f"({self_t})self.obj"]) + [p.name.text for p in m.params])
             ret = proxy_ret(m)
             call = f"{m.default_symbol.text}({args})"
-            body = f"  {call};" if ret == "void" else f"  return {call};"
+            stmt = f"{call};" if ret == "void" else f"return {call};"
+            # Casting the kobj_ref's object back to the C self type is unsafe: one block per proxy.
+            body = (
+                f'  RELOCO_UNSAFE("self is the object the C call dispatched on, of its C self type") {{ {stmt} }}'
+                if not m.static
+                else f"  {stmt}"
+            )
             out += [f"KIF_API {_sp(ret)}{proxy_name(i, m)}({', '.join(proxy_params(i, m))})", "{", body, "}", ""]
-        out += ["RELOCO_END_UNSAFE_CODE", "}", f"}} // namespace {ns}"]
+        out += ["}", f"}} // namespace {ns}"]
     out.append("")
     return "\n".join(out)
 

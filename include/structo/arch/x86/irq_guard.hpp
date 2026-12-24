@@ -15,6 +15,7 @@
  */
 
 #include <cstdint>
+#include <reloco/lifetime.hpp>
 
 #if defined(__i386__) || defined(__x86_64__)
 
@@ -35,23 +36,28 @@ struct irq_traits {
   [[nodiscard]] static flags_type hw_save_irqs() noexcept {
     flags_type flags = {};
 #if defined(__x86_64__)
-    asm volatile("pushfq\n\t"
-                 "popq %0\n\t"
-                 "cli"
-                 : "=r"(flags)
-                 :
-                 : "memory");
+    RELOCO_UNSAFE("saves the interrupt state and masks interrupts: no memory changes value") {
+      asm volatile("pushfq\n\t"
+                   "popq %0\n\t"
+                   "cli"
+                   : "=r"(flags)
+                   :
+                   : "memory");
+    }
 #else
-    asm volatile("pushfl\n\t"
-                 "popl %0\n\t"
-                 "cli"
-                 : "=r"(flags)
-                 :
-                 : "memory");
+    RELOCO_UNSAFE("saves the interrupt state and masks interrupts: no memory changes value") {
+      asm volatile("pushfl\n\t"
+                   "popl %0\n\t"
+                   "cli"
+                   : "=r"(flags)
+                   :
+                   : "memory");
+    }
 #endif
     return flags;
   }
 
+  RELOCO_UNSAFE("writes the interrupt state back; the caller passes what hw_save_irqs returned on this CPU")
   static void hw_restore_irqs(flags_type flags) noexcept {
 #if defined(__x86_64__)
     asm volatile("pushq %0\n\t"

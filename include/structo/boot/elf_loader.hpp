@@ -655,7 +655,7 @@ private:
     if (!base) {
       return reloco::unexpected(base.error());
     }
-    const auto relocate_at = [&](std::uint64_t vaddr) noexcept -> reloco::result<void> {
+    auto relocate_at = [&](std::uint64_t vaddr) noexcept -> reloco::result<void> {
       auto target = image_offset(vaddr, word, memory.size());
       if (!target) {
         return reloco::unexpected(target.error());

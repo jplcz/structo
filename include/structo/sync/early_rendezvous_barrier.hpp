@@ -45,6 +45,7 @@
 #include <reloco/lifetime.hpp>
 
 #include <cstddef>
+#include <memory>
 #include <type_traits>
 
 namespace structo::sync {
@@ -56,11 +57,13 @@ template <typename Traits> void early_rendezvous_spin_wait_trampoline() noexcept
 
 /** @brief Trampoline unpacking `user_data` back into `F` and invoking it with whichever arity it accepts. */
 template <typename F> void early_rendezvous_on_spin_trampoline(std::size_t arrived, void *user_data) noexcept {
-  auto &on_spin = *static_cast<F *>(user_data);
-  if constexpr (std::is_invocable_v<F, std::size_t>) {
-    on_spin(arrived);
-  } else {
-    on_spin();
+  RELOCO_UNSAFE("early_rendezvous_wait passes the address of an F as user_data, alive for the whole wait") {
+    F &on_spin = *static_cast<F *>(user_data);
+    if constexpr (std::is_invocable_v<F, std::size_t>) {
+      on_spin(arrived);
+    } else {
+      on_spin();
+    }
   }
 }
 
@@ -86,19 +89,22 @@ template <typename F> void early_rendezvous_on_spin_trampoline(std::size_t arriv
  */
 template <typename Traits, typename F>
 bool early_rendezvous_wait(structo_early_rendezvous_state &state, std::size_t num_cores, F &&on_spin) noexcept {
-  using decayed_f = std::decay_t<F>;
-  return structo_early_rendezvous_wait(
-             &state, num_cores, &detail::early_rendezvous_spin_wait_trampoline<Traits>,
-             &detail::early_rendezvous_on_spin_trampoline<decayed_f>,
-             // const_cast to feed a read-only span into a shared transfer path that never writes through it.
-              const_cast<void *>(static_cast<const void *>(&on_spin))) != 0;
+  using callback_t = std::remove_reference_t<F>;
+  RELOCO_UNSAFE("state is a live reference; user_data is the address of on_spin, of the type the trampoline casts it "
+                "back to, alive for the call (the trampoline never writes through a const callback_t)") {
+    return structo_early_rendezvous_wait(&state, num_cores, &detail::early_rendezvous_spin_wait_trampoline<Traits>,
+                                         &detail::early_rendezvous_on_spin_trampoline<callback_t>,
+                                         const_cast<void *>(static_cast<const void *>(std::addressof(on_spin)))) != 0;
+  }
 }
 
 /** @brief `early_rendezvous_wait<Traits>(state, num_cores, on_spin)` with a no-op spin callback. */
 template <typename Traits>
 bool early_rendezvous_wait(structo_early_rendezvous_state &state, std::size_t num_cores) noexcept {
-  return structo_early_rendezvous_wait(&state, num_cores, &detail::early_rendezvous_spin_wait_trampoline<Traits>,
-                                       nullptr, nullptr) != 0;
+  RELOCO_UNSAFE("state is a live reference, and there is no on_spin callback") {
+    return structo_early_rendezvous_wait(&state, num_cores, &detail::early_rendezvous_spin_wait_trampoline<Traits>,
+                                         nullptr, nullptr) != 0;
+  }
 }
 
 } // namespace structo::sync

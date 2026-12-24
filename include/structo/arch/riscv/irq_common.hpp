@@ -55,6 +55,7 @@
 #include <reloco/expected.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 #include <reloco/span.hpp>
 
 #include <cstddef>
@@ -144,7 +145,9 @@ struct single_hart {
 struct machine_hart {
   [[nodiscard]] static std::uint32_t current() noexcept {
     unsigned long id;
-    asm volatile("csrr %0, mhartid" : "=r"(id));
+    RELOCO_UNSAFE("a fence or a read of the hart id: no memory changes value") {
+      asm volatile("csrr %0, mhartid" : "=r"(id));
+    }
     return static_cast<std::uint32_t>(id);
   }
 };
@@ -156,13 +159,21 @@ struct native_sync {
    * through an IMSIC), so that the other hart sees them. */
   static void before_ipi() noexcept {
 #if defined(__riscv)
-    asm volatile("fence w, o" ::: "memory");
+    RELOCO_UNSAFE("a fence or a read of the hart id: no memory changes value") {
+      asm volatile("fence w, o" ::: "memory");
+    }
 #else
-    asm volatile("" ::: "memory");
+    RELOCO_UNSAFE("a compiler barrier: it only orders memory accesses, reading and writing none") {
+      asm volatile("" ::: "memory");
+    }
 #endif
   }
   /** @brief Makes an earlier CSR write that changes interrupt delivery take effect before the next instruction. */
-  static void after_csr() noexcept { asm volatile("" ::: "memory"); }
+  static void after_csr() noexcept {
+    RELOCO_UNSAFE("a compiler barrier: it only orders memory accesses, reading and writing none") {
+      asm volatile("" ::: "memory");
+    }
+  }
 };
 
 namespace detail {
@@ -229,33 +240,32 @@ public:
 
   [[nodiscard]] reloco::result<std::reference_wrapper<hw::irq_source>>
   try_get(std::uint32_t id) & noexcept RELOCO_LIFETIMEBOUND {
-    line *l = find(id);
-    if (l == nullptr)
+    const reloco::optional<hw::irq_source &> src = find(id);
+    if (!src)
       return reloco::unexpected(reloco::error::not_found);
-    return std::ref(**l);
+    return std::ref(*src);
   }
   reloco::result<std::reference_wrapper<hw::irq_source>> try_get(std::uint32_t) && = delete;
 
-  /** The source of @p id, or null. */
-  [[nodiscard]] hw::irq_source *get(std::uint32_t id) noexcept {
-    line *l = find(id);
-    return l == nullptr ? nullptr : &**l;
+  /** The source of @p id, if it has one. */
+  [[nodiscard]] reloco::optional<hw::irq_source &> get(std::uint32_t id) noexcept RELOCO_LIFETIMEBOUND {
+    return find(id);
   }
 
   /** Calls the handler of @p id; false if it has none or no source. */
   bool dispatch(std::uint32_t id) noexcept {
-    line *l = find(id);
-    if (l == nullptr || !(*l)->has_handler())
+    const reloco::optional<hw::irq_source &> src = find(id);
+    if (!src || !src->has_handler())
       return false;
-    (*l)->dispatch();
+    src->dispatch();
     return true;
   }
 
 private:
-  [[nodiscard]] line *find(std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::optional<hw::irq_source &> find(std::uint32_t id) noexcept RELOCO_LIFETIMEBOUND {
     if (id == 0 || id > highest() || !lines_[id])
-      return nullptr;
-    return &lines_[id];
+      return {};
+    return *lines_[id];
   }
 
   reloco::span<line> lines_{};

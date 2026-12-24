@@ -78,12 +78,16 @@
 #include <reloco/error.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
+#include <structo/detail/erased_context.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <type_traits>
+#include <utility>
 
 namespace structo {
 
@@ -179,14 +183,14 @@ public:
    */
   template <typename Backend, std::enable_if_t<detail::has_hw_rng_traits<Backend>::value, int> = 0>
   constexpr explicit hw_rng_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(&s_vtbl<Backend>) {}
+      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   /** @brief Rejects rvalue/temporary backend bindings. */
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   hw_rng_ref(Backend &&) = delete;
 
   /** @brief Whether this ref is bound to a backend. */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   /**
    * @brief Whether the bound backend's hardware RNG is actually usable
@@ -195,9 +199,9 @@ public:
    * whenever bound.
    */
   [[nodiscard]] bool is_available() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return false;
-    return vtbl_->is_available(ctx_);
+    return vtbl_->is_available(ctx_.get());
   }
 
   // --------------------------------------------------------------------
@@ -214,10 +218,10 @@ public:
    * error the backend itself reports (assumed non-transient).
    */
   [[nodiscard]] result<std::uint64_t> try_generate64(std::uint32_t max_retries = default_max_retries) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     for (std::uint32_t i = 0; i < max_retries; ++i) {
-      auto word = vtbl_->generate64(ctx_);
+      auto word = vtbl_->generate64(ctx_.get());
       if (word || word.error() != error::try_again)
         return word;
     }
@@ -258,9 +262,7 @@ public:
         return reloco::unexpected(word.error());
       std::uint64_t raw = word.value();
       const std::size_t chunk = dst.size() - filled < sizeof(raw) ? dst.size() - filled : sizeof(raw);
-      // chunk <= dst.size() - filled, and sizeof(raw) bounds the source.
-      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      std::memcpy(dst.data() + filled, &raw, chunk);
+      dst.subspan(filled, chunk).copy_from(reloco::from_ref(std::as_const(raw)).as_bytes().first(chunk));
       filled += chunk;
     }
     return {};
@@ -268,13 +270,13 @@ public:
 
 private:
   template <typename Backend> static result<std::uint64_t> generate64_entry(void *ctx) noexcept {
-    return hw_rng_traits<Backend>::try_generate64(*static_cast<Backend *>(ctx));
+    return hw_rng_traits<Backend>::try_generate64(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend> static bool is_available_entry(void *ctx) noexcept {
     using traits = hw_rng_traits<Backend>;
     if constexpr (detail::hw_rng_has_is_available<traits>::value) {
-      return traits::is_available(*static_cast<Backend *>(ctx));
+      return traits::is_available(::structo::detail::erased_as<Backend>(ctx));
     } else {
       (void)ctx;
       return true;
@@ -283,8 +285,8 @@ private:
 
   template <typename Backend> static constexpr vtable s_vtbl{&generate64_entry<Backend>, &is_available_entry<Backend>};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 } // namespace hw

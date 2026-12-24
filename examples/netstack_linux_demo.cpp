@@ -23,81 +23,30 @@
 
 #if RELOCO_HAS_COROUTINES
 
-#include <cerrno>
+#include "posix_console.hpp"
+
 #include <csignal>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <ctime>
 
-#include <fcntl.h>
-#include <poll.h>
-#include <termios.h>
-#include <unistd.h>
-
+#include <microfmt/formatters/reloco.hpp> // formats reloco::error by name
+#include <reloco/c_fd.hpp>
+#include <reloco/command_line.hpp>
 #include <reloco/lifetime.hpp>
-
-// Example code indexes raw buffers freely; bounds are checked by the surrounding logic.
+#include <reloco/optional.hpp>
+#include <reloco/span.hpp>
+#include <reloco/string_view.hpp>
 
 using namespace structo;
 
 namespace {
 
-microfmt::log::stdout_color_sink<512> console;
-microfmt::log::basic_logger<1, 1024> logger("netdemo", console.as_sink());
-bool dump_hex = false;
+// Shared by every function here, as a Rust `static`: the sink and the logger are Sync, used through `&self`.
+const microfmt::log::stdout_color_sink<512> console;
+const microfmt::log::basic_logger<1, 1024> logger("netdemo", console.as_sink());
 
 constexpr std::size_t mtu = 1006;
 
-volatile std::sig_atomic_t stop_requested = 0;
-void on_signal(int) { stop_requested = 1; }
+using demo::now_ms;
 
-// A non-blocking tty as a polled UART. `rx_ready` has to peek, so one byte is read ahead.
-struct linux_uart {
-  int fd = -1;
-  bool have = false;
-  std::uint8_t byte = 0;
-};
-
-std::uint64_t now_ms(void *) noexcept {
-  timespec ts{};
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return static_cast<std::uint64_t>(ts.tv_sec) * 1000u + static_cast<std::uint64_t>(ts.tv_nsec) / 1000000u;
-}
-
-// Sleeps until the tty has input (or 5 ms passed: timers still need servicing).
-void idle(void *ctx) noexcept {
-  pollfd p{static_cast<linux_uart *>(ctx)->fd, POLLIN, 0};
-  (void)::poll(&p, 1, 5);
-}
-
-bool open_tty(linux_uart &u, const char *path, char *slave_out, std::size_t slave_cap) {
-  int fd;
-  if (path) {
-    fd = ::open(path, O_RDWR | O_NOCTTY | O_NONBLOCK);
-  } else {
-    fd = ::posix_openpt(O_RDWR | O_NOCTTY | O_NONBLOCK);
-    if (fd >= 0 && (::grantpt(fd) != 0 || ::unlockpt(fd) != 0)) {
-      ::close(fd);
-      fd = -1;
-    }
-    if (fd >= 0) {
-      const char *name = ::ptsname(fd);
-      std::snprintf(slave_out, slave_cap, "%s", name ? name : "?");
-    }
-  }
-  if (fd < 0)
-    return false;
-  termios t{};
-  if (::tcgetattr(fd, &t) == 0) {
-    ::cfmakeraw(&t);
-    (void)::tcsetattr(fd, TCSANOW, &t);
-  }
-  u.fd = fd;
-  return true;
-}
-
-// Echo task: every datagram sent to our port goes straight back to its sender.
 reloco::local_task<void> echo_task(bootldr::udp_socket &s) noexcept {
   reloco::array<std::uint8_t, 512> buf{};
   for (;;) {
@@ -106,32 +55,47 @@ reloco::local_task<void> echo_task(bootldr::udp_socket &s) noexcept {
       co_return;
     logger.info("udp echo: {} bytes from {}.{}.{}.{}:{}", rx->size, rx->source.octets[0], rx->source.octets[1],
                 rx->source.octets[2], rx->source.octets[3], rx->source_port);
-    (void)co_await s.send_to(rx->source, rx->source_port, reloco::span<const std::uint8_t>(buf.data(), rx->size));
+    (void)co_await s.send_to(rx->source, rx->source_port, reloco::span<const std::uint8_t>(buf).first(rx->size));
   }
 }
 
-bool parse_ip(const char *s, net::ipv4_address &out) {
-  unsigned a, b, c, d;
-  if (std::sscanf(s, "%u.%u.%u.%u", &a, &b, &c, &d) != 4 || a > 255 || b > 255 || c > 255 || d > 255)
+bool parse_ip(reloco::string_view text, net::ipv4_address &out) {
+  reloco::array<std::uint8_t, 4> octets{};
+  std::size_t pos = 0;
+  for (std::size_t k = 0; k < octets.size(); ++k) {
+    if (k > 0) {
+      if (pos >= text.size() || text[pos] != '.')
+        return false;
+      ++pos;
+    }
+    unsigned v = 0;
+    std::size_t digits = 0;
+    for (; pos < text.size() && text[pos] >= '0' && text[pos] <= '9'; ++pos, ++digits) {
+      v = v * 10 + static_cast<unsigned>(text[pos] - '0');
+      if (v > 255)
+        return false;
+    }
+    if (digits == 0)
+      return false;
+    octets[k] = static_cast<std::uint8_t>(v);
+  }
+  if (pos != text.size())
     return false;
-  out = net::ipv4_address{static_cast<std::uint8_t>(a), static_cast<std::uint8_t>(b), static_cast<std::uint8_t>(c),
-                          static_cast<std::uint8_t>(d)};
+  out = net::ipv4_address{octets[0], octets[1], octets[2], octets[3]};
   return true;
 }
 
-// Reports address/link changes once.
 struct reporter {
-  bootldr::netstack<mtu> *net;
+  const bootldr::netstack<mtu> &net;
   bool was_ready = false;
 };
 
-void report(void *ctx) noexcept {
-  auto &r = *static_cast<reporter *>(ctx);
-  if (r.net->ready() == r.was_ready)
+void report(reporter &r) noexcept {
+  if (r.net.ready() == r.was_ready)
     return;
-  r.was_ready = r.net->ready();
+  r.was_ready = r.net.ready();
   if (r.was_ready) {
-    const auto &a = r.net->config().address.octets;
+    const auto &a = r.net.config().address.octets;
     logger.info("network up, address {}.{}.{}.{}", a[0], a[1], a[2], a[3]);
   } else {
     logger.warn("network down");
@@ -141,47 +105,9 @@ void report(void *ctx) noexcept {
 
 } // namespace
 
-template <> struct structo::hw::uart_traits<linux_uart> {
-  static reloco::result<void> configure(linux_uart &, const uart_config &) noexcept { return {}; }
-  static reloco::result<bool> tx_ready(linux_uart &) noexcept { return true; }
-  static reloco::result<bool> rx_ready(linux_uart &u) noexcept {
-    if (u.have)
-      return true;
-    const ssize_t n = ::read(u.fd, &u.byte, 1);
-    if (n == 1)
-      u.have = true;
-    return u.have;
-  }
-  static reloco::result<void> try_put_byte(linux_uart &u, std::uint8_t v) noexcept {
-    for (;;) {
-      const ssize_t n = ::write(u.fd, &v, 1);
-      if (n == 1)
-        return {};
-      if (n < 0 && errno == EINTR)
-        continue;
-      if (n < 0 && (errno == EAGAIN || errno == EIO)) {
-        // EIO: nobody has the pty slave open yet; drop the byte like an unplugged line would.
-        if (errno == EAGAIN) {
-          pollfd p{u.fd, POLLOUT, 0};
-          (void)::poll(&p, 1, 10);
-          continue;
-        }
-        return {};
-      }
-      return reloco::unexpected(reloco::error::invalid_state);
-    }
-  }
-  static reloco::result<std::uint8_t> try_get_byte(linux_uart &u) noexcept {
-    if (!u.have)
-      return reloco::unexpected(reloco::error::try_again);
-    u.have = false;
-    return u.byte;
-  }
-};
-
 namespace {
 
-const char *proto_name(std::uint8_t p) {
+reloco::string_view proto_name(std::uint8_t p) {
   switch (p) {
   case 1:
     return "ICMP";
@@ -195,7 +121,7 @@ const char *proto_name(std::uint8_t p) {
 }
 
 // One log line per IPv4 datagram: direction, endpoints, protocol details.
-void log_packet(const char *dir, reloco::span<const std::uint8_t> p) {
+void log_packet(reloco::string_view dir, reloco::span<const std::uint8_t> p, bool dump_hex) {
   if (p.size() < 20) {
     logger.warn("{} runt datagram, {} bytes", dir, p.size());
     return;
@@ -215,13 +141,13 @@ void log_packet(const char *dir, reloco::span<const std::uint8_t> p) {
                 p[17], p[18], p[19], p.size());
   }
   if (dump_hex)
-    logger.debug("\n{}", microfmt::hexdump(microfmt::span<const std::uint8_t>(p.data(), p.size()), 0));
+    logger.debug("\n{}", microfmt::hexdump(p, 0));
 }
 
 // Wraps a polled backend (slip_device/ppp_device) and logs the datagrams passing through it.
 template <class Dev> class RELOCO_POINTER logging_device {
 public:
-  explicit logging_device(Dev &dev RELOCO_LIFETIMEBOUND) noexcept : dev_(dev) {}
+  logging_device(Dev &dev RELOCO_LIFETIMEBOUND, bool dump_hex) noexcept : dev_(dev), dump_hex_(dump_hex) {}
   [[nodiscard]] std::size_t mtu() const noexcept { return dev_.mtu(); }
   [[nodiscard]] reloco::result<bool> link_up() noexcept { return dev_.link_up(); }
   // A PPP device's link, forwarded so the netstack finds it through its one device handle.
@@ -231,23 +157,25 @@ public:
   [[nodiscard]] reloco::result<void> try_send(reloco::span<const std::uint8_t> f) noexcept {
     auto r = dev_.try_send(f);
     if (r)
-      log_packet("tx", f);
+      log_packet("tx", f, dump_hex_);
     return r;
   }
   [[nodiscard]] reloco::result<std::size_t> try_receive(reloco::span<std::uint8_t> f) noexcept {
     auto r = dev_.try_receive(f);
     if (r)
-      log_packet("rx", reloco::span<const std::uint8_t>(f.data(), r.value()));
+      log_packet("rx", reloco::span<const std::uint8_t>(f).first(*r), dump_hex_);
     return r;
   }
 
 private:
   Dev &dev_;
+  bool dump_hex_;
 };
 
 // Runs the stack over whichever framing was chosen; `Dev` is slip_device or ppp_device.
-template <class Dev> int run(Dev &dev, linux_uart &uart, bool ppp, net::ipv4_config static_ip, std::uint16_t port) {
-  logging_device<Dev> logged{dev};
+template <class Dev>
+int run(Dev &dev, reloco::c_fd line, bool ppp, bool dump_hex, net::ipv4_config static_ip, std::uint16_t port) {
+  logging_device<Dev> logged{dev, dump_hex};
   hw::polled_net_device<logging_device<Dev>> pnd{logged};
   hw::net_device_ref nic{pnd};
 
@@ -260,7 +188,6 @@ template <class Dev> int run(Dev &dev, linux_uart &uart, bool ppp, net::ipv4_con
     cfg.static_ip = static_ip;
   bootldr::netstack<mtu> net{r, nic, cfg};
   if (!net.start()) // polls pnd every round; takes the PPP address from the link under it
-
     return 1;
 
   bootldr::udp_socket sock{net};
@@ -274,12 +201,12 @@ template <class Dev> int run(Dev &dev, linux_uart &uart, bool ppp, net::ipv4_con
     return 1;
 
   // Every round: report, then sleep until the line has data (or 5 ms) instead of spinning.
-  reporter rep{&net};
+  reporter rep{net};
   bootldr::reactor::poller each_round;
-  each_round.on_poll([&r, &rep, &uart](const bootldr::reactor::poller &) noexcept {
-    report(&rep);
-    idle(&uart);
-    if (stop_requested)
+  each_round.on_poll([&r, &rep, line](const bootldr::reactor::poller &) noexcept {
+    report(rep);
+    (void)demo::readable(line, 5);
+    if (demo::signal_flags::raised(SIGINT) || demo::signal_flags::raised(SIGTERM))
       r.stop();
   });
   each_round.start(r);
@@ -288,57 +215,82 @@ template <class Dev> int run(Dev &dev, linux_uart &uart, bool ppp, net::ipv4_con
   return 0; // the netstack stops as it goes, after the socket and the echo task
 }
 
+int usage(reloco::string_view argv0) {
+  logger.error("usage: {} [--ppp] [--ip A.B.C.D] [--port N] [-v] [DEVICE]", argv0);
+  logger.flush();
+  return 2;
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
+  reloco::command_line args;
+  RELOCO_UNSAFE("main's own argc and argv") { args = reloco::command_line(argc, argv); }
+  const reloco::string_view argv0 = args.empty() ? reloco::string_view("netstack_linux_demo") : args.program();
   bool ppp = false;
+  bool dump_hex = false;
   net::ipv4_config ip{net::ipv4_address{192, 168, 7, 2}, net::ipv4_address{255, 255, 255, 255},
                       net::ipv4_address{192, 168, 7, 1}};
   std::uint16_t port = 7;
-  const char *device = nullptr;
-  for (int i = 1; i < argc; ++i) {
-    if (!std::strcmp(argv[i], "--ppp")) {
+  reloco::optional<reloco::string_view> device;
+  for (std::size_t i = 1; i < args.size(); ++i) {
+    const reloco::string_view arg = args[i];
+    if (arg == "--ppp") {
       ppp = true;
-    } else if (!std::strcmp(argv[i], "--ip") && i + 1 < argc) {
-      if (!parse_ip(argv[++i], ip.address)) {
-        std::fprintf(stderr, "bad address\n");
+    } else if (arg == "-v" || arg == "-vv") {
+      dump_hex = true;
+    } else if ((arg == "--ip" || arg == "--port") && i + 1 < args.size()) {
+      ++i;
+      if (arg == "--port") {
+        port = reloco::command_line::parse_integer<std::uint16_t>(args[i]).value_or(0);
+      } else if (!parse_ip(args[i], ip.address)) {
+        logger.error("bad address");
+        logger.flush();
         return 2;
       }
-    } else if (!std::strcmp(argv[i], "-v") || !std::strcmp(argv[i], "-vv")) {
-      dump_hex = true;
-    } else if (!std::strcmp(argv[i], "--port") && i + 1 < argc) {
-      port = static_cast<std::uint16_t>(std::atoi(argv[++i]));
-    } else if (argv[i][0] != '-') {
-      device = argv[i];
+    } else if (!arg.empty() && arg[0] != '-') {
+      device = arg;
     } else {
-      std::fprintf(stderr, "usage: %s [--ppp] [--ip A.B.C.D] [--port N] [-v] [DEVICE]\n", argv[0]);
-      return 2;
+      return usage(argv0);
     }
   }
 
-  linux_uart uart;
-  char slave[128] = "";
-  if (!open_tty(uart, device, slave, sizeof slave)) {
-    std::perror("open tty");
-    return 1;
+  // The line: the serial device given, or a new pseudo-terminal whose slave the peer (pppd, slattach) opens.
+  reloco::optional<reloco::owned_c_fd> serial;
+  reloco::optional<demo::pty_master> pty;
+  if (device) {
+    auto s = demo::open_serial(*device);
+    if (!s) {
+      logger.error("open {} failed: {}", *device, s.error());
+      logger.flush();
+      return 1;
+    }
+    serial.emplace(std::move(*s));
+  } else {
+    auto p = demo::pty_master::open();
+    if (!p) {
+      logger.error("open pty failed: {}", p.error());
+      logger.flush();
+      return 1;
+    }
+    pty.emplace(std::move(*p));
   }
+  const reloco::c_fd line = serial ? (*serial).borrow() : (*pty).fd();
+  demo::fd_uart uart{line};
+
   logger.set_level(dump_hex ? microfmt::log::level::debug : microfmt::log::level::info);
-  logger.info("{} over {}, UDP echo on port {}", ppp ? "PPP" : "SLIP", device ? device : slave, port);
+  logger.info("{} over {}, UDP echo on port {}", ppp ? "PPP" : "SLIP", device ? *device : (*pty).slave(), port);
   logger.flush();
 
-  std::signal(SIGINT, on_signal);
-  std::signal(SIGTERM, on_signal);
+  for (const int sig : {SIGINT, SIGTERM})
+    (void)demo::signal_flags::watch(sig);
 
-  int rc;
   if (ppp) {
     hw::ppp_device<mtu> dev{hw::uart_ref{uart}, now_ms, nullptr};
-    rc = run(dev, uart, true, ip, port);
-  } else {
-    hw::slip_device<mtu> dev{hw::uart_ref{uart}};
-    rc = run(dev, uart, false, ip, port);
+    return run(dev, line, true, dump_hex, ip, port);
   }
-  ::close(uart.fd);
-  return rc;
+  hw::slip_device<mtu> dev{hw::uart_ref{uart}};
+  return run(dev, line, false, dump_hex, ip, port);
 }
 
 #else

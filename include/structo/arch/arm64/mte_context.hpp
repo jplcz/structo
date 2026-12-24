@@ -65,6 +65,7 @@
 
 #include <cstdint>
 
+#include <reloco/lifetime.hpp>
 #include <structo/arch/arm64/sysregs_generated.hpp>
 
 #if defined(__aarch64__)
@@ -94,13 +95,13 @@ struct mte_regs {
   static void enable() noexcept {
     auto sctlr = sysreg_raw::sctlr_el1::read();
     sctlr.set_ata0(true);
-    sctlr.write();
+    RELOCO_UNSAFE("tag checking only adds faults on mismatched accesses: no memory changes value") { sctlr.write(); }
   }
 
   static void disable() noexcept {
     auto sctlr = sysreg_raw::sctlr_el1::read();
     sctlr.set_ata0(false);
-    sctlr.write();
+    RELOCO_UNSAFE("tag checking only adds faults on mismatched accesses: no memory changes value") { sctlr.write(); }
   }
 
   static void save_context(state_type &state) noexcept {
@@ -111,6 +112,8 @@ struct mte_regs {
     state.tcf0 = sysreg_raw::sctlr_el1::read().tcf0();
   }
 
+  RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                "its memory mappings and protections valid")
   static void restore_context(const state_type &state) noexcept {
     state.rgsr.write();
     state.gcr.write();

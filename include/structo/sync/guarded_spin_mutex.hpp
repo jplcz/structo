@@ -99,8 +99,10 @@
 #include <structo/sync/spin_lock_traits.hpp>
 
 #include <reloco/atomic_context.hpp>
+#include <reloco/detail/assert.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
+#include <reloco/unsafe_cell.hpp>
 
 #include <type_traits>
 #include <utility>
@@ -195,14 +197,14 @@ public:
       return *this;
     }
 
-    [[nodiscard]] T &operator*() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
-    [[nodiscard]] T *operator->() const noexcept RELOCO_LIFETIMEBOUND { return &m_owner->m_value; }
+    [[nodiscard]] T &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return value(); }
+    [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return &value(); }
 
     /** @brief Read-only access to the protected value; equivalent to `*this` with `const` emphasized at the call site.
      */
-    [[nodiscard]] const T &get() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
+    [[nodiscard]] const T &get() const & noexcept RELOCO_LIFETIMEBOUND { return value(); }
     /** @brief Mutable access to the protected value; equivalent to `*this`, spelled out for parity with `get()`. */
-    [[nodiscard]] T &get_mut() const noexcept RELOCO_LIFETIMEBOUND { return m_owner->m_value; }
+    [[nodiscard]] T &get_mut() const & noexcept RELOCO_LIFETIMEBOUND { return value(); }
 
     /**
      * @brief Early explicit release before scope exit: releases the
@@ -211,10 +213,13 @@ public:
      */
     void unlock() noexcept {
       if (m_owner != nullptr) {
-        if constexpr (uses_node) {
-          m_owner->m_lock.unlock(*m_node);
-        } else {
-          m_owner->m_lock.unlock();
+        RELOCO_UNSAFE("m_owner is the mutex whose lock this guard holds (and m_node the node it was taken with); "
+                      "it is released once, as m_owner is cleared") {
+          if constexpr (uses_node) {
+            m_owner->m_lock.unlock(*m_node);
+          } else {
+            m_owner->m_lock.unlock();
+          }
         }
         m_owner = nullptr;
       }
@@ -241,25 +246,32 @@ public:
     // from `try_lock()`'s `std::in_place` construction; still effectively
     // unreachable from outside this file, since `adopt_t` itself is a
     // private nested type only `guarded_spin_mutex` (a friend) can name.
-    guard(adopt_t, IrqLocker &&irq, guarded_spin_mutex &owner RELOCO_LIFETIMEBOUND) noexcept
+    guard(adopt_t, IrqLocker &&irq, const guarded_spin_mutex &owner RELOCO_LIFETIMEBOUND) noexcept
         : m_irq(std::move(irq)), m_owner(&owner) {}
-    guard(adopt_t, IrqLocker &&irq, guarded_spin_mutex &owner RELOCO_LIFETIMEBOUND,
+    guard(adopt_t, IrqLocker &&irq, const guarded_spin_mutex &owner RELOCO_LIFETIMEBOUND,
           node &n RELOCO_LIFETIMEBOUND) noexcept
         : m_irq(std::move(irq)), m_owner(&owner), m_node(&n) {}
 
   private:
     friend class guarded_spin_mutex;
 
-    explicit guard(guarded_spin_mutex &owner RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_owner(&owner) {
-      m_owner->m_lock.lock();
+    explicit guard(const guarded_spin_mutex &owner RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_owner(&owner) {
+      owner.m_lock.lock();
     }
-    guard(guarded_spin_mutex &owner RELOCO_LIFETIMEBOUND, node &n RELOCO_LIFETIMEBOUND) noexcept
+    guard(const guarded_spin_mutex &owner RELOCO_LIFETIMEBOUND, node &n RELOCO_LIFETIMEBOUND) noexcept
         : m_irq(), m_owner(&owner), m_node(&n) {
-      m_owner->m_lock.lock(n);
+      owner.m_lock.lock(n);
+    }
+
+    [[nodiscard]] T &value() const noexcept {
+      RELOCO_ASSERT(m_owner != nullptr, "guarded_spin_mutex guard used after unlock() or a move");
+      RELOCO_UNSAFE("this guard holds the lock of m_owner (checked not null), so no other guard reaches the value") {
+        return m_owner->m_value.get();
+      }
     }
 
     IrqLocker m_irq;
-    guarded_spin_mutex *m_owner{nullptr};
+    const guarded_spin_mutex *m_owner{nullptr};
     node *m_node{nullptr};
   };
 
@@ -270,13 +282,13 @@ public:
    * is destroyed or explicitly `unlock()`ed.
    */
   template <bool B = uses_node, std::enable_if_t<!B, int> = 0>
-  [[nodiscard]] guard lock() & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] guard lock() const & noexcept RELOCO_LIFETIMEBOUND {
     return guard(*this);
   }
 
   /** @brief `queue_spin_lock`-shaped overload: enqueues `n`, matching `Lock::lock(node&)`'s own semantics. */
   template <bool B = uses_node, std::enable_if_t<B, int> = 0>
-  [[nodiscard]] guard lock(node &n RELOCO_LIFETIMEBOUND) & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] guard lock(node &n RELOCO_LIFETIMEBOUND) const & noexcept RELOCO_LIFETIMEBOUND {
     return guard(*this, n);
   }
 
@@ -288,7 +300,7 @@ public:
    * @return A `guard` if acquired, else `reloco::nullopt`.
    */
   template <bool B = uses_node, std::enable_if_t<!B, int> = 0>
-  [[nodiscard]] reloco::optional<guard> try_lock() & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] reloco::optional<guard> try_lock() const & noexcept RELOCO_LIFETIMEBOUND {
     IrqLocker irq;
     if (!m_lock.try_lock()) {
       return reloco::nullopt;
@@ -298,7 +310,7 @@ public:
 
   /** @brief `queue_spin_lock`-shaped overload of `try_lock()`, matching `Lock::try_lock(node&)`'s own semantics. */
   template <bool B = uses_node, std::enable_if_t<B, int> = 0>
-  [[nodiscard]] reloco::optional<guard> try_lock(node &n RELOCO_LIFETIMEBOUND) & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] reloco::optional<guard> try_lock(node &n RELOCO_LIFETIMEBOUND) const & noexcept RELOCO_LIFETIMEBOUND {
     IrqLocker irq;
     if (!m_lock.try_lock(n)) {
       return reloco::nullopt;
@@ -318,12 +330,12 @@ public:
    */
   [[nodiscard]] RELOCO_UNSAFE("callers hold no guard of this mutex while the reference lives")
       T &unsafe_get_mut() & noexcept RELOCO_LIFETIMEBOUND {
-    return m_value;
+    return m_value.get_mut();
   }
 
   /** @brief Runs `f(T&, token)`, `f(T&)` or `f()` with the lock held (token: the `IrqLocker`'s proof token);
    * queue-based locks use an internal node. */
-  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) const & noexcept {
     if constexpr (uses_node) {
       node n;
       auto g = lock(n);
@@ -335,8 +347,11 @@ public:
   }
 
 private:
-  T m_value;
-  Lock m_lock;
+  // Changed through shared access only under the lock, which the guards hold (Rust's Mutex<T> holds an
+  // UnsafeCell<T>).
+  reloco::unsafe_cell<T> m_value;
+  RELOCO_UNSAFE("a lock: the guards lock and unlock it through shared access, and its own operations synchronize")
+  mutable Lock m_lock;
 };
 
 } // namespace structo::sync

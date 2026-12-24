@@ -29,17 +29,17 @@
 #include <structo/virtio/virtio_gpu_accel.hpp>
 #include <structo/virtio/virtio_mmio.hpp>
 
-#include <SDL3/SDL.h>
+#include "sdl3_app.hpp"
 
+#include <algorithm>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <vector>
 
+#include <reloco/array.hpp>
+#include <reloco/c_file.hpp>
+#include <reloco/command_line.hpp>
 #include <reloco/lifetime.hpp>
-
-// Example code indexes raw buffers freely; bounds are checked by the surrounding logic.
 
 namespace {
 
@@ -56,6 +56,7 @@ using gaddr = phys_addr<void, guest_space>;
 using gmem = direct_virtq_memory<guest_space>;
 using driver_t = split_virtq_driver<guest_space, guest_space, gmem>;
 using sg_t = sg_entry<guest_space, std::uint64_t>;
+using gmem_traits = virtq_memory_traits<gmem, guest_space>;
 
 // Guest "physical" layout.
 constexpr std::uint64_t ram_base = 0x10000;
@@ -72,8 +73,8 @@ constexpr std::uint64_t band_stride = 0x60000;
 constexpr std::uint64_t band_base = ram_base + 0x100000;
 static_assert(band_bytes <= band_stride, "bands must not overlap");
 
-void die(const char *what) {
-  std::fprintf(stderr, "demo failure: %s\n", what);
+[[noreturn]] void die(reloco::string_view what) {
+  microfmt::println(reloco::c_file::err(), "demo failure: {}", what);
   std::exit(1);
 }
 
@@ -81,7 +82,8 @@ using display_t = framebuffer_accel_display<hw::rgba8888>;
 using gpu_t = virtio_gpu_function<guest_space, display_t>;
 using device_t = virtio_mmio_device<guest_space, gmem, gpu_t>;
 
-// Guest RAM; shared by the device (which reads the guest's buffers through `mem`) and the guest driver.
+// Guest RAM, shared (Rust's vm-memory `GuestMemory`, used through `&self`): the device reads the guest's buffers
+// through `mem`, and the guest driver writes them through it too.
 struct guest_ram {
   guest_ram() = default;
   // `mem` views `bytes` of this same object: a copy would still view the original's.
@@ -89,15 +91,20 @@ struct guest_ram {
   guest_ram &operator=(const guest_ram &) = delete;
 
   std::vector<std::byte> bytes{ram_size};
-  gmem mem{bytes.data(), bytes.size(), gaddr{ram_base}};
+  gmem mem{reloco::span<std::byte>(bytes), gaddr{ram_base}};
 };
 
 class RELOCO_POINTER guest {
 public:
-  guest(device_t &dev RELOCO_LIFETIMEBOUND, guest_ram &ram RELOCO_LIFETIMEBOUND) : dev_(dev), ram_(ram) {}
+  guest(device_t &dev RELOCO_LIFETIMEBOUND, const guest_ram &ram RELOCO_LIFETIMEBOUND) : dev_(dev), ram_(ram) {}
 
-  // Brings the device up the way a driver would: features, one ring per queue, DRIVER_OK.
-  void probe() {
+  using ring_slots = reloco::array<split_driver_slot, ring_size>;
+
+  // Brings the device up the way a driver would: features, one ring per queue (its slots from @p slots, which the
+  // caller owns), DRIVER_OK.
+  void probe(reloco::span<ring_slots> slots RELOCO_LIFETIME_CAPTURE_BY_THIS) {
+    if (slots.size() < drv_.size())
+      die("ring slots");
     if (read(reg::device_id) != gpu::device_id)
       die("not a virtio-gpu device");
     write(reg::status, 0);
@@ -109,7 +116,8 @@ public:
     write(reg::status, reg::status_acknowledge | reg::status_driver | reg::status_features_ok);
     if ((read(reg::status) & reg::status_features_ok) == 0)
       die("feature negotiation rejected");
-    for (std::uint32_t q = 0; q < 2; ++q) {
+    std::uint32_t q = 0;
+    for (ring_slots &ring : slots.first(drv_.size())) { // disjoint elements (Rust's iter_mut)
       auto layout = try_split_layout(ring_size, false);
       if (!layout)
         die("ring layout");
@@ -122,79 +130,75 @@ public:
       write(reg::queue_driver_low, static_cast<std::uint32_t>(a->avail.value));
       write(reg::queue_device_low, static_cast<std::uint32_t>(a->used.value));
       write(reg::queue_ready, 1);
-      auto d = driver_t::try_create(ram_.mem, *a, ring_size, slots_[q].as_span());
+      auto d = driver_t::try_create(ram_.mem, *a, ring_size, ring.as_span());
       if (!d)
         die("driver ring");
       drv_[q].emplace(*d);
+      ++q;
     }
-    write(reg::status, read(reg::status) | reg::status_driver_ok);
+    const std::uint32_t status = read(reg::status);
+    write(reg::status, status | reg::status_driver_ok);
   }
 
   // Sends one control command (a header followed by 32-bit words); returns the response type.
   std::uint32_t command(std::uint32_t type, std::initializer_list<std::uint32_t> words,
                         std::uint32_t resp_len = gpu::header_size) {
-    std::uint8_t req[128] = {};
-    std::memcpy(req, &type, 4); // little-endian host
+    reloco::array<std::byte, 128> req{};
+    const reloco::span<std::byte> out(req);
+    store_le<std::uint32_t>(out.first(4), type);
     std::size_t len = gpu::header_size;
-    for (auto w : words) {
-      std::memcpy(req + len, &w, 4);
+    for (const std::uint32_t w : words) {
+      store_le<std::uint32_t>(out.subspan(len, 4), w);
       len += 4;
     }
-    return submit(req, len, resp_len);
+    return submit(reloco::span<const std::byte>(req).first(len), resp_len);
   }
 
-  std::uint32_t submit(const void *req, std::size_t len, std::uint32_t resp_len = gpu::header_size) {
-    std::memcpy(ptr(cmd_buf), req, len);
-    sg_t out[1] = {{gaddr{cmd_buf}, len}};
-    sg_t in[1] = {{gaddr{resp_buf}, resp_len}};
-    if (!drv_[0]->try_add(reloco::span<const sg_t>(out, 1), reloco::span<const sg_t>(in, 1), 1) ||
-        !drv_[0]->try_publish())
+  std::uint32_t submit(reloco::span<const std::byte> req, std::uint32_t resp_len = gpu::header_size) {
+    if (!gmem_traits::try_write(ram_.mem, gaddr{cmd_buf}, req))
+      die("request out of guest RAM");
+    const reloco::array<sg_t, 1> out{{{gaddr{cmd_buf}, req.size()}}};
+    const reloco::array<sg_t, 1> in{{{gaddr{resp_buf}, resp_len}}};
+    if (!(*drv_[0]).try_add(reloco::span<const sg_t>(out), reloco::span<const sg_t>(in), 1) ||
+        !(*drv_[0]).try_publish())
       die("queue add");
     write(reg::queue_notify, 0); // the device runs the command synchronously
-    auto done = drv_[0]->try_get_used();
+    auto done = (*drv_[0]).try_get_used();
     if (!done || !done->has_value())
       die("no completion");
-    std::uint32_t type = 0;
-    std::memcpy(&type, ptr(resp_buf), 4);
-    return type;
+    return read_u32(resp_buf);
   }
 
   // Display size as the device reports it (scanout 0).
   gpu::extent display_info() {
     if (command(gpu::cmd_get_display_info, {}, gpu::header_size + 16 * 24) != gpu::resp_ok_display_info)
       die("GET_DISPLAY_INFO");
-    std::uint32_t e[6] = {};
-    std::memcpy(e, ptr(resp_buf) + gpu::header_size, sizeof e);
-    return gpu::extent{e[2], e[3]};
+    // pmodes[0]: a rect {x, y, width, height}, then enabled and flags.
+    return gpu::extent{read_u32(resp_buf + gpu::header_size + 8), read_u32(resp_buf + gpu::header_size + 12)};
   }
 
   // Attaches the four scattered bands as the resource's backing.
   void attach_backing() {
-    std::uint8_t req[gpu::header_size + 8 + bands * 16] = {};
-    const std::uint32_t type = gpu::cmd_resource_attach_backing;
-    const std::uint32_t id = resource_id;
-    const std::uint32_t count = bands;
-    std::memcpy(req, &type, 4);
-    std::memcpy(req + 24, &id, 4);
-    std::memcpy(req + 28, &count, 4);
+    reloco::array<std::byte, gpu::header_size + 8 + bands * 16> req{};
+    const reloco::span<std::byte> out(req);
+    store_le<std::uint32_t>(out.first(4), gpu::cmd_resource_attach_backing);
+    store_le<std::uint32_t>(out.subspan(24, 4), resource_id);
+    store_le<std::uint32_t>(out.subspan(28, 4), bands);
     for (std::uint32_t i = 0; i < bands; ++i) {
-      const std::uint64_t addr = band_base + i * band_stride;
-      const auto len = static_cast<std::uint32_t>(band_bytes);
-      std::memcpy(req + 32 + i * 16, &addr, 8);
-      std::memcpy(req + 40 + i * 16, &len, 4);
+      store_le<std::uint64_t>(out.subspan(32 + i * 16, 8), band_base + i * band_stride);
+      store_le<std::uint32_t>(out.subspan(40 + i * 16, 4), static_cast<std::uint32_t>(band_bytes));
     }
-    if (submit(req, sizeof req) != gpu::resp_ok_nodata)
+    if (submit(reloco::span<const std::byte>(req)) != gpu::resp_ok_nodata)
       die("ATTACH_BACKING");
   }
 
   // Writes pixel (x, y) of the resource's backing in guest RAM, through the scatter list (B, G, R, X).
-  void put(std::uint32_t x, std::uint32_t y, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+  void put(std::uint32_t x, std::uint32_t y, std::uint8_t r, std::uint8_t g, std::uint8_t b) const {
     const std::uint64_t linear = (std::uint64_t{y} * width + x) * 4;
-    std::uint8_t *p = ptr(band_base + (linear / band_bytes) * band_stride + linear % band_bytes);
-    p[0] = b;
-    p[1] = g;
-    p[2] = r;
-    p[3] = 0;
+    const gaddr at{band_base + (linear / band_bytes) * band_stride + linear % band_bytes};
+    const reloco::array<std::byte, 4> px{std::byte{b}, std::byte{g}, std::byte{r}, std::byte{0}};
+    if (!gmem_traits::try_write(ram_.mem, at, reloco::span<const std::byte>(px)))
+      die("pixel out of guest RAM");
   }
 
   // Tells the device which rectangle of the guest backing changed, then shows it.
@@ -209,31 +213,34 @@ public:
   }
 
 private:
-  std::uint8_t *ptr(std::uint64_t addr) RELOCO_LIFETIMEBOUND {
-    return reinterpret_cast<std::uint8_t *>(ram_.bytes.data()) + (addr - ram_base);
+  // A little-endian word of guest RAM.
+  std::uint32_t read_u32(std::uint64_t addr) const {
+    reloco::array<std::byte, 4> b{};
+    if (!gmem_traits::try_read(ram_.mem, gaddr{addr}, reloco::span<std::byte>(b)))
+      die("read out of guest RAM");
+    return load_le<std::uint32_t>(reloco::span<const std::byte>(b));
   }
 
   std::uint32_t read(std::uint64_t off) {
-    std::byte b[4] = {};
-    if (!dev_.try_read(off, reloco::span<std::byte>(b, 4)))
+    reloco::array<std::byte, 4> b{};
+    if (!dev_.try_read(off, reloco::span<std::byte>(b)))
       die("mmio read");
-    return load_le<std::uint32_t>(reloco::span<const std::byte>(b, 4));
+    return load_le<std::uint32_t>(reloco::span<const std::byte>(b));
   }
   void write(std::uint64_t off, std::uint32_t v) {
-    std::byte b[4] = {};
-    store_le<std::uint32_t>(reloco::span<std::byte>(b, 4), v);
-    if (!dev_.try_write(off, reloco::span<const std::byte>(b, 4)))
+    reloco::array<std::byte, 4> b{};
+    store_le<std::uint32_t>(reloco::span<std::byte>(b), v);
+    if (!dev_.try_write(off, reloco::span<const std::byte>(b)))
       die("mmio write");
   }
 
   device_t &dev_;
-  guest_ram &ram_;
-  reloco::array<reloco::array<split_driver_slot, ring_size>, 2> slots_{};
+  const guest_ram &ram_;
   reloco::array<reloco::optional<driver_t>, 2> drv_{};
 };
 
 // Background the guest paints once and repaints under the moving box.
-void paint_background(guest &g, const gpu::rect &r) {
+void paint_background(const guest &g, const gpu::rect &r) {
   for (std::uint32_t y = r.y; y < r.y + r.height; ++y)
     for (std::uint32_t x = r.x; x < r.x + r.width; ++x) {
       const bool grid = (x % 32 == 0) || (y % 32 == 0);
@@ -242,7 +249,7 @@ void paint_background(guest &g, const gpu::rect &r) {
     }
 }
 
-void paint_box(guest &g, const gpu::rect &r, std::uint8_t shade) {
+void paint_box(const guest &g, const gpu::rect &r, std::uint8_t shade) {
   for (std::uint32_t y = r.y; y < r.y + r.height; ++y)
     for (std::uint32_t x = r.x; x < r.x + r.width; ++x)
       g.put(x, y, 255, static_cast<std::uint8_t>(120 + shade / 2), static_cast<std::uint8_t>(shade));
@@ -251,26 +258,22 @@ void paint_box(guest &g, const gpu::rect &r, std::uint8_t shade) {
 } // namespace
 
 int main(int argc, char **argv) {
-  long max_frames = -1;
-  for (int i = 1; i + 1 < argc; ++i)
-    if (std::strcmp(argv[i], "--frames") == 0)
-      max_frames = std::atol(argv[i + 1]);
+  reloco::command_line args;
+  RELOCO_UNSAFE("main's own argc and argv") { args = reloco::command_line(argc, argv); }
+  const long max_frames = args.integer_of<long>("--frames").value_or(-1);
 
-  if (!SDL_Init(SDL_INIT_VIDEO)) {
-    std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+  auto sdl = sdl3::context::init(SDL_INIT_VIDEO);
+  if (!sdl)
     return 1;
-  }
-  SDL_Window *window = SDL_CreateWindow("structo: virtio-gpu", static_cast<int>(width), static_cast<int>(height), 0);
-  SDL_Renderer *renderer = window != nullptr ? SDL_CreateRenderer(window, nullptr) : nullptr;
-  SDL_Texture *texture = renderer != nullptr
-                             ? SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING,
-                                                 static_cast<int>(width), static_cast<int>(height))
-                             : nullptr;
-  if (texture == nullptr) {
-    std::fprintf(stderr, "SDL setup failed: %s\n", SDL_GetError());
-    SDL_Quit();
+  auto window = sdl3::window::create(*sdl, "structo: virtio-gpu", width, height);
+  if (!window)
     return 1;
-  }
+  auto renderer = sdl3::renderer::create(*window);
+  if (!renderer)
+    return 1;
+  auto texture = sdl3::texture::create_streaming_rgba32(*renderer, width, height);
+  if (!texture)
+    return 1;
 
   // Host side: the scanout surface, and the virtio-gpu device presenting into it. `rgba8888`'s byte
   // order (R, G, B, A) matches SDL_PIXELFORMAT_RGBA32, so the surface can be uploaded as is.
@@ -283,10 +286,11 @@ int main(int argc, char **argv) {
 
   guest_ram ram;
   device_t device(ram.mem, gpu);
+  reloco::array<guest::ring_slots, 2> slots{}; // the guest driver's ring state, one per queue
   guest drv(device, ram);
 
   // ---- guest driver start-up -------------------------------------------------------------------------
-  drv.probe();
+  drv.probe(slots.as_span());
   const gpu::extent size = drv.display_info();
   if (size.width != width || size.height != height)
     die("unexpected display size");
@@ -306,9 +310,8 @@ int main(int argc, char **argv) {
   bool running = true;
   long frame = 0;
   while (running && (max_frames < 0 || frame < max_frames)) {
-    SDL_Event ev{};
-    while (SDL_PollEvent(&ev))
-      if (ev.type == SDL_EVENT_QUIT || (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE))
+    while (const auto ev = sdl3::poll_event())
+      if (ev->quits())
         running = false;
 
     bx += vx;
@@ -331,14 +334,8 @@ int main(int argc, char **argv) {
     drv.present(gpu::rect{x0, y0, x1 - x0, y1 - y0});
     prev = cur;
 
-    RELOCO_UNSAFE("SDL copies the pixels during the call, and nothing draws into the surface until it returns") {
-      const auto pixels = screen->pixels().raw();
-      (void)SDL_UpdateTexture(texture, nullptr, pixels.data(), static_cast<int>(screen->pixels().stride_bytes()));
-    }
-    SDL_RenderClear(renderer);
-    SDL_RenderTexture(renderer, texture, nullptr, nullptr);
-    SDL_RenderPresent(renderer);
-    SDL_Delay(16);
+    sdl3::show(*renderer, *texture, screen->pixels());
+    sdl3::delay_ms(16);
     ++frame;
   }
 
@@ -348,15 +345,8 @@ int main(int argc, char **argv) {
   const bool picture_ok =
       bg_px.has_value() && box_px.has_value() && bg_px->r == 20 && bg_px->g == 20 && bg_px->b == 60 && box_px->r == 255;
 
-  std::printf("frames=%ld commands=%llu transfers=%llu flushes=%llu errors=%llu host_bytes=%llu picture=%s\n", frame,
-              static_cast<unsigned long long>(gpu.stats().commands),
-              static_cast<unsigned long long>(gpu.stats().transfers),
-              static_cast<unsigned long long>(gpu.stats().flushes), static_cast<unsigned long long>(gpu.stats().errors),
-              static_cast<unsigned long long>(gpu.host_bytes()), picture_ok ? "ok" : "WRONG");
-
-  SDL_DestroyTexture(texture);
-  SDL_DestroyRenderer(renderer);
-  SDL_DestroyWindow(window);
-  SDL_Quit();
+  microfmt::println("frames={} commands={} transfers={} flushes={} errors={} host_bytes={} picture={}", frame,
+                    gpu.stats().commands, gpu.stats().transfers, gpu.stats().flushes, gpu.stats().errors,
+                    gpu.host_bytes(), picture_ok ? "ok" : "WRONG");
   return picture_ok ? 0 : 1;
 }

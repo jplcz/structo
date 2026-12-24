@@ -107,6 +107,9 @@
 #include <reloco/error.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
+#include <reloco/static_ref.hpp>
+#include <reloco/value_ptr.hpp>
+#include <structo/detail/erased_context.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -206,17 +209,19 @@ public:
    */
   template <typename Backend, std::enable_if_t<detail::has_otp_storage_traits<Backend>::value, int> = 0>
   constexpr explicit otp_storage_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(&s_vtbl<Backend>) {}
+      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   /** @brief Rejects rvalue/temporary backend bindings. */
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   otp_storage_ref(Backend &&) = delete;
 
   /** @brief Whether this ref is bound to a backend. */
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   /** @brief Total addressable size of the bound storage, in bytes. `0` if unbound. */
-  [[nodiscard]] std::size_t size_bytes() const noexcept { return vtbl_ != nullptr ? vtbl_->size_bytes(ctx_) : 0; }
+  [[nodiscard]] std::size_t size_bytes() const noexcept {
+    return static_cast<bool>(vtbl_) ? vtbl_->size_bytes(ctx_.get()) : 0;
+  }
 
   /**
    * @brief Whether the bound backend's OTP storage is actually
@@ -225,9 +230,9 @@ public:
    * assumed `true` whenever bound.
    */
   [[nodiscard]] bool is_available() const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return false;
-    return vtbl_->is_available(ctx_);
+    return vtbl_->is_available(ctx_.get());
   }
 
   /**
@@ -239,9 +244,9 @@ public:
    * unlocked.
    */
   [[nodiscard]] bool is_locked(std::size_t offset, std::size_t len) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return false;
-    return vtbl_->is_locked(ctx_, offset, len);
+    return vtbl_->is_locked(ctx_.get(), offset, len);
   }
 
   // --------------------------------------------------------------------
@@ -258,11 +263,11 @@ public:
    * itself reports.
    */
   [[nodiscard]] result<void> try_read(std::size_t offset, span<std::byte> dst) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     if (offset > size_bytes() || dst.size() > size_bytes() - offset)
       return reloco::unexpected(error::out_of_range);
-    return vtbl_->read(ctx_, offset, dst);
+    return vtbl_->read(ctx_.get(), offset, dst);
   }
 
   /**
@@ -278,13 +283,13 @@ public:
    * programming-voltage pump is still charging).
    */
   [[nodiscard]] result<void> try_program(std::size_t offset, span<const std::byte> bits) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     if (offset > size_bytes() || bits.size() > size_bytes() - offset)
       return reloco::unexpected(error::out_of_range);
     if (is_locked(offset, bits.size()))
       return reloco::unexpected(error::permission_denied);
-    return vtbl_->program(ctx_, offset, bits);
+    return vtbl_->program(ctx_.get(), offset, bits);
   }
 
   /**
@@ -300,11 +305,11 @@ public:
    * a lock set this way is as permanent as the fuses it protects.
    */
   [[nodiscard]] result<void> try_lock(std::size_t offset, std::size_t len) const noexcept {
-    if (vtbl_ == nullptr)
+    if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     if (offset > size_bytes() || len > size_bytes() - offset)
       return reloco::unexpected(error::out_of_range);
-    return vtbl_->try_lock(ctx_, offset, len);
+    return vtbl_->try_lock(ctx_.get(), offset, len);
   }
 
   // --------------------------------------------------------------------
@@ -351,23 +356,23 @@ public:
 
 private:
   template <typename Backend> static std::size_t size_bytes_entry(void *ctx) noexcept {
-    return otp_storage_traits<Backend>::size_bytes(*static_cast<Backend *>(ctx));
+    return otp_storage_traits<Backend>::size_bytes(::structo::detail::erased_as<Backend>(ctx));
   }
 
   template <typename Backend>
   static result<void> read_entry(void *ctx, std::size_t offset, span<std::byte> dst) noexcept {
-    return otp_storage_traits<Backend>::try_read(*static_cast<Backend *>(ctx), offset, dst);
+    return otp_storage_traits<Backend>::try_read(::structo::detail::erased_as<Backend>(ctx), offset, dst);
   }
 
   template <typename Backend>
   static result<void> program_entry(void *ctx, std::size_t offset, span<const std::byte> bits) noexcept {
-    return otp_storage_traits<Backend>::try_program(*static_cast<Backend *>(ctx), offset, bits);
+    return otp_storage_traits<Backend>::try_program(::structo::detail::erased_as<Backend>(ctx), offset, bits);
   }
 
   template <typename Backend> static bool is_locked_entry(void *ctx, std::size_t offset, std::size_t len) noexcept {
     using traits = otp_storage_traits<Backend>;
     if constexpr (detail::otp_storage_has_is_locked<traits>::value) {
-      return traits::is_locked(*static_cast<Backend *>(ctx), offset, len);
+      return traits::is_locked(::structo::detail::erased_as<Backend>(ctx), offset, len);
     } else {
       (void)ctx;
       (void)offset;
@@ -380,7 +385,7 @@ private:
   static result<void> try_lock_entry(void *ctx, std::size_t offset, std::size_t len) noexcept {
     using traits = otp_storage_traits<Backend>;
     if constexpr (detail::otp_storage_has_try_lock<traits>::value) {
-      return traits::try_lock(*static_cast<Backend *>(ctx), offset, len);
+      return traits::try_lock(::structo::detail::erased_as<Backend>(ctx), offset, len);
     } else {
       (void)ctx;
       (void)offset;
@@ -392,7 +397,7 @@ private:
   template <typename Backend> static bool is_available_entry(void *ctx) noexcept {
     using traits = otp_storage_traits<Backend>;
     if constexpr (detail::otp_storage_has_is_available<traits>::value) {
-      return traits::is_available(*static_cast<Backend *>(ctx));
+      return traits::is_available(::structo::detail::erased_as<Backend>(ctx));
     } else {
       (void)ctx;
       return true;
@@ -403,8 +408,8 @@ private:
   static constexpr vtable s_vtbl{&size_bytes_entry<Backend>, &read_entry<Backend>,     &program_entry<Backend>,
                                  &is_locked_entry<Backend>,  &try_lock_entry<Backend>, &is_available_entry<Backend>};
 
-  void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::value_ptr<void> ctx_{};
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 } // namespace hw

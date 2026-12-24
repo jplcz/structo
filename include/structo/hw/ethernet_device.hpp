@@ -56,6 +56,7 @@
 #include "clock_ref.hpp"
 #include "net_device_ref.hpp"
 
+#include <reloco/cell.hpp>
 #include <reloco/coroutine.hpp>
 #include <reloco/lifetime.hpp>
 
@@ -84,7 +85,8 @@ public:
    */
   ethernet_device(net_device_ref raw RELOCO_LIFETIMEBOUND, clock_fn clock, void *clock_ctx RELOCO_LIFETIMEBOUND,
                   const net_mac_address &mac = {}) noexcept
-      : raw_(raw), clock_(clock), clock_ctx_(clock_ctx), mac_(resolve_mac(raw, mac)), arp_(mac_, {}) {}
+      : raw_(raw), clock_(clock), clock_ctx_(clock_ctx), mac_(resolve_mac(raw, mac)),
+        arp_(net::arp_table<ArpSlots>(mac_, {})) {}
 
   /** @brief Same, with time from a `clock_reader`/`atomic_clock_reader` (already `reset()`). */
   template <
@@ -101,68 +103,81 @@ public:
 
   [[nodiscard]] const net_mac_address &mac() const && = delete;
 
-  /** @brief Direct access to the ARP cache, e.g. for `add_static()`. */
-  [[nodiscard]] net::arp_table<ArpSlots> &arp() & noexcept RELOCO_LIFETIMEBOUND { return arp_; }
-
-  /** @brief Applies address/netmask/gateway; a newly set address is announced with a gratuitous ARP. */
-  void configure(const net::ipv4_config &cfg) noexcept {
-    const bool changed = cfg.address != arp_.address();
-    cfg_ = cfg;
-    arp_.set_address(cfg.address);
-    if (changed && cfg.configured())
-      arp_.announce();
+  /** @brief Pins `ip` -> `mac` in the ARP cache; `error::out_of_range` if it is full of static entries. */
+  [[nodiscard]] result<void> add_static_arp(const net::ipv4_address &ip, const net_mac_address &mac) const noexcept {
+    auto arp = arp_.borrow_mut();
+    return arp->add_static(ip, mac);
   }
 
-  [[nodiscard]] const net::ipv4_config &config() const & noexcept RELOCO_LIFETIMEBOUND { return cfg_; }
+  /** @brief Applies address/netmask/gateway; a newly set address is announced with a gratuitous ARP. */
+  void configure(const net::ipv4_config &cfg) const noexcept {
+    auto arp = arp_.borrow_mut();
+    const bool changed = cfg.address != arp->address();
+    cfg_.set(cfg);
+    arp->set_address(cfg.address);
+    if (changed && cfg.configured())
+      arp->announce();
+  }
 
-  [[nodiscard]] const net::ipv4_config &config() const && = delete;
-  [[nodiscard]] bool has_pending() const noexcept { return pending_len_ != 0; }
+  [[nodiscard]] net::ipv4_config config() const noexcept { return cfg_.get(); }
+  [[nodiscard]] bool has_pending() const noexcept { return pending_len_.get() != 0; }
 
   // --- net_device_traits backend interface (IP datagrams) ---
+  // The stack's tasks share the device (a sender, the receiver and the timer's ARP upkeep at once), so it works
+  // through `const` (Rust's `&self`): its buffers are lent per operation, and a borrowed one means busy.
 
   [[nodiscard]] std::size_t mtu() const noexcept { return Mtu; }
-  [[nodiscard]] result<bool> link_up() noexcept { return raw_.link_up(); }
-  /** @brief The frame device beneath (polled through this layer's handle). */
-  [[nodiscard]] net_device_ref raw_device() const & noexcept RELOCO_LIFETIMEBOUND { return raw_; }
+  [[nodiscard]] result<bool> link_up() const noexcept { return raw_.link_up(); }
+  /** @brief The frame device beneath (polled through this layer's handle): what the device borrows. */
+  [[nodiscard]] net_device_ref raw_device() const noexcept { return raw_; }
 
   /**
    * @brief Sends one IPv4 datagram (parked behind ARP resolution if needed). Fails with `error::invalid_argument`
    * if it is not a plausible IPv4 header, `error::out_of_range` if larger than `Mtu`, `error::busy` if another
    * send is in flight, `error::invalid_state` for a unicast destination while unconfigured.
    */
-  [[nodiscard]] reloco::local_task<void> send(span<const std::uint8_t> datagram) noexcept {
+  [[nodiscard]] reloco::local_task<void> send(span<const std::uint8_t> datagram) const noexcept {
     if (datagram.size() < 20 || (datagram[0] >> 4) != 4)
       co_await reloco::unexpected(error::invalid_argument);
     if (datagram.size() > Mtu)
       co_await reloco::unexpected(error::out_of_range);
-    if (tx_busy_)
+    auto tx = tx_.try_borrow_mut();
+    if (!tx)
       co_await reloco::unexpected(error::busy);
-    flag_guard guard{tx_busy_};
+    tx_state &t = **tx;
 
     const net::ipv4_address dst = ip_at(datagram, 16);
     const std::uint64_t now = clock_(clock_ctx_);
-    auto mac = next_hop_mac(dst, now);
+    auto mac = next_hop_mac(t, dst, now);
     if (!mac) {
       if (mac.error() != error::try_again)
         co_await reloco::unexpected(mac.error());
-      park(datagram, now); // an ARP request is queued; flushed once the reply is learned
+      park(t, datagram, now); // an ARP request is queued; flushed once the reply is learned
       (void)co_await service_arp(now);
       co_return;
     }
-    (void)co_await transmit(*mac, datagram);
+    (void)co_await transmit(t, *mac, datagram);
   }
 
   /** @brief Awaits the next IPv4 datagram addressed to us, copied into `dst` (ARP is handled on the way). */
-  [[nodiscard]] reloco::local_task<std::size_t> receive(span<std::uint8_t> dst) noexcept {
+  [[nodiscard]] reloco::local_task<std::size_t> receive(span<std::uint8_t> dst) const noexcept {
+    auto rx = rx_.try_borrow_mut();
+    if (!rx)
+      co_await reloco::unexpected(error::busy);
+    span<std::uint8_t> frame = (*rx)->as_span();
     for (;;) {
-      auto got = co_await raw_.receive(span<std::uint8_t>(rx_));
+      auto got = co_await raw_.receive(frame);
       std::size_t n = co_await std::move(got);
-      auto f = net::parse_ethernet(span<const std::uint8_t>(rx_.data(), n));
+      auto f = net::parse_ethernet(span<const std::uint8_t>(frame).first(n));
       if (!f || !accepts(f->dst))
         continue;
       if (f->ethertype == net::arp_ethertype) {
         const std::uint64_t now = clock_(clock_ctx_);
-        if (arp_.handle(f->payload, now))
+        const bool known = [&]() noexcept {
+          auto arp = arp_.borrow_mut();
+          return arp->handle(f->payload, now);
+        }();
+        if (known)
           (void)co_await service_arp(now);
         continue;
       }
@@ -183,19 +198,15 @@ public:
    * @brief ARP housekeeping: sends due ARP replies/announcements/requests and releases or expires the parked
    * datagram. Cheap when idle; call it periodically. NIC errors are not reported (ARP retries).
    */
-  [[nodiscard]] reloco::local_task<void> service() noexcept { (void)co_await service_arp(clock_(clock_ctx_)); }
+  [[nodiscard]] reloco::local_task<void> service() const noexcept { (void)co_await service_arp(clock_(clock_ctx_)); }
 
 private:
-  struct RELOCO_POINTER flag_guard {
-    bool &f;
-    explicit flag_guard(bool &flag RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : f(flag) {
-      f = true;
-    }
-    ~flag_guard() { f = false; }
-    flag_guard(const flag_guard &) = delete;
-    flag_guard &operator=(const flag_guard &) = delete;
-    flag_guard(flag_guard &&) = delete;
-    flag_guard &operator=(flag_guard &&) = delete;
+  // What a send owns while it runs: the frame it builds, and the datagram parked behind ARP resolution.
+  struct tx_state {
+    reloco::array<std::uint8_t, Mtu + net::ethernet_header_size> frame{};
+    reloco::array<std::uint8_t, Mtu> pending{};
+    std::uint64_t pending_since = 0;
+    net::ipv4_address pending_hop{};
   };
 
   static net_mac_address resolve_mac(net_device_ref raw, const net_mac_address &mac) noexcept {
@@ -217,96 +228,106 @@ private:
     return dst == mac_ || net::is_group_mac(dst);
   }
 
-  [[nodiscard]] bool on_link(const net::ipv4_address &ip) const noexcept {
+  [[nodiscard]] static bool on_link(const net::ipv4_config &cfg, const net::ipv4_address &ip) noexcept {
     for (std::size_t i = 0; i < 4; ++i)
-      if ((ip.octets[i] & cfg_.netmask.octets[i]) != (cfg_.address.octets[i] & cfg_.netmask.octets[i]))
+      if ((ip.octets[i] & cfg.netmask.octets[i]) != (cfg.address.octets[i] & cfg.netmask.octets[i]))
         return false;
     return true;
   }
 
-  [[nodiscard]] bool directed_broadcast(const net::ipv4_address &ip) const noexcept {
-    if (cfg_.netmask.is_unspecified() || !on_link(ip))
+  [[nodiscard]] static bool directed_broadcast(const net::ipv4_config &cfg, const net::ipv4_address &ip) noexcept {
+    if (cfg.netmask.is_unspecified() || !on_link(cfg, ip))
       return false;
     for (std::size_t i = 0; i < 4; ++i)
-      if ((ip.octets[i] | cfg_.netmask.octets[i]) != 0xFF)
+      if ((ip.octets[i] | cfg.netmask.octets[i]) != 0xFF)
         return false;
     return true;
   }
 
   // The MAC for `dst`'s next hop, or `error::try_again` once an ARP request is queued for it.
-  [[nodiscard]] result<net_mac_address> next_hop_mac(const net::ipv4_address &dst, std::uint64_t now) noexcept {
-    if (dst.is_broadcast() || directed_broadcast(dst))
+  [[nodiscard]] result<net_mac_address> next_hop_mac(tx_state &t, const net::ipv4_address &dst,
+                                                     std::uint64_t now) const noexcept {
+    const net::ipv4_config cfg = cfg_.get();
+    if (dst.is_broadcast() || directed_broadcast(cfg, dst))
       return net::ethernet_broadcast_mac;
     if ((dst.octets[0] & 0xF0) == 0xE0)
       return net::ipv4_multicast_mac(dst);
-    if (cfg_.address.is_unspecified())
+    if (cfg.address.is_unspecified())
       return reloco::unexpected(error::invalid_state); // cannot ARP without a source address
-    const bool direct = cfg_.netmask.is_unspecified() || on_link(dst);
-    pending_hop_ = direct || cfg_.gateway.is_unspecified() ? dst : cfg_.gateway;
-    return arp_.lookup(pending_hop_, now);
+    const bool direct = cfg.netmask.is_unspecified() || on_link(cfg, dst);
+    t.pending_hop = direct || cfg.gateway.is_unspecified() ? dst : cfg.gateway;
+    auto arp = arp_.borrow_mut();
+    return arp->lookup(t.pending_hop, now);
   }
 
-  void park(span<const std::uint8_t> datagram, std::uint64_t now) noexcept {
-    span<std::uint8_t>(pending_).first(datagram.size()).copy_from(datagram);
-    pending_len_ = datagram.size();
-    pending_since_ = now;
+  void park(tx_state &t, span<const std::uint8_t> datagram, std::uint64_t now) const noexcept {
+    t.pending.as_span().first(datagram.size()).copy_from(datagram);
+    pending_len_.set(datagram.size());
+    t.pending_since = now;
   }
 
-  reloco::local_task<void> transmit(net_mac_address mac, span<const std::uint8_t> datagram) noexcept {
-    std::size_t n = co_await net::build_ethernet(mac, mac_, net::ipv4_ethertype, datagram, span<std::uint8_t>(tx_));
-    auto sent = co_await raw_.send(span<const std::uint8_t>(tx_.data(), n));
+  reloco::local_task<void> transmit(tx_state &t, net_mac_address mac,
+                                    span<const std::uint8_t> datagram) const noexcept {
+    std::size_t n = co_await net::build_ethernet(mac, mac_, net::ipv4_ethertype, datagram, t.frame.as_span());
+    auto sent = co_await raw_.send(span<const std::uint8_t>(t.frame.as_span()).first(n));
     co_await std::move(sent);
   }
 
-  reloco::local_task<void> service_arp(std::uint64_t now) noexcept {
+  reloco::local_task<void> service_arp(std::uint64_t now) const noexcept {
     // ARP frames use their own buffer, so this can run while a datagram send is parked on the NIC.
     // NIC errors are ignored: requests are retried, and a lost reply is re-requested by the peer.
-    if (!arp_busy_) {
-      flag_guard guard{arp_busy_};
+    if (auto frame = arp_frame_.try_borrow_mut()) {
+      span<std::uint8_t> out = (*frame)->as_span();
       for (unsigned i = 0; i < 4; ++i) {
-        auto tx = arp_.poll(now);
-        if (!tx)
-          break;
-        auto n =
-            net::build_ethernet(tx->dst_mac, mac_, net::arp_ethertype, tx->payload, span<std::uint8_t>(arp_frame_));
-        if (!n)
-          break;
-        (void)co_await raw_.send(span<const std::uint8_t>(arp_frame_.data(), *n));
+        std::size_t n = 0;
+        {
+          auto arp = arp_.borrow_mut();
+          auto tx = arp->poll(now);
+          if (!tx)
+            break;
+          auto built = net::build_ethernet(tx->dst_mac, mac_, net::arp_ethertype, tx->payload, out);
+          if (!built)
+            break;
+          n = *built;
+        }
+        (void)co_await raw_.send(span<const std::uint8_t>(out).first(n));
       }
     }
 
-    if (pending_len_ == 0)
+    const std::size_t len = pending_len_.get();
+    if (len == 0)
       co_return;
-    if (now - pending_since_ >= pending_timeout_ms) {
-      pending_len_ = 0;
+    auto tx = tx_.try_borrow_mut();
+    if (!tx)
+      co_return; // a send in flight flushes it later
+    tx_state &t = **tx;
+    if (now - t.pending_since >= pending_timeout_ms) {
+      pending_len_.set(0);
       co_return;
     }
-    if (tx_busy_)
-      co_return;
-    auto mac = arp_.lookup(pending_hop_, now);
+    const auto mac = [&]() noexcept {
+      auto arp = arp_.borrow_mut();
+      return arp->lookup(t.pending_hop, now);
+    }();
     if (!mac)
       co_return;
-    flag_guard guard{tx_busy_};
-    const std::size_t len = pending_len_;
-    pending_len_ = 0;
-    (void)co_await transmit(*mac, span<const std::uint8_t>(pending_.data(), len));
+    pending_len_.set(0);
+    std::size_t n = co_await net::build_ethernet(
+        *mac, mac_, net::ipv4_ethertype, span<const std::uint8_t>(t.pending.as_span()).first(len), t.frame.as_span());
+    auto sent = co_await raw_.send(span<const std::uint8_t>(t.frame.as_span()).first(n));
+    (void)sent;
   }
 
   net_device_ref raw_;
   clock_fn clock_;
   void *clock_ctx_;
   net_mac_address mac_;
-  net::ipv4_config cfg_{};
-  net::arp_table<ArpSlots> arp_;
-  reloco::array<std::uint8_t, Mtu + net::ethernet_header_size> rx_{};
-  reloco::array<std::uint8_t, Mtu + net::ethernet_header_size> tx_{};
-  reloco::array<std::uint8_t, net::ethernet_header_size + net::arp_packet_size> arp_frame_{};
-  reloco::array<std::uint8_t, Mtu> pending_{};
-  std::size_t pending_len_ = 0;
-  std::uint64_t pending_since_ = 0;
-  net::ipv4_address pending_hop_{};
-  bool tx_busy_ = false;
-  bool arp_busy_ = false;
+  reloco::cell<net::ipv4_config> cfg_{};
+  reloco::ref_cell<net::arp_table<ArpSlots>> arp_;
+  reloco::ref_cell<reloco::array<std::uint8_t, Mtu + net::ethernet_header_size>> rx_{};
+  reloco::ref_cell<tx_state> tx_{};
+  reloco::ref_cell<reloco::array<std::uint8_t, net::ethernet_header_size + net::arp_packet_size>> arp_frame_{};
+  reloco::cell<std::size_t> pending_len_{0};
 };
 
 template <std::size_t Mtu, std::size_t ArpSlots> struct net_device_traits<ethernet_device<Mtu, ArpSlots>> {
@@ -317,7 +338,7 @@ template <std::size_t Mtu, std::size_t ArpSlots> struct net_device_traits<ethern
   // The stack reaches the frame device beneath through this one: polling it, and the ARP upkeep.
   static void poll(device &d) noexcept { d.raw_device().poll(); }
   static void configure_ipv4(device &d, const net::ipv4_config &c) noexcept {
-    const auto &cur = d.config();
+    const net::ipv4_config cur = d.config();
     if (cur.address != c.address || cur.netmask != c.netmask || cur.gateway != c.gateway)
       d.configure(c);
   }

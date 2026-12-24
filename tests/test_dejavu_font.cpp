@@ -8,8 +8,9 @@
 // into `framebuffer_console`, confirming the generator's output is a
 // genuine drop-in replacement for `block_font_8x8`.
 
-#include <cstring>
 #include <gtest/gtest.h>
+#include <memory>
+#include <string_view>
 #include <structo/hw/framebuffer_console.hpp>
 
 #include "fonts/all_fonts.hpp"
@@ -77,7 +78,7 @@ TEST(DejavuFontTest, Glyph8x8RendersRealShapeNotABlock) { exercise_font<dejavu_s
 namespace {
 
 template <typename Font> void expect_sane_bitmap_font() {
-  auto ink = [](const std::uint8_t *g) {
+  auto ink = [](const typename Font::glyph &g) {
     unsigned bits = 0;
     for (std::size_t y = 0; y < Font::glyph_height; ++y)
       bits |= g[y];
@@ -88,7 +89,7 @@ template <typename Font> void expect_sane_bitmap_font() {
   EXPECT_NE(ink(Font::glyph_bitmap('A')), 0u);
   EXPECT_NE(ink(Font::glyph_bitmap('~')), 0u);
   EXPECT_NE(Font::glyph_bitmap('A')[0] | Font::glyph_bitmap('A')[Font::glyph_height / 2], 0u);
-  EXPECT_NE(std::memcmp(Font::glyph_bitmap('l'), Font::glyph_bitmap('I'), Font::glyph_height), 0);
+  EXPECT_NE(Font::glyph_bitmap('l'), Font::glyph_bitmap('I'));
 }
 
 } // namespace
@@ -113,12 +114,12 @@ TEST(BundledFonts, SelectFontDispatchesByNameAndRejectsUnknown) {
   EXPECT_EQ(out, 16);
   EXPECT_FALSE(visit_font("comic-sans", height_of, out));
   for (const font_entry &e : font_list)
-    EXPECT_TRUE(visit_font(e.name, height_of, out)) << e.name;
+    EXPECT_TRUE(visit_font(e.name, height_of, out)) << std::string_view(e.name.data(), e.name.size());
 }
 
 namespace {
 
-template <typename Font> bool has_ink(const std::uint8_t *g) {
+template <typename Font> bool has_ink(const typename Font::glyph &g) {
   unsigned bits = 0;
   for (std::size_t y = 0; y < Font::glyph_height; ++y)
     bits |= g[y];
@@ -129,14 +130,15 @@ template <typename Font> void expect_unicode_font() {
   for (std::size_t i = 1; i < Font::glyph_count; ++i)
     ASSERT_LT(Font::codepoints[i - 1], Font::codepoints[i]); // sorted, for the binary search
   for (const char32_t cp : {U'─', U'│', U'┌', U'═', U'█', U'░', U'▲', U'▼', U'←', U'→', U'é', U'ł', U'π', U'Ж'}) {
-    const std::uint8_t *g = Font::glyph_bitmap_unicode(cp);
-    ASSERT_NE(g, nullptr) << static_cast<unsigned>(cp);
-    EXPECT_TRUE(has_ink<Font>(g)) << static_cast<unsigned>(cp);
+    const auto g = Font::glyph_bitmap_unicode(cp);
+    ASSERT_TRUE(g.has_value()) << static_cast<unsigned>(cp);
+    EXPECT_TRUE(has_ink<Font>(*g)) << static_cast<unsigned>(cp);
   }
-  EXPECT_EQ(Font::glyph_bitmap_unicode(U'\U0001F600'), nullptr); // not in the console set
-  EXPECT_EQ(Font::glyph_bitmap_unicode(U'\x01'), nullptr);
-  EXPECT_EQ(Font::glyph_bitmap('A'), Font::glyph_bitmap_unicode(U'A'));
-  EXPECT_EQ(Font::glyph_bitmap('\xE9'), Font::glyph_bitmap_unicode(U'é')); // a byte reads as Latin-1
+  EXPECT_FALSE(Font::glyph_bitmap_unicode(U'\U0001F600').has_value()); // not in the console set
+  EXPECT_FALSE(Font::glyph_bitmap_unicode(U'\x01').has_value());
+  // The byte form hands out the same glyph (the same storage) as the code point form.
+  EXPECT_EQ(std::addressof(Font::glyph_bitmap('A')), std::addressof(*Font::glyph_bitmap_unicode(U'A')));
+  EXPECT_EQ(std::addressof(Font::glyph_bitmap('\xE9')), std::addressof(*Font::glyph_bitmap_unicode(U'é'))); // Latin-1
 }
 
 } // namespace
@@ -147,7 +149,7 @@ TEST(BundledFonts, BitmapFontsCoverTheConsoleCharacters) {
   expect_unicode_font<terminus_bold_8x16>();
   expect_unicode_font<terminus_8x14>();
   expect_unicode_font<spleen_8x16>();
-  EXPECT_NE(terminus_8x16::glyph_bitmap_unicode(U'✓'), nullptr);
+  EXPECT_TRUE(terminus_8x16::glyph_bitmap_unicode(U'✓').has_value());
 }
 
 TEST(BundledFonts, FramebufferConsoleDrawsRichCellsWithUnicodeGlyphs) {

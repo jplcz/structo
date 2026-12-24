@@ -106,7 +106,7 @@ public:
 
   /** @brief Drains @p q, completing every available request. */
   template <typename QueueView, typename Mem>
-  [[nodiscard]] reloco::result<void> process(Mem &mem, std::uint32_t, QueueView &q) noexcept {
+  [[nodiscard]] reloco::result<void> process(const Mem &mem, std::uint32_t, QueueView &q) noexcept {
     for (;;) {
       auto popped = q.try_pop(reloco::span<typename QueueView::segment>(segs_.data(), segs_.size()));
       if (!popped)
@@ -121,7 +121,7 @@ public:
   }
 
 private:
-  template <typename Mem, typename Chain> std::uint32_t handle(Mem &mem, const Chain &c) noexcept {
+  template <typename Mem, typename Chain> std::uint32_t handle(const Mem &mem, const Chain &c) noexcept {
     if (c.writable_bytes == 0 || c.readable_bytes < blk::header_size)
       return 0; // no room for a status byte: nothing sensible to report
 
@@ -165,7 +165,7 @@ private:
   static constexpr std::uint32_t seg_max() noexcept { return queue_max_size - 2; }
 
   template <typename Mem, typename Chain>
-  std::uint8_t do_get_id(Mem &mem, const Chain &c, std::uint32_t &written) noexcept {
+  std::uint8_t do_get_id(const Mem &mem, const Chain &c, std::uint32_t &written) noexcept {
     if (c.readable_bytes != blk::header_size || c.writable_bytes != blk::id_size + 1)
       return blk::status_ioerr;
     reloco::array<std::byte, blk::id_size> id{}; // NUL-padded serial
@@ -187,7 +187,7 @@ private:
   }
 
   template <typename Mem, typename Chain>
-  std::uint8_t do_in(Mem &mem, const Chain &c, std::uint64_t sector, std::uint32_t &written) noexcept {
+  std::uint8_t do_in(const Mem &mem, const Chain &c, std::uint64_t sector, std::uint32_t &written) noexcept {
     if (c.readable_bytes != blk::header_size)
       return blk::status_ioerr;
     const std::uint64_t bytes = c.writable_bytes - 1;
@@ -206,7 +206,8 @@ private:
     return blk::status_ok;
   }
 
-  template <typename Mem, typename Chain> std::uint8_t do_out(Mem &mem, const Chain &c, std::uint64_t sector) noexcept {
+  template <typename Mem, typename Chain>
+  std::uint8_t do_out(const Mem &mem, const Chain &c, std::uint64_t sector) noexcept {
     if (store_->read_only() || c.writable_bytes != 1)
       return blk::status_ioerr;
     const std::uint64_t bytes = c.readable_bytes - blk::header_size;

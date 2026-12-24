@@ -259,7 +259,7 @@ public:
     }
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(m_ptr != nullptr, "null dereference");
-      return *m_ptr;
+      RELOCO_UNSAFE("m_ptr maps the live T its pointer's unsafe from_paddr/from_virt vouched for") { return *m_ptr; }
     }
 
     /** @brief No-op (the direct map is permanent); present only for API parity with `slot_map_ptr::guard`. */
@@ -289,7 +289,10 @@ public:
     return guard(res.value());
   }
 
-  [[nodiscard]] static result<dmap_ptr> from_paddr(phys_type phys) noexcept {
+  // Unsafe, as Rust's ptr::with_exposed_provenance: the address becomes a T the guards dereference, so callers
+  // ensure it names a live T (validate_phys only rejects addresses outside the mapper's window).
+  [[nodiscard]] RELOCO_UNSAFE("callers ensure the address names a live T for as long as the pointer is "
+                              "used") static result<dmap_ptr> from_paddr(phys_type phys) noexcept {
     if (phys.is_null()) {
       return dmap_ptr{};
     }
@@ -298,7 +301,8 @@ public:
     return dmap_ptr(phys);
   }
 
-  [[nodiscard]] static result<dmap_ptr> from_virt(const T *virt) noexcept {
+  [[nodiscard]] RELOCO_UNSAFE("callers ensure virt points to a live T for as long as the pointer is "
+                              "used") static result<dmap_ptr> from_virt(const T *virt) noexcept {
     if (virt == nullptr) {
       return dmap_ptr{};
     }

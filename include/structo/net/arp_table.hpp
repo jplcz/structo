@@ -39,6 +39,8 @@
 
 #include "arp.hpp"
 
+#include <reloco/optional.hpp>
+
 #if RELOCO_HAS_COROUTINES
 
 namespace structo::net {
@@ -69,33 +71,38 @@ public:
 
   /** @brief Pins `ip` -> `mac`; `error::out_of_range` if the table is full of static entries. */
   [[nodiscard]] result<void> add_static(const ipv4_address &ip, const hw::net_mac_address &mac) noexcept {
-    entry *e = find(ip);
-    if (!e)
-      e = victim();
-    if (!e)
+    reloco::optional<std::size_t> i = find(ip);
+    if (!i)
+      i = victim();
+    if (!i)
       return reloco::unexpected(error::out_of_range);
-    *e = entry{};
-    e->state = slot::fixed;
-    e->ip = ip;
-    e->mac = mac;
+    entry &e = table_[*i];
+    e = entry{};
+    e.state = slot::fixed;
+    e.ip = ip;
+    e.mac = mac;
     return {};
   }
 
   /** @brief Cached MAC for `ip`, or `error::try_again` after queueing a request if it is unknown. */
   [[nodiscard]] result<hw::net_mac_address> lookup(const ipv4_address &ip, std::uint64_t now_ms) noexcept {
-    entry *e = find(ip);
-    if (e && e->state == slot::pending)
-      return reloco::unexpected(error::try_again);
-    if (e && (e->state == slot::fixed || now_ms < e->expires_ms))
-      return e->mac;
-    if (!e)
-      e = victim();
-    if (!e)
+    reloco::optional<std::size_t> i = find(ip);
+    if (i) {
+      const entry &known = table_[*i];
+      if (known.state == slot::pending)
+        return reloco::unexpected(error::try_again);
+      if (known.state == slot::fixed || now_ms < known.expires_ms)
+        return known.mac;
+    } else {
+      i = victim();
+    }
+    if (!i)
       return reloco::unexpected(error::out_of_range);
-    *e = entry{};
-    e->state = slot::pending;
-    e->ip = ip;
-    e->next_tx_ms = now_ms; // poll() sends the first request immediately
+    entry &e = table_[*i];
+    e = entry{};
+    e.state = slot::pending;
+    e.ip = ip;
+    e.next_tx_ms = now_ms; // poll() sends the first request immediately
     return reloco::unexpected(error::try_again);
   }
 
@@ -108,14 +115,15 @@ public:
       return true; // probes / garbage: nothing to learn
     const bool for_us = p->target_ip == local_ && !local_.is_unspecified();
     // RFC 826: refresh an existing entry; create one only if the packet is addressed to us.
-    entry *e = find(p->sender_ip);
-    if (!e && for_us)
-      e = victim();
-    if (e && e->state != slot::fixed) {
-      e->state = slot::learned;
-      e->ip = p->sender_ip;
-      e->mac = p->sender_mac;
-      e->expires_ms = now_ms + entry_ttl_ms;
+    reloco::optional<std::size_t> i = find(p->sender_ip);
+    if (!i && for_us)
+      i = victim();
+    if (i && table_[*i].state != slot::fixed) {
+      entry &e = table_[*i];
+      e.state = slot::learned;
+      e.ip = p->sender_ip;
+      e.mac = p->sender_mac;
+      e.expires_ms = now_ms + entry_ttl_ms;
     }
     if (for_us && p->op == arp_request) {
       reply_pending_ = true;
@@ -138,27 +146,28 @@ public:
       p = {arp_request, mac_, local_, {}, local_};
       tx.dst_mac = broadcast_mac;
     } else {
-      entry *due = nullptr;
-      for (auto &e : table_)
+      reloco::optional<std::size_t> due;
+      for (std::size_t i = 0; i < N && !due; ++i) {
+        entry &e = table_[i];
         if (e.state == slot::pending && now_ms >= e.next_tx_ms) {
-          if (e.requests >= max_requests) {
+          if (e.requests >= max_requests)
             e = entry{}; // gave up
-            continue;
-          }
-          due = &e;
-          break;
+          else
+            due = i;
         }
+      }
       if (!due || local_.is_unspecified())
         return reloco::unexpected(error::try_again);
-      ++due->requests;
-      due->next_tx_ms = now_ms + retry_interval_ms;
-      p = {arp_request, mac_, local_, {}, due->ip};
+      entry &e = table_[*due];
+      ++e.requests;
+      e.next_tx_ms = now_ms + retry_interval_ms;
+      p = {arp_request, mac_, local_, {}, e.ip};
       tx.dst_mac = broadcast_mac;
     }
     auto n = build_arp(p, span<std::uint8_t>(out_));
     if (!n)
       return reloco::unexpected(n.error());
-    tx.payload = span<const std::uint8_t>(out_.data(), *n);
+    tx.payload = span<const std::uint8_t>(out_.as_span()).first(*n);
     return tx;
   }
 
@@ -175,24 +184,26 @@ private:
 
   static constexpr hw::net_mac_address broadcast_mac{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
-  entry *find(const ipv4_address &ip) & noexcept RELOCO_LIFETIMEBOUND {
-    for (auto &e : table_)
-      if (e.state != slot::free && e.ip == ip)
-        return &e;
-    return nullptr;
+  // The slot holding `ip`, by index (Rust: positions, not `&mut` entries, so a miss can go on to `victim()`).
+  [[nodiscard]] reloco::optional<std::size_t> find(const ipv4_address &ip) const noexcept {
+    for (std::size_t i = 0; i < N; ++i)
+      if (table_[i].state != slot::free && table_[i].ip == ip)
+        return i;
+    return reloco::nullopt;
   }
 
   // A free slot, else the learned/pending entry closest to expiry (never a static one).
-  entry *victim() & noexcept RELOCO_LIFETIMEBOUND {
-    entry *best = nullptr;
-    for (auto &e : table_) {
+  [[nodiscard]] reloco::optional<std::size_t> victim() const noexcept {
+    reloco::optional<std::size_t> best;
+    for (std::size_t i = 0; i < N; ++i) {
+      const entry &e = table_[i];
       if (e.state == slot::free)
-        return &e;
+        return i;
       if (e.state == slot::fixed)
         continue;
-      if (!best || (e.state == slot::learned && e.expires_ms < best->expires_ms) ||
-          (best->state == slot::pending && e.state == slot::learned))
-        best = &e;
+      if (!best || (e.state == slot::learned && e.expires_ms < table_[*best].expires_ms) ||
+          (table_[*best].state == slot::pending && e.state == slot::learned))
+        best = i;
     }
     return best;
   }

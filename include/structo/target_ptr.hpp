@@ -92,6 +92,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <reloco/array.hpp>
+#include <reloco/boxed_slice.hpp>
 #include <reloco/bytes.hpp>
 #include <reloco/default_allocator.hpp>
 #include <reloco/detail/assert.hpp>
@@ -580,10 +582,8 @@ private:
     // U; a large, caller-controlled-size U instead gets a short-lived
     // heap zero buffer, keeping this call's stack frame bounded.
     auto extend_res = with_scratch_buffer(sizeof(U), [&buf](span<std::byte> zero_storage) -> result<void> {
-      // zero_storage.size() is the exact size of the buffer being cleared.
-      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      std::memset(zero_storage.data(), 0, zero_storage.size());
-      return buf.try_put_slice(span<const std::byte>(zero_storage.data(), zero_storage.size()));
+      zero_storage.fill(std::byte{0});
+      return buf.try_put_slice(span<const std::byte>(zero_storage));
     });
     if (!extend_res)
       return reloco::unexpected(extend_res.error());
@@ -612,18 +612,13 @@ private:
    */
   template <typename F> auto with_scratch_buffer(std::size_t size, F &&fill_and_consume) const noexcept {
     if (size <= stack_inline_threshold) {
-      std::byte storage[stack_inline_threshold] = {};
-      return fill_and_consume(span<std::byte>(storage, size));
+      reloco::array<std::byte, stack_inline_threshold> storage{};
+      return fill_and_consume(span<std::byte>(storage).first(size));
     } else {
-      auto block = default_allocator().allocate(size, alignof(std::max_align_t));
+      auto block = reloco::boxed_slice<std::byte>::try_create(size);
       if (!block)
         return decltype(fill_and_consume(span<std::byte>{}))(reloco::unexpected(block.error()));
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      auto *raw = reinterpret_cast<std::byte *>(block.value().ptr);
-      auto out = fill_and_consume(span<std::byte>(raw, size));
-      default_allocator().deallocate(raw, size);
-      return out;
+      return fill_and_consume(block->as_span());
     }
   }
 

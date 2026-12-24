@@ -198,7 +198,7 @@ protected:
   }
 
   alignas(16) reloco::array<std::byte, 0x8000> bytes_{};
-  gmem mem_{bytes_.data(), bytes_.size(), gaddr{kBase}};
+  gmem mem_{reloco::span<std::byte>(bytes_), gaddr{kBase}};
   echo_fn fn_;
   dev_t_ dev_{mem_, fn_};
   hypervisor::mmio_device_ref ref_;

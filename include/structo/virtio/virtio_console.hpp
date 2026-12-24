@@ -126,14 +126,15 @@ public:
 
   /** @brief Services queue @p qidx (0 = deliver staged input, 1 = consume guest output). */
   template <typename QueueView, typename Mem>
-  [[nodiscard]] reloco::result<void> process(Mem &mem, std::uint32_t qidx, QueueView &q) noexcept {
+  [[nodiscard]] reloco::result<void> process(const Mem &mem, std::uint32_t qidx, QueueView &q) noexcept {
     return qidx == 0 ? deliver_input(mem, q) : consume_output(mem, q);
   }
 
 private:
   [[nodiscard]] bool has_size() const noexcept { return cols_ != 0 && rows_ != 0; }
 
-  template <typename Mem, typename QueueView> reloco::result<void> deliver_input(Mem &mem, QueueView &q) noexcept {
+  template <typename Mem, typename QueueView>
+  reloco::result<void> deliver_input(const Mem &mem, QueueView &q) noexcept {
     while (count_ != 0) {
       auto popped = q.try_pop(reloco::span<typename QueueView::segment>(segs_.data(), segs_.size()));
       if (!popped)
@@ -160,7 +161,8 @@ private:
     return {};
   }
 
-  template <typename Mem, typename QueueView> reloco::result<void> consume_output(Mem &mem, QueueView &q) noexcept {
+  template <typename Mem, typename QueueView>
+  reloco::result<void> consume_output(const Mem &mem, QueueView &q) noexcept {
     for (;;) {
       auto popped = q.try_pop(reloco::span<typename QueueView::segment>(segs_.data(), segs_.size()));
       if (!popped)

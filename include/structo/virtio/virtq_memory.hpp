@@ -78,8 +78,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <reloco/error.hpp>
+#include <reloco/from_bytes.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 #include <reloco/speculation_defense.hpp>
@@ -96,13 +96,11 @@ template <typename Mem, typename Space> struct virtq_memory_traits;
  * the returned value is a private copy the peer can no longer change).
  */
 template <typename T, typename Mem, typename Space>
-[[nodiscard]] reloco::result<T> try_read_object(Mem &mem, phys_addr<void, Space> addr) noexcept {
-  static_assert(std::is_trivially_copyable_v<T>, "try_read_object requires a trivially copyable type");
+[[nodiscard]] reloco::result<T> try_read_object(const Mem &mem, phys_addr<void, Space> addr) noexcept {
+  static_assert(reloco::is_from_bytes_v<T>, "try_read_object makes a T from peer bytes: T must be valid for every bit "
+                                            "pattern (reloco::is_from_bytes)");
   T value{}; // zeroed so the snapshot is defined even if the backend fills it only partially
-  auto r = virtq_memory_traits<Mem, Space>::try_read(
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      mem, addr, reloco::span<std::byte>(reinterpret_cast<std::byte *>(&value), sizeof(T)));
+  auto r = virtq_memory_traits<Mem, Space>::try_read(mem, addr, reloco::bytes_of_mut(value));
   if (!r)
     return reloco::unexpected(r.error());
   return value;
@@ -110,16 +108,11 @@ template <typename T, typename Mem, typename Space>
 
 /** @brief Writes a trivially-copyable @p value into @p mem at @p addr. */
 template <typename T, typename Mem, typename Space>
-[[nodiscard]] reloco::result<void> try_write_object(Mem &mem, phys_addr<void, Space> addr, const T &value) noexcept {
+[[nodiscard]] reloco::result<void> try_write_object(const Mem &mem, phys_addr<void, Space> addr,
+                                                    const T &value) noexcept {
   static_assert(std::is_trivially_copyable_v<T>, "try_write_object requires a trivially copyable type");
-  return virtq_memory_traits<Mem, Space>::try_write(
-      // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
-      // by the surrounding contract.
-      mem, addr, reloco::span<const std::byte>(reinterpret_cast<const std::byte *>(&value), sizeof(T)));
+  return virtq_memory_traits<Mem, Space>::try_write(mem, addr, reloco::from_ref(value).as_bytes());
 }
-
-/* The bounds checks in `at()` are what make the raw pointer arithmetic and
- * memcpy calls below safe. */
 
 /**
  * @brief A `virtq_memory_traits` backend over one flat, caller-owned,
@@ -139,39 +132,38 @@ public:
   constexpr direct_virtq_memory() noexcept = default;
 
   /**
-   * @param host Host pointer to the first byte of the window.
-   * @param size Window size in bytes.
-   * @param base Address (in @p Space) that @p host corresponds to.
+   * @param host The window's bytes (a C-provided window is made a span with `reloco::span`'s own unsafe tier).
+   * @param base Address (in @p Space) that the first byte of @p host corresponds to.
    */
-  constexpr direct_virtq_memory(std::byte *host RELOCO_LIFETIMEBOUND, std::size_t size, addr_type base) noexcept
-      : host_(host), size_(size), base_(base) {}
+  constexpr direct_virtq_memory(reloco::span<std::byte> host RELOCO_LIFETIMEBOUND, addr_type base) noexcept
+      : host_(host), base_(base) {}
 
-  [[nodiscard]] constexpr bool is_bound() const noexcept { return host_ != nullptr; }
-  [[nodiscard]] constexpr std::size_t size() const noexcept { return size_; }
+  [[nodiscard]] constexpr bool is_bound() const noexcept { return !host_.empty(); }
+  [[nodiscard]] constexpr std::size_t size() const noexcept { return host_.size(); }
   [[nodiscard]] constexpr addr_type base() const noexcept { return base_; }
 
 private:
   /**
-   * @brief Resolves `[addr, addr + len)` to a host pointer, or fails.
+   * @brief Resolves `[addr, addr + len)` to the window's bytes, or fails.
    *
    * @p addr and @p len are guest-controlled. The bounds decision is folded
    * into one branch-free boolean and the offset is masked with
    * `nospec::sanitize` *before* the branch, so a mispredicted check cannot
-   * speculatively form a pointer outside the window.
+   * speculatively form a view outside the window.
    */
-  [[nodiscard]] reloco::result<std::byte *> at(addr_type addr, std::size_t len) const noexcept {
-    if (host_ == nullptr)
+  [[nodiscard]] reloco::result<reloco::span<std::byte>> at(addr_type addr, std::size_t len) const noexcept {
+    if (host_.empty())
       return reloco::unexpected(reloco::error::not_initialized);
+    const std::size_t size = host_.size();
     const std::uint64_t offset = addr.value - base_.value;
-    const bool in_range = (addr.value >= base_.value) & (offset <= size_) & (size_ - offset >= len);
+    const bool in_range = (addr.value >= base_.value) & (offset <= size) & (size - offset >= len);
     const std::uint64_t safe_offset = reloco::nospec::sanitize(offset, in_range, std::uint64_t{0});
     if (!in_range)
       return reloco::unexpected(reloco::error::out_of_range);
-    return host_ + static_cast<std::size_t>(safe_offset);
+    return host_.subspan(static_cast<std::size_t>(safe_offset), len);
   }
 
-  std::byte *host_ = nullptr;
-  std::size_t size_ = 0;
+  reloco::span<std::byte> host_;
   addr_type base_{};
 
   friend struct virtq_memory_traits<direct_virtq_memory, Space>;
@@ -181,57 +173,47 @@ template <typename Space> struct virtq_memory_traits<direct_virtq_memory<Space>,
   using mem_type = direct_virtq_memory<Space>;
   using addr_type = phys_addr<void, Space>;
 
-  [[nodiscard]] static reloco::result<void> try_read(mem_type &m, addr_type a, reloco::span<std::byte> dst) noexcept {
+  [[nodiscard]] static reloco::result<void> try_read(const mem_type &m, addr_type a,
+                                                     reloco::span<std::byte> dst) noexcept {
     auto p = m.at(a, dst.size());
     if (!p)
       return reloco::unexpected(p.error());
-    if (!dst.empty()) {
-      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      std::memcpy(dst.data(), *p, dst.size());
-    }
+    dst.copy_from(*p);
     return {};
   }
 
-  [[nodiscard]] static reloco::result<void> try_write(mem_type &m, addr_type a,
+  [[nodiscard]] static reloco::result<void> try_write(const mem_type &m, addr_type a,
                                                       reloco::span<const std::byte> src) noexcept {
     auto p = m.at(a, src.size());
     if (!p)
       return reloco::unexpected(p.error());
-    if (!src.empty()) {
-      // memcpy/memcmp on spans whose bounds were validated just above; no overlap and no aliasing of live objects.
-      std::memcpy(*p, src.data(), src.size());
-    }
+    p->copy_from(src);
     return {};
   }
 
-  [[nodiscard]] static reloco::result<std::uint16_t> try_load16(mem_type &m, addr_type a) noexcept {
+  [[nodiscard]] static reloco::result<std::uint16_t> try_load16(const mem_type &m, addr_type a) noexcept {
     auto p = m.at(a, sizeof(std::uint16_t));
     if (!p)
       return reloco::unexpected(p.error());
-    if (!is_aligned16(*p))
-      return reloco::unexpected(reloco::error::invalid_argument);
-    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-    // the surrounding contract.
-    return *reinterpret_cast<volatile std::uint16_t *>(*p);
+    auto word = p->template try_cast_to<std::uint16_t>(); // invalid_argument when misaligned
+    if (!word)
+      return reloco::unexpected(word.error());
+    // A volatile access, as Rust's ptr::read_volatile: the compiler may not merge or elide it against the peer.
+    const volatile std::uint16_t *at = word->data();
+    RELOCO_UNSAFE("at is the one aligned uint16_t the checked span views") { return *at; }
   }
 
-  [[nodiscard]] static reloco::result<void> try_store16(mem_type &m, addr_type a, std::uint16_t v) noexcept {
+  [[nodiscard]] static reloco::result<void> try_store16(const mem_type &m, addr_type a, std::uint16_t v) noexcept {
     auto p = m.at(a, sizeof(std::uint16_t));
     if (!p)
       return reloco::unexpected(p.error());
-    if (!is_aligned16(*p))
-      return reloco::unexpected(reloco::error::invalid_argument);
-    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-    // the surrounding contract.
-    *reinterpret_cast<volatile std::uint16_t *>(*p) = v;
+    auto word = p->template try_cast_to<std::uint16_t>(); // invalid_argument when misaligned
+    if (!word)
+      return reloco::unexpected(word.error());
+    // A volatile access, as Rust's ptr::write_volatile.
+    volatile std::uint16_t *at = word->data();
+    RELOCO_UNSAFE("at is the one aligned uint16_t the checked span views") { *at = v; }
     return {};
-  }
-
-private:
-  [[nodiscard]] static bool is_aligned16(const std::byte *p) noexcept {
-    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-    // the surrounding contract.
-    return (reinterpret_cast<std::uintptr_t>(p) % alignof(std::uint16_t)) == 0;
   }
 };
 

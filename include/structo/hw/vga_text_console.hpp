@@ -101,8 +101,10 @@ public:
   }
 
   /** @brief Reads the cell at `(x, y)`. UB if out of bounds. */
-  [[nodiscard]] console_cell get_cell(std::size_t x, std::size_t y) const noexcept {
-    const auto cell = cell_ptr(x, y);
+  [[nodiscard]] console_cell get_cell(std::size_t x, std::size_t y) const noexcept { return cell_of(cell_ptr(x, y)); }
+
+  /** @brief Decodes one 2-byte cell (code point, then packed attribute) of a buffer in this layout. */
+  [[nodiscard]] static console_cell cell_of(reloco::span<const std::byte> cell) noexcept {
     const std::uint8_t attr = static_cast<std::uint8_t>(cell[1]);
     return console_cell{static_cast<char>(cell[0]), static_cast<console_color>(attr & 0x0F),
                         static_cast<console_color>((attr >> 4) & 0x07)};

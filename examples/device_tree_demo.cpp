@@ -9,18 +9,18 @@
 #include <structo/device_tree.hpp>
 #include <structo/fdt_writer.hpp>
 
-#include <cstdio>
-
+#include <microfmt/microfmt.hpp>
+#include <microfmt/sinks/stdio.hpp>
+#include <reloco/array.hpp>
+#include <reloco/c_file.hpp>
 #include <reloco/lifetime.hpp>
-
-// Test fixtures index raw buffers freely; bounds are checked by the assertions.
 
 using reloco::span;
 using structo::fdt::fdt_writer;
 
 namespace {
 
-reloco::result<reloco::span<const std::byte>> build_demo_blob(reloco::span<std::byte> storage) {
+reloco::result<reloco::span<const std::byte>> build_demo_blob(reloco::span<std::byte> storage RELOCO_LIFETIMEBOUND) {
   auto made = fdt_writer::try_create(storage);
   if (!made)
     return reloco::unexpected(made.error());
@@ -48,24 +48,24 @@ int main() {
   reloco::array<std::byte, 1024> raw{};
   auto blob = build_demo_blob(span<std::byte>(raw.data(), raw.size()));
   if (!blob) {
-    std::fprintf(stderr, "failed to build demo DTB\n");
+    microfmt::println(reloco::c_file::err(), "failed to build demo DTB");
     return 1;
   }
 
   structo::device_tree_storage<8> storage;
   auto dt = structo::device_tree::try_open(*blob, storage);
   if (!dt) {
-    std::fprintf(stderr, "failed to open device tree\n");
+    microfmt::println(reloco::c_file::err(), "failed to open device tree");
     return 1;
   }
 
   auto bootargs = dt->try_bootargs();
   if (bootargs)
-    std::printf("bootargs: %.*s\n", static_cast<int>(bootargs->size()), bootargs->data());
+    microfmt::println("bootargs: {}", *bootargs);
 
   auto stdout_path = dt->try_stdout_path();
   if (stdout_path)
-    std::printf("stdout-path: %.*s\n", static_cast<int>(stdout_path->size()), stdout_path->data());
+    microfmt::println("stdout-path: {}", *stdout_path);
 
   return 0;
 }

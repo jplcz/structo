@@ -13,10 +13,17 @@
 // field, a `<name>()` getter plus a `set_<name>()` fluent setter -- `test()`/
 // `set_bit()` for a 1-bit field, `get()`/`set()` otherwise. A register with
 // an empty `fields` list only exposes `raw`.
+//
+// `read()` is safe: it only copies the register out. `write()` is unsafe (as
+// Rust's `x86_64::registers` writes are): a system register controls how the
+// CPU translates, protects and orders memory, so the caller must know the new
+// value keeps every live borrow valid.
 
 #pragma once
 
 #include <cstdint>
+
+#include <reloco/lifetime.hpp>
 #include <structo/arch/pte_field.hpp>
 
 namespace structo::arch::riscv::sysreg_raw {
@@ -28,9 +35,13 @@ struct cycle {
 #if defined(__riscv)
   [[nodiscard]] static cycle read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc00" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc00" : "=r"(value));
+    }
     return cycle{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc00, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -42,9 +53,13 @@ struct time {
 #if defined(__riscv)
   [[nodiscard]] static time read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc01" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc01" : "=r"(value));
+    }
     return time{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc01, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -56,9 +71,13 @@ struct instret {
 #if defined(__riscv)
   [[nodiscard]] static instret read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc02" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc02" : "=r"(value));
+    }
     return instret{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc02, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -70,9 +89,13 @@ struct hpmcounter3 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc03" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc03" : "=r"(value));
+    }
     return hpmcounter3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc03, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -84,9 +107,13 @@ struct hpmcounter4 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter4 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc04" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc04" : "=r"(value));
+    }
     return hpmcounter4{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc04, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -98,9 +125,13 @@ struct hpmcounter5 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter5 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc05" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc05" : "=r"(value));
+    }
     return hpmcounter5{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc05, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -112,9 +143,13 @@ struct hpmcounter6 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter6 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc06" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc06" : "=r"(value));
+    }
     return hpmcounter6{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc06, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -126,9 +161,13 @@ struct hpmcounter7 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter7 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc07" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc07" : "=r"(value));
+    }
     return hpmcounter7{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc07, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -140,9 +179,13 @@ struct hpmcounter8 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter8 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc08" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc08" : "=r"(value));
+    }
     return hpmcounter8{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc08, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -154,9 +197,13 @@ struct hpmcounter9 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter9 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc09" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc09" : "=r"(value));
+    }
     return hpmcounter9{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc09, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -168,9 +215,13 @@ struct hpmcounter10 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter10 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc0a" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc0a" : "=r"(value));
+    }
     return hpmcounter10{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc0a, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -182,9 +233,13 @@ struct hpmcounter11 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter11 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc0b" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc0b" : "=r"(value));
+    }
     return hpmcounter11{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc0b, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -196,9 +251,13 @@ struct hpmcounter12 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter12 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc0c" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc0c" : "=r"(value));
+    }
     return hpmcounter12{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc0c, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -210,9 +269,13 @@ struct hpmcounter13 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter13 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc0d" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc0d" : "=r"(value));
+    }
     return hpmcounter13{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc0d, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -224,9 +287,13 @@ struct hpmcounter14 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter14 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc0e" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc0e" : "=r"(value));
+    }
     return hpmcounter14{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc0e, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -238,9 +305,13 @@ struct hpmcounter15 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter15 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc0f" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc0f" : "=r"(value));
+    }
     return hpmcounter15{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc0f, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -252,9 +323,13 @@ struct hpmcounter16 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter16 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc10" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc10" : "=r"(value));
+    }
     return hpmcounter16{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc10, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -266,9 +341,13 @@ struct hpmcounter17 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter17 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc11" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc11" : "=r"(value));
+    }
     return hpmcounter17{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc11, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -280,9 +359,13 @@ struct hpmcounter18 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter18 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc12" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc12" : "=r"(value));
+    }
     return hpmcounter18{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc12, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -294,9 +377,13 @@ struct hpmcounter19 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter19 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc13" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc13" : "=r"(value));
+    }
     return hpmcounter19{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc13, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -308,9 +395,13 @@ struct hpmcounter20 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter20 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc14" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc14" : "=r"(value));
+    }
     return hpmcounter20{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc14, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -322,9 +413,13 @@ struct hpmcounter21 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter21 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc15" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc15" : "=r"(value));
+    }
     return hpmcounter21{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc15, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -336,9 +431,13 @@ struct hpmcounter22 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter22 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc16" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc16" : "=r"(value));
+    }
     return hpmcounter22{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc16, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -350,9 +449,13 @@ struct hpmcounter23 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter23 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc17" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc17" : "=r"(value));
+    }
     return hpmcounter23{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc17, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -364,9 +467,13 @@ struct hpmcounter24 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter24 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc18" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc18" : "=r"(value));
+    }
     return hpmcounter24{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc18, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -378,9 +485,13 @@ struct hpmcounter25 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter25 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc19" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc19" : "=r"(value));
+    }
     return hpmcounter25{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc19, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -392,9 +503,13 @@ struct hpmcounter26 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter26 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc1a" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc1a" : "=r"(value));
+    }
     return hpmcounter26{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc1a, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -406,9 +521,13 @@ struct hpmcounter27 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter27 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc1b" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc1b" : "=r"(value));
+    }
     return hpmcounter27{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc1b, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -420,9 +539,13 @@ struct hpmcounter28 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter28 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc1c" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc1c" : "=r"(value));
+    }
     return hpmcounter28{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc1c, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -434,9 +557,13 @@ struct hpmcounter29 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter29 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc1d" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc1d" : "=r"(value));
+    }
     return hpmcounter29{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc1d, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -448,9 +575,13 @@ struct hpmcounter30 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter30 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc1e" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc1e" : "=r"(value));
+    }
     return hpmcounter30{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc1e, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -462,9 +593,13 @@ struct hpmcounter31 {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter31 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc1f" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc1f" : "=r"(value));
+    }
     return hpmcounter31{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc1f, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -476,9 +611,13 @@ struct cycleh {
 #if defined(__riscv)
   [[nodiscard]] static cycleh read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc80" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc80" : "=r"(value));
+    }
     return cycleh{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc80, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -490,9 +629,13 @@ struct timeh {
 #if defined(__riscv)
   [[nodiscard]] static timeh read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc81" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc81" : "=r"(value));
+    }
     return timeh{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc81, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -504,9 +647,13 @@ struct instreth {
 #if defined(__riscv)
   [[nodiscard]] static instreth read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc82" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc82" : "=r"(value));
+    }
     return instreth{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc82, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -518,9 +665,13 @@ struct hpmcounter3_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter3_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc83" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc83" : "=r"(value));
+    }
     return hpmcounter3_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc83, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -532,9 +683,13 @@ struct hpmcounter4_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter4_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc84" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc84" : "=r"(value));
+    }
     return hpmcounter4_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc84, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -546,9 +701,13 @@ struct hpmcounter5_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter5_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc85" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc85" : "=r"(value));
+    }
     return hpmcounter5_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc85, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -560,9 +719,13 @@ struct hpmcounter6_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter6_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc86" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc86" : "=r"(value));
+    }
     return hpmcounter6_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc86, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -574,9 +737,13 @@ struct hpmcounter7_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter7_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc87" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc87" : "=r"(value));
+    }
     return hpmcounter7_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc87, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -588,9 +755,13 @@ struct hpmcounter8_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter8_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc88" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc88" : "=r"(value));
+    }
     return hpmcounter8_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc88, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -602,9 +773,13 @@ struct hpmcounter9_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter9_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc89" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc89" : "=r"(value));
+    }
     return hpmcounter9_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc89, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -616,9 +791,13 @@ struct hpmcounter10_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter10_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc8a" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc8a" : "=r"(value));
+    }
     return hpmcounter10_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc8a, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -630,9 +809,13 @@ struct hpmcounter11_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter11_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc8b" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc8b" : "=r"(value));
+    }
     return hpmcounter11_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc8b, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -644,9 +827,13 @@ struct hpmcounter12_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter12_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc8c" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc8c" : "=r"(value));
+    }
     return hpmcounter12_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc8c, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -658,9 +845,13 @@ struct hpmcounter13_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter13_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc8d" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc8d" : "=r"(value));
+    }
     return hpmcounter13_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc8d, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -672,9 +863,13 @@ struct hpmcounter14_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter14_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc8e" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc8e" : "=r"(value));
+    }
     return hpmcounter14_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc8e, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -686,9 +881,13 @@ struct hpmcounter15_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter15_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc8f" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc8f" : "=r"(value));
+    }
     return hpmcounter15_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc8f, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -700,9 +899,13 @@ struct hpmcounter16_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter16_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc90" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc90" : "=r"(value));
+    }
     return hpmcounter16_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc90, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -714,9 +917,13 @@ struct hpmcounter17_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter17_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc91" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc91" : "=r"(value));
+    }
     return hpmcounter17_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc91, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -728,9 +935,13 @@ struct hpmcounter18_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter18_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc92" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc92" : "=r"(value));
+    }
     return hpmcounter18_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc92, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -742,9 +953,13 @@ struct hpmcounter19_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter19_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc93" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc93" : "=r"(value));
+    }
     return hpmcounter19_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc93, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -756,9 +971,13 @@ struct hpmcounter20_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter20_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc94" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc94" : "=r"(value));
+    }
     return hpmcounter20_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc94, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -770,9 +989,13 @@ struct hpmcounter21_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter21_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc95" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc95" : "=r"(value));
+    }
     return hpmcounter21_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc95, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -784,9 +1007,13 @@ struct hpmcounter22_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter22_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc96" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc96" : "=r"(value));
+    }
     return hpmcounter22_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc96, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -798,9 +1025,13 @@ struct hpmcounter23_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter23_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc97" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc97" : "=r"(value));
+    }
     return hpmcounter23_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc97, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -812,9 +1043,13 @@ struct hpmcounter24_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter24_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc98" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc98" : "=r"(value));
+    }
     return hpmcounter24_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc98, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -826,9 +1061,13 @@ struct hpmcounter25_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter25_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc99" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc99" : "=r"(value));
+    }
     return hpmcounter25_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc99, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -840,9 +1079,13 @@ struct hpmcounter26_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter26_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc9a" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc9a" : "=r"(value));
+    }
     return hpmcounter26_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc9a, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -854,9 +1097,13 @@ struct hpmcounter27_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter27_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc9b" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc9b" : "=r"(value));
+    }
     return hpmcounter27_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc9b, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -868,9 +1115,13 @@ struct hpmcounter28_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter28_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc9c" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc9c" : "=r"(value));
+    }
     return hpmcounter28_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc9c, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -882,9 +1133,13 @@ struct hpmcounter29_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter29_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc9d" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc9d" : "=r"(value));
+    }
     return hpmcounter29_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc9d, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -896,9 +1151,13 @@ struct hpmcounter30_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter30_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc9e" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc9e" : "=r"(value));
+    }
     return hpmcounter30_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc9e, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -910,9 +1169,13 @@ struct hpmcounter31_h {
 #if defined(__riscv)
   [[nodiscard]] static hpmcounter31_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc9f" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc9f" : "=r"(value));
+    }
     return hpmcounter31_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc9f, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -924,9 +1187,13 @@ struct sscountovf {
 #if defined(__riscv)
   [[nodiscard]] static sscountovf read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xda0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xda0" : "=r"(value));
+    }
     return sscountovf{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xda0, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -945,32 +1212,32 @@ struct sstatus {
   };
 
   [[nodiscard]] constexpr bool sie() const noexcept { return bits::sie::test(raw); }
-  constexpr auto &set_sie(bool value) & noexcept {
+  constexpr auto &set_sie(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sie::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool spie() const noexcept { return bits::spie::test(raw); }
-  constexpr auto &set_spie(bool value) & noexcept {
+  constexpr auto &set_spie(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::spie::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool spp() const noexcept { return bits::spp::test(raw); }
-  constexpr auto &set_spp(bool value) & noexcept {
+  constexpr auto &set_spp(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::spp::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t fs() const noexcept { return bits::fs::get(raw); }
-  constexpr auto &set_fs(std::uint64_t value) & noexcept {
+  constexpr auto &set_fs(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::fs::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool sum() const noexcept { return bits::sum::test(raw); }
-  constexpr auto &set_sum(bool value) & noexcept {
+  constexpr auto &set_sum(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sum::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool mxr() const noexcept { return bits::mxr::test(raw); }
-  constexpr auto &set_mxr(bool value) & noexcept {
+  constexpr auto &set_mxr(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::mxr::set_bit(raw, value);
     return *this;
   }
@@ -978,9 +1245,13 @@ struct sstatus {
 #if defined(__riscv)
   [[nodiscard]] static sstatus read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x100" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x100" : "=r"(value));
+    }
     return sstatus{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x100, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -996,17 +1267,17 @@ struct sie {
   };
 
   [[nodiscard]] constexpr bool ssie() const noexcept { return bits::ssie::test(raw); }
-  constexpr auto &set_ssie(bool value) & noexcept {
+  constexpr auto &set_ssie(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ssie::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool stie() const noexcept { return bits::stie::test(raw); }
-  constexpr auto &set_stie(bool value) & noexcept {
+  constexpr auto &set_stie(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::stie::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool seie() const noexcept { return bits::seie::test(raw); }
-  constexpr auto &set_seie(bool value) & noexcept {
+  constexpr auto &set_seie(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::seie::set_bit(raw, value);
     return *this;
   }
@@ -1014,9 +1285,13 @@ struct sie {
 #if defined(__riscv)
   [[nodiscard]] static sie read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x104" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x104" : "=r"(value));
+    }
     return sie{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x104, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1031,12 +1306,12 @@ struct stvec {
   };
 
   [[nodiscard]] constexpr std::uint64_t mode() const noexcept { return bits::mode::get(raw); }
-  constexpr auto &set_mode(std::uint64_t value) & noexcept {
+  constexpr auto &set_mode(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::mode::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t base() const noexcept { return bits::base::get(raw); }
-  constexpr auto &set_base(std::uint64_t value) & noexcept {
+  constexpr auto &set_base(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::base::set(raw, value);
     return *this;
   }
@@ -1044,9 +1319,13 @@ struct stvec {
 #if defined(__riscv)
   [[nodiscard]] static stvec read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x105" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x105" : "=r"(value));
+    }
     return stvec{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x105, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1058,9 +1337,13 @@ struct scounteren {
 #if defined(__riscv)
   [[nodiscard]] static scounteren read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x106" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x106" : "=r"(value));
+    }
     return scounteren{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x106, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1072,9 +1355,13 @@ struct senvcfg {
 #if defined(__riscv)
   [[nodiscard]] static senvcfg read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x10a" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x10a" : "=r"(value));
+    }
     return senvcfg{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x10a, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1086,9 +1373,13 @@ struct sstateen0 {
 #if defined(__riscv)
   [[nodiscard]] static sstateen0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x10c" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x10c" : "=r"(value));
+    }
     return sstateen0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x10c, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1100,9 +1391,13 @@ struct sscratch {
 #if defined(__riscv)
   [[nodiscard]] static sscratch read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x140" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x140" : "=r"(value));
+    }
     return sscratch{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x140, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1114,9 +1409,13 @@ struct sepc {
 #if defined(__riscv)
   [[nodiscard]] static sepc read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x141" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x141" : "=r"(value));
+    }
     return sepc{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x141, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1131,12 +1430,12 @@ struct scause {
   };
 
   [[nodiscard]] constexpr std::uint64_t exception_code() const noexcept { return bits::exception_code::get(raw); }
-  constexpr auto &set_exception_code(std::uint64_t value) & noexcept {
+  constexpr auto &set_exception_code(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::exception_code::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool interrupt() const noexcept { return bits::interrupt::test(raw); }
-  constexpr auto &set_interrupt(bool value) & noexcept {
+  constexpr auto &set_interrupt(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::interrupt::set_bit(raw, value);
     return *this;
   }
@@ -1144,9 +1443,13 @@ struct scause {
 #if defined(__riscv)
   [[nodiscard]] static scause read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x142" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x142" : "=r"(value));
+    }
     return scause{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x142, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1158,9 +1461,13 @@ struct stval {
 #if defined(__riscv)
   [[nodiscard]] static stval read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x143" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x143" : "=r"(value));
+    }
     return stval{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x143, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1176,17 +1483,17 @@ struct sip {
   };
 
   [[nodiscard]] constexpr bool ssip() const noexcept { return bits::ssip::test(raw); }
-  constexpr auto &set_ssip(bool value) & noexcept {
+  constexpr auto &set_ssip(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ssip::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool stip() const noexcept { return bits::stip::test(raw); }
-  constexpr auto &set_stip(bool value) & noexcept {
+  constexpr auto &set_stip(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::stip::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool seip() const noexcept { return bits::seip::test(raw); }
-  constexpr auto &set_seip(bool value) & noexcept {
+  constexpr auto &set_seip(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::seip::set_bit(raw, value);
     return *this;
   }
@@ -1194,9 +1501,13 @@ struct sip {
 #if defined(__riscv)
   [[nodiscard]] static sip read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x144" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x144" : "=r"(value));
+    }
     return sip{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x144, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1212,17 +1523,17 @@ struct satp {
   };
 
   [[nodiscard]] constexpr std::uint64_t ppn() const noexcept { return bits::ppn::get(raw); }
-  constexpr auto &set_ppn(std::uint64_t value) & noexcept {
+  constexpr auto &set_ppn(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ppn::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t asid() const noexcept { return bits::asid::get(raw); }
-  constexpr auto &set_asid(std::uint64_t value) & noexcept {
+  constexpr auto &set_asid(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::asid::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t mode() const noexcept { return bits::mode::get(raw); }
-  constexpr auto &set_mode(std::uint64_t value) & noexcept {
+  constexpr auto &set_mode(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::mode::set(raw, value);
     return *this;
   }
@@ -1230,9 +1541,13 @@ struct satp {
 #if defined(__riscv)
   [[nodiscard]] static satp read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x180" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x180" : "=r"(value));
+    }
     return satp{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x180, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1244,9 +1559,13 @@ struct stimecmp {
 #if defined(__riscv)
   [[nodiscard]] static stimecmp read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x14d" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x14d" : "=r"(value));
+    }
     return stimecmp{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x14d, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1258,9 +1577,13 @@ struct stimecmph {
 #if defined(__riscv)
   [[nodiscard]] static stimecmph read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x15d" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x15d" : "=r"(value));
+    }
     return stimecmph{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x15d, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1272,9 +1595,13 @@ struct siselect {
 #if defined(__riscv)
   [[nodiscard]] static siselect read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x150" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x150" : "=r"(value));
+    }
     return siselect{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x150, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1286,9 +1613,13 @@ struct sireg {
 #if defined(__riscv)
   [[nodiscard]] static sireg read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x151" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x151" : "=r"(value));
+    }
     return sireg{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x151, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1300,9 +1631,13 @@ struct stopei {
 #if defined(__riscv)
   [[nodiscard]] static stopei read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x15c" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x15c" : "=r"(value));
+    }
     return stopei{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x15c, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1314,9 +1649,13 @@ struct stopi {
 #if defined(__riscv)
   [[nodiscard]] static stopi read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xdb0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xdb0" : "=r"(value));
+    }
     return stopi{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xdb0, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1328,9 +1667,13 @@ struct sieh {
 #if defined(__riscv)
   [[nodiscard]] static sieh read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x114" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x114" : "=r"(value));
+    }
     return sieh{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x114, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1342,9 +1685,13 @@ struct siph {
 #if defined(__riscv)
   [[nodiscard]] static siph read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x154" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x154" : "=r"(value));
+    }
     return siph{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x154, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1356,9 +1703,13 @@ struct vsstatus {
 #if defined(__riscv)
   [[nodiscard]] static vsstatus read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x200" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x200" : "=r"(value));
+    }
     return vsstatus{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x200, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1370,9 +1721,13 @@ struct vsie {
 #if defined(__riscv)
   [[nodiscard]] static vsie read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x204" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x204" : "=r"(value));
+    }
     return vsie{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x204, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1384,9 +1739,13 @@ struct vstvec {
 #if defined(__riscv)
   [[nodiscard]] static vstvec read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x205" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x205" : "=r"(value));
+    }
     return vstvec{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x205, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1398,9 +1757,13 @@ struct vsscratch {
 #if defined(__riscv)
   [[nodiscard]] static vsscratch read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x240" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x240" : "=r"(value));
+    }
     return vsscratch{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x240, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1412,9 +1775,13 @@ struct vsepc {
 #if defined(__riscv)
   [[nodiscard]] static vsepc read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x241" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x241" : "=r"(value));
+    }
     return vsepc{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x241, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1426,9 +1793,13 @@ struct vscause {
 #if defined(__riscv)
   [[nodiscard]] static vscause read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x242" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x242" : "=r"(value));
+    }
     return vscause{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x242, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1440,9 +1811,13 @@ struct vstval {
 #if defined(__riscv)
   [[nodiscard]] static vstval read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x243" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x243" : "=r"(value));
+    }
     return vstval{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x243, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1454,9 +1829,13 @@ struct vsip {
 #if defined(__riscv)
   [[nodiscard]] static vsip read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x244" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x244" : "=r"(value));
+    }
     return vsip{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x244, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1468,9 +1847,13 @@ struct vsatp {
 #if defined(__riscv)
   [[nodiscard]] static vsatp read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x280" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x280" : "=r"(value));
+    }
     return vsatp{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x280, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1482,9 +1865,13 @@ struct vstimecmp {
 #if defined(__riscv)
   [[nodiscard]] static vstimecmp read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x24d" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x24d" : "=r"(value));
+    }
     return vstimecmp{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x24d, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1496,9 +1883,13 @@ struct vstimecmph {
 #if defined(__riscv)
   [[nodiscard]] static vstimecmph read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x25d" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x25d" : "=r"(value));
+    }
     return vstimecmph{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x25d, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1510,9 +1901,13 @@ struct hstatus {
 #if defined(__riscv)
   [[nodiscard]] static hstatus read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x600" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x600" : "=r"(value));
+    }
     return hstatus{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x600, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1524,9 +1919,13 @@ struct hedeleg {
 #if defined(__riscv)
   [[nodiscard]] static hedeleg read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x602" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x602" : "=r"(value));
+    }
     return hedeleg{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x602, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1538,9 +1937,13 @@ struct hideleg {
 #if defined(__riscv)
   [[nodiscard]] static hideleg read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x603" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x603" : "=r"(value));
+    }
     return hideleg{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x603, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1552,9 +1955,13 @@ struct hie {
 #if defined(__riscv)
   [[nodiscard]] static hie read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x604" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x604" : "=r"(value));
+    }
     return hie{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x604, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1566,9 +1973,13 @@ struct htimedelta {
 #if defined(__riscv)
   [[nodiscard]] static htimedelta read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x605" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x605" : "=r"(value));
+    }
     return htimedelta{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x605, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1580,9 +1991,13 @@ struct hcounteren {
 #if defined(__riscv)
   [[nodiscard]] static hcounteren read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x606" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x606" : "=r"(value));
+    }
     return hcounteren{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x606, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1594,9 +2009,13 @@ struct hgeie {
 #if defined(__riscv)
   [[nodiscard]] static hgeie read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x607" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x607" : "=r"(value));
+    }
     return hgeie{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x607, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1608,9 +2027,13 @@ struct henvcfg {
 #if defined(__riscv)
   [[nodiscard]] static henvcfg read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x60a" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x60a" : "=r"(value));
+    }
     return henvcfg{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x60a, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1622,9 +2045,13 @@ struct htimedeltah {
 #if defined(__riscv)
   [[nodiscard]] static htimedeltah read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x615" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x615" : "=r"(value));
+    }
     return htimedeltah{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x615, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1636,9 +2063,13 @@ struct henvcfgh {
 #if defined(__riscv)
   [[nodiscard]] static henvcfgh read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x61a" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x61a" : "=r"(value));
+    }
     return henvcfgh{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x61a, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1650,9 +2081,13 @@ struct htval {
 #if defined(__riscv)
   [[nodiscard]] static htval read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x643" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x643" : "=r"(value));
+    }
     return htval{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x643, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1664,9 +2099,13 @@ struct hip {
 #if defined(__riscv)
   [[nodiscard]] static hip read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x644" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x644" : "=r"(value));
+    }
     return hip{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x644, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1678,9 +2117,13 @@ struct hvip {
 #if defined(__riscv)
   [[nodiscard]] static hvip read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x645" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x645" : "=r"(value));
+    }
     return hvip{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x645, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1692,9 +2135,13 @@ struct htinst {
 #if defined(__riscv)
   [[nodiscard]] static htinst read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x64a" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x64a" : "=r"(value));
+    }
     return htinst{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x64a, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1706,9 +2153,13 @@ struct hgatp {
 #if defined(__riscv)
   [[nodiscard]] static hgatp read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x680" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x680" : "=r"(value));
+    }
     return hgatp{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x680, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1720,9 +2171,13 @@ struct hgeip {
 #if defined(__riscv)
   [[nodiscard]] static hgeip read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xe12" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xe12" : "=r"(value));
+    }
     return hgeip{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xe12, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1734,9 +2189,13 @@ struct hvien {
 #if defined(__riscv)
   [[nodiscard]] static hvien read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x608" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x608" : "=r"(value));
+    }
     return hvien{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x608, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1748,9 +2207,13 @@ struct hvictl {
 #if defined(__riscv)
   [[nodiscard]] static hvictl read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x609" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x609" : "=r"(value));
+    }
     return hvictl{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x609, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1762,9 +2225,13 @@ struct hviprio1 {
 #if defined(__riscv)
   [[nodiscard]] static hviprio1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x646" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x646" : "=r"(value));
+    }
     return hviprio1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x646, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1776,9 +2243,13 @@ struct hviprio2 {
 #if defined(__riscv)
   [[nodiscard]] static hviprio2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x647" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x647" : "=r"(value));
+    }
     return hviprio2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x647, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1790,9 +2261,13 @@ struct vsiselect {
 #if defined(__riscv)
   [[nodiscard]] static vsiselect read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x250" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x250" : "=r"(value));
+    }
     return vsiselect{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x250, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1804,9 +2279,13 @@ struct vsireg {
 #if defined(__riscv)
   [[nodiscard]] static vsireg read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x251" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x251" : "=r"(value));
+    }
     return vsireg{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x251, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1818,9 +2297,13 @@ struct vstopei {
 #if defined(__riscv)
   [[nodiscard]] static vstopei read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x25c" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x25c" : "=r"(value));
+    }
     return vstopei{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x25c, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1832,9 +2315,13 @@ struct vstopi {
 #if defined(__riscv)
   [[nodiscard]] static vstopi read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xeb0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xeb0" : "=r"(value));
+    }
     return vstopi{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xeb0, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1846,9 +2333,13 @@ struct hidelegh {
 #if defined(__riscv)
   [[nodiscard]] static hidelegh read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x613" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x613" : "=r"(value));
+    }
     return hidelegh{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x613, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1860,9 +2351,13 @@ struct hvienh {
 #if defined(__riscv)
   [[nodiscard]] static hvienh read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x618" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x618" : "=r"(value));
+    }
     return hvienh{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x618, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1874,9 +2369,13 @@ struct hviph {
 #if defined(__riscv)
   [[nodiscard]] static hviph read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x655" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x655" : "=r"(value));
+    }
     return hviph{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x655, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1888,9 +2387,13 @@ struct hviprio1_h {
 #if defined(__riscv)
   [[nodiscard]] static hviprio1_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x656" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x656" : "=r"(value));
+    }
     return hviprio1_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x656, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1902,9 +2405,13 @@ struct hviprio2_h {
 #if defined(__riscv)
   [[nodiscard]] static hviprio2_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x657" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x657" : "=r"(value));
+    }
     return hviprio2_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x657, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1916,9 +2423,13 @@ struct vsieh {
 #if defined(__riscv)
   [[nodiscard]] static vsieh read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x214" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x214" : "=r"(value));
+    }
     return vsieh{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x214, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1930,9 +2441,13 @@ struct vsiph {
 #if defined(__riscv)
   [[nodiscard]] static vsiph read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x254" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x254" : "=r"(value));
+    }
     return vsiph{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x254, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1944,9 +2459,13 @@ struct hstateen0 {
 #if defined(__riscv)
   [[nodiscard]] static hstateen0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x60c" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x60c" : "=r"(value));
+    }
     return hstateen0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x60c, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1958,9 +2477,13 @@ struct hstateen0_h {
 #if defined(__riscv)
   [[nodiscard]] static hstateen0_h read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x61c" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x61c" : "=r"(value));
+    }
     return hstateen0_h{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x61c, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -1985,62 +2508,62 @@ struct mstatus {
   };
 
   [[nodiscard]] constexpr bool sie() const noexcept { return bits::sie::test(raw); }
-  constexpr auto &set_sie(bool value) & noexcept {
+  constexpr auto &set_sie(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sie::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool mie() const noexcept { return bits::mie::test(raw); }
-  constexpr auto &set_mie(bool value) & noexcept {
+  constexpr auto &set_mie(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::mie::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool spie() const noexcept { return bits::spie::test(raw); }
-  constexpr auto &set_spie(bool value) & noexcept {
+  constexpr auto &set_spie(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::spie::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool mpie() const noexcept { return bits::mpie::test(raw); }
-  constexpr auto &set_mpie(bool value) & noexcept {
+  constexpr auto &set_mpie(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::mpie::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool spp() const noexcept { return bits::spp::test(raw); }
-  constexpr auto &set_spp(bool value) & noexcept {
+  constexpr auto &set_spp(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::spp::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t mpp() const noexcept { return bits::mpp::get(raw); }
-  constexpr auto &set_mpp(std::uint64_t value) & noexcept {
+  constexpr auto &set_mpp(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::mpp::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool mprv() const noexcept { return bits::mprv::test(raw); }
-  constexpr auto &set_mprv(bool value) & noexcept {
+  constexpr auto &set_mprv(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::mprv::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool sum() const noexcept { return bits::sum::test(raw); }
-  constexpr auto &set_sum(bool value) & noexcept {
+  constexpr auto &set_sum(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sum::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool mxr() const noexcept { return bits::mxr::test(raw); }
-  constexpr auto &set_mxr(bool value) & noexcept {
+  constexpr auto &set_mxr(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::mxr::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tvm() const noexcept { return bits::tvm::test(raw); }
-  constexpr auto &set_tvm(bool value) & noexcept {
+  constexpr auto &set_tvm(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tvm::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tw() const noexcept { return bits::tw::test(raw); }
-  constexpr auto &set_tw(bool value) & noexcept {
+  constexpr auto &set_tw(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tw::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tsr() const noexcept { return bits::tsr::test(raw); }
-  constexpr auto &set_tsr(bool value) & noexcept {
+  constexpr auto &set_tsr(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tsr::set_bit(raw, value);
     return *this;
   }
@@ -2048,9 +2571,13 @@ struct mstatus {
 #if defined(__riscv)
   [[nodiscard]] static mstatus read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x300" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x300" : "=r"(value));
+    }
     return mstatus{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x300, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2062,9 +2589,13 @@ struct misa {
 #if defined(__riscv)
   [[nodiscard]] static misa read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x301" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x301" : "=r"(value));
+    }
     return misa{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x301, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2076,9 +2607,13 @@ struct mideleg {
 #if defined(__riscv)
   [[nodiscard]] static mideleg read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x303" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x303" : "=r"(value));
+    }
     return mideleg{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x303, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2097,32 +2632,32 @@ struct mie {
   };
 
   [[nodiscard]] constexpr bool ssie() const noexcept { return bits::ssie::test(raw); }
-  constexpr auto &set_ssie(bool value) & noexcept {
+  constexpr auto &set_ssie(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ssie::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool msie() const noexcept { return bits::msie::test(raw); }
-  constexpr auto &set_msie(bool value) & noexcept {
+  constexpr auto &set_msie(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::msie::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool stie() const noexcept { return bits::stie::test(raw); }
-  constexpr auto &set_stie(bool value) & noexcept {
+  constexpr auto &set_stie(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::stie::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool mtie() const noexcept { return bits::mtie::test(raw); }
-  constexpr auto &set_mtie(bool value) & noexcept {
+  constexpr auto &set_mtie(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::mtie::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool seie() const noexcept { return bits::seie::test(raw); }
-  constexpr auto &set_seie(bool value) & noexcept {
+  constexpr auto &set_seie(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::seie::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool meie() const noexcept { return bits::meie::test(raw); }
-  constexpr auto &set_meie(bool value) & noexcept {
+  constexpr auto &set_meie(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::meie::set_bit(raw, value);
     return *this;
   }
@@ -2130,9 +2665,13 @@ struct mie {
 #if defined(__riscv)
   [[nodiscard]] static mie read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x304" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x304" : "=r"(value));
+    }
     return mie{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x304, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2147,12 +2686,12 @@ struct mtvec {
   };
 
   [[nodiscard]] constexpr std::uint64_t mode() const noexcept { return bits::mode::get(raw); }
-  constexpr auto &set_mode(std::uint64_t value) & noexcept {
+  constexpr auto &set_mode(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::mode::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t base() const noexcept { return bits::base::get(raw); }
-  constexpr auto &set_base(std::uint64_t value) & noexcept {
+  constexpr auto &set_base(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::base::set(raw, value);
     return *this;
   }
@@ -2160,9 +2699,13 @@ struct mtvec {
 #if defined(__riscv)
   [[nodiscard]] static mtvec read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x305" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x305" : "=r"(value));
+    }
     return mtvec{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x305, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2174,9 +2717,13 @@ struct menvcfg {
 #if defined(__riscv)
   [[nodiscard]] static menvcfg read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x30a" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x30a" : "=r"(value));
+    }
     return menvcfg{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x30a, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2188,9 +2735,13 @@ struct menvcfgh {
 #if defined(__riscv)
   [[nodiscard]] static menvcfgh read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x31a" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x31a" : "=r"(value));
+    }
     return menvcfgh{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x31a, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2202,9 +2753,13 @@ struct mscratch {
 #if defined(__riscv)
   [[nodiscard]] static mscratch read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x340" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x340" : "=r"(value));
+    }
     return mscratch{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x340, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2216,9 +2771,13 @@ struct mepc {
 #if defined(__riscv)
   [[nodiscard]] static mepc read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x341" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x341" : "=r"(value));
+    }
     return mepc{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x341, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2233,12 +2792,12 @@ struct mcause {
   };
 
   [[nodiscard]] constexpr std::uint64_t exception_code() const noexcept { return bits::exception_code::get(raw); }
-  constexpr auto &set_exception_code(std::uint64_t value) & noexcept {
+  constexpr auto &set_exception_code(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::exception_code::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool interrupt() const noexcept { return bits::interrupt::test(raw); }
-  constexpr auto &set_interrupt(bool value) & noexcept {
+  constexpr auto &set_interrupt(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::interrupt::set_bit(raw, value);
     return *this;
   }
@@ -2246,9 +2805,13 @@ struct mcause {
 #if defined(__riscv)
   [[nodiscard]] static mcause read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x342" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x342" : "=r"(value));
+    }
     return mcause{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x342, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2260,9 +2823,13 @@ struct mtval {
 #if defined(__riscv)
   [[nodiscard]] static mtval read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x343" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x343" : "=r"(value));
+    }
     return mtval{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x343, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2281,32 +2848,32 @@ struct mip {
   };
 
   [[nodiscard]] constexpr bool ssip() const noexcept { return bits::ssip::test(raw); }
-  constexpr auto &set_ssip(bool value) & noexcept {
+  constexpr auto &set_ssip(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ssip::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool msip() const noexcept { return bits::msip::test(raw); }
-  constexpr auto &set_msip(bool value) & noexcept {
+  constexpr auto &set_msip(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::msip::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool stip() const noexcept { return bits::stip::test(raw); }
-  constexpr auto &set_stip(bool value) & noexcept {
+  constexpr auto &set_stip(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::stip::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool mtip() const noexcept { return bits::mtip::test(raw); }
-  constexpr auto &set_mtip(bool value) & noexcept {
+  constexpr auto &set_mtip(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::mtip::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool seip() const noexcept { return bits::seip::test(raw); }
-  constexpr auto &set_seip(bool value) & noexcept {
+  constexpr auto &set_seip(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::seip::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool meip() const noexcept { return bits::meip::test(raw); }
-  constexpr auto &set_meip(bool value) & noexcept {
+  constexpr auto &set_meip(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::meip::set_bit(raw, value);
     return *this;
   }
@@ -2314,9 +2881,13 @@ struct mip {
 #if defined(__riscv)
   [[nodiscard]] static mip read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x344" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x344" : "=r"(value));
+    }
     return mip{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x344, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2328,9 +2899,13 @@ struct pmpcfg0 {
 #if defined(__riscv)
   [[nodiscard]] static pmpcfg0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x3a0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x3a0" : "=r"(value));
+    }
     return pmpcfg0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x3a0, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2342,9 +2917,13 @@ struct pmpaddr0 {
 #if defined(__riscv)
   [[nodiscard]] static pmpaddr0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x3b0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x3b0" : "=r"(value));
+    }
     return pmpaddr0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x3b0, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2356,9 +2935,13 @@ struct mvendorid {
 #if defined(__riscv)
   [[nodiscard]] static mvendorid read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xf11" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xf11" : "=r"(value));
+    }
     return mvendorid{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xf11, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2370,9 +2953,13 @@ struct marchid {
 #if defined(__riscv)
   [[nodiscard]] static marchid read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xf12" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xf12" : "=r"(value));
+    }
     return marchid{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xf12, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2384,9 +2971,13 @@ struct mimpid {
 #if defined(__riscv)
   [[nodiscard]] static mimpid read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xf13" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xf13" : "=r"(value));
+    }
     return mimpid{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xf13, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2398,9 +2989,13 @@ struct mhartid {
 #if defined(__riscv)
   [[nodiscard]] static mhartid read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xf14" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xf14" : "=r"(value));
+    }
     return mhartid{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xf14, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2412,9 +3007,13 @@ struct miselect {
 #if defined(__riscv)
   [[nodiscard]] static miselect read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x350" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x350" : "=r"(value));
+    }
     return miselect{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x350, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2426,9 +3025,13 @@ struct mireg {
 #if defined(__riscv)
   [[nodiscard]] static mireg read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x351" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x351" : "=r"(value));
+    }
     return mireg{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x351, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2440,9 +3043,13 @@ struct mtopei {
 #if defined(__riscv)
   [[nodiscard]] static mtopei read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x35c" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x35c" : "=r"(value));
+    }
     return mtopei{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x35c, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2454,9 +3061,13 @@ struct mtopi {
 #if defined(__riscv)
   [[nodiscard]] static mtopi read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xfb0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xfb0" : "=r"(value));
+    }
     return mtopi{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xfb0, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2468,9 +3079,13 @@ struct mvien {
 #if defined(__riscv)
   [[nodiscard]] static mvien read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x308" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x308" : "=r"(value));
+    }
     return mvien{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x308, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2482,9 +3097,13 @@ struct mvip {
 #if defined(__riscv)
   [[nodiscard]] static mvip read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x309" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x309" : "=r"(value));
+    }
     return mvip{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x309, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2496,9 +3115,13 @@ struct midelegh {
 #if defined(__riscv)
   [[nodiscard]] static midelegh read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x313" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x313" : "=r"(value));
+    }
     return midelegh{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x313, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2510,9 +3133,13 @@ struct mieh {
 #if defined(__riscv)
   [[nodiscard]] static mieh read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x314" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x314" : "=r"(value));
+    }
     return mieh{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x314, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2524,9 +3151,13 @@ struct mvienh {
 #if defined(__riscv)
   [[nodiscard]] static mvienh read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x318" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x318" : "=r"(value));
+    }
     return mvienh{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x318, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2538,9 +3169,13 @@ struct mviph {
 #if defined(__riscv)
   [[nodiscard]] static mviph read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x319" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x319" : "=r"(value));
+    }
     return mviph{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x319, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2552,9 +3187,13 @@ struct miph {
 #if defined(__riscv)
   [[nodiscard]] static miph read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x354" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x354" : "=r"(value));
+    }
     return miph{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x354, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2566,9 +3205,11 @@ struct vstart {
 #if defined(__riscv)
   [[nodiscard]] static vstart read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x8" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") { asm volatile("csrr %0, 0x8" : "=r"(value)); }
     return vstart{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x8, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2580,9 +3221,11 @@ struct vcsr {
 #if defined(__riscv)
   [[nodiscard]] static vcsr read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xf" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") { asm volatile("csrr %0, 0xf" : "=r"(value)); }
     return vcsr{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xf, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2594,9 +3237,13 @@ struct vl {
 #if defined(__riscv)
   [[nodiscard]] static vl read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc20" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc20" : "=r"(value));
+    }
     return vl{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc20, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2608,9 +3255,13 @@ struct vtype {
 #if defined(__riscv)
   [[nodiscard]] static vtype read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc21" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc21" : "=r"(value));
+    }
     return vtype{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc21, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2622,9 +3273,13 @@ struct vlenb {
 #if defined(__riscv)
   [[nodiscard]] static vlenb read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0xc22" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0xc22" : "=r"(value));
+    }
     return vlenb{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0xc22, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2636,9 +3291,13 @@ struct seed {
 #if defined(__riscv)
   [[nodiscard]] static seed read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x15" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("csrr %0, 0x15" : "=r"(value));
+    }
     return seed{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x15, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };
@@ -2653,12 +3312,12 @@ struct fcsr {
   };
 
   [[nodiscard]] constexpr std::uint64_t fflags() const noexcept { return bits::fflags::get(raw); }
-  constexpr auto &set_fflags(std::uint64_t value) & noexcept {
+  constexpr auto &set_fflags(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::fflags::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t frm() const noexcept { return bits::frm::get(raw); }
-  constexpr auto &set_frm(std::uint64_t value) & noexcept {
+  constexpr auto &set_frm(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::frm::set(raw, value);
     return *this;
   }
@@ -2666,9 +3325,11 @@ struct fcsr {
 #if defined(__riscv)
   [[nodiscard]] static fcsr read() noexcept {
     std::uint64_t value = {};
-    asm volatile("csrr %0, 0x3" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") { asm volatile("csrr %0, 0x3" : "=r"(value)); }
     return fcsr{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("csrw 0x3, %0" ::"r"(raw)); }
 #endif // defined(__riscv)
 };

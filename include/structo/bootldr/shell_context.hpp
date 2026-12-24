@@ -32,8 +32,8 @@
  * }, nullptr);
  *
  * {
- *   structo::bootldr::shell_context::scope call{ctx}; // a function call's own variables; left on destruction
- *   call.enter();                                     // now `set` and `$name` use it first, then the outer scopes
+ *   structo::bootldr::shell_context::scope call{ctx}; // a function call's own variables, entered until it goes:
+ *                                                     // `set` and `$name` use it first, then the outer scopes
  *   (void)ctx.set("base", "1");                       // shadows the global `base` until `call` ends
  * }
  * ```
@@ -78,46 +78,28 @@ public:
 
   /**
    * @brief One level of the dynamic scope chain: variables and positional parameters. Owned by the caller
-   * (typically a stack object in a function call); `enter()`/leaving must nest (LIFO). A pinned node: it cannot
-   * move, and it leaves the chain in its destructor, so the chain never points at a dead scope.
+   * (typically a stack object in a function call): it is the innermost scope from its construction to its
+   * destruction, so scopes nest (LIFO). A pinned node: it cannot move, and it leaves the chain in its destructor, so
+   * the chain never points at a dead scope; it keeps no borrow of the context, which detaches every live scope (all
+   * of them are on the chain) when it goes first.
    */
-  class scope {
+  class RELOCO_PIN_LINK scope {
   public:
-    explicit scope(shell_context &ctx RELOCO_LIFETIMEBOUND) noexcept
-        : ctx_(&ctx), vars_(ctx.alloc_), args_(ctx.alloc_) {}
+    explicit scope(shell_context &ctx) noexcept : scope(ctx, root_tag{}) { enter(); }
     scope(const scope &) = delete;
     scope &operator=(const scope &) = delete;
     scope(scope &&) = delete;
     scope &operator=(scope &&) = delete;
     ~scope() { leave(); }
 
-    /** @brief Makes this the innermost scope (no-op if already entered). */
-    void enter() noexcept {
-      if (active_)
-        return;
-      shell_context &c = context();
-      parent_ = c.current_;
-      RELOCO_UNSAFE("a scope cannot move and leaves the chain in its destructor, so the context never points at a "
-                    "dead one (Pin and Drop)") {
-        c.current_ = this;
-      }
-      active_ = true;
-    }
-    /** @brief Pops this scope; its caller's scope becomes the innermost again. */
-    void leave() noexcept {
-      if (!active_)
-        return;
-      shell_context &c = context();
-      if (c.current_.get() == this)
-        c.current_ = parent_;
-      active_ = false;
-    }
-
     /** @brief Sets `$0..$n` to the given words (copied). `error::out_of_memory` on allocation failure. */
-    [[nodiscard]] reloco::result<void> set_args(reloco::span<char *> words) noexcept {
+    [[nodiscard]] reloco::result<void> set_args(reloco::string_view line,
+                                                reloco::span<const command_word> words) noexcept {
       args_.clear();
-      for (std::size_t i = 0; i < words.size(); ++i) {
-        auto s = reloco::string::try_allocate(context().alloc_, reloco::string_view(words[i]));
+      if (const auto r = args_.try_reserve(words.size()); !r)
+        return r;
+      for (const command_word &w : words) {
+        auto s = reloco::string::try_allocate(alloc_, w.in(line));
         if (!s)
           return reloco::unexpected(s.error());
         if (const auto r = args_.try_push_back(std::move(*s)); !r)
@@ -128,9 +110,40 @@ public:
 
   private:
     friend class shell_context;
+    struct root_tag {};
 
+    // The global scope: the context's own, never entered (the chain starts at it).
+    scope(shell_context &ctx, root_tag) noexcept : alloc_(ctx.alloc_), vars_(ctx.alloc_), args_(ctx.alloc_) {
+      RELOCO_UNSAFE("a pin link: the scope leaves the chain as it goes, and the context detaches it as it goes") {
+        ctx_ = &ctx;
+      }
+    }
+
+    // Makes this the innermost scope.
+    void enter() noexcept {
+      if (active_ || ctx_.get() == nullptr)
+        return;
+      shell_context &c = context();
+      parent_ = c.current_;
+      RELOCO_UNSAFE("a scope cannot move and leaves the chain in its destructor, so the context never points at a "
+                    "dead one (Pin and Drop)") {
+        c.current_ = this;
+      }
+      active_ = true;
+    }
+    // Pops this scope; its caller's scope becomes the innermost again.
+    void leave() noexcept {
+      if (!active_)
+        return;
+      shell_context &c = context();
+      if (c.current_.get() == this)
+        c.current_ = parent_;
+      active_ = false;
+    }
+
+    // Set while active_ (the context nulls both as it goes) and in enter(), which checks it.
     [[nodiscard]] shell_context &context() const noexcept {
-      RELOCO_UNSAFE("the constructor borrows the context, which outlives the scope (RELOCO_LIFETIMEBOUND)") {
+      RELOCO_UNSAFE("ctx_ is the context, which detaches (nulls) it before it goes; callers check it is set") {
         return *ctx_;
       }
     }
@@ -141,19 +154,32 @@ public:
       }
     }
 
-    reloco::value_ptr<shell_context> ctx_;
+    reloco::value_ptr<shell_context> ctx_; // null once the context has gone
     reloco::value_ptr<scope> parent_;
+    reloco::allocator_ref alloc_;
     bool active_ = false;
     string_map vars_;
     reloco::vector<reloco::string> args_;
   };
 
   explicit shell_context(reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept
-      : alloc_(alloc), natives_(alloc), functions_(alloc), global_(*this), current_(&global_) {}
+      : alloc_(alloc), natives_(alloc), functions_(alloc), global_(*this, scope::root_tag{}), current_(&global_) {}
   shell_context(const shell_context &) = delete;
   shell_context &operator=(const shell_context &) = delete;
   shell_context(shell_context &&) = delete;
   shell_context &operator=(shell_context &&) = delete;
+  // The scopes still entered outlive it: they are detached, so they neither reach it nor relink as they go.
+  ~shell_context() {
+    reloco::value_ptr<scope> s = current_;
+    while (s.get() != nullptr && s.get() != &global_) {
+      RELOCO_UNSAFE("an entered scope is alive: it leaves the chain before it dies") {
+        scope &entered = *s;
+        s = entered.parent_;
+        entered.ctx_ = nullptr;
+        entered.active_ = false;
+      }
+    }
+  }
 
   [[nodiscard]] reloco::allocator_ref allocator() const & noexcept RELOCO_LIFETIMEBOUND { return alloc_; }
 
@@ -178,14 +204,15 @@ public:
   [[nodiscard]] reloco::result<void> set(reloco::string_view name, reloco::string_view value) noexcept {
     if (!valid_name(name))
       return reloco::unexpected(reloco::error::invalid_argument);
-    return assign(current().vars_, name, value);
+    const reloco::allocator_ref alloc = alloc_;
+    return assign(alloc, current().vars_, name, value);
   }
 
   /** @brief Like `set`, but writes the global (outermost) scope. */
   [[nodiscard]] reloco::result<void> set_global(reloco::string_view name, reloco::string_view value) noexcept {
     if (!valid_name(name))
       return reloco::unexpected(reloco::error::invalid_argument);
-    return assign(global_.vars_, name, value);
+    return assign(alloc_, global_.vars_, name, value);
   }
 
   /** @brief Removes `name` from the innermost scope only; `error::not_found` if that scope does not define it. */
@@ -233,7 +260,7 @@ public:
   [[nodiscard]] reloco::result<void> define_function(reloco::string_view name, reloco::string_view body) noexcept {
     if (!valid_name(name))
       return reloco::unexpected(reloco::error::invalid_argument);
-    return assign(functions_, name, body);
+    return assign(alloc_, functions_, name, body);
   }
   /** @brief Removes function `name`; `error::not_found` if it is not defined. */
   [[nodiscard]] reloco::result<void> undefine_function(reloco::string_view name) noexcept {
@@ -379,16 +406,19 @@ private:
   }
   static bool is_digit(char c) noexcept { return c >= '0' && c <= '9'; }
 
+  // Static: the map is a field of this context, so only the allocator (a copy) comes beside it.
   template <typename Map>
-  [[nodiscard]] reloco::result<void> assign(Map &map, reloco::string_view name, reloco::string_view value) noexcept {
+  [[nodiscard]] static reloco::result<void> assign(reloco::allocator_ref alloc RELOCO_LIFETIME_CAPTURE_BY(map),
+                                                   Map &map, reloco::string_view name,
+                                                   reloco::string_view value) noexcept {
     if (auto existing = map.try_at(name)) {
       reloco::string &slot = *existing;
       return slot.try_assign(value);
     }
-    auto k = reloco::string::try_allocate(alloc_, name);
+    auto k = reloco::string::try_allocate(alloc, name);
     if (!k)
       return reloco::unexpected(k.error());
-    auto v = reloco::string::try_allocate(alloc_, value);
+    auto v = reloco::string::try_allocate(alloc, value);
     if (!v)
       return reloco::unexpected(v.error());
     auto ins = map.try_insert(std::move(*k), std::move(*v));

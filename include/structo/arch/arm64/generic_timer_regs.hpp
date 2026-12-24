@@ -17,6 +17,7 @@
 #include "sysregs_generated.hpp"
 
 #include <cstdint>
+#include <reloco/lifetime.hpp>
 
 #if defined(__aarch64__)
 
@@ -49,12 +50,12 @@ template <arm::generic_timer_kind Kind, typename Ctl, typename Cval, bool Virtua
   [[nodiscard]] std::uint64_t count() const noexcept { return generic_timer_detail::count<Virtual>(); }
   [[nodiscard]] std::uint32_t ctl() const noexcept { return static_cast<std::uint32_t>(Ctl::read().raw); }
   void set_ctl(std::uint32_t value) const noexcept {
-    Ctl{value}.write();
+    RELOCO_UNSAFE("a timer register only schedules interrupts: no memory changes value") { Ctl{value}.write(); }
     isb();
   }
   [[nodiscard]] std::uint64_t cval() const noexcept { return Cval::read().raw; }
   void set_cval(std::uint64_t value) const noexcept {
-    Cval{value}.write();
+    RELOCO_UNSAFE("a timer register only schedules interrupts: no memory changes value") { Cval{value}.write(); }
     isb();
   }
 };
@@ -121,7 +122,7 @@ struct generic_timer_control_regs {
 
 private:
   template <typename Reg> static void write(std::uint64_t v) noexcept {
-    Reg{v}.write();
+    RELOCO_UNSAFE("a timer register only schedules interrupts: no memory changes value") { Reg{v}.write(); }
     generic_timer_detail::isb();
   }
 };

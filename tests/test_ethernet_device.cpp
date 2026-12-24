@@ -183,7 +183,7 @@ TEST_F(EthernetDevice, UnicastParksUntilArpReplyThenFlushes) {
 }
 
 TEST_F(EthernetDevice, OffLinkDestinationUsesGatewayMac) {
-  ASSERT_TRUE(eth.arp().add_static(gw, gw_mac).has_value());
+  ASSERT_TRUE(eth.add_static_arp(gw, gw_mac).has_value());
   run_send(datagram(far_host));
   ASSERT_EQ(nic.tx.size(), 1u);
   auto f = parse_ethernet(nic.tx[0]);

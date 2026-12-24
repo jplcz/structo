@@ -13,10 +13,17 @@
 // field, a `<name>()` getter plus a `set_<name>()` fluent setter -- `test()`/
 // `set_bit()` for a 1-bit field, `get()`/`set()` otherwise. A register with
 // an empty `fields` list only exposes `raw`.
+//
+// `read()` is safe: it only copies the register out. `write()` is unsafe (as
+// Rust's `x86_64::registers` writes are): a system register controls how the
+// CPU translates, protects and orders memory, so the caller must know the new
+// value keeps every live borrow valid.
 
 #pragma once
 
 #include <cstdint>
+
+#include <reloco/lifetime.hpp>
 #include <structo/arch/pte_field.hpp>
 
 namespace structo::arch::x86::sysreg_raw {
@@ -44,52 +51,52 @@ struct cr0 {
   };
 
   [[nodiscard]] constexpr bool pe() const noexcept { return bits::pe::test(raw); }
-  constexpr auto &set_pe(bool value) & noexcept {
+  constexpr auto &set_pe(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pe::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool mp() const noexcept { return bits::mp::test(raw); }
-  constexpr auto &set_mp(bool value) & noexcept {
+  constexpr auto &set_mp(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::mp::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool em() const noexcept { return bits::em::test(raw); }
-  constexpr auto &set_em(bool value) & noexcept {
+  constexpr auto &set_em(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::em::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ts() const noexcept { return bits::ts::test(raw); }
-  constexpr auto &set_ts(bool value) & noexcept {
+  constexpr auto &set_ts(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ts::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ne() const noexcept { return bits::ne::test(raw); }
-  constexpr auto &set_ne(bool value) & noexcept {
+  constexpr auto &set_ne(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ne::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool wp() const noexcept { return bits::wp::test(raw); }
-  constexpr auto &set_wp(bool value) & noexcept {
+  constexpr auto &set_wp(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::wp::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool am() const noexcept { return bits::am::test(raw); }
-  constexpr auto &set_am(bool value) & noexcept {
+  constexpr auto &set_am(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::am::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool nw() const noexcept { return bits::nw::test(raw); }
-  constexpr auto &set_nw(bool value) & noexcept {
+  constexpr auto &set_nw(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::nw::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool cd() const noexcept { return bits::cd::test(raw); }
-  constexpr auto &set_cd(bool value) & noexcept {
+  constexpr auto &set_cd(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::cd::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool pg() const noexcept { return bits::pg::test(raw); }
-  constexpr auto &set_pg(bool value) & noexcept {
+  constexpr auto &set_pg(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pg::set_bit(raw, value);
     return *this;
   }
@@ -108,52 +115,52 @@ struct cr0 {
   };
 
   [[nodiscard]] constexpr bool pe() const noexcept { return bits::pe::test(raw); }
-  constexpr auto &set_pe(bool value) & noexcept {
+  constexpr auto &set_pe(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pe::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool mp() const noexcept { return bits::mp::test(raw); }
-  constexpr auto &set_mp(bool value) & noexcept {
+  constexpr auto &set_mp(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::mp::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool em() const noexcept { return bits::em::test(raw); }
-  constexpr auto &set_em(bool value) & noexcept {
+  constexpr auto &set_em(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::em::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ts() const noexcept { return bits::ts::test(raw); }
-  constexpr auto &set_ts(bool value) & noexcept {
+  constexpr auto &set_ts(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ts::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ne() const noexcept { return bits::ne::test(raw); }
-  constexpr auto &set_ne(bool value) & noexcept {
+  constexpr auto &set_ne(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ne::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool wp() const noexcept { return bits::wp::test(raw); }
-  constexpr auto &set_wp(bool value) & noexcept {
+  constexpr auto &set_wp(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::wp::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool am() const noexcept { return bits::am::test(raw); }
-  constexpr auto &set_am(bool value) & noexcept {
+  constexpr auto &set_am(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::am::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool nw() const noexcept { return bits::nw::test(raw); }
-  constexpr auto &set_nw(bool value) & noexcept {
+  constexpr auto &set_nw(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::nw::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool cd() const noexcept { return bits::cd::test(raw); }
-  constexpr auto &set_cd(bool value) & noexcept {
+  constexpr auto &set_cd(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::cd::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool pg() const noexcept { return bits::pg::test(raw); }
-  constexpr auto &set_pg(bool value) & noexcept {
+  constexpr auto &set_pg(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pg::set_bit(raw, value);
     return *this;
   }
@@ -162,17 +169,25 @@ struct cr0 {
 #if defined(__i386__)
   [[nodiscard]] static cr0 read() noexcept {
     std::uint32_t value = {};
-    asm volatile("mov %%cr0, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%cr0, %0" : "=r"(value));
+    }
     return cr0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%cr0" ::"r"(raw) : "memory"); }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static cr0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mov %%cr0, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%cr0, %0" : "=r"(value));
+    }
     return cr0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%cr0" ::"r"(raw) : "memory"); }
 #endif // defined(__x86_64__)
 };
@@ -188,17 +203,25 @@ struct cr2 {
 #if defined(__i386__)
   [[nodiscard]] static cr2 read() noexcept {
     std::uint32_t value = {};
-    asm volatile("mov %%cr2, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%cr2, %0" : "=r"(value));
+    }
     return cr2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%cr2" ::"r"(raw) : "memory"); }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static cr2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mov %%cr2, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%cr2, %0" : "=r"(value));
+    }
     return cr2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%cr2" ::"r"(raw) : "memory"); }
 #endif // defined(__x86_64__)
 };
@@ -220,22 +243,22 @@ struct cr3 {
   };
 
   [[nodiscard]] constexpr bool pwt() const noexcept { return bits::pwt::test(raw); }
-  constexpr auto &set_pwt(bool value) & noexcept {
+  constexpr auto &set_pwt(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pwt::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool pcd() const noexcept { return bits::pcd::test(raw); }
-  constexpr auto &set_pcd(bool value) & noexcept {
+  constexpr auto &set_pcd(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pcd::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t pcid() const noexcept { return bits::pcid::get(raw); }
-  constexpr auto &set_pcid(std::uint64_t value) & noexcept {
+  constexpr auto &set_pcid(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pcid::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t base_addr() const noexcept { return bits::base_addr::get(raw); }
-  constexpr auto &set_base_addr(std::uint64_t value) & noexcept {
+  constexpr auto &set_base_addr(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::base_addr::set(raw, value);
     return *this;
   }
@@ -247,17 +270,17 @@ struct cr3 {
   };
 
   [[nodiscard]] constexpr bool pwt() const noexcept { return bits::pwt::test(raw); }
-  constexpr auto &set_pwt(bool value) & noexcept {
+  constexpr auto &set_pwt(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pwt::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool pcd() const noexcept { return bits::pcd::test(raw); }
-  constexpr auto &set_pcd(bool value) & noexcept {
+  constexpr auto &set_pcd(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pcd::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint32_t base_addr() const noexcept { return bits::base_addr::get(raw); }
-  constexpr auto &set_base_addr(std::uint32_t value) & noexcept {
+  constexpr auto &set_base_addr(std::uint32_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::base_addr::set(raw, value);
     return *this;
   }
@@ -266,17 +289,25 @@ struct cr3 {
 #if defined(__i386__)
   [[nodiscard]] static cr3 read() noexcept {
     std::uint32_t value = {};
-    asm volatile("mov %%cr3, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%cr3, %0" : "=r"(value));
+    }
     return cr3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%cr3" ::"r"(raw) : "memory"); }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static cr3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mov %%cr3, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%cr3, %0" : "=r"(value));
+    }
     return cr3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%cr3" ::"r"(raw) : "memory"); }
 #endif // defined(__x86_64__)
 };
@@ -300,32 +331,32 @@ struct cr4 {
   };
 
   [[nodiscard]] constexpr bool pae() const noexcept { return bits::pae::test(raw); }
-  constexpr auto &set_pae(bool value) & noexcept {
+  constexpr auto &set_pae(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pae::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool pge() const noexcept { return bits::pge::test(raw); }
-  constexpr auto &set_pge(bool value) & noexcept {
+  constexpr auto &set_pge(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pge::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool pcide() const noexcept { return bits::pcide::test(raw); }
-  constexpr auto &set_pcide(bool value) & noexcept {
+  constexpr auto &set_pcide(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pcide::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool smep() const noexcept { return bits::smep::test(raw); }
-  constexpr auto &set_smep(bool value) & noexcept {
+  constexpr auto &set_smep(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::smep::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool smap() const noexcept { return bits::smap::test(raw); }
-  constexpr auto &set_smap(bool value) & noexcept {
+  constexpr auto &set_smap(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::smap::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool la57() const noexcept { return bits::la57::test(raw); }
-  constexpr auto &set_la57(bool value) & noexcept {
+  constexpr auto &set_la57(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::la57::set_bit(raw, value);
     return *this;
   }
@@ -340,32 +371,32 @@ struct cr4 {
   };
 
   [[nodiscard]] constexpr bool pae() const noexcept { return bits::pae::test(raw); }
-  constexpr auto &set_pae(bool value) & noexcept {
+  constexpr auto &set_pae(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pae::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool pge() const noexcept { return bits::pge::test(raw); }
-  constexpr auto &set_pge(bool value) & noexcept {
+  constexpr auto &set_pge(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pge::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool pcide() const noexcept { return bits::pcide::test(raw); }
-  constexpr auto &set_pcide(bool value) & noexcept {
+  constexpr auto &set_pcide(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pcide::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool smep() const noexcept { return bits::smep::test(raw); }
-  constexpr auto &set_smep(bool value) & noexcept {
+  constexpr auto &set_smep(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::smep::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool smap() const noexcept { return bits::smap::test(raw); }
-  constexpr auto &set_smap(bool value) & noexcept {
+  constexpr auto &set_smap(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::smap::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool la57() const noexcept { return bits::la57::test(raw); }
-  constexpr auto &set_la57(bool value) & noexcept {
+  constexpr auto &set_la57(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::la57::set_bit(raw, value);
     return *this;
   }
@@ -374,17 +405,25 @@ struct cr4 {
 #if defined(__i386__)
   [[nodiscard]] static cr4 read() noexcept {
     std::uint32_t value = {};
-    asm volatile("mov %%cr4, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%cr4, %0" : "=r"(value));
+    }
     return cr4{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%cr4" ::"r"(raw) : "memory"); }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static cr4 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mov %%cr4, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%cr4, %0" : "=r"(value));
+    }
     return cr4{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%cr4" ::"r"(raw) : "memory"); }
 #endif // defined(__x86_64__)
 };
@@ -398,7 +437,7 @@ struct cr8 {
   };
 
   [[nodiscard]] constexpr std::uint64_t tpl() const noexcept { return bits::tpl::get(raw); }
-  constexpr auto &set_tpl(std::uint64_t value) & noexcept {
+  constexpr auto &set_tpl(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tpl::set(raw, value);
     return *this;
   }
@@ -406,9 +445,13 @@ struct cr8 {
 #if defined(__x86_64__)
   [[nodiscard]] static cr8 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mov %%cr8, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%cr8, %0" : "=r"(value));
+    }
     return cr8{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%cr8" ::"r"(raw) : "memory"); }
 #endif // defined(__x86_64__)
 };
@@ -424,17 +467,25 @@ struct dr0 {
 #if defined(__i386__)
   [[nodiscard]] static dr0 read() noexcept {
     std::uint32_t value = {};
-    asm volatile("mov %%dr0, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%dr0, %0" : "=r"(value));
+    }
     return dr0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%dr0" ::"r"(raw) : "memory"); }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static dr0 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mov %%dr0, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%dr0, %0" : "=r"(value));
+    }
     return dr0{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%dr0" ::"r"(raw) : "memory"); }
 #endif // defined(__x86_64__)
 };
@@ -450,17 +501,25 @@ struct dr1 {
 #if defined(__i386__)
   [[nodiscard]] static dr1 read() noexcept {
     std::uint32_t value = {};
-    asm volatile("mov %%dr1, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%dr1, %0" : "=r"(value));
+    }
     return dr1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%dr1" ::"r"(raw) : "memory"); }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static dr1 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mov %%dr1, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%dr1, %0" : "=r"(value));
+    }
     return dr1{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%dr1" ::"r"(raw) : "memory"); }
 #endif // defined(__x86_64__)
 };
@@ -476,17 +535,25 @@ struct dr2 {
 #if defined(__i386__)
   [[nodiscard]] static dr2 read() noexcept {
     std::uint32_t value = {};
-    asm volatile("mov %%dr2, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%dr2, %0" : "=r"(value));
+    }
     return dr2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%dr2" ::"r"(raw) : "memory"); }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static dr2 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mov %%dr2, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%dr2, %0" : "=r"(value));
+    }
     return dr2{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%dr2" ::"r"(raw) : "memory"); }
 #endif // defined(__x86_64__)
 };
@@ -502,17 +569,25 @@ struct dr3 {
 #if defined(__i386__)
   [[nodiscard]] static dr3 read() noexcept {
     std::uint32_t value = {};
-    asm volatile("mov %%dr3, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%dr3, %0" : "=r"(value));
+    }
     return dr3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%dr3" ::"r"(raw) : "memory"); }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static dr3 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mov %%dr3, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%dr3, %0" : "=r"(value));
+    }
     return dr3{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%dr3" ::"r"(raw) : "memory"); }
 #endif // defined(__x86_64__)
 };
@@ -528,17 +603,25 @@ struct dr6 {
 #if defined(__i386__)
   [[nodiscard]] static dr6 read() noexcept {
     std::uint32_t value = {};
-    asm volatile("mov %%dr6, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%dr6, %0" : "=r"(value));
+    }
     return dr6{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%dr6" ::"r"(raw) : "memory"); }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static dr6 read() noexcept {
     std::uint64_t value = {};
-    asm volatile("mov %%dr6, %0" : "=r"(value));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("mov %%dr6, %0" : "=r"(value));
+    }
     return dr6{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("mov %0, %%dr6" ::"r"(raw) : "memory"); }
 #endif // defined(__x86_64__)
 };
@@ -568,87 +651,87 @@ struct eflags {
   };
 
   [[nodiscard]] constexpr bool cf() const noexcept { return bits::cf::test(raw); }
-  constexpr auto &set_cf(bool value) & noexcept {
+  constexpr auto &set_cf(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::cf::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool pf() const noexcept { return bits::pf::test(raw); }
-  constexpr auto &set_pf(bool value) & noexcept {
+  constexpr auto &set_pf(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pf::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool af() const noexcept { return bits::af::test(raw); }
-  constexpr auto &set_af(bool value) & noexcept {
+  constexpr auto &set_af(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::af::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool zf() const noexcept { return bits::zf::test(raw); }
-  constexpr auto &set_zf(bool value) & noexcept {
+  constexpr auto &set_zf(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::zf::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool sf() const noexcept { return bits::sf::test(raw); }
-  constexpr auto &set_sf(bool value) & noexcept {
+  constexpr auto &set_sf(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sf::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tf() const noexcept { return bits::tf::test(raw); }
-  constexpr auto &set_tf(bool value) & noexcept {
+  constexpr auto &set_tf(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tf::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool intf() const noexcept { return bits::intf::test(raw); }
-  constexpr auto &set_intf(bool value) & noexcept {
+  constexpr auto &set_intf(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::intf::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool df() const noexcept { return bits::df::test(raw); }
-  constexpr auto &set_df(bool value) & noexcept {
+  constexpr auto &set_df(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::df::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool of() const noexcept { return bits::of::test(raw); }
-  constexpr auto &set_of(bool value) & noexcept {
+  constexpr auto &set_of(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::of::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint32_t iopl() const noexcept { return bits::iopl::get(raw); }
-  constexpr auto &set_iopl(std::uint32_t value) & noexcept {
+  constexpr auto &set_iopl(std::uint32_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::iopl::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool nt() const noexcept { return bits::nt::test(raw); }
-  constexpr auto &set_nt(bool value) & noexcept {
+  constexpr auto &set_nt(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::nt::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool rf() const noexcept { return bits::rf::test(raw); }
-  constexpr auto &set_rf(bool value) & noexcept {
+  constexpr auto &set_rf(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::rf::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool vm() const noexcept { return bits::vm::test(raw); }
-  constexpr auto &set_vm(bool value) & noexcept {
+  constexpr auto &set_vm(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::vm::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ac() const noexcept { return bits::ac::test(raw); }
-  constexpr auto &set_ac(bool value) & noexcept {
+  constexpr auto &set_ac(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ac::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool vif() const noexcept { return bits::vif::test(raw); }
-  constexpr auto &set_vif(bool value) & noexcept {
+  constexpr auto &set_vif(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::vif::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool vip() const noexcept { return bits::vip::test(raw); }
-  constexpr auto &set_vip(bool value) & noexcept {
+  constexpr auto &set_vip(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::vip::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool id() const noexcept { return bits::id::test(raw); }
-  constexpr auto &set_id(bool value) & noexcept {
+  constexpr auto &set_id(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::id::set_bit(raw, value);
     return *this;
   }
@@ -656,9 +739,13 @@ struct eflags {
 #if defined(__i386__)
   [[nodiscard]] static eflags read() noexcept {
     std::uint32_t value = {};
-    asm volatile("pushfd\n\tpop %0" : "=r"(value)::"memory");
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("pushfd\n\tpop %0" : "=r"(value)::"memory");
+    }
     return eflags{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("push %0\n\tpopfd" ::"r"(raw) : "cc", "memory"); }
 #endif // defined(__i386__)
 };
@@ -675,22 +762,22 @@ struct ia32_efer {
   };
 
   [[nodiscard]] constexpr bool sce() const noexcept { return bits::sce::test(raw); }
-  constexpr auto &set_sce(bool value) & noexcept {
+  constexpr auto &set_sce(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sce::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool lme() const noexcept { return bits::lme::test(raw); }
-  constexpr auto &set_lme(bool value) & noexcept {
+  constexpr auto &set_lme(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::lme::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool lma() const noexcept { return bits::lma::test(raw); }
-  constexpr auto &set_lma(bool value) & noexcept {
+  constexpr auto &set_lma(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::lma::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool nxe() const noexcept { return bits::nxe::test(raw); }
-  constexpr auto &set_nxe(bool value) & noexcept {
+  constexpr auto &set_nxe(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::nxe::set_bit(raw, value);
     return *this;
   }
@@ -698,9 +785,13 @@ struct ia32_efer {
 #if defined(__i386__) || defined(__x86_64__)
   [[nodiscard]] static ia32_efer read() noexcept {
     std::uint32_t lo = {}, hi = {};
-    asm volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xc0000080));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xc0000080));
+    }
     return ia32_efer{(static_cast<std::uint64_t>(hi) << 32) | lo};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept {
     const std::uint32_t lo = static_cast<std::uint32_t>(raw);
     const std::uint32_t hi = static_cast<std::uint32_t>(raw >> 32);
@@ -716,9 +807,13 @@ struct ia32_fs_base {
 #if defined(__x86_64__)
   [[nodiscard]] static ia32_fs_base read() noexcept {
     std::uint32_t lo = {}, hi = {};
-    asm volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xc0000100));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xc0000100));
+    }
     return ia32_fs_base{(static_cast<std::uint64_t>(hi) << 32) | lo};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept {
     const std::uint32_t lo = static_cast<std::uint32_t>(raw);
     const std::uint32_t hi = static_cast<std::uint32_t>(raw >> 32);
@@ -734,9 +829,13 @@ struct ia32_gs_base {
 #if defined(__x86_64__)
   [[nodiscard]] static ia32_gs_base read() noexcept {
     std::uint32_t lo = {}, hi = {};
-    asm volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xc0000101));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xc0000101));
+    }
     return ia32_gs_base{(static_cast<std::uint64_t>(hi) << 32) | lo};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept {
     const std::uint32_t lo = static_cast<std::uint32_t>(raw);
     const std::uint32_t hi = static_cast<std::uint32_t>(raw >> 32);
@@ -752,9 +851,13 @@ struct ia32_kernel_gs_base {
 #if defined(__x86_64__)
   [[nodiscard]] static ia32_kernel_gs_base read() noexcept {
     std::uint32_t lo = {}, hi = {};
-    asm volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xc0000102));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xc0000102));
+    }
     return ia32_kernel_gs_base{(static_cast<std::uint64_t>(hi) << 32) | lo};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept {
     const std::uint32_t lo = static_cast<std::uint32_t>(raw);
     const std::uint32_t hi = static_cast<std::uint32_t>(raw >> 32);
@@ -788,87 +891,87 @@ struct rflags {
   };
 
   [[nodiscard]] constexpr bool cf() const noexcept { return bits::cf::test(raw); }
-  constexpr auto &set_cf(bool value) & noexcept {
+  constexpr auto &set_cf(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::cf::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool pf() const noexcept { return bits::pf::test(raw); }
-  constexpr auto &set_pf(bool value) & noexcept {
+  constexpr auto &set_pf(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pf::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool af() const noexcept { return bits::af::test(raw); }
-  constexpr auto &set_af(bool value) & noexcept {
+  constexpr auto &set_af(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::af::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool zf() const noexcept { return bits::zf::test(raw); }
-  constexpr auto &set_zf(bool value) & noexcept {
+  constexpr auto &set_zf(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::zf::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool sf() const noexcept { return bits::sf::test(raw); }
-  constexpr auto &set_sf(bool value) & noexcept {
+  constexpr auto &set_sf(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sf::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool tf() const noexcept { return bits::tf::test(raw); }
-  constexpr auto &set_tf(bool value) & noexcept {
+  constexpr auto &set_tf(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::tf::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool intf() const noexcept { return bits::intf::test(raw); }
-  constexpr auto &set_intf(bool value) & noexcept {
+  constexpr auto &set_intf(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::intf::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool df() const noexcept { return bits::df::test(raw); }
-  constexpr auto &set_df(bool value) & noexcept {
+  constexpr auto &set_df(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::df::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool of() const noexcept { return bits::of::test(raw); }
-  constexpr auto &set_of(bool value) & noexcept {
+  constexpr auto &set_of(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::of::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr std::uint64_t iopl() const noexcept { return bits::iopl::get(raw); }
-  constexpr auto &set_iopl(std::uint64_t value) & noexcept {
+  constexpr auto &set_iopl(std::uint64_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::iopl::set(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool nt() const noexcept { return bits::nt::test(raw); }
-  constexpr auto &set_nt(bool value) & noexcept {
+  constexpr auto &set_nt(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::nt::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool rf() const noexcept { return bits::rf::test(raw); }
-  constexpr auto &set_rf(bool value) & noexcept {
+  constexpr auto &set_rf(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::rf::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool vm() const noexcept { return bits::vm::test(raw); }
-  constexpr auto &set_vm(bool value) & noexcept {
+  constexpr auto &set_vm(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::vm::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool ac() const noexcept { return bits::ac::test(raw); }
-  constexpr auto &set_ac(bool value) & noexcept {
+  constexpr auto &set_ac(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::ac::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool vif() const noexcept { return bits::vif::test(raw); }
-  constexpr auto &set_vif(bool value) & noexcept {
+  constexpr auto &set_vif(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::vif::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool vip() const noexcept { return bits::vip::test(raw); }
-  constexpr auto &set_vip(bool value) & noexcept {
+  constexpr auto &set_vip(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::vip::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool id() const noexcept { return bits::id::test(raw); }
-  constexpr auto &set_id(bool value) & noexcept {
+  constexpr auto &set_id(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::id::set_bit(raw, value);
     return *this;
   }
@@ -876,9 +979,13 @@ struct rflags {
 #if defined(__x86_64__)
   [[nodiscard]] static rflags read() noexcept {
     std::uint64_t value = {};
-    asm volatile("pushfq\n\tpop %0" : "=r"(value)::"memory");
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("pushfq\n\tpop %0" : "=r"(value)::"memory");
+    }
     return rflags{value};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept { asm volatile("push %0\n\tpopfq" ::"r"(raw) : "cc", "memory"); }
 #endif // defined(__x86_64__)
 };
@@ -900,47 +1007,47 @@ struct xcr0 {
   };
 
   [[nodiscard]] constexpr bool x87() const noexcept { return bits::x87::test(raw); }
-  constexpr auto &set_x87(bool value) & noexcept {
+  constexpr auto &set_x87(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::x87::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool sse() const noexcept { return bits::sse::test(raw); }
-  constexpr auto &set_sse(bool value) & noexcept {
+  constexpr auto &set_sse(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::sse::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool avx() const noexcept { return bits::avx::test(raw); }
-  constexpr auto &set_avx(bool value) & noexcept {
+  constexpr auto &set_avx(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::avx::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool bndreg() const noexcept { return bits::bndreg::test(raw); }
-  constexpr auto &set_bndreg(bool value) & noexcept {
+  constexpr auto &set_bndreg(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::bndreg::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool bndcsr() const noexcept { return bits::bndcsr::test(raw); }
-  constexpr auto &set_bndcsr(bool value) & noexcept {
+  constexpr auto &set_bndcsr(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::bndcsr::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool opmask() const noexcept { return bits::opmask::test(raw); }
-  constexpr auto &set_opmask(bool value) & noexcept {
+  constexpr auto &set_opmask(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::opmask::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool zmm_hi256() const noexcept { return bits::zmm_hi256::test(raw); }
-  constexpr auto &set_zmm_hi256(bool value) & noexcept {
+  constexpr auto &set_zmm_hi256(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::zmm_hi256::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool hi16_zmm() const noexcept { return bits::hi16_zmm::test(raw); }
-  constexpr auto &set_hi16_zmm(bool value) & noexcept {
+  constexpr auto &set_hi16_zmm(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::hi16_zmm::set_bit(raw, value);
     return *this;
   }
   [[nodiscard]] constexpr bool pkru() const noexcept { return bits::pkru::test(raw); }
-  constexpr auto &set_pkru(bool value) & noexcept {
+  constexpr auto &set_pkru(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = bits::pkru::set_bit(raw, value);
     return *this;
   }
@@ -948,9 +1055,13 @@ struct xcr0 {
 #if defined(__i386__) || defined(__x86_64__)
   [[nodiscard]] static xcr0 read() noexcept {
     std::uint32_t lo = {}, hi = {};
-    asm volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0x0));
+    RELOCO_UNSAFE("reading a system register only copies its value out") {
+      asm volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0x0));
+    }
     return xcr0{(static_cast<std::uint64_t>(hi) << 32) | lo};
   }
+  RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                "value keeps every live borrow valid")
   void write() const noexcept {
     const std::uint32_t lo = static_cast<std::uint32_t>(raw);
     const std::uint32_t hi = static_cast<std::uint32_t>(raw >> 32);

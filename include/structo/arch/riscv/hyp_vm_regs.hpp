@@ -51,6 +51,7 @@
  * be exercised from an unprivileged test process.
  */
 
+#include <reloco/lifetime.hpp>
 #include <structo/arch/riscv/sysregs_generated.hpp>
 
 #if defined(__riscv)
@@ -90,6 +91,8 @@ struct vm_guest_vs_state {
   }
 
   /** @brief Write every member CSR back to hardware. */
+  RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                "its memory mappings and protections valid")
   void restore() const noexcept {
     vsstatus.write();
     vstvec.write();
@@ -146,6 +149,8 @@ struct vm_hyp_control_state {
   }
 
   /** @brief Write every member CSR back to hardware. */
+  RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                "its memory mappings and protections valid")
   void restore() const noexcept {
     hstatus.write();
     hedeleg.write();
@@ -173,6 +178,8 @@ struct vm_sysreg_state {
     return vm_sysreg_state{vm_guest_vs_state::save(), vm_hyp_control_state::save()};
   }
 
+  RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                "its memory mappings and protections valid")
   void restore() const noexcept {
     guest_vs.restore();
     hyp.restore();
@@ -190,6 +197,8 @@ struct vcpu_sysreg_traits {
 
   [[nodiscard]] static state_type save() noexcept { return state_type::save(); }
 
+  RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                "its memory mappings and protections valid")
   static void restore(const state_type &state) noexcept { state.restore(); }
 };
 

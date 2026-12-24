@@ -45,8 +45,8 @@ A `PixelFormat` is a stateless struct with:
 
 ```cpp
 static constexpr std::size_t bytes_per_pixel = ...;
-static void encode(std::byte *dst, structo::hw::rgb_color c) noexcept;
-static structo::hw::rgb_color decode(const std::byte *src) noexcept;
+static void encode(reloco::array<std::byte, bytes_per_pixel> &dst, structo::hw::rgb_color c) noexcept;
+static structo::hw::rgb_color decode(const reloco::array<std::byte, bytes_per_pixel> &src) noexcept;
 ```
 
 Six are provided:

@@ -80,6 +80,7 @@
 #include <cstdint>
 #include <microfmt/microfmt.hpp>
 #include <reloco/array.hpp>
+#include <reloco/detail/assert.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/lifetime.hpp>
@@ -455,22 +456,16 @@ inline void write_trace_record(const microfmt::sink &out, const trace_record &r,
   const trace_event_desc &desc = events[r.event];
   out.write(desc.name);
   out.write(": ");
-  // vformat_to's type-erased argument list: pointers to the (local) values plus their formatters.
+  // The arguments as the event's descriptor types them: signed ones are converted into signed_args first.
   reloco::array<std::int64_t, trace_max_args> signed_args{};
-  reloco::array<const void *, trace_max_args> pointers{};
-  reloco::array<microfmt::format_fn_t, trace_max_args> formatters{};
+  for (std::size_t i = 0; i < argc; ++i)
+    signed_args[i] = static_cast<std::int64_t>(r.args[i]);
+  microfmt::dynamic_format_args<trace_max_args> args;
   for (std::size_t i = 0; i < argc; ++i) {
-    if (desc.kinds[i] == trace_arg_kind::signed_int) {
-      signed_args[i] = static_cast<std::int64_t>(r.args[i]);
-      pointers[i] = &signed_args[i];
-      formatters[i] = &microfmt::detail::format_type_thunk<std::int64_t>;
-    } else {
-      pointers[i] = &r.args[i];
-      formatters[i] = &microfmt::detail::format_type_thunk<std::uint64_t>;
-    }
+    const bool pushed = desc.kinds[i] == trace_arg_kind::signed_int ? args.push(signed_args[i]) : args.push(r.args[i]);
+    RELOCO_ASSERT(pushed, "trace_max_args bounds argc");
   }
-  microfmt::vformat_to(out, desc.format, reloco::span<const void *const>(pointers.data(), argc),
-                       reloco::span<const microfmt::format_fn_t>(formatters.data(), argc));
+  microfmt::vformat_args_to(out, desc.format, args);
 }
 
 /** @brief `{}`-formattable `write_trace_record`. The referenced record and table must outlive the view. */

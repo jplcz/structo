@@ -33,7 +33,7 @@ public:
   /** @brief Receive buffers must hold a full frame: 14-byte header + MTU. */
   static constexpr std::size_t frame_overhead = 14;
 
-  [[nodiscard]] reloco::local_task<void> attach(const usb_device &dev) noexcept {
+  [[nodiscard]] reloco::local_task<void> attach(const usb_device &dev RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     const config_view cfg = dev.config();
     auto comm = cfg.find_interface(usb_class::cdc, cdc::subclass_ecm);
     if (!comm)
@@ -66,9 +66,9 @@ public:
     const auto data = alt1 ? alt1 : cfg.find_interface(usb_class::cdc_data, any, any, 0);
     if (!data)
       co_await reloco::unexpected(data.error());
-    const endpoint_descriptor *in = data->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::in);
-    const endpoint_descriptor *out = data->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::out);
-    if (in == nullptr || out == nullptr || in->max_packet == 0 || out->max_packet == 0)
+    const auto in = data->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::in);
+    const auto out = data->find_endpoint(hw::usb_transfer_type::bulk, hw::usb_direction::out);
+    if (!in || !out || in->max_packet == 0 || out->max_packet == 0)
       co_await reloco::unexpected(reloco::error::not_found);
 
     if (data->alt != 0) {
@@ -84,7 +84,7 @@ public:
     if (!r)
       co_await reloco::unexpected(r.error());
 
-    dev_ = &dev;
+    dev_ = dev;
     in_ = dev.pipe_for(*in);
     out_ = dev.pipe_for(*out);
     attached_ = true;
@@ -140,7 +140,7 @@ private:
     return -1;
   }
 
-  const usb_device *dev_ = nullptr;
+  reloco::optional<const usb_device &> dev_; // set by attach(): the device the pumps talk to
   hw::usb_pipe in_{};
   hw::usb_pipe out_{};
   hw::net_mac_address mac_{};

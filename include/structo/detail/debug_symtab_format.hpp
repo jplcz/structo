@@ -98,26 +98,28 @@ inline constexpr std::size_t address = 0; // addr_width bytes
 inline constexpr std::uint8_t name_control_repeat_flag = 0x80u;
 inline constexpr std::uint8_t name_control_length_mask = 0x7Fu;
 
-[[nodiscard]] inline std::uint16_t load_le16(const std::byte *p) noexcept {
-  return static_cast<std::uint16_t>(static_cast<std::uint16_t>(p[0]) | (static_cast<std::uint16_t>(p[1]) << 8));
+// Little-endian loads at byte offset `at` of `b` (bounds-checked: reading past the end traps).
+[[nodiscard]] inline std::uint16_t load_le16(reloco::span<const std::byte> b, std::size_t at) noexcept {
+  return static_cast<std::uint16_t>(static_cast<std::uint16_t>(b[at]) | (static_cast<std::uint16_t>(b[at + 1]) << 8));
 }
 
-[[nodiscard]] inline std::uint32_t load_le32(const std::byte *p) noexcept {
-  return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) |
-         (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
+[[nodiscard]] inline std::uint32_t load_le32(reloco::span<const std::byte> b, std::size_t at) noexcept {
+  return static_cast<std::uint32_t>(b[at]) | (static_cast<std::uint32_t>(b[at + 1]) << 8) |
+         (static_cast<std::uint32_t>(b[at + 2]) << 16) | (static_cast<std::uint32_t>(b[at + 3]) << 24);
 }
 
-[[nodiscard]] inline std::uint64_t load_le64(const std::byte *p) noexcept {
+[[nodiscard]] inline std::uint64_t load_le64(reloco::span<const std::byte> b, std::size_t at) noexcept {
   std::uint64_t v = 0;
   for (std::size_t i = 0; i < 8; ++i)
-    v |= static_cast<std::uint64_t>(p[i]) << (8u * i);
+    v |= static_cast<std::uint64_t>(b[at + i]) << (8u * i);
   return v;
 }
 
-/** @brief Loads an `addr_width`-byte (4 or 8) little-endian address. The
+/** @brief Loads an `addr_width`-byte (4 or 8) little-endian address at byte offset `at` of `b`. The
  * caller has already validated `addr_width` is one of those two values. */
-[[nodiscard]] inline std::uint64_t load_le_addr(const std::byte *p, std::uint8_t addr_width) noexcept {
-  return addr_width == 8 ? load_le64(p) : static_cast<std::uint64_t>(load_le32(p));
+[[nodiscard]] inline std::uint64_t load_le_addr(reloco::span<const std::byte> b, std::size_t at,
+                                                std::uint8_t addr_width) noexcept {
+  return addr_width == 8 ? load_le64(b, at) : static_cast<std::uint64_t>(load_le32(b, at));
 }
 
 /** @brief Reads an unsigned LEB128 varint starting at `*pos` within
@@ -204,4 +206,3 @@ using bit_reader = reloco::bit_reader<reloco::bit_order::msb_first>;
 }
 
 } // namespace structo::debug_symtab::detail
-

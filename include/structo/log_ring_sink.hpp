@@ -499,7 +499,7 @@ private:
 
     p.truncated = h.name_len != want_name || h.file_len != want_file || h.message_len != want_msg;
 
-    char scratch[log_ring_header_codec::max_header_size] = {};
+    reloco::array<char, log_ring_header_codec::max_header_size> scratch{};
     reloco::packed_writer w{reloco::span<char>(scratch)};
     log_ring_header_codec::encode(h, w);
     p.frame_size = log_ring_header_codec::frame_size(h, w.size());

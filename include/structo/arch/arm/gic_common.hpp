@@ -80,6 +80,7 @@
 #include <reloco/expected.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 #include <reloco/span.hpp>
 
 #include <cstddef>
@@ -227,26 +228,38 @@ struct native_sync {
   /** @brief Orders earlier memory writes before a following SGI request. */
   static void before_sgi() noexcept {
 #if defined(__aarch64__) || defined(__arm__)
-    asm volatile("dsb ishst" ::: "memory");
+    RELOCO_UNSAFE("a barrier, a cache-type read or a cache clean: no memory changes value") {
+      asm volatile("dsb ishst" ::: "memory");
+    }
 #else
-    asm volatile("" ::: "memory");
+    RELOCO_UNSAFE("a compiler barrier: it only orders memory accesses, reading and writing none") {
+      asm volatile("" ::: "memory");
+    }
 #endif
   }
   /** @brief Makes an earlier system register write take effect. */
   static void isb() noexcept {
 #if defined(__aarch64__) || defined(__arm__)
-    asm volatile("isb" ::: "memory");
+    RELOCO_UNSAFE("a barrier, a cache-type read or a cache clean: no memory changes value") {
+      asm volatile("isb" ::: "memory");
+    }
 #else
-    asm volatile("" ::: "memory");
+    RELOCO_UNSAFE("a compiler barrier: it only orders memory accesses, reading and writing none") {
+      asm volatile("" ::: "memory");
+    }
 #endif
   }
   /** @brief Orders earlier memory writes (tables, commands) before a following register write that makes the GIC
    * read them. */
   static void publish() noexcept {
 #if defined(__aarch64__) || defined(__arm__)
-    asm volatile("dsb ishst" ::: "memory");
+    RELOCO_UNSAFE("a barrier, a cache-type read or a cache clean: no memory changes value") {
+      asm volatile("dsb ishst" ::: "memory");
+    }
 #else
-    asm volatile("" ::: "memory");
+    RELOCO_UNSAFE("a compiler barrier: it only orders memory accesses, reading and writing none") {
+      asm volatile("" ::: "memory");
+    }
 #endif
   }
   /** @brief Cleans the data cache lines holding @p bytes at @p p to the point of coherency, for a GIC that does not
@@ -254,26 +267,40 @@ struct native_sync {
   static void clean(const void *p, std::size_t bytes) noexcept {
 #if defined(__aarch64__)
     std::uint64_t ctr;
-    asm volatile("mrs %0, ctr_el0" : "=r"(ctr));
+    RELOCO_UNSAFE("a barrier, a cache-type read or a cache clean: no memory changes value") {
+      asm volatile("mrs %0, ctr_el0" : "=r"(ctr));
+    }
     const std::uintptr_t line_size = std::uintptr_t{4} << ((ctr >> 16) & 0xF);
     const std::uintptr_t start = reinterpret_cast<std::uintptr_t>(p) & ~(line_size - 1);
     const std::uintptr_t end = reinterpret_cast<std::uintptr_t>(p) + bytes;
     for (std::uintptr_t a = start; a < end; a += line_size)
-      asm volatile("dc cvac, %0" ::"r"(a) : "memory");
-    asm volatile("dsb ish" ::: "memory");
+      RELOCO_UNSAFE("a barrier, a cache-type read or a cache clean: no memory changes value") {
+        asm volatile("dc cvac, %0" ::"r"(a) : "memory");
+      }
+    RELOCO_UNSAFE("a barrier, a cache-type read or a cache clean: no memory changes value") {
+      asm volatile("dsb ish" ::: "memory");
+    }
 #elif defined(__arm__)
     std::uint32_t ctr;
-    asm volatile("mrc p15, 0, %0, c0, c0, 1" : "=r"(ctr)); // CTR
+    RELOCO_UNSAFE("a barrier, a cache-type read or a cache clean: no memory changes value") {
+      asm volatile("mrc p15, 0, %0, c0, c0, 1" : "=r"(ctr));
+    } // CTR
     const std::uintptr_t line_size = std::uintptr_t{4} << ((ctr >> 16) & 0xF);
     const std::uintptr_t start = reinterpret_cast<std::uintptr_t>(p) & ~(line_size - 1);
     const std::uintptr_t end = reinterpret_cast<std::uintptr_t>(p) + bytes;
     for (std::uintptr_t a = start; a < end; a += line_size)
-      asm volatile("mcr p15, 0, %0, c7, c10, 1" ::"r"(a) : "memory"); // DCCMVAC
-    asm volatile("dsb ish" ::: "memory");
+      RELOCO_UNSAFE("a barrier, a cache-type read or a cache clean: no memory changes value") {
+        asm volatile("mcr p15, 0, %0, c7, c10, 1" ::"r"(a) : "memory");
+      } // DCCMVAC
+    RELOCO_UNSAFE("a barrier, a cache-type read or a cache clean: no memory changes value") {
+      asm volatile("dsb ish" ::: "memory");
+    }
 #else
     (void)p;
     (void)bytes;
-    asm volatile("" ::: "memory");
+    RELOCO_UNSAFE("a compiler barrier: it only orders memory accesses, reading and writing none") {
+      asm volatile("" ::: "memory");
+    }
 #endif
   }
 };
@@ -486,19 +513,19 @@ public:
   /** The source for @p intid, or `error::not_found` when it has none. */
   [[nodiscard]] reloco::result<std::reference_wrapper<hw::irq_source>>
   try_get(std::uint32_t intid) & noexcept RELOCO_LIFETIMEBOUND {
-    line *l = find(intid);
-    if (l == nullptr || !*l)
+    const reloco::optional<hw::irq_source &> src = find(intid);
+    if (!src)
       return reloco::unexpected(reloco::error::not_found);
-    return std::ref(**l);
+    return std::ref(*src);
   }
   reloco::result<std::reference_wrapper<hw::irq_source>> try_get(std::uint32_t) && = delete;
 
   /** Calls the handler of @p intid; false if it has none or no source. */
   bool dispatch(std::uint32_t intid) noexcept {
-    line *l = find(intid);
-    if (l == nullptr || !*l || !(*l)->has_handler())
+    const reloco::optional<hw::irq_source &> src = find(intid);
+    if (!src || !src->has_handler())
       return false;
-    (*l)->dispatch();
+    src->dispatch();
     return true;
   }
 
@@ -507,15 +534,21 @@ private:
     l.reset();
     (void)l.emplace(intid);
   }
-  [[nodiscard]] line *find(std::uint32_t intid) noexcept {
+  // The source in @p intid's line, if it has one.
+  [[nodiscard]] reloco::optional<hw::irq_source &> find(std::uint32_t intid) noexcept {
     if (is_lpi(intid)) {
       const std::uint32_t i = intid - lpi_base;
-      return i < lpis_.size() ? &lpis_[i] : nullptr;
+      return i < lpis_.size() ? source_in(lpis_[i]) : reloco::optional<hw::irq_source &>{};
     }
     const auto slot = map_.slot_of(intid);
     if (!slot || *slot >= lines_.size())
-      return nullptr;
-    return &lines_[*slot];
+      return {};
+    return source_in(lines_[*slot]);
+  }
+  [[nodiscard]] static reloco::optional<hw::irq_source &> source_in(line &l RELOCO_LIFETIMEBOUND) noexcept {
+    if (!l)
+      return {};
+    return *l;
   }
 
   reloco::span<line> lines_{};

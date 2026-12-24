@@ -40,7 +40,7 @@
  *   // exposing `segment`, `try_pop(span<segment>)` and `try_push_used(chain, len)`.
  *   // An error makes the transport raise DEVICE_NEEDS_RESET.
  *   template <typename QueueView, typename Mem>
- *   reloco::result<void> process(Mem &mem, std::uint32_t qidx, QueueView &q) noexcept;
+ *   reloco::result<void> process(const Mem &mem, std::uint32_t qidx, QueueView &q) noexcept;
  * };
  * @endcode
  */
@@ -57,8 +57,10 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 #include <reloco/span.hpp>
 #include <structo/hypervisor/mmio_device_ref.hpp>
+#include <utility>
 
 namespace structo::virtio {
 
@@ -114,28 +116,28 @@ public:
   using segment = typename Queue::segment;
   using chain = typename Queue::chain;
 
-  mmio_queue_view(Queue &q RELOCO_LIFETIMEBOUND, Mem &mem RELOCO_LIFETIMEBOUND, bool indirect) noexcept
-      : q_(&q), mem_(&mem), indirect_(indirect) {}
+  mmio_queue_view(Queue &q RELOCO_LIFETIMEBOUND, const Mem &mem RELOCO_LIFETIMEBOUND, bool indirect) noexcept
+      : q_(q), mem_(mem), indirect_(indirect) {}
 
   [[nodiscard]] reloco::result<reloco::optional<chain>>
   try_pop(reloco::span<segment> storage RELOCO_LIFETIMEBOUND) noexcept {
     if constexpr (Split) {
       if (indirect_)
-        return q_->try_pop(storage, *mem_);
+        return q_.try_pop(storage, mem_);
     }
-    return q_->try_pop(storage);
+    return q_.try_pop(storage);
   }
 
   [[nodiscard]] reloco::result<void> try_push_used(const chain &c, std::uint32_t written) noexcept {
-    return q_->try_push_used(c, written);
+    return q_.try_push_used(c, written);
   }
 
   /** @brief The queue: the view holds its only borrow while it lives (Rust's `&mut`). */
-  [[nodiscard]] Queue &queue() noexcept RELOCO_LIFETIMEBOUND { return *q_; }
+  [[nodiscard]] Queue &queue() noexcept RELOCO_LIFETIMEBOUND { return q_; }
 
 private:
-  Queue *q_;
-  Mem *mem_;
+  Queue &q_;
+  const Mem &mem_;
   bool indirect_;
 };
 
@@ -157,14 +159,14 @@ public:
   static_assert(Function::queue_max_size >= 1, "queue_max_size must be non-zero");
 
   /** @brief Binds the transport. @p mem and @p fn must outlive it. */
-  virtio_mmio_device(Mem &mem RELOCO_LIFETIMEBOUND, Function &fn RELOCO_LIFETIMEBOUND) noexcept
-      : mem_(&mem), fn_(&fn) {}
+  virtio_mmio_device(const Mem &mem RELOCO_LIFETIMEBOUND, Function &fn RELOCO_LIFETIMEBOUND) noexcept
+      : mem_(mem), fn_(fn) {}
 
   /** @brief Whether the interrupt line should be asserted. */
   [[nodiscard]] bool irq_asserted() const noexcept { return irq_status_ != 0; }
 
   /** @brief Window size: register file plus config space. */
-  [[nodiscard]] std::size_t size() const noexcept { return mmio_reg::config + fn_->config_size(); }
+  [[nodiscard]] std::size_t size() const noexcept { return mmio_reg::config + fn_.config_size(); }
 
   /** @brief Current status register (for tests/diagnostics). */
   [[nodiscard]] std::uint32_t status() const noexcept { return status_; }
@@ -185,11 +187,11 @@ public:
     auto &st = queues_[qidx];
     reloco::result<void> r = reloco::unexpected(reloco::error::invalid_state);
     if (st.q.has_value()) {
-      mmio_queue_view<queue, Mem, true> view(*st.q, *mem_, has_feature(driver_features_, feature_ring_indirect_desc));
-      r = service(*fn_, *mem_, irq_status_, qidx, view);
+      mmio_queue_view<queue, Mem, true> view(*st.q, mem_, has_feature(driver_features_, feature_ring_indirect_desc));
+      r = service(fn_, mem_, irq_status_, qidx, view);
     } else if (st.pq.has_value()) {
-      mmio_queue_view<packed_queue, Mem, false> view(*st.pq, *mem_, false);
-      r = service(*fn_, *mem_, irq_status_, qidx, view);
+      mmio_queue_view<packed_queue, Mem, false> view(*st.pq, mem_, false);
+      r = service(fn_, mem_, irq_status_, qidx, view);
     } else {
       return r;
     }
@@ -207,12 +209,12 @@ public:
     queue_sel_ = 0;
     irq_status_ = 0;
     for (auto &s : queues_)
-      s = queue_state{};
+      s.clear();
   }
 
   [[nodiscard]] reloco::result<void> try_read(std::uint64_t offset, reloco::span<std::byte> dst) noexcept {
     if (offset >= mmio_reg::config)
-      return fn_->try_read_config(offset - mmio_reg::config, dst);
+      return fn_.try_read_config(offset - mmio_reg::config, dst);
     if (dst.size() != 4 || (offset & 3u) != 0)
       return reloco::unexpected(reloco::error::invalid_argument);
     store_le<std::uint32_t>(dst, read_reg(offset));
@@ -236,13 +238,22 @@ private:
     std::uint64_t used = 0;
     reloco::optional<queue> q;
     reloco::optional<packed_queue> pq;
+
+    // Back to the power-on state; the rings borrow the memory, so they are dropped rather than assigned.
+    void clear() noexcept {
+      num = 0;
+      ready = false;
+      desc = avail = used = 0;
+      q.reset();
+      pq.reset();
+    }
   };
 
   // Drains the queue, re-enables kicks, drains once more to close the race with
   // a kick that arrived in between, then raises the used-buffer interrupt if wanted.
   // Static, given what it uses: the view borrows one of this transport's queues meanwhile, and reaches it.
   template <typename View>
-  [[nodiscard]] static reloco::result<void> service(Function &fn, Mem &mem, std::uint32_t &irq_status,
+  [[nodiscard]] static reloco::result<void> service(Function &fn, const Mem &mem, std::uint32_t &irq_status,
                                                     std::uint32_t qidx, View &view) noexcept {
     if (auto r = fn.process(mem, qidx, view); !r)
       return r;
@@ -263,10 +274,12 @@ private:
       (std::uint64_t{1} << feature_version_1) | (std::uint64_t{1} << feature_ring_event_idx) |
       (std::uint64_t{1} << feature_ring_packed) | (std::uint64_t{1} << feature_ring_indirect_desc);
 
-  [[nodiscard]] std::uint64_t offered() const noexcept { return fn_->device_features() | transport_features; }
+  [[nodiscard]] std::uint64_t offered() const noexcept { return fn_.device_features() | transport_features; }
 
-  [[nodiscard]] queue_state *selected() & noexcept RELOCO_LIFETIMEBOUND {
-    return queue_sel_ < Function::queue_count ? &queues_[queue_sel_] : nullptr;
+  [[nodiscard]] reloco::optional<queue_state &> selected() & noexcept RELOCO_LIFETIMEBOUND {
+    if (queue_sel_ >= Function::queue_count)
+      return reloco::nullopt;
+    return queues_[queue_sel_];
   }
 
   [[nodiscard]] std::uint32_t read_reg(std::uint64_t offset) noexcept {
@@ -286,7 +299,7 @@ private:
     case mmio_reg::queue_num_max:
       return selected() ? Function::queue_max_size : 0u;
     case mmio_reg::queue_ready: {
-      auto *s = selected();
+      const auto s = selected();
       return s && s->ready ? 1u : 0u;
     }
     case mmio_reg::interrupt_status:
@@ -301,7 +314,6 @@ private:
   }
 
   [[nodiscard]] reloco::result<void> write_reg(std::uint64_t offset, std::uint32_t v) noexcept {
-    auto *s = selected();
     switch (offset) {
     case mmio_reg::device_features_sel:
       device_sel_ = v;
@@ -322,30 +334,30 @@ private:
       queue_sel_ = v;
       break;
     case mmio_reg::queue_num:
-      if (s && !s->ready)
+      if (auto s = selected(); s && !s->ready)
         s->num = v;
       break;
     case mmio_reg::queue_desc_low:
-      set_addr(s, &queue_state::desc, v, false);
+      set_addr(selected(), &queue_state::desc, v, false);
       break;
     case mmio_reg::queue_desc_high:
-      set_addr(s, &queue_state::desc, v, true);
+      set_addr(selected(), &queue_state::desc, v, true);
       break;
     case mmio_reg::queue_driver_low:
-      set_addr(s, &queue_state::avail, v, false);
+      set_addr(selected(), &queue_state::avail, v, false);
       break;
     case mmio_reg::queue_driver_high:
-      set_addr(s, &queue_state::avail, v, true);
+      set_addr(selected(), &queue_state::avail, v, true);
       break;
     case mmio_reg::queue_device_low:
-      set_addr(s, &queue_state::used, v, false);
+      set_addr(selected(), &queue_state::used, v, false);
       break;
     case mmio_reg::queue_device_high:
-      set_addr(s, &queue_state::used, v, true);
+      set_addr(selected(), &queue_state::used, v, true);
       break;
     case mmio_reg::queue_ready:
-      if (s)
-        set_queue_ready(*s, v & 1u);
+      if (queue_sel_ < Function::queue_count)
+        set_queue_ready(queue_sel_, v & 1u);
       break;
     case mmio_reg::queue_notify:
       // Notifications for unknown/inactive queues are ignored (guests may kick spuriously).
@@ -364,14 +376,21 @@ private:
     return {};
   }
 
-  static void set_addr(queue_state *s, std::uint64_t queue_state::*field, std::uint32_t v, bool high) noexcept {
+  static void set_addr(reloco::optional<queue_state &> s, std::uint64_t queue_state::*field, std::uint32_t v,
+                       bool high) noexcept {
     if (!s || s->ready)
       return;
-    std::uint64_t &f = s->*field;
+    std::uint64_t &f = (*s).*field;
     f = high ? (f & 0xffff'ffffu) | (std::uint64_t{v} << 32) : (f & ~std::uint64_t{0xffff'ffffu}) | v;
   }
 
-  void set_queue_ready(queue_state &s, std::uint32_t ready) noexcept {
+  void set_queue_ready(std::uint32_t qidx, std::uint32_t ready) noexcept {
+    // The transport's state is read first; then only the slot and the memory are reached.
+    const bool startable = (status_ & mmio_reg::status_features_ok) != 0 && (status_ & mmio_reg::status_driver_ok) == 0;
+    const bool event_idx = has_feature(driver_features_, feature_ring_event_idx);
+    const bool packed = has_feature(driver_features_, feature_ring_packed);
+    const Mem &mem = mem_;
+    queue_state &s = queues_[qidx];
     if (ready == 0) {
       s.ready = false;
       s.q.reset();
@@ -379,24 +398,23 @@ private:
       return;
     }
     // Queues may only be brought up after FEATURES_OK and before DRIVER_OK.
-    if (s.ready || (status_ & mmio_reg::status_features_ok) == 0 || (status_ & mmio_reg::status_driver_ok))
+    if (s.ready || !startable)
       return;
     if (s.num == 0 || s.num > Function::queue_max_size)
       return;
-    const bool event_idx = has_feature(driver_features_, feature_ring_event_idx);
-    if (has_feature(driver_features_, feature_ring_packed)) {
+    if (packed) {
       // Packed rings: QueueDriver/QueueDevice are the driver/device event-suppression areas.
       packed_ring_addrs<GuestSpace> addrs{guest_addr{s.desc}, guest_addr{s.avail}, guest_addr{s.used}};
-      auto q = packed_queue::try_create(*mem_, addrs, s.num, event_idx);
+      auto q = packed_queue::try_create(mem, addrs, s.num, event_idx);
       if (!q)
         return; // stays not-ready; the guest observes QueueReady == 0
-      s.pq = *q;
+      s.pq.emplace(std::move(*q));
     } else {
       split_ring_addrs<GuestSpace> addrs{guest_addr{s.desc}, guest_addr{s.avail}, guest_addr{s.used}};
-      auto q = queue::try_create(*mem_, addrs, s.num, event_idx);
+      auto q = queue::try_create(mem, addrs, s.num, event_idx);
       if (!q)
         return;
-      s.q = *q;
+      s.q.emplace(std::move(*q));
     }
     s.ready = true;
   }
@@ -421,8 +439,8 @@ private:
     irq_status_ |= mmio_reg::irq_config_change;
   }
 
-  Mem *mem_;
-  Function *fn_;
+  const Mem &mem_;
+  Function &fn_;
   std::uint32_t status_ = 0;
   std::uint64_t driver_features_ = 0;
   std::uint32_t device_sel_ = 0;

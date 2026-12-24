@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/cell.hpp>
 #include <structo/arch/arm/tzasc400.hpp>
 #include <structo/arch/arm/tzpc.hpp>
 #include <structo/sim/blocks/tzasc400.hpp>
@@ -25,19 +26,18 @@ using test_bus = bus<8, 4>;
 
 // A one-word "DRAM": enough to see whether an access reached the target.
 struct ram {
-  std::uint32_t word = 0;
-  unsigned accesses = 0;
+  reloco::cell<std::uint32_t> word{0};
+  reloco::cell<unsigned> accesses{0};
+
+  bus_status access(std::uint64_t, txn &t) const noexcept {
+    accesses.set(accesses.get() + 1);
+    if (t.write)
+      word.set(static_cast<std::uint32_t>(t.data & 0xffff'ffffu));
+    else
+      t.data = word.get();
+    return bus_status::ok;
+  }
 };
-bus_status ram_access(void *ctx, std::uint64_t, txn *t) noexcept {
-  auto *r = static_cast<ram *>(ctx);
-  ++r->accesses;
-  if (t->write)
-    r->word = static_cast<std::uint32_t>(t->data & 0xffff'ffffu);
-  else
-    t->data = r->word;
-  return bus_status::ok;
-}
-constexpr device_ops ram_ops{&ram_access, nullptr};
 
 // Unwraps a result that the test expects to hold a value.
 template <typename T> T ok(reloco::result<T> r) {
@@ -59,7 +59,7 @@ struct tzc_fixture : ::testing::Test {
   tzasc400 tzc;
   ram mem;
   test_bus bus;
-  tzasc400_guard guard{tzc, device(&ram_ops, &mem, dram_size, "ram"), 0};
+  tzasc400_guard guard{tzc, device(mem, dram_size, "ram"), 0};
   bus_io_space<test_bus> secure{bus, security_state::secure, 0};
   structo::io_space_ref<structo::device_io_space> regs{secure};
   arm::tzasc400 drv{regs, tzc_base};
@@ -131,7 +131,7 @@ TEST_F(tzc_fixture, NonSecureAllowedInsideRegionOnly) {
   program_basic(arm::tzc400::action::error);
   // NSAID 1 inside region 1.
   EXPECT_EQ(bus.write(dram_base + 0x100, 4, 0xabcd, security_state::non_secure, 1), bus_status::ok);
-  EXPECT_EQ(mem.word, 0xabcdu);
+  EXPECT_EQ(mem.word.get(), 0xabcdu);
   // Outside region 1 the background region grants non-secure nothing.
   EXPECT_EQ(bus.write(dram_base + 0x10000, 4, 1, security_state::non_secure, 1), bus_status::denied);
   // Wrong NSAID inside the region.
@@ -158,9 +158,9 @@ TEST_F(tzc_fixture, ErrorReactionRecordsFailureAndRaisesIrq) {
   irq_probe irq;
   tzc.irq().connect(&irq_sink, &irq);
   program_basic(arm::tzc400::action::error_interrupt);
-  mem.accesses = 0;
+  mem.accesses.set(0);
   EXPECT_EQ(bus.write(dram_base + 0x20000, 4, 5, security_state::non_secure, 3), bus_status::denied);
-  EXPECT_EQ(mem.accesses, 0u); // never reached the target
+  EXPECT_EQ(mem.accesses.get(), 0u); // never reached the target
   EXPECT_TRUE(irq.level);
   EXPECT_EQ(ok(drv.try_interrupt_status()), 1u);
   const auto f = drv.try_read_failure(0);
@@ -188,14 +188,14 @@ TEST_F(tzc_fixture, SilentReactionIsRazWi) {
   program_basic(arm::tzc400::action::interrupt);
   irq_probe irq;
   tzc.irq().connect(&irq_sink, &irq);
-  mem.word = 0x1234;
-  mem.accesses = 0;
+  mem.word.set(0x1234);
+  mem.accesses.set(0);
   const auto r = bus.read(dram_base + 0x20000, 4, security_state::non_secure, 1);
   EXPECT_EQ(r.status, bus_status::ok);
   EXPECT_EQ(r.value, 0u);
   EXPECT_EQ(bus.write(dram_base + 0x20000, 4, 9, security_state::non_secure, 1), bus_status::ok);
-  EXPECT_EQ(mem.accesses, 0u);
-  EXPECT_EQ(mem.word, 0x1234u);
+  EXPECT_EQ(mem.accesses.get(), 0u);
+  EXPECT_EQ(mem.word.get(), 0x1234u);
   EXPECT_TRUE(irq.level); // interrupt still raised
 }
 
@@ -254,7 +254,7 @@ TEST_F(tzc_fixture, BusFilterAttach) {
   tzasc400 other;
   test_bus b;
   ram m;
-  ASSERT_TRUE(b.try_map(dram_base, device(&ram_ops, &m, dram_size)));
+  ASSERT_TRUE(b.try_map(dram_base, device(m, dram_size)));
   ASSERT_TRUE(other.attach(b, 0));
   EXPECT_EQ(other.attach(b, 7).error(), error::invalid_argument);
   // Power-on: background permits the secure world and every NSAID.
@@ -277,7 +277,7 @@ struct tzpc_fixture : ::testing::Test {
 
   void SetUp() override {
     ASSERT_TRUE(bus.try_map(tzpc_base, pc.registers()));
-    ASSERT_TRUE(bus.try_map(0x0900'0000, device(&ram_ops, &uart, 0x1000, "uart")));
+    ASSERT_TRUE(bus.try_map(0x0900'0000, device(uart, 0x1000, "uart")));
   }
 };
 

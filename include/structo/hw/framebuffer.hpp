@@ -106,20 +106,19 @@ struct rgb_color {
 // Pixel Formats
 // ============================================================================
 
-// Pixel codecs index a pixel's bytes at fixed offsets; callers guarantee
-// bytes_per_pixel bytes are available (the framebuffer bounds-checks first).
+// Pixel codecs read and write one pixel's bytes, an array of exactly bytes_per_pixel.
 
 /** @brief 3 bytes per pixel, stored red-then-green-then-blue. */
 struct rgb888 {
   static constexpr std::size_t bytes_per_pixel = 3;
 
-  static void encode(std::byte *dst, rgb_color c) noexcept {
+  static void encode(reloco::array<std::byte, bytes_per_pixel> &dst, rgb_color c) noexcept {
     dst[0] = static_cast<std::byte>(c.r);
     dst[1] = static_cast<std::byte>(c.g);
     dst[2] = static_cast<std::byte>(c.b);
   }
 
-  static rgb_color decode(const std::byte *src) noexcept {
+  static rgb_color decode(const reloco::array<std::byte, bytes_per_pixel> &src) noexcept {
     return {static_cast<std::uint8_t>(src[0]), static_cast<std::uint8_t>(src[1]), static_cast<std::uint8_t>(src[2])};
   }
 };
@@ -128,13 +127,13 @@ struct rgb888 {
 struct bgr888 {
   static constexpr std::size_t bytes_per_pixel = 3;
 
-  static void encode(std::byte *dst, rgb_color c) noexcept {
+  static void encode(reloco::array<std::byte, bytes_per_pixel> &dst, rgb_color c) noexcept {
     dst[0] = static_cast<std::byte>(c.b);
     dst[1] = static_cast<std::byte>(c.g);
     dst[2] = static_cast<std::byte>(c.r);
   }
 
-  static rgb_color decode(const std::byte *src) noexcept {
+  static rgb_color decode(const reloco::array<std::byte, bytes_per_pixel> &src) noexcept {
     return {static_cast<std::uint8_t>(src[2]), static_cast<std::uint8_t>(src[1]), static_cast<std::uint8_t>(src[0])};
   }
 };
@@ -144,14 +143,14 @@ struct bgr888 {
 struct xrgb8888 {
   static constexpr std::size_t bytes_per_pixel = 4;
 
-  static void encode(std::byte *dst, rgb_color c) noexcept {
+  static void encode(reloco::array<std::byte, bytes_per_pixel> &dst, rgb_color c) noexcept {
     dst[0] = std::byte{0};
     dst[1] = static_cast<std::byte>(c.r);
     dst[2] = static_cast<std::byte>(c.g);
     dst[3] = static_cast<std::byte>(c.b);
   }
 
-  static rgb_color decode(const std::byte *src) noexcept {
+  static rgb_color decode(const reloco::array<std::byte, bytes_per_pixel> &src) noexcept {
     return {static_cast<std::uint8_t>(src[1]), static_cast<std::uint8_t>(src[2]), static_cast<std::uint8_t>(src[3])};
   }
 };
@@ -160,14 +159,14 @@ struct xrgb8888 {
 struct rgba8888 {
   static constexpr std::size_t bytes_per_pixel = 4;
 
-  static void encode(std::byte *dst, rgb_color c) noexcept {
+  static void encode(reloco::array<std::byte, bytes_per_pixel> &dst, rgb_color c) noexcept {
     dst[0] = static_cast<std::byte>(c.r);
     dst[1] = static_cast<std::byte>(c.g);
     dst[2] = static_cast<std::byte>(c.b);
     dst[3] = static_cast<std::byte>(c.a);
   }
 
-  static rgb_color decode(const std::byte *src) noexcept {
+  static rgb_color decode(const reloco::array<std::byte, bytes_per_pixel> &src) noexcept {
     return {static_cast<std::uint8_t>(src[0]), static_cast<std::uint8_t>(src[1]), static_cast<std::uint8_t>(src[2]),
             static_cast<std::uint8_t>(src[3])};
   }
@@ -177,13 +176,13 @@ struct rgba8888 {
 struct rgb565 {
   static constexpr std::size_t bytes_per_pixel = 2;
 
-  static void encode(std::byte *dst, rgb_color c) noexcept {
+  static void encode(reloco::array<std::byte, bytes_per_pixel> &dst, rgb_color c) noexcept {
     const std::uint16_t packed = static_cast<std::uint16_t>(((c.r >> 3) << 11) | ((c.g >> 2) << 5) | (c.b >> 3));
     dst[0] = static_cast<std::byte>(packed & 0xff);
     dst[1] = static_cast<std::byte>((packed >> 8) & 0xff);
   }
 
-  static rgb_color decode(const std::byte *src) noexcept {
+  static rgb_color decode(const reloco::array<std::byte, bytes_per_pixel> &src) noexcept {
     const std::uint16_t packed =
         static_cast<std::uint16_t>(static_cast<std::uint8_t>(src[0]) | (static_cast<std::uint8_t>(src[1]) << 8));
     const std::uint8_t r5 = static_cast<std::uint8_t>((packed >> 11) & 0x1f);
@@ -201,12 +200,12 @@ struct rgb565 {
 struct gray8 {
   static constexpr std::size_t bytes_per_pixel = 1;
 
-  static void encode(std::byte *dst, rgb_color c) noexcept {
+  static void encode(reloco::array<std::byte, bytes_per_pixel> &dst, rgb_color c) noexcept {
     const unsigned luminance = (static_cast<unsigned>(c.r) + c.g + c.b) / 3;
     dst[0] = static_cast<std::byte>(luminance);
   }
 
-  static rgb_color decode(const std::byte *src) noexcept {
+  static rgb_color decode(const reloco::array<std::byte, bytes_per_pixel> &src) noexcept {
     const auto v = static_cast<std::uint8_t>(src[0]);
     return {v, v, v};
   }
@@ -423,7 +422,7 @@ private:
 
   void store(std::size_t x, std::size_t y, rgb_color color) const noexcept {
     reloco::array<std::byte, bytes_per_pixel> px{};
-    RELOCO_UNSAFE("encode writes bytes_per_pixel bytes, the array's size") { PixelFormat::encode(px.data(), color); }
+    PixelFormat::encode(px, color);
     const std::size_t at = offset(x, y);
     for (std::size_t i = 0; i < bytes_per_pixel; ++i)
       buffer_[at + i].set(px[i]);
@@ -434,7 +433,7 @@ private:
     const std::size_t at = offset(x, y);
     for (std::size_t i = 0; i < bytes_per_pixel; ++i)
       px[i] = buffer_[at + i].get();
-    RELOCO_UNSAFE("decode reads bytes_per_pixel bytes, the array's size") { return PixelFormat::decode(px.data()); }
+    return PixelFormat::decode(px);
   }
 
   struct clipped_rect {

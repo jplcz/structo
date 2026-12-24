@@ -13,57 +13,18 @@
 
 #if RELOCO_HAS_COROUTINES
 
-#include <cstdio>
-#include <ctime>
+#include "posix_console.hpp"
 
-#include <poll.h>
-#include <termios.h>
-#include <unistd.h>
-
-#include <reloco/lifetime.hpp>
-
-// Example code indexes raw buffers freely; bounds are checked by the surrounding logic.
+#include <microfmt/formatters/reloco.hpp> // formats reloco::error by name
+#include <microfmt/microfmt.hpp>
+#include <microfmt/sinks/stdio.hpp>
+#include <reloco/array.hpp>
+#include <reloco/c_fd.hpp>
+#include <reloco/c_file.hpp>
+#include <reloco/command_line.hpp>
 
 using namespace structo;
-
-namespace {
-
-// stdin/stdout as a polled UART; `rx_ready` has to peek, so one byte is read ahead.
-struct tty_uart {
-  bool have = false;
-  std::uint8_t byte = 0;
-};
-
-// Sleeps until a key arrives (or 20 ms passed) instead of spinning: the editor polls the terminal.
-void idle() noexcept {
-  pollfd p{STDIN_FILENO, POLLIN, 0};
-  (void)::poll(&p, 1, 20);
-}
-
-} // namespace
-
-template <> struct structo::hw::uart_traits<tty_uart> {
-  static reloco::result<void> configure(tty_uart &, const uart_config &) noexcept { return {}; }
-  static reloco::result<bool> tx_ready(tty_uart &) noexcept { return true; }
-  static reloco::result<bool> rx_ready(tty_uart &u) noexcept {
-    if (u.have)
-      return true;
-    pollfd p{STDIN_FILENO, POLLIN, 0};
-    if (::poll(&p, 1, 0) > 0 && ::read(STDIN_FILENO, &u.byte, 1) == 1)
-      u.have = true;
-    return u.have;
-  }
-  static reloco::result<void> try_put_byte(tty_uart &, std::uint8_t v) noexcept {
-    return ::write(STDOUT_FILENO, &v, 1) == 1 ? reloco::result<void>{}
-                                              : reloco::result<void>(reloco::unexpected(reloco::error::invalid_state));
-  }
-  static reloco::result<std::uint8_t> try_get_byte(tty_uart &u) noexcept {
-    if (!u.have)
-      return reloco::unexpected(reloco::error::try_again);
-    u.have = false;
-    return u.byte;
-  }
-};
+using demo::tty_uart;
 
 namespace {
 
@@ -82,56 +43,66 @@ reloco::local_task<void> editor_task(const bootldr::reactor &io, tty_uart &uart,
 
 } // namespace
 
+namespace {
+
+// Reads the file at @p path into @p text (Rust's fs::read_to_string, without the UTF-8 check).
+reloco::result<void> read_file(reloco::string_view path, reloco::string &text) noexcept {
+  auto name = reloco::string::try_allocate(reloco::default_allocator(), path);
+  if (!name)
+    return reloco::unexpected(name.error());
+  auto file = reloco::owned_c_fd::open(*name, reloco::fd_open_options::read_only());
+  if (!file)
+    return reloco::unexpected(file.error());
+  reloco::array<char, 256> chunk{};
+  for (;;) {
+    auto n = file->borrow().read(chunk.as_span().as_writable_bytes());
+    if (!n)
+      return reloco::unexpected(n.error());
+    if (*n == 0)
+      return {};
+    if (auto r = text.try_append(reloco::string_view(chunk.as_span().first(*n))); !r)
+      return r;
+  }
+}
+
+} // namespace
+
 int main(int argc, char **argv) {
+  reloco::command_line args;
+  RELOCO_UNSAFE("main's own argc and argv") { args = reloco::command_line(argc, argv); }
+
   bootldr::reactor r;
   if (!r.open())
     return 1;
 
   reloco::string text(reloco::default_allocator());
-  if (argc > 1) {
-    if (FILE *f = std::fopen(argv[1], "rb")) {
-      char chunk[256];
-      std::size_t n;
-      while ((n = std::fread(chunk, 1, sizeof chunk, f)) > 0)
-        if (!text.try_append(reloco::string_view(chunk, n))) {
-          std::fprintf(stderr, "out of memory\n");
-          std::fclose(f);
-          return 1;
-        }
-      std::fclose(f);
-    } else {
-      std::perror(argv[1]);
+  if (const auto path = args.positional(0)) {
+    if (auto loaded = read_file(*path, text); !loaded) {
+      microfmt::println(reloco::c_file::err(), "{}: {}", *path, loaded.error());
       return 1;
     }
   } else {
     (void)text.try_assign("Welcome to the structo text editor demo.\nCtrl-S saves, Ctrl-X cancels.\n");
   }
 
-  termios saved{};
-  if (::tcgetattr(STDIN_FILENO, &saved) != 0) {
-    std::fprintf(stderr, "stdin must be a terminal\n");
-    return 1;
-  }
-  termios raw = saved;
-  ::cfmakeraw(&raw);
-  (void)::tcsetattr(STDIN_FILENO, TCSANOW, &raw);
-
-  tty_uart uart;
   outcome out;
-  bootldr::reactor::poller wait_for_input;
-  wait_for_input.on_poll([](const bootldr::reactor::poller &) noexcept { idle(); });
-  wait_for_input.start(r);
-  if (!reloco::io::spawn(r, editor_task(r, uart, text, out), [&wait_for_input](reloco::result<void> &&) noexcept {
-        (void)wait_for_input.stop(); // nothing left to wait for: run() returns
-      })) {
-    (void)::tcsetattr(STDIN_FILENO, TCSANOW, &saved);
-    return 1;
+  {
+    auto terminal = demo::raw_terminal::enable(); // the terminal's mode comes back as it goes, before the summary
+    if (!terminal) {
+      microfmt::println(reloco::c_file::err(), "stdin must be a terminal");
+      return 1;
+    }
+    tty_uart uart;
+    bootldr::reactor::poller wait_for_input;
+    wait_for_input.on_poll([](const bootldr::reactor::poller &) noexcept { demo::wait_for_stdin(20); });
+    wait_for_input.start(r);
+    if (!reloco::io::spawn(r, editor_task(r, uart, text, out), [&wait_for_input](reloco::result<void> &&) noexcept {
+          (void)wait_for_input.stop(); // nothing left to wait for: run() returns
+        }))
+      return 1;
+    (void)r.run();
   }
-  (void)r.run();
-
-  (void)::tcsetattr(STDIN_FILENO, TCSANOW, &saved);
-  std::printf("\x1b[2J\x1b[H%s; %zu bytes:\n%.*s", out.saved ? "saved" : "cancelled", text.size(),
-              static_cast<int>(text.size()), text.view().data());
+  microfmt::print("\x1b[2J\x1b[H{}; {} bytes:\n{}", out.saved ? "saved" : "cancelled", text.size(), text.view());
   return 0;
 }
 

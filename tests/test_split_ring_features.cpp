@@ -73,8 +73,8 @@ protected:
 
   alignas(4096) reloco::array<std::byte, 4096> ring_bytes_{};
   alignas(16) reloco::array<std::byte, 4096> buf_bytes_{};
-  ring_mem ring_mem_{ring_bytes_.data(), ring_bytes_.size(), ring_addr{kRingBase}};
-  buf_mem buf_mem_{buf_bytes_.data(), buf_bytes_.size(), buf_addr{kBufBase}};
+  ring_mem ring_mem_{reloco::span<std::byte>(ring_bytes_), ring_addr{kRingBase}};
+  buf_mem buf_mem_{reloco::span<std::byte>(buf_bytes_), buf_addr{kBufBase}};
   split_ring_addrs<ring_space> addrs_;
   reloco::array<split_driver_slot, kQ> slots_{};
   reloco::array<chain_segment<buf_space>, 32> segs_{};

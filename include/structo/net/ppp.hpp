@@ -79,10 +79,7 @@ struct RELOCO_POINTER ppp_packet {
 class ppp_link {
 public:
   explicit ppp_link(const ppp_config &cfg = {}) noexcept
-      : cfg_(cfg), local_(cfg.local_address), mru_(cfg.mru), want_dns_(cfg.request_dns), send_mru_(cfg.mru != 0) {
-    lcp_.proto = hw::ppp_proto_lcp;
-    ipcp_.proto = hw::ppp_proto_ipcp;
-  }
+      : cfg_(cfg), local_(cfg.local_address), mru_(cfg.mru), want_dns_(cfg.request_dns), send_mru_(cfg.mru != 0) {}
 
   /** @brief Administratively opens the link; negotiation starts with the next `next_packet()`/`on_frame()`. */
   void open() noexcept {
@@ -95,11 +92,11 @@ public:
     now_ = now_ms;
     admin_open_ = false;
     if (ipcp_.st != ppp_state::closed)
-      layer_down(ipcp_);
+      layer_down(layer_id::ipcp);
     if (lcp_.st == ppp_state::opened) {
-      layer_down(lcp_);
+      layer_down(layer_id::lcp);
       lcp_.retries = 0;
-      send_terminate_request(lcp_);
+      send_terminate_request(layer_id::lcp);
       lcp_.st = ppp_state::closing;
     } else {
       lcp_.st = ppp_state::closed;
@@ -139,10 +136,10 @@ public:
     if (protocol == hw::ppp_proto_ip)
       return false;
     if (protocol == hw::ppp_proto_lcp) {
-      on_control(lcp_, payload);
+      on_control(layer_id::lcp, payload);
     } else if (protocol == hw::ppp_proto_ipcp) {
       if (lcp_.st == ppp_state::opened)
-        on_control(ipcp_, payload);
+        on_control(layer_id::ipcp, payload);
     } else if (lcp_.st == ppp_state::opened) {
       send_protocol_reject(protocol, payload);
     }
@@ -153,15 +150,14 @@ public:
   [[nodiscard]] reloco::result<ppp_packet> next_packet(std::uint64_t now_ms) noexcept RELOCO_LIFETIMEBOUND {
     now_ = now_ms;
     ensure_started();
-    run_timer(lcp_);
-    run_timer(ipcp_);
-    if (out_count_ == 0)
+    run_timer(layer_id::lcp);
+    run_timer(layer_id::ipcp);
+    if (out_.count == 0)
       return reloco::unexpected(reloco::error::try_again);
-    const slot &s = out_[out_head_];
-    current_ = s; // keep the data alive after the slot is recycled
-    out_head_ = (out_head_ + 1) % out_slots;
-    --out_count_;
-    return ppp_packet{current_.proto, reloco::span<const std::uint8_t>(current_.data.data(), current_.len)};
+    current_ = out_.slots[out_.head]; // keep the data alive after the slot is recycled
+    out_.head = (out_.head + 1) % out_slots;
+    --out_.count;
+    return ppp_packet{current_.proto, reloco::span<const std::uint8_t>(current_.data.as_span()).first(current_.len)};
   }
 
 private:
@@ -182,8 +178,11 @@ private:
     code_discard_request = 11
   };
 
+  // Which control protocol: the layers are named, not aliased (a `layer &` to one of this link's own fields would hold
+  // the link while its other members change, as Rust's `self.f(&mut self.lcp)` does).
+  enum class layer_id : std::uint8_t { lcp, ipcp };
+
   struct layer {
-    std::uint16_t proto = 0;
     ppp_state st = ppp_state::closed;
     std::uint8_t next_id = 0;
     std::uint8_t req_id = 0;
@@ -202,21 +201,32 @@ private:
 
   // ---- output ----------------------------------------------------------
 
-  bool enqueue(std::uint16_t proto, std::uint8_t code, std::uint8_t id, bytes body) noexcept {
-    if (out_count_ == out_slots || body.size() + 4 > slot_size)
-      return false;
-    slot &s = out_[(out_head_ + out_count_) % out_slots];
-    s.proto = proto;
-    s.len = body.size() + 4;
-    s.data[0] = code;
-    s.data[1] = id;
-    s.data[2] = static_cast<std::uint8_t>(s.len >> 8);
-    s.data[3] = static_cast<std::uint8_t>(s.len);
-    for (std::size_t i = 0; i < body.size(); ++i)
-      s.data[4 + i] = body[i];
-    ++out_count_;
-    return true;
+  // The frames waiting to be sent: a member of its own, so a frame can be queued from the link's other buffers.
+  struct out_queue {
+    reloco::array<slot, out_slots> slots{};
+    std::size_t head = 0;
+    std::size_t count = 0;
+
+    bool push(std::uint16_t proto, std::uint8_t code, std::uint8_t id, bytes body) noexcept {
+      if (count == out_slots || body.size() + 4 > slot_size)
+        return false;
+      slot &s = slots[(head + count) % out_slots];
+      s.proto = proto;
+      s.len = body.size() + 4;
+      s.data[0] = code;
+      s.data[1] = id;
+      s.data[2] = static_cast<std::uint8_t>(s.len >> 8);
+      s.data[3] = static_cast<std::uint8_t>(s.len);
+      s.data.as_span().subspan(4, body.size()).copy_from(body);
+      ++count;
+      return true;
+    }
+  };
+
+  [[nodiscard]] static constexpr std::uint16_t proto_of(layer_id w) noexcept {
+    return w == layer_id::lcp ? hw::ppp_proto_lcp : hw::ppp_proto_ipcp;
   }
+  [[nodiscard]] layer &at(layer_id w) noexcept RELOCO_LIFETIMEBOUND { return w == layer_id::lcp ? lcp_ : ipcp_; }
 
   static void put_option_ip(reloco::array<std::uint8_t, slot_size> &buf, std::size_t &n, std::uint8_t type,
                             ipv4_address a) noexcept {
@@ -226,38 +236,38 @@ private:
       buf[n++] = o;
   }
 
-  void send_cr(layer &l) noexcept {
-    if (l.retries >= cfg_.max_configure) {
-      fail(l);
+  void send_cr(layer_id w) noexcept {
+    if (at(w).retries >= cfg_.max_configure) {
+      fail(w);
       return;
     }
-    ++l.retries;
+    ++at(w).retries;
     reloco::array<std::uint8_t, slot_size> opts{};
     std::size_t n = 0;
-    if (&l == &lcp_ && send_mru_) {
+    if (w == layer_id::lcp && send_mru_) {
       opts[n++] = 1;
       opts[n++] = 4;
       opts[n++] = static_cast<std::uint8_t>(mru_ >> 8);
       opts[n++] = static_cast<std::uint8_t>(mru_);
     }
-    if (&l == &ipcp_) {
+    if (w == layer_id::ipcp) {
       if (send_ip_option_)
         put_option_ip(opts, n, 3, local_);
       if (want_dns_)
         put_option_ip(opts, n, 129, dns_);
     }
-    l.req_id = ++l.next_id;
-    (void)enqueue(l.proto, code_conf_request, l.req_id, bytes(opts.data(), n));
-    l.timer = true;
-    l.deadline = now_ + cfg_.restart_ms;
+    const std::uint8_t id = at(w).req_id = ++at(w).next_id;
+    (void)out_.push(proto_of(w), code_conf_request, id, opts.as_span().first(n));
+    at(w).timer = true;
+    at(w).deadline = now_ + cfg_.restart_ms;
   }
 
-  void send_terminate_request(layer &l) noexcept {
-    ++l.retries;
-    l.req_id = ++l.next_id;
-    (void)enqueue(l.proto, code_term_request, l.req_id, {});
-    l.timer = true;
-    l.deadline = now_ + cfg_.restart_ms;
+  void send_terminate_request(layer_id w) noexcept {
+    ++at(w).retries;
+    const std::uint8_t id = at(w).req_id = ++at(w).next_id;
+    (void)out_.push(proto_of(w), code_term_request, id, {});
+    at(w).timer = true;
+    at(w).deadline = now_ + cfg_.restart_ms;
   }
 
   void send_protocol_reject(std::uint16_t protocol, bytes info) noexcept {
@@ -267,7 +277,7 @@ private:
     std::size_t n = 2;
     for (std::size_t i = 0; i < info.size() && n + 4 < slot_size; ++i)
       body[n++] = info[i];
-    (void)enqueue(hw::ppp_proto_lcp, code_protocol_reject, ++lcp_.next_id, bytes(body.data(), n));
+    (void)out_.push(hw::ppp_proto_lcp, code_protocol_reject, ++lcp_.next_id, body.as_span().first(n));
   }
 
   // ---- layer transitions ---------------------------------------------
@@ -275,39 +285,39 @@ private:
   void ensure_started() noexcept {
     if (admin_open_ && lcp_.st == ppp_state::closed && !lcp_.timer && !failed_) {
       lcp_.retries = 0;
-      send_cr(lcp_);
+      send_cr(layer_id::lcp);
       if (!failed_)
         lcp_.st = ppp_state::req_sent;
     }
   }
 
-  void fail(layer &l) noexcept {
-    l.st = ppp_state::closed;
-    l.timer = false;
-    if (&l == &lcp_ && ipcp_.st != ppp_state::closed)
-      layer_down(ipcp_);
+  void fail(layer_id w) noexcept {
+    at(w).st = ppp_state::closed;
+    at(w).timer = false;
+    if (w == layer_id::lcp && ipcp_.st != ppp_state::closed)
+      layer_down(layer_id::ipcp);
     failed_ = true;
     admin_open_ = false;
   }
 
   // "This layer up".
-  void layer_up(layer &l) noexcept {
-    l.retries = 0;
-    l.timer = false;
-    if (&l == &lcp_) {
+  void layer_up(layer_id w) noexcept {
+    at(w).retries = 0;
+    at(w).timer = false;
+    if (w == layer_id::lcp) {
       ipcp_.retries = 0;
       send_ip_option_ = true;
-      send_cr(ipcp_);
+      send_cr(layer_id::ipcp);
       if (!failed_)
         ipcp_.st = ppp_state::req_sent;
     }
   }
 
   // "This layer down".
-  void layer_down(layer &l) noexcept {
-    if (&l == &lcp_) {
+  void layer_down(layer_id w) noexcept {
+    if (w == layer_id::lcp) {
       if (ipcp_.st != ppp_state::closed)
-        layer_down(ipcp_);
+        layer_down(layer_id::ipcp);
     } else {
       peer_ = {};
       ipcp_.st = ppp_state::closed;
@@ -315,36 +325,36 @@ private:
     }
   }
 
-  void run_timer(layer &l) noexcept {
-    if (!l.timer || now_ < l.deadline)
+  void run_timer(layer_id w) noexcept {
+    if (!at(w).timer || now_ < at(w).deadline)
       return;
-    switch (l.st) {
+    switch (at(w).st) {
     case ppp_state::closing:
-      if (l.retries >= cfg_.max_terminate) {
-        l.st = ppp_state::closed;
-        l.timer = false;
+      if (at(w).retries >= cfg_.max_terminate) {
+        at(w).st = ppp_state::closed;
+        at(w).timer = false;
       } else {
-        send_terminate_request(l);
+        send_terminate_request(w);
       }
       break;
     case ppp_state::req_sent:
     case ppp_state::ack_rcvd:
     case ppp_state::ack_sent:
-      send_cr(l);
-      if (!failed_ && l.st == ppp_state::ack_rcvd)
-        l.st = ppp_state::req_sent;
+      send_cr(w);
+      if (!failed_ && at(w).st == ppp_state::ack_rcvd)
+        at(w).st = ppp_state::req_sent;
       break;
     case ppp_state::closed:
     case ppp_state::opened:
     default:
-      l.timer = false;
+      at(w).timer = false;
       break;
     }
   }
 
   // ---- packet processing -----------------------------------------------
 
-  void on_control(layer &l, bytes p) noexcept {
+  void on_control(layer_id w, bytes p) noexcept {
     if (p.size() < 4)
       return;
     const std::uint8_t code = p[0];
@@ -355,49 +365,49 @@ private:
     const bytes body = p.subspan(4, len - 4);
     switch (code) {
     case code_conf_request:
-      on_conf_request(l, id, body);
+      on_conf_request(w, id, body);
       break;
     case code_conf_ack:
-      on_conf_ack(l, id);
+      on_conf_ack(w, id);
       break;
     case code_conf_nak:
     case code_conf_reject:
-      on_conf_nak_reject(l, id, code, body);
+      on_conf_nak_reject(w, id, code, body);
       break;
     case code_term_request:
-      (void)enqueue(l.proto, code_term_ack, id, {});
-      if (l.st == ppp_state::opened)
-        layer_down(l);
-      l.st = ppp_state::closed;
-      l.timer = false;
-      if (&l == &lcp_ && ipcp_.st != ppp_state::closed)
-        layer_down(ipcp_);
+      (void)out_.push(proto_of(w), code_term_ack, id, {});
+      if (at(w).st == ppp_state::opened)
+        layer_down(w);
+      at(w).st = ppp_state::closed;
+      at(w).timer = false;
+      if (w == layer_id::lcp && ipcp_.st != ppp_state::closed)
+        layer_down(layer_id::ipcp);
       break;
     case code_term_ack:
-      if (l.st == ppp_state::closing) {
-        l.st = ppp_state::closed;
-        l.timer = false;
-      } else if (l.st == ppp_state::opened) {
-        layer_down(l);
-        l.retries = 0;
-        send_cr(l);
-        l.st = ppp_state::req_sent;
-      } else if (l.st == ppp_state::ack_rcvd) {
-        l.st = ppp_state::req_sent;
+      if (at(w).st == ppp_state::closing) {
+        at(w).st = ppp_state::closed;
+        at(w).timer = false;
+      } else if (at(w).st == ppp_state::opened) {
+        layer_down(w);
+        at(w).retries = 0;
+        send_cr(w);
+        at(w).st = ppp_state::req_sent;
+      } else if (at(w).st == ppp_state::ack_rcvd) {
+        at(w).st = ppp_state::req_sent;
       }
       break;
     case code_echo_request:
-      if (&l == &lcp_ && l.st == ppp_state::opened) {
+      if (w == layer_id::lcp && at(w).st == ppp_state::opened) {
         reloco::array<std::uint8_t, slot_size> reply{};
         std::size_t n = 0;
         for (; n < body.size() && n + 8 < slot_size; ++n)
           reply[n] = n < 4 ? std::uint8_t{0} : body[n]; // our magic number is 0 (not negotiated)
-        (void)enqueue(l.proto, code_echo_reply, id, bytes(reply.data(), n));
+        (void)out_.push(proto_of(w), code_echo_reply, id, reply.as_span().first(n));
       }
       break;
     case code_protocol_reject:
-      if (&l == &lcp_ && body.size() >= 2 && ((body[0] << 8) | body[1]) == hw::ppp_proto_ipcp) {
-        layer_down(ipcp_);
+      if (w == layer_id::lcp && body.size() >= 2 && ((body[0] << 8) | body[1]) == hw::ppp_proto_ipcp) {
+        layer_down(layer_id::ipcp);
         failed_ = true; // the peer does not do IP
       }
       break;
@@ -408,7 +418,8 @@ private:
       reloco::array<std::uint8_t, slot_size> copy{};
       const std::size_t n = p.size() < slot_size - 4 ? p.size() : slot_size - 4;
       copy.as_span().first(n).copy_from(p.first(n));
-      (void)enqueue(l.proto, code_code_reject, ++l.next_id, bytes(copy.data(), n));
+      const std::uint8_t reject_id = ++at(w).next_id;
+      (void)out_.push(proto_of(w), code_code_reject, reject_id, copy.as_span().first(n));
       break;
     }
     }
@@ -417,7 +428,7 @@ private:
   enum class verdict : std::uint8_t { ack, nak, reject, malformed };
 
   // Judges the peer's options; fills nak_/rej_ with the options to send back.
-  verdict judge(const layer &l, bytes opts) noexcept {
+  verdict judge(layer_id w, bytes opts) noexcept {
     nak_len_ = rej_len_ = 0;
     pending_mru_ = 1500;
     pending_peer_ = {};
@@ -431,7 +442,7 @@ private:
         return verdict::malformed;
       const bytes o = opts.subspan(pos, olen);
       pos += olen;
-      if (&l == &lcp_) {
+      if (w == layer_id::lcp) {
         const bool known = (type == 1 && olen == 4) || (type == 2 && olen == 6) || (type == 5 && olen == 6) ||
                            (type == 7 && olen == 2) || (type == 8 && olen == 2);
         if (!known)
@@ -467,49 +478,49 @@ private:
       buf[n++] = b;
   }
 
-  void on_conf_request(layer &l, std::uint8_t id, bytes opts) noexcept {
-    if (l.st == ppp_state::closing)
+  void on_conf_request(layer_id w, std::uint8_t id, bytes opts) noexcept {
+    if (at(w).st == ppp_state::closing)
       return;
-    if (l.st == ppp_state::closed) {
-      (void)enqueue(l.proto, code_term_ack, id, {});
+    if (at(w).st == ppp_state::closed) {
+      (void)out_.push(proto_of(w), code_term_ack, id, {});
       return;
     }
-    const verdict v = judge(l, opts);
+    const verdict v = judge(w, opts);
     if (v == verdict::malformed)
       return;
     const bool good = v == verdict::ack;
     if (v == verdict::ack)
-      (void)enqueue(l.proto, code_conf_ack, id, opts);
+      (void)out_.push(proto_of(w), code_conf_ack, id, opts);
     else if (v == verdict::nak)
-      (void)enqueue(l.proto, code_conf_nak, id, bytes(nak_.data(), nak_len_));
+      (void)out_.push(proto_of(w), code_conf_nak, id, nak_.as_span().first(nak_len_));
     else
-      (void)enqueue(l.proto, code_conf_reject, id, bytes(rej_.data(), rej_len_));
+      (void)out_.push(proto_of(w), code_conf_reject, id, rej_.as_span().first(rej_len_));
     if (good) {
-      if (&l == &lcp_)
+      if (w == layer_id::lcp)
         peer_mru_ = pending_mru_;
       else
         peer_ = pending_peer_;
     }
-    switch (l.st) {
+    switch (at(w).st) {
     case ppp_state::req_sent:
       if (good)
-        l.st = ppp_state::ack_sent;
+        at(w).st = ppp_state::ack_sent;
       break;
     case ppp_state::ack_rcvd:
       if (good) {
-        l.st = ppp_state::opened;
-        layer_up(l);
+        at(w).st = ppp_state::opened;
+        layer_up(w);
       }
       break;
     case ppp_state::ack_sent:
       if (!good)
-        l.st = ppp_state::req_sent;
+        at(w).st = ppp_state::req_sent;
       break;
     case ppp_state::opened:
-      layer_down(l);
-      l.retries = 0;
-      send_cr(l);
-      l.st = good ? ppp_state::ack_sent : ppp_state::req_sent;
+      layer_down(w);
+      at(w).retries = 0;
+      send_cr(w);
+      at(w).st = good ? ppp_state::ack_sent : ppp_state::req_sent;
       break;
     case ppp_state::closed:
     case ppp_state::closing:
@@ -518,27 +529,27 @@ private:
     }
   }
 
-  void on_conf_ack(layer &l, std::uint8_t id) noexcept {
-    if (id != l.req_id)
+  void on_conf_ack(layer_id w, std::uint8_t id) noexcept {
+    if (id != at(w).req_id)
       return;
-    switch (l.st) {
+    switch (at(w).st) {
     case ppp_state::req_sent:
-      l.st = ppp_state::ack_rcvd;
-      l.retries = 0;
+      at(w).st = ppp_state::ack_rcvd;
+      at(w).retries = 0;
       break;
     case ppp_state::ack_rcvd: // crossed: ask again
-      send_cr(l);
-      l.st = ppp_state::req_sent;
+      send_cr(w);
+      at(w).st = ppp_state::req_sent;
       break;
     case ppp_state::ack_sent:
-      l.st = ppp_state::opened;
-      layer_up(l);
+      at(w).st = ppp_state::opened;
+      layer_up(w);
       break;
     case ppp_state::opened:
-      layer_down(l);
-      l.retries = 0;
-      send_cr(l);
-      l.st = ppp_state::req_sent;
+      layer_down(w);
+      at(w).retries = 0;
+      send_cr(w);
+      at(w).st = ppp_state::req_sent;
       break;
     case ppp_state::closed:
     case ppp_state::closing:
@@ -547,8 +558,8 @@ private:
     }
   }
 
-  void on_conf_nak_reject(layer &l, std::uint8_t id, std::uint8_t code, bytes opts) noexcept {
-    if (id != l.req_id || l.st == ppp_state::closed || l.st == ppp_state::closing)
+  void on_conf_nak_reject(layer_id w, std::uint8_t id, std::uint8_t code, bytes opts) noexcept {
+    if (id != at(w).req_id || at(w).st == ppp_state::closed || at(w).st == ppp_state::closing)
       return;
     {
       std::size_t pos = 0;
@@ -557,7 +568,7 @@ private:
         const std::size_t olen = opts[pos + 1];
         if (olen < 2 || pos + olen > opts.size())
           break;
-        if (&l == &lcp_) {
+        if (w == layer_id::lcp) {
           if (type == 1 && code == code_conf_reject)
             send_mru_ = false;
           else if (type == 1 && olen == 4) {
@@ -580,11 +591,11 @@ private:
         pos += olen;
       }
     }
-    if (l.st == ppp_state::opened)
-      layer_down(l);
-    send_cr(l);
-    if (!failed_ && (l.st == ppp_state::ack_rcvd || l.st == ppp_state::opened))
-      l.st = ppp_state::req_sent;
+    if (at(w).st == ppp_state::opened)
+      layer_down(w);
+    send_cr(w);
+    if (!failed_ && (at(w).st == ppp_state::ack_rcvd || at(w).st == ppp_state::opened))
+      at(w).st = ppp_state::req_sent;
   }
 
   ppp_config cfg_;
@@ -604,9 +615,7 @@ private:
   bool failed_ = false;
   std::uint64_t now_ = 0;
 
-  reloco::array<slot, out_slots> out_{};
-  std::size_t out_head_ = 0;
-  std::size_t out_count_ = 0;
+  out_queue out_{};
   slot current_{};
   reloco::array<std::uint8_t, slot_size> nak_{};
   reloco::array<std::uint8_t, slot_size> rej_{};

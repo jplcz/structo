@@ -66,6 +66,7 @@
 #include "../../io_space_ref.hpp"
 
 #include <reloco/error.hpp>
+#include <reloco/lifetime.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -80,7 +81,16 @@ namespace structo::arch::x86 {
  * tag* `io_address<T, SpaceTag, IoInt>` is parameterized on; this is the
  * *backend* that actually performs accesses into such a space.
  */
-struct port_io_backend {};
+struct port_io_backend {
+  /**
+   * @brief Port access is granted here, the unsafe step (as Rust's `x86_64::instructions::port::Port` reads and
+   * writes are unsafe): a port write can reprogram a DMA engine or an interrupt controller under the program.
+   * Every access through the backend is safe afterwards.
+   */
+  RELOCO_UNSAFE("the caller runs with I/O privilege, and every port it reaches through this backend is its own to "
+                "drive")
+  constexpr port_io_backend() noexcept = default;
+};
 
 #if defined(__i386__) || defined(__x86_64__)
 
@@ -93,36 +103,43 @@ namespace detail {
   return static_cast<std::uint16_t>(addr);
 }
 
+RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 [[nodiscard]] inline std::uint8_t hw_inb(std::uint16_t port) noexcept {
   std::uint8_t value = {};
   asm volatile("inb %1, %0" : "=a"(value) : "Nd"(port));
   return value;
 }
 
+RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 inline void hw_outb(std::uint16_t port, std::uint8_t value) noexcept {
   asm volatile("outb %0, %1" : : "a"(value), "Nd"(port));
 }
 
+RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 [[nodiscard]] inline std::uint16_t hw_inw(std::uint16_t port) noexcept {
   std::uint16_t value = {};
   asm volatile("inw %1, %0" : "=a"(value) : "Nd"(port));
   return value;
 }
 
+RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 inline void hw_outw(std::uint16_t port, std::uint16_t value) noexcept {
   asm volatile("outw %0, %1" : : "a"(value), "Nd"(port));
 }
 
+RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 [[nodiscard]] inline std::uint32_t hw_inl(std::uint16_t port) noexcept {
   std::uint32_t value = {};
   asm volatile("inl %1, %0" : "=a"(value) : "Nd"(port));
   return value;
 }
 
+RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 inline void hw_outl(std::uint16_t port, std::uint32_t value) noexcept {
   asm volatile("outl %0, %1" : : "a"(value), "Nd"(port));
 }
 
+RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 inline void hw_insb(std::uint16_t port, reloco::span<std::uint8_t> dst) noexcept {
   RELOCO_UNSAFE("rep insb stores exactly dst.size() elements at dst.data(), the span's own range") {
     std::uint8_t *at = dst.data();
@@ -131,6 +148,7 @@ inline void hw_insb(std::uint16_t port, reloco::span<std::uint8_t> dst) noexcept
   }
 }
 
+RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 inline void hw_outsb(std::uint16_t port, reloco::span<const std::uint8_t> src) noexcept {
   RELOCO_UNSAFE("rep outsb loads exactly src.size() elements at src.data(), the span's own range") {
     const std::uint8_t *at = src.data();
@@ -139,6 +157,7 @@ inline void hw_outsb(std::uint16_t port, reloco::span<const std::uint8_t> src) n
   }
 }
 
+RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 inline void hw_insw(std::uint16_t port, reloco::span<std::uint16_t> dst) noexcept {
   RELOCO_UNSAFE("rep insw stores exactly dst.size() elements at dst.data(), the span's own range") {
     std::uint16_t *at = dst.data();
@@ -147,6 +166,7 @@ inline void hw_insw(std::uint16_t port, reloco::span<std::uint16_t> dst) noexcep
   }
 }
 
+RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 inline void hw_outsw(std::uint16_t port, reloco::span<const std::uint16_t> src) noexcept {
   RELOCO_UNSAFE("rep outsw loads exactly src.size() elements at src.data(), the span's own range") {
     const std::uint16_t *at = src.data();
@@ -155,6 +175,7 @@ inline void hw_outsw(std::uint16_t port, reloco::span<const std::uint16_t> src) 
   }
 }
 
+RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 inline void hw_insl(std::uint16_t port, reloco::span<std::uint32_t> dst) noexcept {
   RELOCO_UNSAFE("rep insl stores exactly dst.size() elements at dst.data(), the span's own range") {
     std::uint32_t *at = dst.data();
@@ -163,6 +184,7 @@ inline void hw_insl(std::uint16_t port, reloco::span<std::uint32_t> dst) noexcep
   }
 }
 
+RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 inline void hw_outsl(std::uint16_t port, reloco::span<const std::uint32_t> src) noexcept {
   RELOCO_UNSAFE("rep outsl loads exactly src.size() elements at src.data(), the span's own range") {
     const std::uint32_t *at = src.data();
@@ -187,7 +209,9 @@ template <> struct io_space_traits<structo::arch::x86::port_io_backend> {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    return structo::arch::x86::detail::hw_inb(*port);
+    RELOCO_UNSAFE("the port_io_backend this is called with vouched for port access when it was made") {
+      return structo::arch::x86::detail::hw_inb(*port);
+    }
   }
 
   [[nodiscard]] static reloco::result<std::uint16_t> read16(structo::arch::x86::port_io_backend &,
@@ -195,7 +219,9 @@ template <> struct io_space_traits<structo::arch::x86::port_io_backend> {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    return structo::arch::x86::detail::hw_inw(*port);
+    RELOCO_UNSAFE("the port_io_backend this is called with vouched for port access when it was made") {
+      return structo::arch::x86::detail::hw_inw(*port);
+    }
   }
 
   [[nodiscard]] static reloco::result<std::uint32_t> read32(structo::arch::x86::port_io_backend &,
@@ -203,7 +229,9 @@ template <> struct io_space_traits<structo::arch::x86::port_io_backend> {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    return structo::arch::x86::detail::hw_inl(*port);
+    RELOCO_UNSAFE("the port_io_backend this is called with vouched for port access when it was made") {
+      return structo::arch::x86::detail::hw_inl(*port);
+    }
   }
 
   /** @brief x86 has no 64-bit port I/O; always unsupported. */
@@ -217,7 +245,9 @@ template <> struct io_space_traits<structo::arch::x86::port_io_backend> {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    structo::arch::x86::detail::hw_outb(*port, value);
+    RELOCO_UNSAFE("the port_io_backend this is called with vouched for port access when it was made") {
+      structo::arch::x86::detail::hw_outb(*port, value);
+    }
     return {};
   }
 
@@ -226,7 +256,9 @@ template <> struct io_space_traits<structo::arch::x86::port_io_backend> {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    structo::arch::x86::detail::hw_outw(*port, value);
+    RELOCO_UNSAFE("the port_io_backend this is called with vouched for port access when it was made") {
+      structo::arch::x86::detail::hw_outw(*port, value);
+    }
     return {};
   }
 
@@ -235,7 +267,9 @@ template <> struct io_space_traits<structo::arch::x86::port_io_backend> {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    structo::arch::x86::detail::hw_outl(*port, value);
+    RELOCO_UNSAFE("the port_io_backend this is called with vouched for port access when it was made") {
+      structo::arch::x86::detail::hw_outl(*port, value);
+    }
     return {};
   }
 
@@ -250,7 +284,9 @@ template <> struct io_space_traits<structo::arch::x86::port_io_backend> {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    structo::arch::x86::detail::hw_insb(*port, dst);
+    RELOCO_UNSAFE("the port_io_backend this is called with vouched for port access when it was made") {
+      structo::arch::x86::detail::hw_insb(*port, dst);
+    }
     return {};
   }
 
@@ -259,7 +295,9 @@ template <> struct io_space_traits<structo::arch::x86::port_io_backend> {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    structo::arch::x86::detail::hw_outsb(*port, src);
+    RELOCO_UNSAFE("the port_io_backend this is called with vouched for port access when it was made") {
+      structo::arch::x86::detail::hw_outsb(*port, src);
+    }
     return {};
   }
 
@@ -268,7 +306,9 @@ template <> struct io_space_traits<structo::arch::x86::port_io_backend> {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    structo::arch::x86::detail::hw_insw(*port, dst);
+    RELOCO_UNSAFE("the port_io_backend this is called with vouched for port access when it was made") {
+      structo::arch::x86::detail::hw_insw(*port, dst);
+    }
     return {};
   }
 
@@ -277,7 +317,9 @@ template <> struct io_space_traits<structo::arch::x86::port_io_backend> {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    structo::arch::x86::detail::hw_outsw(*port, src);
+    RELOCO_UNSAFE("the port_io_backend this is called with vouched for port access when it was made") {
+      structo::arch::x86::detail::hw_outsw(*port, src);
+    }
     return {};
   }
 
@@ -286,7 +328,9 @@ template <> struct io_space_traits<structo::arch::x86::port_io_backend> {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    structo::arch::x86::detail::hw_insl(*port, dst);
+    RELOCO_UNSAFE("the port_io_backend this is called with vouched for port access when it was made") {
+      structo::arch::x86::detail::hw_insl(*port, dst);
+    }
     return {};
   }
 
@@ -295,7 +339,9 @@ template <> struct io_space_traits<structo::arch::x86::port_io_backend> {
     auto port = structo::arch::x86::detail::checked_port(addr);
     if (!port)
       return reloco::unexpected(port.error());
-    structo::arch::x86::detail::hw_outsl(*port, src);
+    RELOCO_UNSAFE("the port_io_backend this is called with vouched for port access when it was made") {
+      structo::arch::x86::detail::hw_outsl(*port, src);
+    }
     return {};
   }
 

@@ -36,6 +36,7 @@
  */
 
 #include <cstdint>
+#include <reloco/lifetime.hpp>
 #include <tuple>
 #include <type_traits>
 
@@ -81,8 +82,16 @@ struct fp_field_gate {
   }
 
   [[nodiscard]] static bool is_enabled() noexcept { return enabled_in(Reg::read()); }
-  static void enable() noexcept { with_enabled(Reg::read()).write(); }
-  static void disable() noexcept { with_disabled(Reg::read()).write(); }
+  static void enable() noexcept {
+    RELOCO_UNSAFE("the FP access trap only decides whether FP instructions fault: no memory changes value") {
+      with_enabled(Reg::read()).write();
+    }
+  }
+  static void disable() noexcept {
+    RELOCO_UNSAFE("the FP access trap only decides whether FP instructions fault: no memory changes value") {
+      with_disabled(Reg::read()).write();
+    }
+  }
 };
 
 /**

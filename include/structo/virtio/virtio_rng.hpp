@@ -70,7 +70,7 @@ public:
 
   /** @brief Drains the queue, filling every posted buffer. */
   template <typename QueueView, typename Mem>
-  [[nodiscard]] reloco::result<void> process(Mem &mem, std::uint32_t, QueueView &q) noexcept {
+  [[nodiscard]] reloco::result<void> process(const Mem &mem, std::uint32_t, QueueView &q) noexcept {
     for (;;) {
       auto popped = q.try_pop(reloco::span<typename QueueView::segment>(segs_.data(), segs_.size()));
       if (!popped)
@@ -86,7 +86,7 @@ public:
   }
 
 private:
-  template <typename Mem, typename Chain> std::uint32_t fill(Mem &mem, const Chain &c) noexcept {
+  template <typename Mem, typename Chain> std::uint32_t fill(const Mem &mem, const Chain &c) noexcept {
     const std::uint64_t want = std::min<std::uint64_t>(c.writable_bytes, rng::max_request_bytes);
     std::uint64_t done = 0;
     while (done < want) {

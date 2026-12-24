@@ -201,16 +201,15 @@ TEST_F(CalloutTest, ResetPeriodicStopsReArmingAfterCallbackDeactivates) {
   EXPECT_FALSE(co.active());
 }
 
-#if !defined(NDEBUG) || defined(RELOCO_ENABLE_ASSERTS)
-TEST(CalloutDeathTest, DestructorTrapsIfStillPending) {
-  // gtest's death-test macro expands to libc fprintf calls outside our control.
-  EXPECT_DEATH(
-      {
-        fake_callout co;
-        (void)co.reset(reloco::duration::from_millis(1), [](fake_callout &) noexcept {});
-      },
-      "");
+TEST_F(CalloutTest, DestructorCancelsAPendingCallout) {
+  // A pinned link unlinks itself as it goes (Rust's Drop of a tokio timer entry): the subsystem lets go of it.
+  {
+    fake_callout co;
+    ASSERT_TRUE(co.reset(reloco::duration::from_millis(1), [](fake_callout &) noexcept {}).has_value());
+    ASSERT_NE(fake_callout_subsystem::pending_obj, nullptr);
+  }
+  EXPECT_EQ(fake_callout_subsystem::cancel_calls, 1);
+  EXPECT_EQ(fake_callout_subsystem::pending_obj, nullptr);
 }
-#endif
 
 } // namespace

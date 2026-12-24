@@ -216,7 +216,7 @@ public:
   /** @param tab_width spaces per tab stop (>= 1). The cursor starts at the beginning of the text. */
   explicit text_editor(reloco::string &buf RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                        std::size_t tab_width = 2) noexcept
-      : buf_(&buf), tab_width_(tab_width == 0 ? 1 : tab_width) {}
+      : buf_(buf), tab_width_(tab_width == 0 ? 1 : tab_width) {}
 
   // ---- state ------------------------------------------------------------------------------------
 
@@ -225,20 +225,20 @@ public:
   [[nodiscard]] std::size_t line() const noexcept {
     std::size_t n = 0;
     for (std::size_t i = 0; i < pos_; ++i)
-      if ((*buf_)[i] == '\n')
+      if (buf_[i] == '\n')
         ++n;
     return n;
   }
   [[nodiscard]] std::size_t column() const noexcept { return pos_ - line_start(pos_); }
   [[nodiscard]] std::size_t line_count() const noexcept {
     std::size_t n = 1;
-    for (std::size_t i = 0; i < buf_->size(); ++i)
-      if ((*buf_)[i] == '\n')
+    for (std::size_t i = 0; i < buf_.size(); ++i)
+      if (buf_[i] == '\n')
         ++n;
     return n;
   }
   [[nodiscard]] bool modified() const noexcept { return modified_; }
-  [[nodiscard]] reloco::string_view text() const & noexcept RELOCO_LIFETIMEBOUND { return buf_->view(); }
+  [[nodiscard]] reloco::string_view text() const & noexcept RELOCO_LIFETIMEBOUND { return buf_.view(); }
 
   [[nodiscard]] reloco::string_view text() const && = delete;
 
@@ -253,7 +253,7 @@ public:
   // ---- editing ----------------------------------------------------------------------------------
 
   [[nodiscard]] reloco::result<void> insert(char c) noexcept {
-    if (const auto r = buf_->try_insert(pos_, reloco::string_view(&c, 1)); !r)
+    if (const auto r = buf_.try_insert(pos_, reloco::string_view(&c, 1)); !r)
       return r;
     ++pos_;
     modified_ = true;
@@ -280,16 +280,16 @@ public:
   void backspace() noexcept {
     if (pos_ == 0)
       return;
-    buf_->erase(pos_ - 1, 1);
+    buf_.erase(pos_ - 1, 1);
     --pos_;
     modified_ = true;
     want_col_ = column();
   }
 
   void del() noexcept {
-    if (pos_ >= buf_->size())
+    if (pos_ >= buf_.size())
       return;
-    buf_->erase(pos_, 1);
+    buf_.erase(pos_, 1);
     modified_ = true;
   }
 
@@ -299,7 +299,7 @@ public:
     if (le == pos_)
       del();
     else {
-      buf_->erase(pos_, le - pos_);
+      buf_.erase(pos_, le - pos_);
       modified_ = true;
     }
   }
@@ -312,7 +312,7 @@ public:
     want_col_ = column();
   }
   void right() noexcept {
-    if (pos_ < buf_->size())
+    if (pos_ < buf_.size())
       ++pos_;
     want_col_ = column();
   }
@@ -334,7 +334,7 @@ public:
   }
   void down() noexcept {
     const std::size_t le = line_end(pos_);
-    if (le >= buf_->size())
+    if (le >= buf_.size())
       return;
     const std::size_t next_start = le + 1;
     pos_ = next_start + min(want_col_, line_end(next_start) - next_start);
@@ -430,7 +430,7 @@ public:
         const std::size_t le = line_end(offset);
         if (const auto r = write_clipped(uart, offset, le); !r)
           return r;
-        if (le >= buf_->size())
+        if (le >= buf_.size())
           have_line = false;
         else
           offset = le + 1;
@@ -459,20 +459,20 @@ private:
   static std::size_t min(std::size_t a, std::size_t b) noexcept { return a < b ? a : b; }
 
   [[nodiscard]] std::size_t line_start(std::size_t pos) const noexcept {
-    while (pos > 0 && (*buf_)[pos - 1] != '\n')
+    while (pos > 0 && buf_[pos - 1] != '\n')
       --pos;
     return pos;
   }
   [[nodiscard]] std::size_t line_end(std::size_t pos) const noexcept {
-    while (pos < buf_->size() && (*buf_)[pos] != '\n')
+    while (pos < buf_.size() && buf_[pos] != '\n')
       ++pos;
     return pos;
   }
   [[nodiscard]] std::size_t line_offset(std::size_t line_no) const noexcept {
     std::size_t pos = 0;
-    while (line_no > 0 && pos < buf_->size()) {
+    while (line_no > 0 && pos < buf_.size()) {
       pos = line_end(pos);
-      if (pos < buf_->size())
+      if (pos < buf_.size())
         ++pos;
       --line_no;
     }
@@ -500,14 +500,14 @@ private:
   // Writes the visible columns of [begin, end) with control characters shown as '?'.
   reloco::result<void> write_clipped(const hw::uart_ref &uart, std::size_t begin, std::size_t end) const noexcept {
     for (std::size_t i = begin + left_col_; i < end && i < begin + left_col_ + cols_; ++i) {
-      const auto c = static_cast<std::uint8_t>((*buf_)[i]);
+      const auto c = static_cast<std::uint8_t>(buf_[i]);
       if (const auto r = uart.put_byte(c < 0x20 || c == 0x7f ? std::uint8_t{'?'} : c); !r)
         return r;
     }
     return {};
   }
 
-  reloco::string *buf_{};
+  reloco::string &buf_;
   std::size_t tab_width_{};
   std::size_t pos_ = 0;
   std::size_t want_col_ = 0; // column kept while moving through shorter lines

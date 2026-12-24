@@ -21,6 +21,7 @@
 #include "sysregs_generated.hpp"
 
 #include <cstdint>
+#include <reloco/lifetime.hpp>
 
 #if defined(__arm__) && !defined(__aarch64__)
 
@@ -65,13 +66,19 @@ public:
     barrier();
     switch (level) {
     case el::el3:
-      sysreg_raw::icc_msre{static_cast<std::uint32_t>(value)}.write();
+      RELOCO_UNSAFE("a GIC CPU-interface register only routes interrupts: no memory changes value") {
+        sysreg_raw::icc_msre{static_cast<std::uint32_t>(value)}.write();
+      }
       break;
     case el::el2:
-      sysreg_raw::icc_hsre{static_cast<std::uint32_t>(value)}.write();
+      RELOCO_UNSAFE("a GIC CPU-interface register only routes interrupts: no memory changes value") {
+        sysreg_raw::icc_hsre{static_cast<std::uint32_t>(value)}.write();
+      }
       break;
     case el::el1:
-      sysreg_raw::icc_sre{static_cast<std::uint32_t>(value)}.write();
+      RELOCO_UNSAFE("a GIC CPU-interface register only routes interrupts: no memory changes value") {
+        sysreg_raw::icc_sre{static_cast<std::uint32_t>(value)}.write();
+      }
       break;
     }
   }
@@ -104,7 +111,7 @@ private:
   static void barrier() noexcept { asm volatile("" ::: "memory"); }
   template <typename Reg> static void write(Reg reg) noexcept {
     barrier();
-    reg.write();
+    RELOCO_UNSAFE("a GIC CPU-interface register only routes interrupts: no memory changes value") { reg.write(); }
   }
   static std::uint32_t acquire(std::uint32_t value) noexcept {
     barrier();

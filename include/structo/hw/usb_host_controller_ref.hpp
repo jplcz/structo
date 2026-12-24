@@ -44,6 +44,7 @@
 
 #include <reloco/coroutine.hpp>
 #include <reloco/detail/compat.hpp>
+#include <reloco/ptr.hpp>
 #include <reloco/static_ref.hpp>
 #include <reloco/value_ptr.hpp>
 #include <structo/detail/erased_context.hpp>
@@ -358,11 +359,10 @@ private:
 
   // The backend's address, as the context its entries receive. A const Backend (one shared, with &self operations)
   // is reached again only as const: its entries call erased_as<const Backend>.
-  template <typename Backend> static void *erase(Backend &b) noexcept {
-    RELOCO_UNSAFE("only Backend's own entries receive the address, and they view it as a Backend &, const when "
-                  "Backend is") {
-      return const_cast<void *>(static_cast<const void *>(std::addressof(b)));
-    }
+  // Making the pointer is safe, as in Rust; only Backend's own entries receive it, and they view it as a Backend &,
+  // const when Backend is.
+  template <typename Backend> static void *erase(Backend &b RELOCO_LIFETIMEBOUND) noexcept {
+    return reloco::ptr::cast<void>(reloco::ptr::cast_mut(reloco::ptr::from_ref(b)));
   }
 
   template <typename Backend> static unsigned port_count_entry(void *c) noexcept {

@@ -60,6 +60,7 @@
  * @endcode
  */
 
+#include <reloco/lifetime.hpp>
 #include <structo/arch/x86/sysregs_generated.hpp>
 
 #if defined(__i386__) || defined(__x86_64__)
@@ -90,6 +91,8 @@ struct vm_debug_state {
   }
 
   /** @brief Write every member register back to hardware. */
+  RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                "its memory mappings and protections valid")
   void restore() const noexcept {
     dr0.write();
     dr1.write();
@@ -122,6 +125,8 @@ struct vm_misc_sysreg_state {
   }
 
   /** @brief Write every member register back to hardware. */
+  RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                "its memory mappings and protections valid")
   void restore() const noexcept {
     xcr0.write();
 #if defined(__x86_64__)
@@ -139,6 +144,8 @@ struct vm_sysreg_state {
     return vm_sysreg_state{vm_debug_state::save(), vm_misc_sysreg_state::save()};
   }
 
+  RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                "its memory mappings and protections valid")
   void restore() const noexcept {
     debug.restore();
     misc.restore();
@@ -156,6 +163,8 @@ struct vcpu_sysreg_traits {
 
   [[nodiscard]] static state_type save() noexcept { return state_type::save(); }
 
+  RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                "its memory mappings and protections valid")
   static void restore(const state_type &state) noexcept { state.restore(); }
 };
 

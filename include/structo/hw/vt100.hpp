@@ -80,11 +80,14 @@
 #include "console_ref.hpp"
 
 #include <reloco/array.hpp>
+#include <reloco/ptr.hpp>
 #include <reloco/span.hpp>
 #include <reloco/string_view.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
+#include <utility>
 
 namespace structo {
 namespace hw {
@@ -117,9 +120,44 @@ enum class vt100_mode : std::uint16_t {
   bracketed_paste = 2004,
 };
 
+namespace detail {
+template <typename H, typename = void> struct vt100_has_bell : std::false_type {};
+template <typename H>
+struct vt100_has_bell<H, std::void_t<decltype(std::declval<H &>().on_bell())>> : std::true_type {};
+template <typename H, typename = void> struct vt100_has_title : std::false_type {};
+template <typename H>
+struct vt100_has_title<H, std::void_t<decltype(std::declval<H &>().on_title(reloco::string_view{}))>> : std::true_type {
+};
+template <typename H, typename = void> struct vt100_has_osc : std::false_type {};
+template <typename H>
+struct vt100_has_osc<H, std::void_t<decltype(std::declval<H &>().on_osc(std::uint32_t{}, reloco::string_view{}))>>
+    : std::true_type {};
+template <typename H, typename = void> struct vt100_has_mode : std::false_type {};
+template <typename H>
+struct vt100_has_mode<H, std::void_t<decltype(std::declval<H &>().on_mode(std::declval<vt100_mode>(), true))>>
+    : std::true_type {};
+template <typename H, typename = void> struct vt100_has_cursor_style : std::false_type {};
+template <typename H>
+struct vt100_has_cursor_style<H, std::void_t<decltype(std::declval<H &>().on_cursor_style(std::uint32_t{}))>>
+    : std::true_type {};
+template <typename H, typename = void> struct vt100_has_reply : std::false_type {};
+template <typename H>
+struct vt100_has_reply<H, std::void_t<decltype(std::declval<H &>().on_reply(reloco::string_view{}))>> : std::true_type {
+};
+template <typename H, typename = void> struct vt100_has_reset : std::false_type {};
+template <typename H>
+struct vt100_has_reset<H, std::void_t<decltype(std::declval<H &>().on_reset())>> : std::true_type {};
+template <typename H, typename = void> struct vt100_has_scrolled_off : std::false_type {};
+template <typename H>
+struct vt100_has_scrolled_off<H, std::void_t<decltype(std::declval<H &>().on_scrolled_off(std::size_t{}))>>
+    : std::true_type {};
+} // namespace detail
+
 /**
  * @brief Optional hooks for events a terminal emulator can detect in the byte stream. Every member may be
  * left null. `ctx` is passed as the first argument; string views are valid only for the call's duration.
+ *
+ * Safe code builds one with @ref bind from a handler object instead of filling in `ctx` and the raw hooks.
  */
 struct RELOCO_POINTER vt100_callbacks {
   void *ctx = nullptr;
@@ -143,6 +181,57 @@ struct RELOCO_POINTER vt100_callbacks {
    * top first.
    */
   void (*scrolled_off)(void *ctx, std::size_t row) noexcept = nullptr;
+
+  /**
+   * @brief Hooks that call @p handler's members: `on_bell()`, `on_title(string_view)`,
+   * `on_osc(uint32_t, string_view)`, `on_mode(vt100_mode, bool)`, `on_cursor_style(uint32_t)`,
+   * `on_reply(string_view)`, `on_reset()`, `on_scrolled_off(size_t)`; whichever it has (all `noexcept`-callable).
+   * The result borrows @p handler mutably for as long as it, or a terminal it is installed in, is used.
+   */
+  template <typename Handler>
+  [[nodiscard]] static vt100_callbacks bind(Handler &handler RELOCO_LIFETIMEBOUND) noexcept {
+    vt100_callbacks cb;
+    RELOCO_UNSAFE("the hooks below cast ctx back to the Handler it was made from; the result borrows handler") {
+      cb.ctx = ptr::cast<void>(ptr::from_mut(handler));
+    }
+    if constexpr (detail::vt100_has_bell<Handler>::value)
+      cb.bell = [](void *c) noexcept { with<Handler>(c, [&](Handler &h) noexcept { h.on_bell(); }); };
+    if constexpr (detail::vt100_has_title<Handler>::value)
+      cb.title = [](void *c, reloco::string_view text) noexcept {
+        with<Handler>(c, [&](Handler &h) noexcept { h.on_title(text); });
+      };
+    if constexpr (detail::vt100_has_osc<Handler>::value)
+      cb.osc = [](void *c, std::uint32_t code, reloco::string_view payload) noexcept {
+        with<Handler>(c, [&](Handler &h) noexcept { h.on_osc(code, payload); });
+      };
+    if constexpr (detail::vt100_has_mode<Handler>::value)
+      cb.mode = [](void *c, vt100_mode m, bool enabled) noexcept {
+        with<Handler>(c, [&](Handler &h) noexcept { h.on_mode(m, enabled); });
+      };
+    if constexpr (detail::vt100_has_cursor_style<Handler>::value)
+      cb.cursor_style = [](void *c, std::uint32_t style) noexcept {
+        with<Handler>(c, [&](Handler &h) noexcept { h.on_cursor_style(style); });
+      };
+    if constexpr (detail::vt100_has_reply<Handler>::value)
+      cb.reply = [](void *c, reloco::string_view bytes) noexcept {
+        with<Handler>(c, [&](Handler &h) noexcept { h.on_reply(bytes); });
+      };
+    if constexpr (detail::vt100_has_reset<Handler>::value)
+      cb.reset = [](void *c) noexcept { with<Handler>(c, [&](Handler &h) noexcept { h.on_reset(); }); };
+    if constexpr (detail::vt100_has_scrolled_off<Handler>::value)
+      cb.scrolled_off = [](void *c, std::size_t row) noexcept {
+        with<Handler>(c, [&](Handler &h) noexcept { h.on_scrolled_off(row); });
+      };
+    return cb;
+  }
+
+private:
+  // Runs @p f on the Handler behind @p c, for the length of one hook call.
+  template <typename Handler, typename F> static void with(void *c, F &&f) noexcept {
+    RELOCO_UNSAFE("c is the ctx bind() made from a live Handler, which the callbacks borrow") {
+      f(*ptr::cast<Handler>(c));
+    }
+  }
 };
 
 /**
@@ -165,7 +254,7 @@ public:
   [[nodiscard]] constexpr const console_ref &console() const && = delete;
 
   /** @brief Installs event callbacks (copied; `callbacks.ctx` must outlive the terminal's use of it). */
-  constexpr void set_callbacks(const vt100_callbacks &callbacks) noexcept { cb_ = callbacks; }
+  constexpr void set_callbacks(vt100_callbacks callbacks RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { cb_ = callbacks; }
 
   /**
    * @brief Gives the terminal caller-owned storage for the alternate screen (at least `columns() * rows()`
@@ -242,12 +331,11 @@ public:
    * The returned `sink` stores a pointer back to *this* `vt100_terminal`
    * -- it must not outlive it.
    */
-  [[nodiscard]] reloco::sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return reloco::sink{this, &sink_write_thunk}; }
+  [[nodiscard]] reloco::sink as_sink() & noexcept RELOCO_LIFETIMEBOUND { return reloco::sink::to<&feed_text>(*this); }
 
 private:
-  static void sink_write_thunk(void *ctx, reloco::string_view sv) noexcept {
-    static_cast<vt100_terminal *>(ctx)->feed(sv);
-  }
+  // feed() is overloaded: sink::to takes this one, the string form.
+  static void feed_text(vt100_terminal &t, reloco::string_view sv) noexcept { t.feed(sv); }
 
   enum class state { ground, escape, csi, osc, osc_esc };
 

@@ -45,6 +45,8 @@
 
 #include <reloco/duration.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 
 #include <atomic>
 #include <cstdint>
@@ -70,16 +72,16 @@ public:
    * @param slot The slot to update; must outlive this guard. The caller must already hold whatever lock
    * serializes concurrent writers to @p slot -- see the @file-level docs. */
   explicit vdso_clock_update_guard(vdso_clock_slot &slot RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : slot_(&slot) {
-    const std::uint32_t gen = slot_->generation.load(std::memory_order_relaxed);
-    slot_->generation.store(gen + 1, std::memory_order_seq_cst);
+      : slot_(slot) {
+    const std::uint32_t gen = slot.generation.load(std::memory_order_relaxed);
+    slot.generation.store(gen + 1, std::memory_order_seq_cst);
   }
 
   /** @brief Ends the update: stores `generation + 1` again (back to even) with `memory_order_seq_cst`, so every
    * field write made through this guard is visible to any reader that observes the new, even generation. A
    * no-op if this guard was moved from. */
   ~vdso_clock_update_guard() noexcept {
-    if (slot_ != nullptr) {
+    if (slot_) {
       const std::uint32_t gen = slot_->generation.load(std::memory_order_relaxed);
       slot_->generation.store(gen + 1, std::memory_order_seq_cst);
     }
@@ -89,7 +91,7 @@ public:
   vdso_clock_update_guard &operator=(const vdso_clock_update_guard &) = delete;
 
   /** @brief Transfers the in-progress update to the new guard; @p other becomes a no-op on destruction. */
-  vdso_clock_update_guard(vdso_clock_update_guard &&other) noexcept : slot_(other.slot_) { other.slot_ = nullptr; }
+  vdso_clock_update_guard(vdso_clock_update_guard &&other) noexcept : slot_(other.slot_.take()) {}
 
   /** @brief Sets which hardware counter backs this update's `reference_counter`. */
   void set_source(vdso_clock_source source) noexcept { slot_->source = source; }
@@ -107,7 +109,7 @@ public:
   }
 
 private:
-  vdso_clock_slot *slot_{};
+  reloco::optional<vdso_clock_slot &> slot_{};
 };
 
 /**
@@ -121,11 +123,11 @@ class RELOCO_POINTER vdso_clock_writer {
 public:
   /** @param slot The slot this writer publishes to; must outlive it. */
   explicit vdso_clock_writer(vdso_clock_slot &slot RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : slot_(&slot) {}
+      : slot_(slot) {}
 
   /** @brief Begins a manual update (see @ref vdso_clock_update_guard) for call sites that want to set only some
    * fields, or set them conditionally. */
-  [[nodiscard]] vdso_clock_update_guard begin_update() noexcept { return vdso_clock_update_guard{*slot_}; }
+  [[nodiscard]] vdso_clock_update_guard begin_update() noexcept { return vdso_clock_update_guard{slot_}; }
 
   /** @brief Publishes a complete new snapshot in one seqlock-bracketed update: @p source/@p counter_hz describe
    * the counter, @p counter/@p reference_time are the correlated sample pair (see
@@ -138,7 +140,7 @@ public:
   }
 
 private:
-  vdso_clock_slot *slot_{};
+  vdso_clock_slot &slot_;
 };
 
 } // namespace hw

@@ -64,7 +64,9 @@
 #include <reloco/error.hpp>
 #include <reloco/inline_string.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/mem.hpp>
 #include <reloco/optional.hpp>
+#include <reloco/optional_ref.hpp>
 #include <reloco/pin_list.hpp>
 #include <reloco/span.hpp>
 #include <reloco/sso_string.hpp>
@@ -149,7 +151,7 @@ public:
   /** @param alloc Heap of the variables, functions, expanded lines and word lists. */
   shell_base(const reactor &r RELOCO_LIFETIMEBOUND, hw::uart_ref uart RELOCO_LIFETIMEBOUND,
              reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept
-      : io_(&r), alloc_(alloc), uart_(uart), ctx_(alloc), expanded_(alloc), argv_(alloc),
+      : io_(&r), alloc_(alloc), uart_(uart), ctx_(alloc),
         help_(shell_command::bind<&help_handler>("help", "help [command]: list the commands or show one", *this)),
         set_(shell_command::bind<&set_handler>(
             "set", "set [-g] [name [value]]: list variables, show or assign one (-g: global); $name, $((expr)) expand",
@@ -191,7 +193,7 @@ public:
    * @brief Registers `cmd`. `error::invalid_state` if it is already registered (here or elsewhere),
    * `error::invalid_argument` for an empty name or one containing blanks, `error::already_exists` for a duplicate name.
    */
-  [[nodiscard]] reloco::result<void> add(shell_command &cmd) noexcept {
+  [[nodiscard]] reloco::result<void> add(const shell_command &cmd) const noexcept {
     if (cmd.registered())
       return reloco::unexpected(reloco::error::invalid_state);
     const reloco::string_view n = cmd.name_;
@@ -207,7 +209,7 @@ public:
   }
 
   /** @brief Unregisters `cmd` (no-op if it is not registered here). */
-  void remove(shell_command &cmd) noexcept {
+  void remove(const shell_command &cmd) const noexcept {
     if (commands_.contains(cmd))
       commands_.remove(cmd);
   }
@@ -250,7 +252,7 @@ public:
   [[nodiscard]] reloco::local_task<void> run_script(reloco::string_view script) noexcept {
     if (depth_ >= max_call_depth)
       co_await reloco::unexpected(reloco::error::out_of_range);
-    const depth_guard guard{depth_};
+    depth_guard guard{*this}; // the way to the shell meanwhile
     std::size_t start = 0;
     for (std::size_t i = 0; i <= script.size(); ++i) {
       if (i != script.size() && script[i] != '\n')
@@ -258,7 +260,7 @@ public:
       std::size_t end = i;
       if (end > start && script[end - 1] == '\r')
         --end;
-      co_await co_await run_statements(script.substr(start, end - start));
+      co_await co_await guard.sh.run_statements(script.substr(start, end - start));
       start = i + 1;
     }
   }
@@ -269,7 +271,8 @@ protected:
   /**
    * @brief Runs one statement: expands it with the context, splits it into words and runs the command or shell
    * function named by the first one. Reports syntax errors and unknown commands on the console (`reported_`).
-   * Reuses `expanded_`/`argv_`, so a caller must not rely on them across the `co_await`.
+   * The expanded line and its words live in the statement's own frame: a command that runs a nested statement
+   * leaves them untouched.
    */
   [[nodiscard]] reloco::local_task<void> run_statement(reloco::string_view text) noexcept;
 
@@ -300,17 +303,16 @@ protected:
   reloco::allocator_ref alloc_;
   hw::uart_ref uart_;
   shell_context ctx_;
-  reloco::sso_string expanded_;        // the statement after substitution; argv_ points into it
-  reloco::sso_vector<char *, 8> argv_; // words of the current statement
-  bool reported_ = false;              // the failure of the current line is already on the console
+  bool reported_ = false; // the failure of the current line is already on the console
 
 private:
-  // Runs the function named argv_[0] with the words argv_[0..argc) as $0..: in its own dynamic scope, so its
+  // Runs the function named by the first word, with the words as $0..: in its own dynamic scope, so its
   // variables and positional parameters vanish when it returns and cannot overwrite the caller's.
-  [[nodiscard]] reloco::local_task<void> call_function(std::size_t argc) noexcept {
+  [[nodiscard]] reloco::local_task<void> call_function(reloco::string_view line,
+                                                       reloco::span<const command_word> words) noexcept {
     if (depth_ >= max_call_depth)
       co_await reloco::unexpected(reloco::error::out_of_range);
-    auto found = ctx_.function_body(reloco::string_view(argv_[0]));
+    auto found = ctx_.function_body(words[0].in(line));
     if (!found)
       co_await reloco::unexpected(found.error());
     // Copy the body: the function may be redefined or removed while it runs.
@@ -318,19 +320,21 @@ private:
     if (!body)
       co_await reloco::unexpected(body.error());
 
-    shell_context::scope frame{ctx_};
-    if (auto r = frame.set_args(reloco::span<char *>(argv_.data(), argc)); !r)
+    shell_context::scope frame{ctx_}; // the innermost scope until it goes
+    if (auto r = frame.set_args(line, words); !r)
       co_await reloco::unexpected(r.error());
-    frame.enter();
-    const depth_guard guard{depth_};
+    depth_guard guard{*this}; // the way to the shell meanwhile
 
-    co_await co_await run_statements(body->view());
+    co_await co_await guard.sh.run_statements(body->view());
   }
 
+  // Counts one call level for its life and is the way to the shell meanwhile (Rust: a guard holding the `&mut`).
   struct RELOCO_POINTER depth_guard {
-    int &depth;
-    explicit depth_guard(int &d RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : depth(d) { ++depth; }
-    ~depth_guard() { --depth; }
+    shell_base &sh;
+    explicit depth_guard(shell_base &s RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : sh(s) {
+      ++sh.depth_;
+    }
+    ~depth_guard() { --sh.depth_; }
     depth_guard(const depth_guard &) = delete;
     depth_guard &operator=(const depth_guard &) = delete;
     depth_guard(depth_guard &&) = delete;
@@ -355,18 +359,18 @@ private:
 /** @brief What a command handler receives: its arguments, output and registration context. */
 class RELOCO_POINTER command_call {
 public:
-  command_call(shell_base &sh RELOCO_LIFETIMEBOUND, reloco::span<char *> argv RELOCO_LIFETIMEBOUND,
-               void *ctx RELOCO_LIFETIMEBOUND) noexcept
-      : sh_(sh), argv_(argv), ctx_(ctx) {}
+  command_call(shell_base &sh RELOCO_LIFETIMEBOUND, reloco::string_view line RELOCO_LIFETIMEBOUND,
+               reloco::span<const command_word> words RELOCO_LIFETIMEBOUND, void *ctx RELOCO_LIFETIMEBOUND) noexcept
+      : sh_(sh), line_(line), words_(words), ctx_(ctx) {}
 
   [[nodiscard]] shell_base &sh() const & noexcept RELOCO_LIFETIMEBOUND { return sh_; }
 
   [[nodiscard]] shell_base &sh() const && = delete;
   /** @brief Number of words including the command name. */
-  [[nodiscard]] std::size_t argc() const noexcept { return argv_.size(); }
+  [[nodiscard]] std::size_t argc() const noexcept { return words_.size(); }
   /** @brief Word `i` (0 = command name); empty if out of range. */
   [[nodiscard]] reloco::string_view arg(std::size_t i) const & noexcept RELOCO_LIFETIMEBOUND {
-    return i < argv_.size() ? reloco::string_view(argv_[i]) : reloco::string_view();
+    return i < words_.size() ? words_[i].in(line_) : reloco::string_view();
   }
 
   [[nodiscard]] reloco::string_view arg(std::size_t i) const && = delete;
@@ -384,7 +388,8 @@ public:
 
 private:
   shell_base &sh_;
-  reloco::span<char *> argv_;
+  reloco::string_view line_;
+  reloco::span<const command_word> words_;
   void *ctx_{};
 };
 
@@ -396,18 +401,18 @@ shell_command::trampoline(command_call &call RELOCO_LIFETIMEBOUND) noexcept {
   }
 }
 
-// reloco-borrow-check: `cmd` is an intrusive command node; argv_ is rebuilt before it and not touched while the command
-// runs.
 inline reloco::local_task<void> shell_base::run_statement(reloco::string_view text) noexcept {
-  if (auto r = ctx_.expand(text, expanded_); !r)
+  // The statement's own buffers, in this frame: a nested statement the command runs gets its own.
+  reloco::sso_string expanded(alloc_);
+  if (auto r = ctx_.expand(text, expanded); !r)
     co_await reloco::unexpected(r.error());
-  if (expanded_.empty())
+  if (expanded.empty())
     co_return;
   // A line of N characters has at most (N + 1) / 2 words.
-  const std::size_t max_words = (expanded_.size() + 1) / 2;
-  if (auto r = argv_.try_resize(max_words); !r)
+  reloco::sso_vector<command_word, 8> words(alloc_);
+  if (auto r = words.try_resize((expanded.size() + 1) / 2); !r)
     co_await reloco::unexpected(r.error());
-  auto n = split_command_line(expanded_.data(), expanded_.size(), reloco::span<char *>(argv_.data(), max_words));
+  auto n = split_command_line(reloco::span<char>(expanded), reloco::span<command_word>(words));
   if (!n) {
     (void)write("syntax error\n");
     reported_ = true;
@@ -415,17 +420,19 @@ inline reloco::local_task<void> shell_base::run_statement(reloco::string_view te
   }
   if (*n == 0)
     co_return;
+  const reloco::string_view line = expanded.view();
+  const reloco::span<const command_word> argv = reloco::span<const command_word>(words).first(*n);
 
-  const reloco::string_view name(argv_[0]);
+  const reloco::string_view name = argv[0].in(line);
   if (const reloco::optional<shell_command &> cmd = find(name)) {
     // Read before it runs: the handler may unregister or destroy its command.
     const shell_command::handler_fn handler = cmd->handler_;
-    command_call call{*this, reloco::span<char *>(argv_.data(), *n), cmd->ctx_};
+    command_call call{*this, line, argv, cmd->ctx_};
     co_await co_await handler(call);
     co_return;
   }
   if (ctx_.function_body(name).has_value()) {
-    co_await co_await call_function(*n);
+    co_await co_await call_function(line, argv);
     co_return;
   }
   (void)print("unknown command: {}\n", name);
@@ -531,7 +538,12 @@ public:
   [[nodiscard]] reloco::result<void> start() noexcept {
     if (task_.running())
       return reloco::unexpected(reloco::error::invalid_state);
-    return task_.spawn(loop(*this));
+    // The shell is pinned (no moves) and its destructor ends the task before its other members go.
+    reloco::optional<shell &> self;
+    RELOCO_UNSAFE("a pinned owner of its task: the task handle ends it before the shell's other members go") {
+      self = reloco::unsafe_unbound(reloco::optional<shell &>(*this));
+    }
+    return task_.spawn(loop(*self));
   }
 
   /** @brief Ends the shell task at once (a command that is currently running is destroyed with it). Not from inside
@@ -569,7 +581,7 @@ public:
   [[nodiscard]] static reloco::local_task<void> execute_script(shell &sh, reloco::string_view script) noexcept {
     if (sh.busy_ || !sh.line_.empty())
       co_await reloco::unexpected(reloco::error::busy);
-    const busy_guard guard{sh};
+    busy_guard guard{sh}; // mutable: the way to the shell meanwhile
     co_await co_await guard.sh.run_script(script);
   }
 
@@ -589,7 +601,7 @@ private:
 
   // Runs line_ as one statement (busy_ keeps execute() out meanwhile), then empties it.
   static reloco::local_task<void> run_line(shell &sh) noexcept {
-    const busy_guard guard{sh};
+    busy_guard guard{sh}; // mutable: the way to the shell meanwhile
     // The line is taken out first: the statements run on the shell, so they cannot also be a view of its buffer.
     const reloco::inline_string<line_capacity> line = std::exchange(guard.sh.line_, {});
     auto r = co_await guard.sh.run_statements(line.view());

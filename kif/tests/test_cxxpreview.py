@@ -74,7 +74,9 @@ class CxxPreview(unittest.TestCase):
         self.assertTrue(cpp.startswith("// a_if.cpp"))
         self.assertIn('#include "a_if.hpp"', cpp)
         self.assertIn("static int d(device_t o, int x)", cpp)
-        self.assertIn("KIF_API int kif_default_a_m(::structo::kobj::kobj_ref self, std::int32_t x)\n{\n  return d((device_t)self.obj, x);\n}", cpp)
+        self.assertIn("KIF_API int kif_default_a_m(::structo::kobj::kobj_ref self, std::int32_t x)\n{\n"
+            '  RELOCO_UNSAFE("self is the object the C call dispatched on, of its C self type") '
+            "{ return d((device_t)self.obj, x); }\n}", cpp)
 
     def test_cxx_only_marked_and_deterministic(self):
         self.assertIn("// C++-only interface.\nstruct safe_if {", self.out)

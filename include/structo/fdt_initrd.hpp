@@ -141,9 +141,10 @@ template <template <typename T> class Container>
  * @param ref Bound to @p disk on success.
  * Fails with `error::out_of_range` if `mapped.size() < loc.size_bytes()`.
  */
-[[nodiscard]] inline result<void> try_bind_initrd_ram_disk(const initrd_location &loc, span<const std::byte> mapped,
-                                                           hw::read_only_ram_disk &disk,
-                                                           hw::block_device_ref &ref) noexcept {
+[[nodiscard]] inline result<void>
+try_bind_initrd_ram_disk(const initrd_location &loc, span<const std::byte> mapped RELOCO_LIFETIME_CAPTURE_BY(disk),
+                         hw::read_only_ram_disk &disk RELOCO_LIFETIME_CAPTURE_BY(ref),
+                         hw::block_device_ref &ref) noexcept {
   if (mapped.size() < loc.size_bytes())
     return reloco::unexpected(error::out_of_range);
   disk = hw::read_only_ram_disk(mapped.first(static_cast<std::size_t>(loc.size_bytes())), 1);

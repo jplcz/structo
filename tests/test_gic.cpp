@@ -1090,19 +1090,21 @@ TEST_F(Gicv3LpiTest, TablesAndConfiguration) {
   EXPECT_EQ(caps->max_sources, 96u + 64u);
 }
 
-int invalidations = 0;
-reloco::result<void> count_invalidation(void *, std::uint32_t) noexcept {
-  ++invalidations;
-  return {};
-}
+struct invalidation_counter {
+  int invalidations = 0;
+  reloco::result<void> invalidate_all() noexcept {
+    ++invalidations;
+    return {};
+  }
+};
 
 TEST_F(Gicv3LpiTest, WithoutDirectLpiTheInvalidatorIsCalled) {
   ASSERT_TRUE(init(with_world(gic::world::non_secure)));
   ASSERT_TRUE(init_lpis());
-  invalidations = 0;
-  drv.set_lpi_invalidator({nullptr, &count_invalidation});
+  invalidation_counter counter;
+  drv.set_lpi_invalidator(gic::lpi_invalidator(counter));
   ASSERT_TRUE(drv.set_priority(8200, 0x30));
-  EXPECT_EQ(invalidations, 1);
+  EXPECT_EQ(counter.invalidations, 1);
   EXPECT_EQ(props.bytes[8], gic::gicr::lpi_property(0x30, false));
   EXPECT_EQ(drv.set_pending(8200, true).error(), reloco::error::unsupported_operation);
   EXPECT_EQ(hw.invlpir.count, 0u);
