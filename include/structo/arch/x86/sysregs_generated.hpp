@@ -176,7 +176,9 @@ struct cr0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%cr0" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%cr0" ::"r"(raw) : "memory");
+  }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static cr0 read() noexcept {
@@ -188,7 +190,9 @@ struct cr0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%cr0" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%cr0" ::"r"(raw) : "memory");
+  }
 #endif // defined(__x86_64__)
 };
 
@@ -210,7 +214,9 @@ struct cr2 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%cr2" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%cr2" ::"r"(raw) : "memory");
+  }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static cr2 read() noexcept {
@@ -222,7 +228,9 @@ struct cr2 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%cr2" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%cr2" ::"r"(raw) : "memory");
+  }
 #endif // defined(__x86_64__)
 };
 
@@ -296,7 +304,9 @@ struct cr3 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%cr3" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%cr3" ::"r"(raw) : "memory");
+  }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static cr3 read() noexcept {
@@ -308,7 +318,9 @@ struct cr3 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%cr3" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%cr3" ::"r"(raw) : "memory");
+  }
 #endif // defined(__x86_64__)
 };
 
@@ -412,7 +424,9 @@ struct cr4 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%cr4" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%cr4" ::"r"(raw) : "memory");
+  }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static cr4 read() noexcept {
@@ -424,7 +438,9 @@ struct cr4 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%cr4" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%cr4" ::"r"(raw) : "memory");
+  }
 #endif // defined(__x86_64__)
 };
 
@@ -452,7 +468,9 @@ struct cr8 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%cr8" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%cr8" ::"r"(raw) : "memory");
+  }
 #endif // defined(__x86_64__)
 };
 
@@ -474,7 +492,9 @@ struct dr0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%dr0" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%dr0" ::"r"(raw) : "memory");
+  }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static dr0 read() noexcept {
@@ -486,7 +506,9 @@ struct dr0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%dr0" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%dr0" ::"r"(raw) : "memory");
+  }
 #endif // defined(__x86_64__)
 };
 
@@ -508,7 +530,9 @@ struct dr1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%dr1" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%dr1" ::"r"(raw) : "memory");
+  }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static dr1 read() noexcept {
@@ -520,7 +544,9 @@ struct dr1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%dr1" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%dr1" ::"r"(raw) : "memory");
+  }
 #endif // defined(__x86_64__)
 };
 
@@ -542,7 +568,9 @@ struct dr2 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%dr2" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%dr2" ::"r"(raw) : "memory");
+  }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static dr2 read() noexcept {
@@ -554,7 +582,9 @@ struct dr2 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%dr2" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%dr2" ::"r"(raw) : "memory");
+  }
 #endif // defined(__x86_64__)
 };
 
@@ -576,7 +606,9 @@ struct dr3 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%dr3" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%dr3" ::"r"(raw) : "memory");
+  }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static dr3 read() noexcept {
@@ -588,7 +620,9 @@ struct dr3 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%dr3" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%dr3" ::"r"(raw) : "memory");
+  }
 #endif // defined(__x86_64__)
 };
 
@@ -610,7 +644,9 @@ struct dr6 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%dr6" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%dr6" ::"r"(raw) : "memory");
+  }
 #endif // defined(__i386__)
 #if defined(__x86_64__)
   [[nodiscard]] static dr6 read() noexcept {
@@ -622,7 +658,9 @@ struct dr6 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%dr6" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    asm volatile("mov %0, %%dr6" ::"r"(raw) : "memory");
+  }
 #endif // defined(__x86_64__)
 };
 
@@ -746,7 +784,9 @@ struct eflags {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("push %0\n\tpopfd" ::"r"(raw) : "cc", "memory"); }
+  void write() const noexcept {
+    asm volatile("push %0\n\tpopfd" ::"r"(raw) : "cc", "memory");
+  }
 #endif // defined(__i386__)
 };
 
@@ -986,7 +1026,9 @@ struct rflags {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("push %0\n\tpopfq" ::"r"(raw) : "cc", "memory"); }
+  void write() const noexcept {
+    asm volatile("push %0\n\tpopfq" ::"r"(raw) : "cc", "memory");
+  }
 #endif // defined(__x86_64__)
 };
 

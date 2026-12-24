@@ -42,7 +42,9 @@ struct cycle {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc00, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc00, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -60,7 +62,9 @@ struct time {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc01, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc01, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -78,7 +82,9 @@ struct instret {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc02, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc02, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -96,7 +102,9 @@ struct hpmcounter3 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc03, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc03, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -114,7 +122,9 @@ struct hpmcounter4 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc04, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc04, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -132,7 +142,9 @@ struct hpmcounter5 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc05, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc05, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -150,7 +162,9 @@ struct hpmcounter6 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc06, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc06, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -168,7 +182,9 @@ struct hpmcounter7 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc07, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc07, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -186,7 +202,9 @@ struct hpmcounter8 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc08, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc08, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -204,7 +222,9 @@ struct hpmcounter9 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc09, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc09, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -222,7 +242,9 @@ struct hpmcounter10 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc0a, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc0a, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -240,7 +262,9 @@ struct hpmcounter11 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc0b, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc0b, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -258,7 +282,9 @@ struct hpmcounter12 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc0c, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc0c, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -276,7 +302,9 @@ struct hpmcounter13 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc0d, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc0d, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -294,7 +322,9 @@ struct hpmcounter14 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc0e, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc0e, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -312,7 +342,9 @@ struct hpmcounter15 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc0f, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc0f, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -330,7 +362,9 @@ struct hpmcounter16 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc10, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc10, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -348,7 +382,9 @@ struct hpmcounter17 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc11, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc11, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -366,7 +402,9 @@ struct hpmcounter18 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc12, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc12, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -384,7 +422,9 @@ struct hpmcounter19 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc13, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc13, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -402,7 +442,9 @@ struct hpmcounter20 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc14, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc14, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -420,7 +462,9 @@ struct hpmcounter21 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc15, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc15, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -438,7 +482,9 @@ struct hpmcounter22 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc16, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc16, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -456,7 +502,9 @@ struct hpmcounter23 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc17, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc17, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -474,7 +522,9 @@ struct hpmcounter24 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc18, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc18, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -492,7 +542,9 @@ struct hpmcounter25 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc19, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc19, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -510,7 +562,9 @@ struct hpmcounter26 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc1a, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc1a, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -528,7 +582,9 @@ struct hpmcounter27 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc1b, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc1b, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -546,7 +602,9 @@ struct hpmcounter28 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc1c, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc1c, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -564,7 +622,9 @@ struct hpmcounter29 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc1d, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc1d, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -582,7 +642,9 @@ struct hpmcounter30 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc1e, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc1e, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -600,7 +662,9 @@ struct hpmcounter31 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc1f, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc1f, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -618,7 +682,9 @@ struct cycleh {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc80, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc80, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -636,7 +702,9 @@ struct timeh {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc81, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc81, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -654,7 +722,9 @@ struct instreth {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc82, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc82, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -672,7 +742,9 @@ struct hpmcounter3_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc83, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc83, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -690,7 +762,9 @@ struct hpmcounter4_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc84, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc84, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -708,7 +782,9 @@ struct hpmcounter5_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc85, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc85, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -726,7 +802,9 @@ struct hpmcounter6_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc86, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc86, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -744,7 +822,9 @@ struct hpmcounter7_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc87, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc87, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -762,7 +842,9 @@ struct hpmcounter8_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc88, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc88, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -780,7 +862,9 @@ struct hpmcounter9_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc89, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc89, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -798,7 +882,9 @@ struct hpmcounter10_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc8a, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc8a, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -816,7 +902,9 @@ struct hpmcounter11_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc8b, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc8b, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -834,7 +922,9 @@ struct hpmcounter12_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc8c, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc8c, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -852,7 +942,9 @@ struct hpmcounter13_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc8d, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc8d, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -870,7 +962,9 @@ struct hpmcounter14_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc8e, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc8e, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -888,7 +982,9 @@ struct hpmcounter15_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc8f, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc8f, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -906,7 +1002,9 @@ struct hpmcounter16_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc90, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc90, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -924,7 +1022,9 @@ struct hpmcounter17_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc91, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc91, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -942,7 +1042,9 @@ struct hpmcounter18_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc92, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc92, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -960,7 +1062,9 @@ struct hpmcounter19_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc93, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc93, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -978,7 +1082,9 @@ struct hpmcounter20_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc94, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc94, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -996,7 +1102,9 @@ struct hpmcounter21_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc95, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc95, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1014,7 +1122,9 @@ struct hpmcounter22_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc96, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc96, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1032,7 +1142,9 @@ struct hpmcounter23_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc97, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc97, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1050,7 +1162,9 @@ struct hpmcounter24_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc98, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc98, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1068,7 +1182,9 @@ struct hpmcounter25_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc99, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc99, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1086,7 +1202,9 @@ struct hpmcounter26_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc9a, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc9a, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1104,7 +1222,9 @@ struct hpmcounter27_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc9b, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc9b, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1122,7 +1242,9 @@ struct hpmcounter28_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc9c, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc9c, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1140,7 +1262,9 @@ struct hpmcounter29_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc9d, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc9d, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1158,7 +1282,9 @@ struct hpmcounter30_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc9e, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc9e, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1176,7 +1302,9 @@ struct hpmcounter31_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc9f, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc9f, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1194,7 +1322,9 @@ struct sscountovf {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xda0, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xda0, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1252,7 +1382,9 @@ struct sstatus {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x100, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x100, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1292,7 +1424,9 @@ struct sie {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x104, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x104, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1326,7 +1460,9 @@ struct stvec {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x105, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x105, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1344,7 +1480,9 @@ struct scounteren {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x106, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x106, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1362,7 +1500,9 @@ struct senvcfg {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x10a, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x10a, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1380,7 +1520,9 @@ struct sstateen0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x10c, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x10c, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1398,7 +1540,9 @@ struct sscratch {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x140, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x140, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1416,7 +1560,9 @@ struct sepc {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x141, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x141, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1450,7 +1596,9 @@ struct scause {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x142, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x142, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1468,7 +1616,9 @@ struct stval {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x143, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x143, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1508,7 +1658,9 @@ struct sip {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x144, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x144, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1548,7 +1700,9 @@ struct satp {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x180, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x180, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1566,7 +1720,9 @@ struct stimecmp {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x14d, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x14d, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1584,7 +1740,9 @@ struct stimecmph {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x15d, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x15d, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1602,7 +1760,9 @@ struct siselect {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x150, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x150, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1620,7 +1780,9 @@ struct sireg {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x151, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x151, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1638,7 +1800,9 @@ struct stopei {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x15c, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x15c, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1656,7 +1820,9 @@ struct stopi {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xdb0, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xdb0, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1674,7 +1840,9 @@ struct sieh {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x114, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x114, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1692,7 +1860,9 @@ struct siph {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x154, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x154, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1710,7 +1880,9 @@ struct vsstatus {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x200, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x200, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1728,7 +1900,9 @@ struct vsie {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x204, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x204, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1746,7 +1920,9 @@ struct vstvec {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x205, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x205, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1764,7 +1940,9 @@ struct vsscratch {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x240, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x240, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1782,7 +1960,9 @@ struct vsepc {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x241, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x241, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1800,7 +1980,9 @@ struct vscause {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x242, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x242, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1818,7 +2000,9 @@ struct vstval {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x243, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x243, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1836,7 +2020,9 @@ struct vsip {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x244, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x244, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1854,7 +2040,9 @@ struct vsatp {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x280, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x280, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1872,7 +2060,9 @@ struct vstimecmp {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x24d, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x24d, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1890,7 +2080,9 @@ struct vstimecmph {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x25d, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x25d, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1908,7 +2100,9 @@ struct hstatus {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x600, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x600, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1926,7 +2120,9 @@ struct hedeleg {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x602, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x602, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1944,7 +2140,9 @@ struct hideleg {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x603, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x603, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1962,7 +2160,9 @@ struct hie {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x604, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x604, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1980,7 +2180,9 @@ struct htimedelta {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x605, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x605, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -1998,7 +2200,9 @@ struct hcounteren {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x606, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x606, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2016,7 +2220,9 @@ struct hgeie {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x607, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x607, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2034,7 +2240,9 @@ struct henvcfg {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x60a, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x60a, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2052,7 +2260,9 @@ struct htimedeltah {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x615, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x615, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2070,7 +2280,9 @@ struct henvcfgh {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x61a, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x61a, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2088,7 +2300,9 @@ struct htval {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x643, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x643, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2106,7 +2320,9 @@ struct hip {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x644, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x644, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2124,7 +2340,9 @@ struct hvip {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x645, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x645, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2142,7 +2360,9 @@ struct htinst {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x64a, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x64a, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2160,7 +2380,9 @@ struct hgatp {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x680, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x680, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2178,7 +2400,9 @@ struct hgeip {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xe12, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xe12, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2196,7 +2420,9 @@ struct hvien {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x608, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x608, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2214,7 +2440,9 @@ struct hvictl {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x609, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x609, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2232,7 +2460,9 @@ struct hviprio1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x646, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x646, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2250,7 +2480,9 @@ struct hviprio2 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x647, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x647, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2268,7 +2500,9 @@ struct vsiselect {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x250, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x250, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2286,7 +2520,9 @@ struct vsireg {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x251, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x251, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2304,7 +2540,9 @@ struct vstopei {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x25c, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x25c, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2322,7 +2560,9 @@ struct vstopi {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xeb0, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xeb0, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2340,7 +2580,9 @@ struct hidelegh {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x613, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x613, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2358,7 +2600,9 @@ struct hvienh {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x618, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x618, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2376,7 +2620,9 @@ struct hviph {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x655, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x655, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2394,7 +2640,9 @@ struct hviprio1_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x656, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x656, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2412,7 +2660,9 @@ struct hviprio2_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x657, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x657, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2430,7 +2680,9 @@ struct vsieh {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x214, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x214, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2448,7 +2700,9 @@ struct vsiph {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x254, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x254, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2466,7 +2720,9 @@ struct hstateen0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x60c, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x60c, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2484,7 +2740,9 @@ struct hstateen0_h {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x61c, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x61c, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2578,7 +2836,9 @@ struct mstatus {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x300, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x300, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2596,7 +2856,9 @@ struct misa {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x301, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x301, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2614,7 +2876,9 @@ struct mideleg {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x303, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x303, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2672,7 +2936,9 @@ struct mie {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x304, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x304, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2706,7 +2972,9 @@ struct mtvec {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x305, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x305, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2724,7 +2992,9 @@ struct menvcfg {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x30a, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x30a, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2742,7 +3012,9 @@ struct menvcfgh {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x31a, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x31a, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2760,7 +3032,9 @@ struct mscratch {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x340, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x340, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2778,7 +3052,9 @@ struct mepc {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x341, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x341, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2812,7 +3088,9 @@ struct mcause {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x342, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x342, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2830,7 +3108,9 @@ struct mtval {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x343, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x343, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2888,7 +3168,9 @@ struct mip {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x344, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x344, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2906,7 +3188,9 @@ struct pmpcfg0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x3a0, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x3a0, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2924,7 +3208,9 @@ struct pmpaddr0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x3b0, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x3b0, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2942,7 +3228,9 @@ struct mvendorid {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xf11, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xf11, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2960,7 +3248,9 @@ struct marchid {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xf12, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xf12, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2978,7 +3268,9 @@ struct mimpid {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xf13, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xf13, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -2996,7 +3288,9 @@ struct mhartid {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xf14, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xf14, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3014,7 +3308,9 @@ struct miselect {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x350, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x350, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3032,7 +3328,9 @@ struct mireg {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x351, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x351, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3050,7 +3348,9 @@ struct mtopei {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x35c, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x35c, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3068,7 +3368,9 @@ struct mtopi {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xfb0, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xfb0, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3086,7 +3388,9 @@ struct mvien {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x308, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x308, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3104,7 +3408,9 @@ struct mvip {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x309, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x309, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3122,7 +3428,9 @@ struct midelegh {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x313, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x313, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3140,7 +3448,9 @@ struct mieh {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x314, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x314, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3158,7 +3468,9 @@ struct mvienh {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x318, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x318, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3176,7 +3488,9 @@ struct mviph {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x319, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x319, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3194,7 +3508,9 @@ struct miph {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x354, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x354, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3210,7 +3526,9 @@ struct vstart {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x8, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x8, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3226,7 +3544,9 @@ struct vcsr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xf, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xf, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3244,7 +3564,9 @@ struct vl {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc20, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc20, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3262,7 +3584,9 @@ struct vtype {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc21, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc21, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3280,7 +3604,9 @@ struct vlenb {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0xc22, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0xc22, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3298,7 +3624,9 @@ struct seed {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x15, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x15, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 
@@ -3330,7 +3658,9 @@ struct fcsr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("csrw 0x3, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("csrw 0x3, %0" ::"r"(raw));
+  }
 #endif // defined(__riscv)
 };
 

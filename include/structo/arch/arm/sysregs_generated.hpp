@@ -42,7 +42,9 @@ struct dbgdidr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p14, 0, %0, c0, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p14, 0, %0, c0, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -60,7 +62,9 @@ struct dbgdscrext_v6 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p14, 0, %0, c0, c1, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p14, 0, %0, c0, c1, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -78,7 +82,9 @@ struct dbgdscrext_v7 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p14, 0, %0, c0, c2, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p14, 0, %0, c0, c2, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -96,7 +102,9 @@ struct dbgvcr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p14, 0, %0, c0, c7, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p14, 0, %0, c0, c7, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -114,7 +122,9 @@ struct dbgoslar {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p14, 0, %0, c1, c0, 4" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p14, 0, %0, c1, c0, 4" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -132,7 +142,9 @@ struct dbgoslsr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p14, 0, %0, c1, c1, 4" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p14, 0, %0, c1, c1, 4" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -150,7 +162,9 @@ struct dbgosdlr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p14, 0, %0, c1, c3, 4" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p14, 0, %0, c1, c3, 4" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -168,7 +182,9 @@ struct dbgprsr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p14, 0, %0, c1, c5, 4" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p14, 0, %0, c1, c5, 4" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -186,7 +202,9 @@ struct midr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -204,7 +222,9 @@ struct ctr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c0, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c0, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -222,7 +242,9 @@ struct tcmtr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c0, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c0, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -240,7 +262,9 @@ struct tlbtr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c0, 3" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c0, 3" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -258,7 +282,9 @@ struct mpidr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c0, 5" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c0, 5" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -276,7 +302,9 @@ struct revidr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c0, 6" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c0, 6" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -294,7 +322,9 @@ struct id_pfr0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c1, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c1, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -312,7 +342,9 @@ struct id_pfr1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c1, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c1, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -330,7 +362,9 @@ struct id_dfr0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c1, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c1, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -348,7 +382,9 @@ struct id_afr0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c1, 3" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c1, 3" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -366,7 +402,9 @@ struct id_mmfr0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c1, 4" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c1, 4" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -384,7 +422,9 @@ struct id_mmfr1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c1, 5" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c1, 5" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -402,7 +442,9 @@ struct id_mmfr2 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c1, 6" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c1, 6" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -420,7 +462,9 @@ struct id_mmfr3 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c1, 7" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c1, 7" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -438,7 +482,9 @@ struct id_isar0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c2, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c2, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -456,7 +502,9 @@ struct id_isar1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c2, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c2, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -474,7 +522,9 @@ struct id_isar2 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c2, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c2, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -492,7 +542,9 @@ struct id_isar3 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c2, 3" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c2, 3" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -510,7 +562,9 @@ struct id_isar4 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c2, 4" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c2, 4" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -528,7 +582,9 @@ struct id_isar5 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c0, c2, 5" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c0, c2, 5" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -546,7 +602,9 @@ struct ccsidr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 1, %0, c0, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 1, %0, c0, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -564,7 +622,9 @@ struct clidr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 1, %0, c0, c0, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 1, %0, c0, c0, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -582,7 +642,9 @@ struct aidr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 1, %0, c0, c0, 7" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 1, %0, c0, c0, 7" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -600,7 +662,9 @@ struct csselr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 2, %0, c0, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 2, %0, c0, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -618,7 +682,9 @@ struct vpidr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c0, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c0, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -636,7 +702,9 @@ struct vmpidr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c0, c0, 5" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c0, c0, 5" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -706,7 +774,9 @@ struct sctlr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c1, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c1, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -724,7 +794,9 @@ struct actlr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c1, c0, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c1, c0, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -742,7 +814,9 @@ struct cpacr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c1, c0, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c1, c0, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -760,7 +834,9 @@ struct scr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c1, c1, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c1, c1, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -778,7 +854,9 @@ struct sder {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c1, c1, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c1, c1, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -796,7 +874,9 @@ struct nsacr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c1, c1, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c1, c1, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -866,7 +946,9 @@ struct hsctlr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c1, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c1, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -996,7 +1078,9 @@ struct hcr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c1, c1, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c1, c1, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1066,7 +1150,9 @@ struct hdcr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c1, c1, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c1, c1, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1112,7 +1198,9 @@ struct hcptr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c1, c1, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c1, c1, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1130,7 +1218,9 @@ struct hstr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c1, c1, 3" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c1, c1, 3" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1148,7 +1238,9 @@ struct short_ttbr0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c2, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c2, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1166,7 +1258,9 @@ struct short_ttbr1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c2, c0, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c2, c0, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1184,7 +1278,9 @@ struct ttbcr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c2, c0, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c2, c0, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1230,7 +1326,9 @@ struct htcr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c2, c0, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c2, c0, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1288,7 +1386,9 @@ struct vtcr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c2, c1, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c2, c1, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1306,7 +1406,9 @@ struct dacr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c3, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c3, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1324,7 +1426,9 @@ struct dfsr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c5, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c5, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1364,7 +1468,9 @@ struct hsr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c5, c2, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c5, c2, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1382,7 +1488,9 @@ struct ifsr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c5, c0, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c5, c0, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1400,7 +1508,9 @@ struct adfsr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c5, c1, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c5, c1, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1418,7 +1528,9 @@ struct aifsr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c5, c1, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c5, c1, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1436,7 +1548,9 @@ struct dfar {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c6, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c6, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1454,7 +1568,9 @@ struct hdfar {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c6, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c6, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1472,7 +1588,9 @@ struct hifar {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c6, c0, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c6, c0, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1500,7 +1618,9 @@ struct hpfar {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c6, c0, 4" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c6, c0, 4" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1518,7 +1638,9 @@ struct ifar {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c6, c0, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c6, c0, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1536,7 +1658,9 @@ struct short_par {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c4, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c4, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1554,7 +1678,9 @@ struct icimvau {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c5, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c5, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1572,7 +1698,9 @@ struct dcimvac {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c6, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c6, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1590,7 +1718,9 @@ struct dcisw {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c6, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c6, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1608,7 +1738,9 @@ struct ats1_cpr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c8, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c8, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1626,7 +1758,9 @@ struct ats1_cpw {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c8, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c8, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1644,7 +1778,9 @@ struct ats1_cur {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c8, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c8, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1662,7 +1798,9 @@ struct ats1_cuw {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c8, 3" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c8, 3" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1680,7 +1818,9 @@ struct ats12_nsopr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c8, 4" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c8, 4" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1698,7 +1838,9 @@ struct ats12_nsopw {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c8, 5" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c8, 5" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1716,7 +1858,9 @@ struct ats12_nsour {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c8, 6" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c8, 6" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1734,7 +1878,9 @@ struct ats12_nsouw {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c8, 7" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c8, 7" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1752,7 +1898,9 @@ struct dccmvac {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c10, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c10, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1770,7 +1918,9 @@ struct dccsw {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c10, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c10, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1788,7 +1938,9 @@ struct dccmvau {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c11, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c11, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1806,7 +1958,9 @@ struct dccimvac {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c14, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c14, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1824,7 +1978,9 @@ struct dccisw {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c7, c14, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c7, c14, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1842,7 +1998,9 @@ struct tlbimvais {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c8, c3, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c8, c3, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1860,7 +2018,9 @@ struct tlbiasidis {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c8, c3, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c8, c3, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1878,7 +2038,9 @@ struct tlbimvaais {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c8, c3, 3" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c8, c3, 3" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1896,7 +2058,9 @@ struct tlbimva {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c8, c7, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c8, c7, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1914,7 +2078,9 @@ struct tlbiasid {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c8, c7, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c8, c7, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1932,7 +2098,9 @@ struct tlbiallh {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c8, c7, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c8, c7, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1950,7 +2118,9 @@ struct tlbimvaa {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c8, c7, 3" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c8, c7, 3" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1968,7 +2138,9 @@ struct l2_ctlr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 1, %0, c9, c0, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 1, %0, c9, c0, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -1986,7 +2158,9 @@ struct pmcr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c9, c12, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c9, c12, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2004,7 +2178,9 @@ struct pmcntenset {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c9, c12, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c9, c12, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2022,7 +2198,9 @@ struct pmcntenclr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c9, c12, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c9, c12, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2040,7 +2218,9 @@ struct pmovsr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c9, c12, 3" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c9, c12, 3" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2058,7 +2238,9 @@ struct pmswinc {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c9, c12, 4" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c9, c12, 4" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2076,7 +2258,9 @@ struct pmselr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c9, c12, 5" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c9, c12, 5" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2094,7 +2278,9 @@ struct pmccntr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c9, c13, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c9, c13, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2112,7 +2298,9 @@ struct pmxevtyper {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c9, c13, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c9, c13, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2130,7 +2318,9 @@ struct pmxevcntrr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c9, c13, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c9, c13, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2148,7 +2338,9 @@ struct pmuserenr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c9, c14, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c9, c14, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2166,7 +2358,9 @@ struct pmintenset {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c9, c14, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c9, c14, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2184,7 +2378,9 @@ struct pmintenclr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c9, c14, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c9, c14, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2202,7 +2398,9 @@ struct prrr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c10, c2, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c10, c2, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2220,7 +2418,9 @@ struct mair0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c10, c2, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c10, c2, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2238,7 +2438,9 @@ struct nmrr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c10, c2, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c10, c2, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2256,7 +2458,9 @@ struct mair1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c10, c2, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c10, c2, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2274,7 +2478,9 @@ struct amair0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c10, c3, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c10, c3, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2292,7 +2498,9 @@ struct amair1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c10, c3, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c10, c3, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2338,7 +2546,9 @@ struct hmair0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c10, c2, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c10, c2, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2384,7 +2594,9 @@ struct hmair1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c10, c2, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c10, c2, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2402,7 +2614,9 @@ struct vbar {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2420,7 +2634,9 @@ struct mvbar {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c0, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c0, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2438,7 +2654,9 @@ struct isr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c1, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c1, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2456,7 +2674,9 @@ struct hvbar {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c12, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c12, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2474,7 +2694,9 @@ struct fcseidr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c13, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c13, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2492,7 +2714,9 @@ struct contextidr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c13, c0, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c13, c0, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2510,7 +2734,9 @@ struct tpidrurw {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c13, c0, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c13, c0, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2528,7 +2754,9 @@ struct tpidruro {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c13, c0, 3" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c13, c0, 3" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2546,7 +2774,9 @@ struct tpidrprw {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c13, c0, 4" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c13, c0, 4" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2564,7 +2794,9 @@ struct htpidr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c13, c0, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c13, c0, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2582,7 +2814,9 @@ struct cntfrq {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c14, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c14, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2600,7 +2834,9 @@ struct cntkctl {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c14, c1, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c14, c1, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2618,7 +2854,9 @@ struct cntp_tval {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c14, c2, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c14, c2, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2636,7 +2874,9 @@ struct cntp_ctl {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c14, c2, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c14, c2, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2654,7 +2894,9 @@ struct cntv_tval {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c14, c3, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c14, c3, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2672,7 +2914,9 @@ struct cntv_ctl {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c14, c3, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c14, c3, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2690,7 +2934,9 @@ struct cnthctl {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c14, c1, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c14, c1, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2708,7 +2954,9 @@ struct cnthp_tval {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c14, c2, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c14, c2, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2726,7 +2974,9 @@ struct cnthp_ctl {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c14, c2, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c14, c2, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2744,7 +2994,9 @@ struct cbar {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c15, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c15, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2842,7 +3094,9 @@ struct cpsr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("msr cpsr_fsxc, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("msr cpsr_fsxc, %0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -2940,7 +3194,9 @@ struct spsr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("msr spsr_fsxc, %0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("msr spsr_fsxc, %0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -3884,7 +4140,9 @@ struct lpae_ttbr0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcrr p15, 0, %Q0, %R0, c2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcrr p15, 0, %Q0, %R0, c2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -3912,7 +4170,9 @@ struct lpae_ttbr1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcrr p15, 1, %Q0, %R0, c2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcrr p15, 1, %Q0, %R0, c2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -3946,7 +4206,9 @@ struct lpae_par {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcrr p15, 0, %Q0, %R0, c7" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcrr p15, 0, %Q0, %R0, c7" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -3974,7 +4236,9 @@ struct vttbr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcrr p15, 6, %Q0, %R0, c2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcrr p15, 6, %Q0, %R0, c2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -3992,7 +4256,9 @@ struct httbr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcrr p15, 4, %Q0, %R0, c2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcrr p15, 4, %Q0, %R0, c2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4010,7 +4276,9 @@ struct cntpct {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcrr p15, 0, %Q0, %R0, c14" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcrr p15, 0, %Q0, %R0, c14" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4028,7 +4296,9 @@ struct cntvct {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcrr p15, 1, %Q0, %R0, c14" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcrr p15, 1, %Q0, %R0, c14" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4046,7 +4316,9 @@ struct cntp_cval {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcrr p15, 2, %Q0, %R0, c14" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcrr p15, 2, %Q0, %R0, c14" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4064,7 +4336,9 @@ struct cntv_cval {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcrr p15, 3, %Q0, %R0, c14" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcrr p15, 3, %Q0, %R0, c14" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4082,7 +4356,9 @@ struct cntvoff {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcrr p15, 4, %Q0, %R0, c14" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcrr p15, 4, %Q0, %R0, c14" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4100,7 +4376,9 @@ struct cnthp_cval {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcrr p15, 6, %Q0, %R0, c14" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcrr p15, 6, %Q0, %R0, c14" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4260,7 +4538,9 @@ struct fpscr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p10, 7, %0, c1, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p10, 7, %0, c1, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4360,7 +4640,9 @@ struct fpexc {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p10, 7, %0, c8, c0, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p10, 7, %0, c8, c0, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4378,7 +4660,9 @@ struct icc_pmr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c4, c6, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c4, c6, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4396,7 +4680,9 @@ struct icc_iar0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c8, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c8, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4414,7 +4700,9 @@ struct icc_eoir0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c8, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c8, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4432,7 +4720,9 @@ struct icc_hppir0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c8, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c8, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4450,7 +4740,9 @@ struct icc_bpr0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c8, 3" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c8, 3" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4468,7 +4760,9 @@ struct icc_dir {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c11, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c11, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4486,7 +4780,9 @@ struct icc_rpr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c11, 3" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c11, 3" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4504,7 +4800,9 @@ struct icc_iar1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 0" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c12, 0" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4522,7 +4820,9 @@ struct icc_eoir1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 1" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c12, 1" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4540,7 +4840,9 @@ struct icc_hppir1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 2" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c12, 2" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4558,7 +4860,9 @@ struct icc_bpr1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 3" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c12, 3" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4576,7 +4880,9 @@ struct icc_ctlr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 4" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c12, 4" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4594,7 +4900,9 @@ struct icc_sre {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 5" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c12, 5" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4612,7 +4920,9 @@ struct icc_igrpen0 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 6" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c12, 6" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4630,7 +4940,9 @@ struct icc_igrpen1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 0, %0, c12, c12, 7" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 0, %0, c12, c12, 7" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4648,7 +4960,9 @@ struct icc_hsre {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 4, %0, c12, c9, 5" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 4, %0, c12, c9, 5" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4666,7 +4980,9 @@ struct icc_mctlr {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 6, %0, c12, c12, 4" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 6, %0, c12, c12, 4" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4684,7 +5000,9 @@ struct icc_msre {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 6, %0, c12, c12, 5" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 6, %0, c12, c12, 5" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4702,7 +5020,9 @@ struct icc_mgrpen1 {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcr p15, 6, %0, c12, c12, 7" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcr p15, 6, %0, c12, c12, 7" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4720,7 +5040,9 @@ struct icc_sgi1r {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcrr p15, 0, %Q0, %R0, c12" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcrr p15, 0, %Q0, %R0, c12" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4738,7 +5060,9 @@ struct icc_asgi1r {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcrr p15, 1, %Q0, %R0, c12" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcrr p15, 1, %Q0, %R0, c12" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
@@ -4756,7 +5080,9 @@ struct icc_sgi0r {
   }
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mcrr p15, 2, %Q0, %R0, c12" ::"r"(raw)); }
+  void write() const noexcept {
+    asm volatile("mcrr p15, 2, %Q0, %R0, c12" ::"r"(raw));
+  }
 #endif // defined(__arm__) && !defined(__aarch64__)
 };
 
