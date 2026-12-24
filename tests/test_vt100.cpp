@@ -265,26 +265,19 @@ struct event_log {
   std::vector<std::pair<vt100_mode, bool>> modes;
   std::vector<std::uint32_t> styles;
   std::string replies;
+
+  void on_bell() noexcept { ++bells; }
+  void on_title(reloco::string_view s) noexcept { title.assign(s.data(), s.size()); }
+  void on_osc(std::uint32_t code, reloco::string_view s) noexcept {
+    oscs.emplace_back(code, std::string(s.data(), s.size()));
+  }
+  void on_mode(vt100_mode m, bool on) noexcept { modes.emplace_back(m, on); }
+  void on_cursor_style(std::uint32_t s) noexcept { styles.push_back(s); }
+  void on_reply(reloco::string_view s) noexcept { replies.append(s.data(), s.size()); }
+  void on_reset() noexcept { ++resets; }
 };
 
-vt100_callbacks make_callbacks(event_log &log) {
-  vt100_callbacks cb;
-  cb.ctx = &log;
-  cb.bell = [](void *c) noexcept { ++static_cast<event_log *>(c)->bells; };
-  cb.title = [](void *c, reloco::string_view s) noexcept {
-    static_cast<event_log *>(c)->title.assign(s.data(), s.size());
-  };
-  cb.osc = [](void *c, std::uint32_t code, reloco::string_view s) noexcept {
-    static_cast<event_log *>(c)->oscs.emplace_back(code, std::string(s.data(), s.size()));
-  };
-  cb.mode = [](void *c, vt100_mode m, bool on) noexcept { static_cast<event_log *>(c)->modes.emplace_back(m, on); };
-  cb.cursor_style = [](void *c, std::uint32_t s) noexcept { static_cast<event_log *>(c)->styles.push_back(s); };
-  cb.reply = [](void *c, reloco::string_view s) noexcept {
-    static_cast<event_log *>(c)->replies.append(s.data(), s.size());
-  };
-  cb.reset = [](void *c) noexcept { ++static_cast<event_log *>(c)->resets; };
-  return cb;
-}
+vt100_callbacks make_callbacks(event_log &log) { return vt100_callbacks::bind(log); }
 
 } // namespace
 
@@ -701,16 +694,12 @@ TEST(ConsoleCharWidthTest, FollowsUnicodeTables) {
 
 TEST_F(Vt100Test, RowsScrollingOffTheTopAreReportedFirst) {
   struct scrollback {
-    vt100_terminal *term;
     std::vector<std::string> rows;
-  } sb{&term, {}};
-  vt100_callbacks cb;
-  cb.ctx = &sb;
-  cb.scrolled_off = [](void *c, std::size_t row) noexcept {
-    auto &s = *static_cast<scrollback *>(c);
-    s.rows.push_back(row_text(s.term->console(), row)); // still on screen when reported
-  };
-  term.set_callbacks(cb);
+    void on_scrolled_off(std::size_t row, const console_ref &console) noexcept {
+      rows.push_back(row_text(console, row)); // still on screen when reported
+    }
+  } sb;
+  term.set_callbacks(vt100_callbacks::bind(sb));
   fill_rows(term);
   term.feed("\x1b[6;1H\n"); // LF on the last row: row 0 ("A") goes
   ASSERT_EQ(sb.rows.size(), 1u);

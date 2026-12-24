@@ -4,6 +4,7 @@
 
 #include <structo/log_stream_sink.hpp>
 
+#include <reloco/cell.hpp>
 #include <reloco/inline_string.hpp>
 #include <reloco/ring_buffer.hpp>
 #include <reloco/spin_lock.hpp>
@@ -121,23 +122,23 @@ TEST_F(LogStreamSink, WriterAsSinkFeedsMicrofmt) {
 }
 
 TEST_F(LogStreamSink, SyncHookFiresPerRecord) {
-  static int calls;
-  static std::size_t last_bytes;
-  static bool last_was_empty;
-  calls = 0;
+  reloco::cell<int> calls{0};
+  reloco::cell<std::size_t> last_bytes{0};
+  reloco::cell<bool> last_was_empty{false};
+  auto record = [&](const log_ring_sync_info &i) noexcept {
+    calls.set(calls.get() + 1);
+    last_bytes.set(i.frame_bytes);
+    last_was_empty.set(i.was_empty);
+  };
   reloco::inline_ring_buffer<char, 64> ring;
   sink_t sink(ring);
-  sink.set_sync(log_ring_sync(nullptr, [](void *, const log_ring_sync_info &i) noexcept {
-    ++calls;
-    last_bytes = i.frame_bytes;
-    last_was_empty = i.was_empty;
-  }));
+  sink.set_sync(log_ring_sync(record));
   sink.log_impl(make_msg("a", true));
-  EXPECT_TRUE(last_was_empty);
+  EXPECT_TRUE(last_was_empty.get());
   sink.log_impl(make_msg("bb", true));
-  EXPECT_FALSE(last_was_empty);
-  EXPECT_EQ(calls, 2);
-  EXPECT_EQ(last_bytes, 6U);
+  EXPECT_FALSE(last_was_empty.get());
+  EXPECT_EQ(calls.get(), 2);
+  EXPECT_EQ(last_bytes.get(), 6U);
 }
 
 // Borrowing from a temporary sink or writer must not compile.

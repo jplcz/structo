@@ -39,7 +39,9 @@
 
 #include <reloco/detail/compat.hpp>
 #include <reloco/error.hpp>
+#include <reloco/function_ref.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
 #include <reloco/value_ptr.hpp>
 #include <structo/detail/erased_context.hpp>
 
@@ -169,14 +171,15 @@ struct mii_link {
 
 class mii_phy;
 
-/** @brief Optional per-PHY-model hooks, installed with `mii_phy::set_quirks()` (match on `mii_phy::id()`). */
-struct RELOCO_POINTER mii_quirks {
+/** @brief Optional per-PHY-model hooks, installed with `mii_phy::set_quirks()` (match on `mii_phy::id()`). The
+ * hooks are borrowed callables: they outlive the PHY's use of them. */
+struct mii_quirks {
   /** @brief Called at the end of `reset()` (errata writes, clock/RGMII delay setup ...). */
-  reloco::result<void> (*post_reset)(void *ctx, const mdio_bus_ref &bus, unsigned phy) noexcept = nullptr;
+  reloco::optional<reloco::function_ref<reloco::result<void>(const mdio_bus_ref &bus, unsigned phy)>> post_reset{};
   /** @brief Called by `poll()` with the generic result; may replace it using vendor status registers. */
-  reloco::result<mii_link> (*read_status)(void *ctx, const mdio_bus_ref &bus, unsigned phy,
-                                          const mii_link &generic) noexcept = nullptr;
-  void *ctx = nullptr;
+  reloco::optional<
+      reloco::function_ref<reloco::result<mii_link>(const mdio_bus_ref &bus, unsigned phy, const mii_link &generic)>>
+      read_status{};
 };
 
 /** @brief Generic Clause 22 PHY driver. */
@@ -219,7 +222,7 @@ public:
   [[nodiscard]] std::uint32_t id() const noexcept { return id_; }
   [[nodiscard]] bool gigabit_capable() const noexcept { return gbit_; }
 
-  void set_quirks(const mii_quirks &q) noexcept { quirks_ = q; }
+  void set_quirks(mii_quirks q RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { quirks_ = q; }
 
   /**
    * @brief Soft reset; polls BMCR up to `max_polls` times for the self-clearing reset bit
@@ -234,8 +237,8 @@ public:
         return reloco::unexpected(v.error());
       if ((*v & mii::bmcr_reset) == 0) {
         last_ = {};
-        if (quirks_.post_reset != nullptr)
-          return quirks_.post_reset(quirks_.ctx, bus_, addr_);
+        if (quirks_.post_reset)
+          return (*quirks_.post_reset)(bus_, addr_);
         return {};
       }
     }
@@ -313,8 +316,8 @@ public:
                                                       : mii_speed::mbps10;
       }
     }
-    if (quirks_.read_status != nullptr) {
-      auto q = quirks_.read_status(quirks_.ctx, bus_, addr_, l);
+    if (quirks_.read_status) {
+      auto q = (*quirks_.read_status)(bus_, addr_, l);
       if (!q)
         return q;
       l = *q;

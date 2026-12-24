@@ -1033,7 +1033,7 @@ struct stack_env {
 
   explicit stack_env(std::size_t cfg_bytes = 1024) : stack(io.r, ref, config(cfg_bytes)) {
     EXPECT_TRUE(stack.poll_with([this]() noexcept { service(this); }).has_value());
-    stack.set_event_handler(&on_event, this);
+    stack.on_event<&on_event>(*this);
   }
 
   static std::uint64_t clock(void *c) noexcept { return static_cast<stack_env *>(c)->now; }
@@ -1043,23 +1043,23 @@ struct stack_env {
     e->io.advance_ms(10);
     e->hcd.pump();
   }
-  static void on_event(void *c, bootldr::usb_event_kind k, unsigned, const bootldr::usb_attached_device *,
+  static void on_event(stack_env &e, bootldr::usb_event_kind k, unsigned,
+                       reloco::optional<const bootldr::usb_attached_device &>,
                        const reloco::result<void> &st) noexcept {
-    auto *e = static_cast<stack_env *>(c);
     switch (k) {
     case bootldr::usb_event_kind::attached:
-      ++e->attached;
+      ++e.attached;
       break;
     case bootldr::usb_event_kind::unclaimed:
-      ++e->unclaimed;
+      ++e.unclaimed;
       break;
     case bootldr::usb_event_kind::detached:
-      ++e->detached;
+      ++e.detached;
       break;
     case bootldr::usb_event_kind::enumeration_failed:
-      ++e->failed;
+      ++e.failed;
       if (!st)
-        e->last_error = st.error();
+        e.last_error = st.error();
       break;
     }
   }
@@ -1080,27 +1080,29 @@ struct stack_env {
   }
 };
 
-bool match_acm(void *, const usb::usb_device &d) noexcept {
+bool match_acm(const stack_env &, const usb::usb_device &d) noexcept {
   return d.config().find_interface(usb::usb_class::cdc, usb::cdc::subclass_acm).has_value();
 }
 
+void count_cleaned(stack_env &e, const bootldr::usb_attached_device &) noexcept { ++e.cleaned; }
+
 // Driver coroutine: blocks on a bulk IN (NAKed by the fake device), so an unplug must fail it.
-reloco::local_task<void> acm_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
-  auto *e = static_cast<stack_env *>(ctx);
-  ++e->started;
-  e->last_address = dev->device().address();
+reloco::local_task<void> acm_driver(stack_env &e, const bootldr::usb_stack &stack,
+                                    bootldr::usb_device_ptr dev) noexcept {
+  ++e.started;
+  e.last_address = dev->device().address();
   const usb_pipe in{dev->device().address(), 2, usb_direction::in, usb_transfer_type::bulk, 64, usb_speed::high, 0};
   reloco::array<std::uint8_t, 64> buf{};
   usb_completion c = co_await dev->device().controller().in(in, reloco::span<std::uint8_t>(buf));
   if (c.status == usb_status::disconnected)
-    ++e->saw_disconnect;
+    ++e.saw_disconnect;
   // A new transfer on the gone device is rejected right away.
   usb_completion again = co_await dev->device().controller().in(in, reloco::span<std::uint8_t>(buf));
   if (again.status != usb_status::disconnected)
-    --e->saw_disconnect;
-  e->gone_flag_at_cleanup = dev->gone();
+    --e.saw_disconnect;
+  e.gone_flag_at_cleanup = dev->gone();
   (void)co_await reloco::io::wait_event(stack.io(), dev->gone_event());
-  ++e->cleaned;
+  ++e.cleaned;
   (void)stack;
 }
 
@@ -1108,7 +1110,7 @@ reloco::local_task<void> acm_driver(void *ctx, bootldr::usb_stack &stack, bootld
 
 TEST(UsbStack, PlugSpawnsDriverCoroutineAndUnplugFailsItsTransfers) {
   stack_env e;
-  ASSERT_TRUE(e.stack.add_driver({&match_acm, &acm_driver, nullptr, &e}).has_value());
+  ASSERT_TRUE(e.stack.add_driver(bootldr::usb_driver::bind<&match_acm, &acm_driver>(e)).has_value());
   ASSERT_TRUE(e.stack.start().has_value());
   acm_device d;
 
@@ -1182,7 +1184,7 @@ TEST(UsbStack, EnumerationFailureIsReportedOnceAndNotRetried) {
 
 TEST(UsbStack, QuickReplugIsDetachThenAttach) {
   stack_env e;
-  ASSERT_TRUE(e.stack.add_driver({&match_acm, &acm_driver, nullptr, &e}).has_value());
+  ASSERT_TRUE(e.stack.add_driver(bootldr::usb_driver::bind<&match_acm, &acm_driver>(e)).has_value());
   ASSERT_TRUE(e.stack.start().has_value());
   acm_device a, b;
   e.plug(a);
@@ -1198,12 +1200,7 @@ TEST(UsbStack, QuickReplugIsDetachThenAttach) {
 
 TEST(UsbStack, DriverDetachCallbackRuns) {
   stack_env e;
-  ASSERT_TRUE(
-      e.stack
-          .add_driver({&match_acm, &acm_driver,
-                       [](void *c, const bootldr::usb_attached_device &) noexcept { ++static_cast<stack_env *>(c)->cleaned; },
-                       &e})
-          .has_value());
+  ASSERT_TRUE(e.stack.add_driver(bootldr::usb_driver::bind<&match_acm, &acm_driver, &count_cleaned>(e)).has_value());
   ASSERT_TRUE(e.stack.start().has_value());
   acm_device d;
   e.plug(d);
@@ -1217,7 +1214,7 @@ TEST(UsbStack, DriverDetachCallbackRuns) {
 
 TEST(UsbStack, StopDetachesEverything) {
   stack_env e;
-  ASSERT_TRUE(e.stack.add_driver({&match_acm, &acm_driver, nullptr, &e}).has_value());
+  ASSERT_TRUE(e.stack.add_driver(bootldr::usb_driver::bind<&match_acm, &acm_driver>(e)).has_value());
   ASSERT_TRUE(e.stack.start().has_value());
   acm_device d;
   e.plug(d);

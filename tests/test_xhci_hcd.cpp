@@ -1684,7 +1684,7 @@ struct stack_fixture {
 
   stack_fixture() : stack(io.r, ref, config()) {
     EXPECT_TRUE(stack.poll_with([this]() noexcept { service(this); }).has_value());
-    stack.set_event_handler(&on_event, this);
+    stack.on_event<&on_event>(*this);
   }
   ~stack_fixture() {
     EXPECT_EQ(env.violations, 0u);
@@ -1701,13 +1701,12 @@ struct stack_fixture {
     e->env.step();
     e->hcd.irq();
   }
-  static void on_event(void *c, bootldr::usb_event_kind k, unsigned, const bootldr::usb_attached_device *,
-                       const reloco::result<void> &) noexcept {
-    auto *e = static_cast<stack_fixture *>(c);
+  static void on_event(stack_fixture &e, bootldr::usb_event_kind k, unsigned,
+                       reloco::optional<const bootldr::usb_attached_device &>, const reloco::result<void> &) noexcept {
     if (k == bootldr::usb_event_kind::attached)
-      ++e->attached;
+      ++e.attached;
     else if (k == bootldr::usb_event_kind::detached)
-      ++e->detached;
+      ++e.detached;
   }
   void rounds(int n) {
     for (int i = 0; i < n; ++i)
@@ -1715,18 +1714,18 @@ struct stack_fixture {
   }
 };
 
-bool match_any(void *, const usb::usb_device &) noexcept { return true; }
+bool match_any(const stack_fixture &, const usb::usb_device &) noexcept { return true; }
 
-reloco::local_task<void> blocked_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
-  auto *e = static_cast<stack_fixture *>(ctx);
-  ++e->started;
+reloco::local_task<void> blocked_driver(stack_fixture &e, const bootldr::usb_stack &stack,
+                                        bootldr::usb_device_ptr dev) noexcept {
+  ++e.started;
   const usb_pipe in{dev->device().address(), 1, usb_direction::in, usb_transfer_type::bulk, 64, usb_speed::full, 0};
   reloco::array<std::uint8_t, 64> buf{};
   usb_completion c = co_await dev->device().controller().in(in, reloco::span<std::uint8_t>(buf));
   if (c.status == usb_status::disconnected)
-    ++e->saw_disconnect;
+    ++e.saw_disconnect;
   (void)co_await reloco::io::wait_event(stack.io(), dev->gone_event());
-  ++e->cleaned;
+  ++e.cleaned;
 }
 
 } // namespace
@@ -1734,7 +1733,7 @@ reloco::local_task<void> blocked_driver(void *ctx, bootldr::usb_stack &stack, bo
 TEST(XhciUsbStack, HotPlugSpawnsDriverAndUnplugFailsItsTransfer) {
   stack_fixture f;
   ASSERT_TRUE(f.hcd.start().has_value());
-  ASSERT_TRUE(f.stack.add_driver({&match_any, &blocked_driver, nullptr, &f}).has_value());
+  ASSERT_TRUE(f.stack.add_driver(bootldr::usb_driver::bind<&match_any, &blocked_driver>(f)).has_value());
   ASSERT_TRUE(f.stack.start().has_value());
   f.rounds(5);
   EXPECT_EQ(f.started, 0u);

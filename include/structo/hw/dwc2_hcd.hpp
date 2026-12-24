@@ -60,6 +60,8 @@
 
 #include <reloco/coroutine.hpp>
 #include <reloco/detail/compat.hpp>
+#include <reloco/function_ref.hpp>
+#include <reloco/optional.hpp>
 
 #if RELOCO_HAS_COROUTINES
 
@@ -236,10 +238,7 @@ public:
   ~dwc2_hcd() { stop(); }
 
   /** @brief Called from `irq()` when the root port reports a status change (optional; the port is also polled). */
-  void set_port_event_hook(void (*hook)(void *ctx) noexcept, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-    hook_ = hook;
-    hook_ctx_ = ctx;
-  }
+  void set_port_event_hook(reloco::function_ref<void()> hook RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { hook_ = hook; }
 
   /**
    * @brief Resets the core, forces host mode, programs the FIFOs, enables DMA and interrupts and powers the
@@ -984,8 +983,8 @@ private:
       changed_ = true;
     if ((s & dwc2::prt_conn_sts) == 0)
       fail_active(usb_status::disconnected);
-    if (hook_ != nullptr)
-      hook_(hook_ctx_);
+    if (hook_)
+      (*hook_)();
   }
 
   Env &env_;
@@ -1003,8 +1002,7 @@ private:
   bool started_ = false;
   bool dead_ = false;
   bool sof_enabled_ = false;
-  void (*hook_)(void *ctx) noexcept = nullptr;
-  void *hook_ctx_ = nullptr;
+  reloco::optional<reloco::function_ref<void()>> hook_{};
 };
 
 /** @brief Plugs `dwc2_hcd` into `usb_host_controller_ref`. */

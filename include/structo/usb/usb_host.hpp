@@ -26,6 +26,8 @@
 
 #include <reloco/cell.hpp>
 #include <reloco/coroutine.hpp>
+#include <reloco/function_ref.hpp>
+#include <reloco/ptr.hpp>
 #include <reloco/span.hpp>
 
 namespace structo::usb {
@@ -153,12 +155,18 @@ private:
 /** @brief Root-port enumerator and USB address allocator (addresses 1..127). */
 class usb_host {
 public:
-  /** @brief Waits `ms` milliseconds; needed for the 2 ms SET_ADDRESS recovery if the controller does not do it. */
-  using delay_fn = reloco::local_task<void> (*)(void *ctx, unsigned ms) noexcept;
+  /** @brief A host without a delay: the controller does the 2 ms SET_ADDRESS recovery itself. */
+  explicit usb_host(hw::usb_host_controller_ref ctrl RELOCO_LIFETIMEBOUND) noexcept : ctrl_(ctrl) {}
 
-  explicit usb_host(hw::usb_host_controller_ref ctrl RELOCO_LIFETIMEBOUND, delay_fn delay = nullptr,
-                    void *delay_ctx RELOCO_LIFETIMEBOUND = nullptr) noexcept
-      : ctrl_(ctrl), delay_(delay), delay_ctx_(delay_ctx) {}
+  /**
+   * @brief A host that waits through `Delay`, `reloco::local_task<void> (*)(T &, unsigned ms) noexcept`, for the
+   * 2 ms SET_ADDRESS recovery. The host borrows @p ctx.
+   */
+  template <auto Delay, typename T>
+  usb_host(hw::usb_host_controller_ref ctrl RELOCO_LIFETIMEBOUND, reloco::nontype_t<Delay>,
+           T &ctx RELOCO_LIFETIMEBOUND) noexcept
+      : ctrl_(ctrl), delay_(&delay_as<Delay, T>),
+        delay_ctx_(reloco::ptr::cast<void>(reloco::ptr::cast_mut(reloco::ptr::from_ref(ctx)))) {}
 
   [[nodiscard]] const hw::usb_host_controller_ref &controller() const & noexcept RELOCO_LIFETIMEBOUND { return ctrl_; }
 
@@ -299,6 +307,15 @@ private:
   }
 
   hw::usb_host_controller_ref ctrl_;
+  using delay_fn = reloco::local_task<void> (*)(void *ctx, unsigned ms) noexcept;
+
+  template <auto Delay, typename T>
+  RELOCO_CORO_WRAPPER static reloco::local_task<void> delay_as(void *ctx RELOCO_LIFETIMEBOUND, unsigned ms) noexcept {
+    RELOCO_UNSAFE("only the typed constructor registers this function, beside the address of a T the host borrows") {
+      return Delay(*static_cast<T *>(ctx), ms);
+    }
+  }
+
   delay_fn delay_{};
   void *delay_ctx_{};
   reloco::array<std::uint32_t, 4> used_ = {1, 0, 0, 0}; // address 0 is reserved

@@ -18,6 +18,7 @@
 #include <structo/usb/usb_host.hpp>
 
 #include <reloco/array.hpp>
+#include <reloco/cell.hpp>
 #include <reloco/span.hpp>
 
 #include "usb_hcd_sim.hpp"
@@ -1162,11 +1163,12 @@ TEST_F(Dwc2Test, DeviceAttachedBeforeStartIsReportedAfterPowerUp) {
 
 TEST_F(Dwc2Test, PortInterruptLatchesAndNotifiesHook) {
   ASSERT_TRUE(hcd.start().has_value());
-  unsigned calls = 0;
-  hcd.set_port_event_hook([](void *c) noexcept { ++*static_cast<unsigned *>(c); }, &calls);
+  reloco::cell<unsigned> calls{0};
+  auto count = [&calls]() noexcept { calls.set(calls.get() + 1); };
+  hcd.set_port_event_hook(count);
   hc.plug(dspeed::fs);
   hcd.irq();
-  EXPECT_EQ(calls, 1u);
+  EXPECT_EQ(calls.get(), 1u);
   EXPECT_FALSE(hc.conn_det); // acknowledged by the interrupt handler
   EXPECT_EQ(hc.gintsts_value() & (1u << 24), 0u);
   auto s = hcd.port_status(0);
@@ -1177,7 +1179,7 @@ TEST_F(Dwc2Test, PortInterruptLatchesAndNotifiesHook) {
   }
   hc.unplug();
   hcd.irq();
-  EXPECT_EQ(calls, 2u);
+  EXPECT_EQ(calls.get(), 2u);
   EXPECT_EQ(hc.latched & (1u << 29), 0u); // Disconnect interrupt acknowledged
 }
 
@@ -2066,7 +2068,7 @@ public:
 
   Dwc2StackTest() : stack(io.r, ref, config()) {
     EXPECT_TRUE(stack.poll_with([this]() noexcept { service(this); }).has_value());
-    stack.set_event_handler(&on_event, this);
+    stack.on_event<&on_event>(*this);
   }
 
   static std::uint64_t clock(void *c) noexcept { return static_cast<Dwc2StackTest *>(c)->now; }
@@ -2076,15 +2078,14 @@ public:
     t->io.advance_ms(10);
     t->pump();
   }
-  static void on_event(void *c, bootldr::usb_event_kind k, unsigned, const bootldr::usb_attached_device *,
-                       const reloco::result<void> &) noexcept {
-    auto *t = static_cast<Dwc2StackTest *>(c);
+  static void on_event(Dwc2StackTest &t, bootldr::usb_event_kind k, unsigned,
+                       reloco::optional<const bootldr::usb_attached_device &>, const reloco::result<void> &) noexcept {
     if (k == bootldr::usb_event_kind::attached)
-      ++t->attached;
+      ++t.attached;
     else if (k == bootldr::usb_event_kind::detached)
-      ++t->detached;
+      ++t.detached;
     else if (k == bootldr::usb_event_kind::enumeration_failed)
-      ++t->failed;
+      ++t.failed;
   }
 
   void rounds(int n) {
@@ -2093,11 +2094,11 @@ public:
   }
 };
 
-bool match_any(void *, const usb::usb_device &) noexcept { return true; }
+bool match_any(const Dwc2StackTest &, const usb::usb_device &) noexcept { return true; }
 
-reloco::local_task<void> loopback_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
-  auto *t = static_cast<Dwc2StackTest *>(ctx);
-  ++t->started;
+reloco::local_task<void> loopback_driver(Dwc2StackTest &t, const bootldr::usb_stack &stack,
+                                         bootldr::usb_device_ptr dev) noexcept {
+  ++t.started;
   const hw::usb_host_controller_ref &c = dev->device().controller();
   const u8 addr = dev->device().address();
   const usb_pipe po{addr, 1, usb_direction::out, usb_transfer_type::bulk, 64, usb_speed::full, 0};
@@ -2108,19 +2109,19 @@ reloco::local_task<void> loopback_driver(void *ctx, bootldr::usb_stack &stack, b
   usb_completion w = co_await c.out(po, out.as_span());
   usb_completion r = co_await c.in(pi, in.as_span());
   if (w.ok() && r.ok() && r.actual == 100 && same(out.as_span(), in.as_span()))
-    ++t->loopback_ok;
+    ++t.loopback_ok;
   usb_completion parked = co_await c.in(pi, in.as_span()); // nothing to read: stays pending until unplug
   if (parked.status == usb_status::disconnected || parked.status == usb_status::cancelled)
-    ++t->saw_disconnect;
+    ++t.saw_disconnect;
   (void)co_await reloco::io::wait_event(stack.io(), dev->gone_event());
-  ++t->cleaned;
+  ++t.cleaned;
 }
 
 } // namespace
 
 TEST_F(Dwc2StackTest, HotPlugRunsDriverCoroutineUntilUnplug) {
   ASSERT_TRUE(hcd.start().has_value());
-  ASSERT_TRUE(stack.add_driver({&match_any, &loopback_driver, nullptr, this}).has_value());
+  ASSERT_TRUE(stack.add_driver(bootldr::usb_driver::bind<&match_any, &loopback_driver>(*this)).has_value());
   ASSERT_TRUE(stack.start().has_value());
 
   rounds(5);

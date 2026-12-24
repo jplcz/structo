@@ -89,6 +89,8 @@
 #include <microfmt/log/extended_sink.hpp>
 #include <reloco/array.hpp>
 #include <reloco/duration.hpp>
+#include <reloco/function_ref.hpp>
+#include <reloco/optional.hpp>
 #include <reloco/packed_header.hpp>
 #include <reloco/ring_buffer.hpp>
 #include <reloco/span.hpp>
@@ -292,23 +294,20 @@ struct RELOCO_POINTER log_ring_sync_info {
  */
 class RELOCO_POINTER log_ring_sync {
 public:
-  using callback = void (*)(void *ctx, const log_ring_sync_info &info) noexcept;
+  /** @brief The hook: a borrowed callable, which must outlive the sink's use of it. */
+  using callback = reloco::function_ref<void(const log_ring_sync_info &info)>;
 
   constexpr log_ring_sync() noexcept = default;
-  constexpr log_ring_sync(reloco::value_ptr<void> ctx RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
-                          callback cb) noexcept
-      : ctx_(ctx), cb_(cb) {}
+  explicit log_ring_sync(callback cb RELOCO_LIFETIMEBOUND) noexcept : cb_(cb) {}
 
   void operator()(const log_ring_sync_info &info) const noexcept {
-    if (cb_ != nullptr) {
-      cb_(ctx_.get(), info);
-    }
+    if (cb_)
+      (*cb_)(info);
   }
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return cb_ != nullptr; }
+  [[nodiscard]] explicit operator bool() const noexcept { return cb_.has_value(); }
 
 private:
-  reloco::value_ptr<void> ctx_{};
-  callback cb_{nullptr};
+  reloco::optional<callback> cb_{};
 };
 
 /** @brief Tag selecting the `extended_log_sink_traits` specialization of a @ref log_ring_sink. */

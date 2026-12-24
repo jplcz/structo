@@ -1413,7 +1413,7 @@ class EhciStackTest : public ::testing::Test {
 public:
   EhciStackTest() : stack(io.r, r.ref, config()) {
     EXPECT_TRUE(stack.poll_with([this]() noexcept { service(this); }).has_value());
-    stack.set_event_handler(&on_event, this);
+    stack.on_event<&on_event>(*this);
     EXPECT_TRUE(r.hcd.start().has_value());
   }
   void TearDown() override { r.check_invariants(); }
@@ -1432,21 +1432,20 @@ public:
     t->io.advance_ms(10);
     t->r.tick();
   }
-  static void on_event(void *c, bootldr::usb_event_kind k, unsigned, const bootldr::usb_attached_device *,
-                       const reloco::result<void> &) noexcept {
-    auto *t = static_cast<EhciStackTest *>(c);
+  static void on_event(EhciStackTest &t, bootldr::usb_event_kind k, unsigned,
+                       reloco::optional<const bootldr::usb_attached_device &>, const reloco::result<void> &) noexcept {
     switch (k) {
     case bootldr::usb_event_kind::attached:
-      ++t->attached;
+      ++t.attached;
       break;
     case bootldr::usb_event_kind::unclaimed:
-      ++t->unclaimed;
+      ++t.unclaimed;
       break;
     case bootldr::usb_event_kind::detached:
-      ++t->detached;
+      ++t.detached;
       break;
     case bootldr::usb_event_kind::enumeration_failed:
-      ++t->failed;
+      ++t.failed;
       break;
     }
   }
@@ -1468,24 +1467,24 @@ public:
   usb_status last_status = usb_status::ok;
 };
 
-bool match_any(void *, const usb::usb_device &) noexcept { return true; }
+bool match_any(const EhciStackTest &, const usb::usb_device &) noexcept { return true; }
 
 // Parks on a bulk IN the device never answers; unplugging must fail it.
-reloco::local_task<void> parked_driver(void *ctx, bootldr::usb_stack &stack, bootldr::usb_device_ptr dev) noexcept {
-  auto *t = static_cast<EhciStackTest *>(ctx);
-  ++t->started;
+reloco::local_task<void> parked_driver(EhciStackTest &t, const bootldr::usb_stack &stack,
+                                       bootldr::usb_device_ptr dev) noexcept {
+  ++t.started;
   const usb_pipe in{dev->device().address(), 1, usb_direction::in, usb_transfer_type::bulk, 512, usb_speed::high, 0};
   reloco::array<std::uint8_t, 512> buf{};
   const usb_completion c = co_await dev->device().controller().in(in, reloco::span<std::uint8_t>(buf));
-  t->last_status = c.status;
+  t.last_status = c.status;
   (void)co_await reloco::io::wait_event(stack.io(), dev->gone_event());
-  ++t->cleaned;
+  ++t.cleaned;
 }
 
 } // namespace
 
 TEST_F(EhciStackTest, HotPlugEnumeratesAndUnplugCancelsTransfers) {
-  ASSERT_TRUE(stack.add_driver({&match_any, &parked_driver, nullptr, this}).has_value());
+  ASSERT_TRUE(stack.add_driver(bootldr::usb_driver::bind<&match_any, &parked_driver>(*this)).has_value());
   ASSERT_TRUE(stack.start().has_value());
   rounds(5);
   EXPECT_EQ(started, 0u);

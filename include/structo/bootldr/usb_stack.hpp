@@ -24,10 +24,10 @@
  *
  * @code
  * // A driver: `match` looks at the descriptors, `attach` returns the coroutine that manages the device.
- * bool match_serial(void *, const structo::usb::usb_device &d) noexcept {
+ * bool match_serial(const my_app &, const structo::usb::usb_device &d) noexcept {
  *   return d.config().find_interface(structo::usb::usb_class::cdc, structo::usb::cdc::subclass_acm).has_value();
  * }
- * reloco::local_task<void> serial_task(void *, structo::bootldr::usb_stack &stack,
+ * reloco::local_task<void> serial_task(const my_app &, const structo::bootldr::usb_stack &stack,
  *                                structo::bootldr::usb_device_ptr dev) noexcept {  // the ptr keeps `dev` alive
  *   structo::usb::cdc_acm<256, 256> serial;
  *   if (!co_await serial.attach(dev->device()))              // any transfer error: give up
@@ -60,7 +60,9 @@
 
 #include <reloco/allocator.hpp>
 #include <reloco/cell.hpp>
+#include <reloco/function_ref.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/mem.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/optional_ref.hpp>
 #include <reloco/ptr.hpp>
@@ -228,38 +230,47 @@ private:
 
 using usb_device_ptr = reloco::shared_ptr<usb_attached_device>;
 
-/** @brief A device driver: recognises devices and supplies the coroutine that manages one. */
-struct RELOCO_POINTER usb_driver {
-  /** @brief True if this driver handles `dev` (look at `dev.descriptor()` / `dev.config()`). */
-  using match_fn = bool (*)(void *ctx, const usb::usb_device &dev) noexcept;
-  /** @brief Returns the coroutine managing `dev`; the stack spawns it. Keep `dev` (a shared handle) in the frame. */
-  using attach_fn = reloco::local_task<void> (*)(void *ctx, usb_stack &stack, usb_device_ptr dev) noexcept;
-  /** @brief Optional, synchronous: called right after unplug, before the coroutine resumes with errors. */
-  using detach_fn = void (*)(void *ctx, const usb_attached_device &dev) noexcept;
-
-  match_fn match = nullptr;
-  attach_fn attach = nullptr;
-  detach_fn detached = nullptr;
-  void *ctx = nullptr;
-
+/** @brief A device driver: recognises devices and supplies the coroutine that manages one. Built by `bind` from
+ * the object whose functions implement it, which the driver borrows. */
+class RELOCO_POINTER usb_driver {
+public:
   /**
-   * @brief A driver whose functions get @p ctx back typed, the safe way to fill in the fields above: `Match` is
-   * `bool (*)(T &, const usb::usb_device &) noexcept`, `Attach` is
-   * `reloco::local_task<void> (*)(T &, usb_stack &, usb_device_ptr) noexcept` and the optional `Detach` is
-   * `void (*)(T &, const usb_attached_device &) noexcept` (`T` may be const). The driver borrows @p ctx.
+   * @brief A driver of functions that get @p ctx back typed: `Match` is `bool (*)(T &, const usb::usb_device &)
+   * noexcept`, `Attach` is `reloco::local_task<void> (*)(T &, const usb_stack &, usb_device_ptr) noexcept` and the
+   * optional `Detach` is `void (*)(T &, const usb_attached_device &) noexcept` (`T` may be const). The driver borrows
+   * @p ctx.
    */
   template <auto Match, auto Attach, auto Detach = nullptr, typename T>
   [[nodiscard]] static usb_driver bind(T &ctx RELOCO_LIFETIMEBOUND) noexcept {
     usb_driver d;
-    d.match = &match_as<Match, T>;
-    d.attach = &attach_as<Attach, T>;
+    d.match_ = &match_as<Match, T>;
+    d.attach_ = &attach_as<Attach, T>;
     if constexpr (!std::is_null_pointer_v<decltype(Detach)>)
-      d.detached = &detach_as<Detach, T>;
-    d.ctx = reloco::ptr::cast<void>(reloco::ptr::cast_mut(reloco::ptr::from_ref(ctx)));
+      d.detached_ = &detach_as<Detach, T>;
+    d.ctx_ = reloco::ptr::cast<void>(reloco::ptr::cast_mut(reloco::ptr::from_ref(ctx)));
     return d;
   }
 
+  /** @brief True if this driver handles `dev` (it looks at `dev.descriptor()` / `dev.config()`). */
+  [[nodiscard]] bool matches(const usb::usb_device &dev) const noexcept { return match_(ctx_, dev); }
+  /** @brief The coroutine managing `dev`, for the stack to spawn; it keeps `dev` (a shared handle) in its frame. */
+  [[nodiscard]] RELOCO_CORO_WRAPPER reloco::local_task<void> attach(const usb_stack &stack RELOCO_LIFETIMEBOUND,
+                                                                    usb_device_ptr dev) const noexcept {
+    return attach_(ctx_, stack, std::move(dev));
+  }
+  /** @brief Synchronous unplug notice, right after unplug and before the coroutine resumes with errors. */
+  void detached(const usb_attached_device &dev) const noexcept {
+    if (detached_ != nullptr)
+      detached_(ctx_, dev);
+  }
+
 private:
+  using match_fn = bool (*)(void *ctx, const usb::usb_device &dev) noexcept;
+  using attach_fn = reloco::local_task<void> (*)(void *ctx, const usb_stack &stack, usb_device_ptr dev) noexcept;
+  using detach_fn = void (*)(void *ctx, const usb_attached_device &dev) noexcept;
+
+  usb_driver() noexcept = default;
+
   template <auto Match, typename T> static bool match_as(void *ctx, const usb::usb_device &dev) noexcept {
     RELOCO_UNSAFE("only bind registers this function, beside the address of a T the driver borrows") {
       return Match(*static_cast<T *>(ctx), dev);
@@ -267,7 +278,7 @@ private:
   }
   template <auto Attach, typename T>
   RELOCO_CORO_WRAPPER static reloco::local_task<void>
-  attach_as(void *ctx RELOCO_LIFETIMEBOUND, usb_stack &stack RELOCO_LIFETIMEBOUND, usb_device_ptr dev) noexcept {
+  attach_as(void *ctx RELOCO_LIFETIMEBOUND, const usb_stack &stack RELOCO_LIFETIMEBOUND, usb_device_ptr dev) noexcept {
     RELOCO_UNSAFE("only bind registers this function, beside the address of a T the driver borrows") {
       return Attach(*static_cast<T *>(ctx), stack, std::move(dev));
     }
@@ -277,6 +288,11 @@ private:
       Detach(*static_cast<T *>(ctx), dev);
     }
   }
+
+  match_fn match_ = nullptr;
+  attach_fn attach_ = nullptr;
+  detach_fn detached_ = nullptr;
+  void *ctx_ = nullptr;
 };
 
 enum class usb_event_kind : std::uint8_t {
@@ -295,14 +311,16 @@ struct usb_stack_config {
 
 class RELOCO_OWNER usb_stack {
 public:
-  /** @brief Observer of plug/unplug events. `dev` is null for `enumeration_failed`; `status` is the error then. */
-  using event_fn = void (*)(void *ctx, usb_event_kind kind, unsigned port, const usb_attached_device *dev,
-                            const reloco::result<void> &status) noexcept;
+  /** @brief Observer of plug/unplug events. `dev` is empty for `enumeration_failed`; `status` is the error then. */
+  using event_fn =
+      reloco::function_ref<void(usb_event_kind kind, unsigned port, reloco::optional<const usb_attached_device &> dev,
+                                const reloco::result<void> &status)>;
 
   usb_stack(const reactor &r RELOCO_LIFETIMEBOUND, hw::usb_host_controller_ref hcd RELOCO_LIFETIMEBOUND,
             const usb_stack_config &cfg = {},
             reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept
-      : io_(&r), hcd_(hcd), cfg_(cfg), alloc_(alloc), host_(hcd, &sleep_ms, this), drivers_(alloc), ports_(alloc),
+      : io_(&r), hcd_(hcd), cfg_(cfg), alloc_(alloc),
+        host_(hcd, reloco::nontype<&usb_stack::sleep_ms>, std::as_const(*this)), drivers_(alloc), ports_(alloc),
         change_(r), tasks_(alloc), driver_tasks_(alloc) {}
   usb_stack(const usb_stack &) = delete;
   usb_stack &operator=(const usb_stack &) = delete;
@@ -315,24 +333,20 @@ public:
   [[nodiscard]] const reactor &io() const && = delete;
 
   /** @brief Registers a driver (first match wins, in registration order). May be called while running. */
-  [[nodiscard]] reloco::result<void> add_driver(const usb_driver &d) noexcept {
-    if (d.match == nullptr || d.attach == nullptr)
-      return reloco::unexpected(reloco::error::invalid_argument);
+  [[nodiscard]] reloco::result<void> add_driver(usb_driver d RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     return drivers_.try_push_back(d);
   }
 
-  void set_event_handler(event_fn fn, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-    event_ = fn;
-    event_ctx_ = ctx;
-  }
+  /** @brief Installs the plug/unplug observer (replacing any previous); the stack borrows it. */
+  void set_event_handler(event_fn fn RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { event_ = fn; }
 
   /**
-   * @brief The safe form of set_event_handler: `Fn` is `void (*)(T &, usb_event_kind, unsigned port,
+   * @brief The observer as a function of an object: `Fn` is `void (*)(T &, usb_event_kind, unsigned port,
    * reloco::optional<const usb_attached_device &>, const reloco::result<void> &) noexcept` (`T` may be const) and
-   * gets @p ctx back typed; the device is empty for `enumeration_failed`. The stack borrows @p ctx.
+   * gets @p ctx back typed. The stack borrows @p ctx.
    */
   template <auto Fn, typename T> void on_event(T &ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-    set_event_handler(&event_as<Fn, T>, reloco::ptr::cast<void>(reloco::ptr::cast_mut(reloco::ptr::from_ref(ctx))));
+    event_ = event_fn(reloco::nontype<Fn>, ctx);
   }
 
   /** @brief Calls `f()` every round of the reactor, until the stack is destroyed: service the controller
@@ -389,17 +403,15 @@ private:
     bool failed = false;
   };
 
-  static reloco::local_task<void> sleep_ms(void *self, unsigned ms) noexcept {
-    RELOCO_UNSAFE("self is the usb_stack that handed itself to its usb_host, which it owns") {
-      auto r =
-          co_await reloco::io::sleep_for(static_cast<const usb_stack *>(self)->io(), reloco::duration::from_millis(ms));
-      (void)r;
-    }
+  static reloco::local_task<void> sleep_ms(const usb_stack &self, unsigned ms) noexcept {
+    auto r = co_await reloco::io::sleep_for(self.io(), reloco::duration::from_millis(ms));
+    (void)r;
   }
 
-  void emit(usb_event_kind k, unsigned port, const usb_attached_device *d, const reloco::result<void> &st) noexcept {
-    if (event_ != nullptr)
-      event_(event_ctx_, k, port, d, st);
+  void emit(usb_event_kind k, unsigned port, reloco::optional<const usb_attached_device &> d,
+            const reloco::result<void> &st) noexcept {
+    if (event_)
+      (*event_)(k, port, d, st);
   }
 
   void detach_port(unsigned port) noexcept {
@@ -411,10 +423,9 @@ private:
     host_.release(dev->device()); // the address is free for the next device right away
     if (drv) {
       const usb_driver &d = drivers_[*drv];
-      if (d.detached != nullptr)
-        d.detached(d.ctx, *dev);
+      d.detached(*dev);
     }
-    emit(usb_event_kind::detached, port, dev.get(), {});
+    emit(usb_event_kind::detached, port, *dev, {});
     dev->gate_.disconnect(); // fails transfers in flight: driver coroutines resume with errors
     dev->gone_event_.set();
   }
@@ -457,27 +468,34 @@ private:
     // The port is re-read at each use: emit(), spawn_driver() and detach_port() take the whole stack.
     if (!st) {
       ports_[port].failed = true; // do not retry until the device is unplugged
-      emit(usb_event_kind::enumeration_failed, port, nullptr, st);
+      emit(usb_event_kind::enumeration_failed, port, reloco::nullopt, st);
       co_return;
     }
 
     ports_[port].dev = usb_device_ptr(dev); // shared ownership: the port and the drivers each hold a reference
+    // The driver tasks share the stack, which owns them (driver_tasks_): they borrow it unchecked.
+    reloco::optional<const usb_stack &> self;
+    RELOCO_UNSAFE("a pinned owner of its driver tasks: it ends them (stop() in its destructor) before its members go, "
+                  "and it does not move (copy and move deleted)") {
+      self = reloco::unsafe_unbound(reloco::optional<const usb_stack &>(*this));
+    }
     for (std::size_t i = 0; i < drivers_.size(); ++i) {
-      const usb_driver &d = drivers_[i];
-      if (!d.match(d.ctx, dev->device()))
+      // A copy of the handle: attach lends it the whole stack, which may add drivers (and move drivers_).
+      const usb_driver d = drivers_[i];
+      if (!d.matches(dev->device()))
         continue;
-      auto id = spawn_driver(d.attach(d.ctx, *this, usb_device_ptr(dev)));
+      auto id = spawn_driver(d.attach(*self, usb_device_ptr(dev)));
       if (!id) {
         detach_port(port);
         ports_[port].failed = true;
-        emit(usb_event_kind::enumeration_failed, port, nullptr, reloco::unexpected(id.error()));
+        emit(usb_event_kind::enumeration_failed, port, reloco::nullopt, reloco::unexpected(id.error()));
         co_return;
       }
       ports_[port].driver = i;
-      emit(usb_event_kind::attached, port, dev.get(), {});
+      emit(usb_event_kind::attached, port, *dev, {});
       co_return;
     }
-    emit(usb_event_kind::unclaimed, port, dev.get(), {});
+    emit(usb_event_kind::unclaimed, port, *dev, {});
   }
 
   static reloco::local_task<void> port_loop(usb_stack &s, unsigned port) noexcept {
@@ -513,19 +531,8 @@ private:
   reloco::vector<usb_driver> drivers_;
   reloco::vector<port_state> ports_;
   reactor::event change_;
-  event_fn event_ = nullptr;
-  void *event_ctx_ = nullptr;
+  reloco::optional<event_fn> event_{};
 
-  template <auto Fn, typename T>
-  static void event_as(void *ctx, usb_event_kind kind, unsigned port, const usb_attached_device *dev,
-                       const reloco::result<void> &status) noexcept {
-    RELOCO_UNSAFE("only on_event registers this function, beside the address of a T the stack borrows; the stack "
-                  "passes a device it holds for the call, or null") {
-      const reloco::optional<const usb_attached_device &> d =
-          dev != nullptr ? reloco::optional<const usb_attached_device &>(*dev) : reloco::nullopt;
-      Fn(*static_cast<T *>(ctx), kind, port, d, status);
-    }
-  }
   bool running_ = false;
   bool enumerating_ = false;
   // Last: destroyed first, so the poller and the watchers end before the state they use goes (stop() does too).

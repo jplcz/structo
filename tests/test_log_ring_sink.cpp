@@ -4,6 +4,7 @@
 
 #include <structo/log_ring_sink.hpp>
 
+#include <reloco/cell.hpp>
 #include <reloco/inline_string.hpp>
 #include <reloco/ring_buffer.hpp>
 #include <reloco/spin_lock.hpp>
@@ -187,37 +188,37 @@ TEST_F(LogRingSink, RingTooSmallForAnyFrameDropsRecord) {
 }
 
 struct sync_probe {
-  int calls{0};
-  int became_non_empty{0};
-  std::size_t last_ring_size{0};
-  std::size_t evicted{0};
+  reloco::cell<int> calls{0};
+  reloco::cell<int> became_non_empty{0};
+  reloco::cell<std::size_t> last_ring_size{0};
+  reloco::cell<std::size_t> evicted{0};
+  void operator()(const log_ring_sync_info &info) const noexcept {
+    calls.set(calls.get() + 1);
+    became_non_empty.set(became_non_empty.get() + (info.was_empty ? 1 : 0));
+    last_ring_size.set(info.ring.size());
+    evicted.set(evicted.get() + info.evicted_messages);
+  }
 };
 
 TEST_F(LogRingSink, SyncHookRunsOncePerWriteWithRingState) {
   reloco::inline_ring_buffer<char, 200> ring;
   sink_t sink(ring);
   sync_probe probe;
-  sink.set_sync(log_ring_sync(&probe, [](void *ctx, const log_ring_sync_info &info) noexcept {
-    auto &p = *static_cast<sync_probe *>(ctx);
-    ++p.calls;
-    p.became_non_empty += info.was_empty ? 1 : 0;
-    p.last_ring_size = info.ring.size();
-    p.evicted += info.evicted_messages;
-  }));
+  sink.set_sync(log_ring_sync(probe));
 
   sink.log_impl(make_msg("0123456789", false));
-  EXPECT_EQ(probe.calls, 1);
-  EXPECT_EQ(probe.became_non_empty, 1);
-  EXPECT_EQ(probe.last_ring_size, ring.size());
+  EXPECT_EQ(probe.calls.get(), 1);
+  EXPECT_EQ(probe.became_non_empty.get(), 1);
+  EXPECT_EQ(probe.last_ring_size.get(), ring.size());
 
   sink.log_impl(make_msg("0123456789", false));
-  EXPECT_EQ(probe.became_non_empty, 1);         // no longer an empty -> non-empty edge
+  EXPECT_EQ(probe.became_non_empty.get(), 1);   // no longer an empty -> non-empty edge
   sink.log_impl(make_msg("0123456789", false)); // evicts one
-  EXPECT_EQ(probe.calls, 3);
-  EXPECT_EQ(probe.evicted, 1u);
+  EXPECT_EQ(probe.calls.get(), 3);
+  EXPECT_EQ(probe.evicted.get(), 1u);
 
   sink.log_impl(make_msg("0123456789", true)); // can-wait on a full ring: dropped, no sync
-  EXPECT_EQ(probe.calls, 3);
+  EXPECT_EQ(probe.calls.get(), 3);
 }
 
 TEST_F(LogRingSink, WorksThroughExtendedLogSink) {

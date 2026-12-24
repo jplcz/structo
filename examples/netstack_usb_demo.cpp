@@ -193,7 +193,7 @@ bool match_ecm(const app_config &, const usb::usb_device &d) noexcept {
 
 // Spawned by the usb_stack when an ECM adapter shows up. Everything it owns lives in this coroutine
 // frame, so returning (after the unplug) tears the whole network down.
-reloco::local_task<void> ecm_driver(const app_config &app, bootldr::usb_stack &stack,
+reloco::local_task<void> ecm_driver(const app_config &app, const bootldr::usb_stack &stack,
                                     bootldr::usb_device_ptr dev) noexcept {
   usb::cdc_ecm ecm;
   if (auto r = co_await ecm.attach(dev->device()); !r) {
@@ -229,7 +229,7 @@ bool match_acm(const app_config &, const usb::usb_device &d) noexcept {
   return d.config().find_interface(usb::usb_class::cdc, usb::cdc::subclass_acm).has_value();
 }
 
-reloco::local_task<void> ppp_driver(const app_config &app, bootldr::usb_stack &stack,
+reloco::local_task<void> ppp_driver(const app_config &app, const bootldr::usb_stack &stack,
                                     bootldr::usb_device_ptr dev) noexcept {
   const bootldr::reactor &io = stack.io();
   usb::cdc_acm<512, 512> acm;

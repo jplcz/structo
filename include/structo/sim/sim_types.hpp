@@ -8,8 +8,8 @@
  * @brief Shared value types of the hardware block simulator framework (`structo::sim`): bus transactions,
  * security states and status codes. See docs/sim.md.
  *
- * The whole framework is freestanding: no allocation, no exceptions, no libc. Callbacks are plain function
- * pointers paired with a `void *ctx`.
+ * The whole framework is freestanding: no allocation, no exceptions, no libc. Callbacks are borrowed callables
+ * (`reloco::function_ref`), and blocks are shared (`&self`): their state lives in cells.
  */
 
 #include <reloco/lifetime.hpp>

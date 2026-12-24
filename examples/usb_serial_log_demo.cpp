@@ -92,7 +92,7 @@ bool match_acm(const app_config &, const usb::usb_device &d) noexcept {
 }
 
 // Spawned by the usb_stack for every CDC-ACM device. Owns the UART and its logger; returns after the unplug.
-reloco::local_task<void> console_driver(const app_config &app, bootldr::usb_stack &stack,
+reloco::local_task<void> console_driver(const app_config &app, const bootldr::usb_stack &stack,
                                         bootldr::usb_device_ptr dev) noexcept {
   const bootldr::reactor &io = stack.io();
 

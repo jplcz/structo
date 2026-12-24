@@ -43,6 +43,8 @@
 #include <reloco/coroutine.hpp>
 #include <reloco/detail/compat.hpp>
 #include <reloco/from_bytes.hpp>
+#include <reloco/function_ref.hpp>
+#include <reloco/optional.hpp>
 
 #if RELOCO_HAS_COROUTINES
 
@@ -229,10 +231,7 @@ public:
   ~ohci_hcd() { stop(); }
 
   /** @brief Called from `irq()` when the root hub reports a status change (optional; ports are also polled). */
-  void set_port_event_hook(void (*hook)(void *ctx) noexcept, void *ctx RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-    hook_ = hook;
-    hook_ctx_ = ctx;
-  }
+  void set_port_event_hook(reloco::function_ref<void()> hook RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { hook_ = hook; }
 
   /**
    * @brief Takes the controller over (SMM/BIOS hand-off), resets it, builds the schedule, starts it and powers
@@ -924,8 +923,8 @@ private:
       if (ack != 0)
         wr(port_reg(p), ack);
     }
-    if (hook_ != nullptr)
-      hook_(hook_ctx_);
+    if (hook_)
+      (*hook_)();
   }
 
   /** @brief Completes every transfer in flight with `status` (controller stopped or failed). */
@@ -960,8 +959,7 @@ private:
   bool started_ = false;
   bool dead_ = false;
   bool sf_enabled_ = false;
-  void (*hook_)(void *ctx) noexcept = nullptr;
-  void *hook_ctx_ = nullptr;
+  reloco::optional<reloco::function_ref<void()>> hook_{};
 };
 
 /** @brief Plugs `ohci_hcd` into `usb_host_controller_ref`. */

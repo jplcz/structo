@@ -149,83 +149,137 @@ template <typename H>
 struct vt100_has_reset<H, std::void_t<decltype(std::declval<H &>().on_reset())>> : std::true_type {};
 template <typename H, typename = void> struct vt100_has_scrolled_off : std::false_type {};
 template <typename H>
-struct vt100_has_scrolled_off<H, std::void_t<decltype(std::declval<H &>().on_scrolled_off(std::size_t{}))>>
+struct vt100_has_scrolled_off<
+    H, std::void_t<decltype(std::declval<H &>().on_scrolled_off(std::size_t{}, std::declval<const console_ref &>()))>>
     : std::true_type {};
 } // namespace detail
 
 /**
- * @brief Optional hooks for events a terminal emulator can detect in the byte stream. Every member may be
- * left null. `ctx` is passed as the first argument; string views are valid only for the call's duration.
- *
- * Safe code builds one with @ref bind from a handler object instead of filling in `ctx` and the raw hooks.
+ * @brief Optional hooks for events a terminal emulator can detect in the byte stream, built by @ref bind from a
+ * handler object; a default-built one has none. String views are valid only for the call's duration.
  */
-struct RELOCO_POINTER vt100_callbacks {
-  void *ctx = nullptr;
+class RELOCO_POINTER vt100_callbacks {
+public:
+  vt100_callbacks() noexcept = default;
+
   /** BEL (`0x07`) outside an escape sequence. */
-  void (*bell)(void *ctx) noexcept = nullptr;
+  void on_bell() const noexcept {
+    if (bell_ != nullptr)
+      bell_(ctx_);
+  }
   /** Window title: `OSC 0 ; text ST` or `OSC 2 ; text ST` (truncated to 255 bytes). */
-  void (*title)(void *ctx, reloco::string_view text) noexcept = nullptr;
+  void on_title(reloco::string_view text) const noexcept {
+    if (title_ != nullptr)
+      title_(ctx_, text);
+  }
   /** Any other `OSC code ; payload ST` (cwd report 7, hyperlink 8, clipboard 52, ...). */
-  void (*osc)(void *ctx, std::uint32_t code, reloco::string_view payload) noexcept = nullptr;
+  void on_osc(std::uint32_t code, reloco::string_view payload) const noexcept {
+    if (osc_ != nullptr)
+      osc_(ctx_, code, payload);
+  }
   /** A DEC private mode was set (`true`) or reset (`false`). */
-  void (*mode)(void *ctx, vt100_mode mode, bool enabled) noexcept = nullptr;
+  void on_mode(vt100_mode m, bool enabled) const noexcept {
+    if (mode_ != nullptr)
+      mode_(ctx_, m, enabled);
+  }
   /** `CSI n SP q` (DECSCUSR): cursor style 0..6 (blinking/steady block/underline/bar). */
-  void (*cursor_style)(void *ctx, std::uint32_t style) noexcept = nullptr;
+  void on_cursor_style(std::uint32_t style) const noexcept {
+    if (cursor_style_ != nullptr)
+      cursor_style_(ctx_, style);
+  }
   /** Bytes the terminal answers with (DSR `CSI 5n`/`CSI 6n`, DA `CSI c`): send them to the application. */
-  void (*reply)(void *ctx, reloco::string_view bytes) noexcept = nullptr;
+  void on_reply(reloco::string_view bytes) const noexcept {
+    if (reply_ != nullptr)
+      reply_(ctx_, bytes);
+  }
   /** `ESC c` (RIS): full terminal reset was performed. */
-  void (*reset)(void *ctx) noexcept = nullptr;
+  void on_reset() const noexcept {
+    if (reset_ != nullptr)
+      reset_(ctx_);
+  }
+  /** True if a hook wants rows scrolling off the top (`on_scrolled_off`). */
+  [[nodiscard]] bool wants_scrolled_off() const noexcept { return scrolled_off_ != nullptr; }
   /**
    * Row `row` of the main screen is about to scroll off the top (a scroll of a region starting at the first row;
-   * not on the alternate screen): its cells are still there to read, for a scrollback buffer. Called once per row,
-   * top first.
+   * not on the alternate screen): its cells are still there to read in @p console, lent for the call, for a
+   * scrollback buffer. Called once per row, top first.
    */
-  void (*scrolled_off)(void *ctx, std::size_t row) noexcept = nullptr;
+  void on_scrolled_off(std::size_t row, const console_ref &console) const noexcept {
+    if (scrolled_off_ != nullptr)
+      scrolled_off_(ctx_, row, console);
+  }
 
   /**
    * @brief Hooks that call @p handler's members: `on_bell()`, `on_title(string_view)`,
    * `on_osc(uint32_t, string_view)`, `on_mode(vt100_mode, bool)`, `on_cursor_style(uint32_t)`,
-   * `on_reply(string_view)`, `on_reset()`, `on_scrolled_off(size_t)`; whichever it has (all `noexcept`-callable).
+   * `on_reply(string_view)`, `on_reset()`, `on_scrolled_off(size_t, const console_ref &)`; whichever it has (all
+   * `noexcept`-callable).
    * The result borrows @p handler mutably for as long as it, or a terminal it is installed in, is used.
    */
   template <typename Handler>
   [[nodiscard]] static vt100_callbacks bind(Handler &handler RELOCO_LIFETIMEBOUND) noexcept {
-    vt100_callbacks cb;
-    RELOCO_UNSAFE("the hooks below cast ctx back to the Handler it was made from; the result borrows handler") {
-      cb.ctx = ptr::cast<void>(ptr::from_mut(handler));
+    RELOCO_UNSAFE("the hooks cast ctx back to the Handler it was made from; the result borrows handler") {
+      return make<Handler>(ptr::cast<void>(ptr::cast_mut(ptr::from_ref(handler))));
     }
+  }
+
+  /**
+   * @brief The hooks of @ref bind, for a handler that owns the terminal they are installed in (Rust's pinned
+   * self-referential struct): the result keeps @p handler's address without a borrow, so nothing checks it.
+   */
+  template <typename Handler>
+  RELOCO_UNSAFE("handler stays alive and in place for as long as the result, or a terminal it is installed in, is "
+                "used: an immovable owner of that terminal")
+  RELOCO_UNBOUND_RESULT [[nodiscard]] static vt100_callbacks bind_pinned(Handler &handler) noexcept {
+    return make<Handler>(ptr::cast<void>(ptr::cast_mut(ptr::from_ref(handler))));
+  }
+
+private:
+  // The hooks @p Handler has, each casting ctx back to it.
+  template <typename Handler> [[nodiscard]] static vt100_callbacks make(void *ctx RELOCO_LIFETIMEBOUND) noexcept {
+    vt100_callbacks cb;
+    cb.ctx_ = ctx;
     if constexpr (detail::vt100_has_bell<Handler>::value)
-      cb.bell = [](void *c) noexcept { with<Handler>(c, [&](Handler &h) noexcept { h.on_bell(); }); };
+      cb.bell_ = [](void *c) noexcept { with<Handler>(c, [&](Handler &h) noexcept { h.on_bell(); }); };
     if constexpr (detail::vt100_has_title<Handler>::value)
-      cb.title = [](void *c, reloco::string_view text) noexcept {
+      cb.title_ = [](void *c, reloco::string_view text) noexcept {
         with<Handler>(c, [&](Handler &h) noexcept { h.on_title(text); });
       };
     if constexpr (detail::vt100_has_osc<Handler>::value)
-      cb.osc = [](void *c, std::uint32_t code, reloco::string_view payload) noexcept {
+      cb.osc_ = [](void *c, std::uint32_t code, reloco::string_view payload) noexcept {
         with<Handler>(c, [&](Handler &h) noexcept { h.on_osc(code, payload); });
       };
     if constexpr (detail::vt100_has_mode<Handler>::value)
-      cb.mode = [](void *c, vt100_mode m, bool enabled) noexcept {
+      cb.mode_ = [](void *c, vt100_mode m, bool enabled) noexcept {
         with<Handler>(c, [&](Handler &h) noexcept { h.on_mode(m, enabled); });
       };
     if constexpr (detail::vt100_has_cursor_style<Handler>::value)
-      cb.cursor_style = [](void *c, std::uint32_t style) noexcept {
+      cb.cursor_style_ = [](void *c, std::uint32_t style) noexcept {
         with<Handler>(c, [&](Handler &h) noexcept { h.on_cursor_style(style); });
       };
     if constexpr (detail::vt100_has_reply<Handler>::value)
-      cb.reply = [](void *c, reloco::string_view bytes) noexcept {
+      cb.reply_ = [](void *c, reloco::string_view bytes) noexcept {
         with<Handler>(c, [&](Handler &h) noexcept { h.on_reply(bytes); });
       };
     if constexpr (detail::vt100_has_reset<Handler>::value)
-      cb.reset = [](void *c) noexcept { with<Handler>(c, [&](Handler &h) noexcept { h.on_reset(); }); };
+      cb.reset_ = [](void *c) noexcept { with<Handler>(c, [&](Handler &h) noexcept { h.on_reset(); }); };
     if constexpr (detail::vt100_has_scrolled_off<Handler>::value)
-      cb.scrolled_off = [](void *c, std::size_t row) noexcept {
-        with<Handler>(c, [&](Handler &h) noexcept { h.on_scrolled_off(row); });
+      cb.scrolled_off_ = [](void *c, std::size_t row, const console_ref &console) noexcept {
+        with<Handler>(c, [&](Handler &h) noexcept { h.on_scrolled_off(row, console); });
       };
     return cb;
   }
 
-private:
+  void *ctx_ = nullptr;
+  void (*bell_)(void *ctx) noexcept = nullptr;
+  void (*title_)(void *ctx, reloco::string_view text) noexcept = nullptr;
+  void (*osc_)(void *ctx, std::uint32_t code, reloco::string_view payload) noexcept = nullptr;
+  void (*mode_)(void *ctx, vt100_mode mode, bool enabled) noexcept = nullptr;
+  void (*cursor_style_)(void *ctx, std::uint32_t style) noexcept = nullptr;
+  void (*reply_)(void *ctx, reloco::string_view bytes) noexcept = nullptr;
+  void (*reset_)(void *ctx) noexcept = nullptr;
+  void (*scrolled_off_)(void *ctx, std::size_t row, const console_ref &console) noexcept = nullptr;
+
   // Runs @p f on the Handler behind @p c, for the length of one hook call.
   template <typename Handler, typename F> static void with(void *c, F &&f) noexcept {
     RELOCO_UNSAFE("c is the ctx bind() made from a live Handler, which the callbacks borrow") {
@@ -253,7 +307,7 @@ public:
 
   [[nodiscard]] constexpr const console_ref &console() const && = delete;
 
-  /** @brief Installs event callbacks (copied; `callbacks.ctx` must outlive the terminal's use of it). */
+  /** @brief Installs event callbacks (copied; the handler they were bound to must outlive the terminal's use). */
   constexpr void set_callbacks(vt100_callbacks callbacks RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { cb_ = callbacks; }
 
   /**
@@ -381,9 +435,7 @@ private:
       shifted_ = false;
       break;
     case '\a':
-      if (cb_.bell != nullptr) {
-        cb_.bell(cb_.ctx);
-      }
+      cb_.on_bell();
       break;
     default: {
       // NUL (terminfo padding), DEL and other C0 controls have no glyph: drop them. UTF-8 sequences (what
@@ -563,8 +615,8 @@ private:
       return;
     }
     if (csi_intermediate_ != 0) {
-      if (csi_intermediate_ == ' ' && cmd == 'q' && cb_.cursor_style != nullptr) {
-        cb_.cursor_style(cb_.ctx, params_[0]);
+      if (csi_intermediate_ == ' ' && cmd == 'q') {
+        cb_.on_cursor_style(params_[0]);
       }
       return;
     }
@@ -710,14 +762,14 @@ private:
   }
 
   void reply(reloco::string_view bytes) const noexcept {
-    if (cb_.reply != nullptr) {
-      cb_.reply(cb_.ctx, bytes);
+    {
+      cb_.on_reply(bytes);
     }
   }
 
   void report_mode(vt100_mode m, bool on) const noexcept {
-    if (cb_.mode != nullptr) {
-      cb_.mode(cb_.ctx, m, on);
+    {
+      cb_.on_mode(m, on);
     }
   }
 
@@ -797,11 +849,9 @@ private:
   void finish_osc() noexcept {
     const reloco::string_view payload(osc_buf_.data(), osc_len_);
     if (osc_code_ == 0 || osc_code_ == 2) {
-      if (cb_.title != nullptr) {
-        cb_.title(cb_.ctx, payload);
-      }
-    } else if (cb_.osc != nullptr) {
-      cb_.osc(cb_.ctx, osc_code_, payload);
+      cb_.on_title(payload);
+    } else {
+      cb_.on_osc(osc_code_, payload);
     }
   }
 
@@ -991,9 +1041,9 @@ private:
       return;
     }
     n = n < bottom - top + 1 ? n : bottom - top + 1;
-    if (top == 0 && !alt_active_ && cb_.scrolled_off != nullptr) {
+    if (top == 0 && !alt_active_ && cb_.wants_scrolled_off()) {
       for (std::size_t y = 0; y < n; ++y) {
-        cb_.scrolled_off(cb_.ctx, y);
+        cb_.on_scrolled_off(y, console_);
       }
     }
     if (top == 0 && bottom == rows - 1 && !console_.supports_rich_cells()) {
@@ -1134,8 +1184,8 @@ private:
     console_.set_cursor_visible(true);
     blank_rect(0, 0, console_.columns(), console_.rows());
     goto_xy(0, 0);
-    if (cb_.reset != nullptr) {
-      cb_.reset(cb_.ctx);
+    {
+      cb_.on_reset();
     }
   }
 

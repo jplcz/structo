@@ -111,13 +111,13 @@ TEST(MiiPhy, ResetWaitsForSelfClearingBitAndRunsQuirk) {
   mii_phy phy{mdio_bus_ref{m}};
   ASSERT_TRUE(phy.probe().has_value());
 
-  static int post_reset_calls = 0;
-  post_reset_calls = 0;
-  mii_quirks q;
-  q.post_reset = [](void *, const mdio_bus_ref &, unsigned) noexcept -> reloco::result<void> {
+  int post_reset_calls = 0;
+  auto count_reset = [&post_reset_calls](const mdio_bus_ref &, unsigned) noexcept -> reloco::result<void> {
     ++post_reset_calls;
     return {};
   };
+  mii_quirks q;
+  q.post_reset = count_reset;
   phy.set_quirks(q);
   ASSERT_TRUE(phy.reset().has_value());
   EXPECT_EQ(post_reset_calls, 1);
@@ -197,13 +197,14 @@ TEST(MiiPhy, StatusQuirkCanOverride) {
   fake_mdio m;
   mii_phy phy{mdio_bus_ref{m}};
   ASSERT_TRUE(phy.probe().has_value());
-  mii_quirks q;
-  q.read_status = [](void *, const mdio_bus_ref &, unsigned, const mii_link &g) noexcept -> reloco::result<mii_link> {
+  auto force_10m = [](const mdio_bus_ref &, unsigned, const mii_link &g) noexcept -> reloco::result<mii_link> {
     mii_link l = g;
     l.up = true;
     l.speed = mii_speed::mbps10;
     return l;
   };
+  mii_quirks q;
+  q.read_status = force_10m;
   phy.set_quirks(q);
   auto l = phy.poll();
   ASSERT_TRUE(l.has_value());
