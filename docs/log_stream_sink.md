@@ -12,12 +12,12 @@ when the reader wants ready-made text.
 
 | Symbol | Purpose |
 | --- | --- |
-| `log_stream_sink<Lock, Format>` | The sink. Holds a reference to the ring, the lock, the policy and counters. |
+| `log_stream_sink<Lock, Format>` | The sink: a `reloco::guarded_mutex<log_stream_state, Lock>` (Rust's `Mutex<L, State>`), the policy and the hooks. |
+| `log_stream_state` | What the lock guards: the borrowed ring and the counters. `ring()`, `stats()`, `read(span<char>)`. |
 | `log_stream_sink_tag<Lock, Format>` | Tag for `microfmt::log::extended_log_sink` / `fanout_log_sink`. |
 | `log_stream_writer` | What `Format::format` writes into: `append(string_view)`, `append_bytes(span)`, `put(char)`, `as_sink()`, `written()`, `remaining()`. |
 | `log_stream_stats` | `written`, `written_bytes`, `overwritten_bytes`, `dropped`. |
-| `sink.lock()` / `sink.ring()` | Lock and ring for readers. Touch the ring only with the lock held. |
-| `sink.read(span<char>)` | Consume up to N bytes. Lock must be held. |
+| `sink.lock()` | The guard (Rust's `MutexGuard`): `sink.lock()->read(buf)`, `->stats()`, `->ring()`. |
 | `sink.set_sync(log_ring_sync)` | Per-record sync hook (same type as in `log_ring_sink`). |
 | `sink.set_space_notifier(n)` / `sink.notify_space()` | Wake can-wait writers after reading; call without the lock. |
 
@@ -73,12 +73,11 @@ structo::log_stream_sink<reloco::spin_lock, my_format> sink(storage);
 microfmt::log::extended_log_sink out(structo::log_stream_sink_tag<reloco::spin_lock, my_format>{}, sink,
                                      microfmt::log::level::info);
 
-// Reader: take the lock, drain bytes, release, then wake blocked writers.
-char buf[128];
-sink.lock().lock();
-const std::size_t n = sink.read(reloco::span<char>(buf));
-sink.lock().unlock();
-sink.notify_space(); // must be called WITHOUT the lock (lock-order, see log_ring_sink.md)
+// Reader: drain bytes through a temporary guard (released at the end of the statement), then wake
+// blocked writers.
+reloco::array<char, 128> buf{};
+const std::size_t n = sink.lock()->read(reloco::span<char>(buf));
+sink.notify_space(); // must be called WITHOUT a guard alive (lock order, see log_ring_sink.md)
 ```
 
 ## Sync hook

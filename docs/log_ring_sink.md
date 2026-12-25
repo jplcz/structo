@@ -76,20 +76,19 @@ microfmt::log::extended_log_sink s(structo::log_ring_sink_tag<reloco::spin_lock>
 // Optional: let a fan-out wake can-wait writers when the reader frees space.
 sink.set_space_notifier(fanout.notifier());
 
-// Reader (log daemon). Hold sink.lock() while touching the ring, copy out what you need, and do the
-// slow work (UART, disk) after unlocking.
+// Reader (log daemon). The ring and the counters are reached only through the guard sink.lock() returns
+// (Rust's MutexGuard): copy out what you need under it, and do the slow work (UART, disk) after it is gone.
 for (;;) {
-  char line[160];
+  reloco::array<char, 160> line{};
   std::size_t n = 0;
   bool got = false;
 
-  sink.lock().lock();
-  auto r = sink.read_one([&](const structo::log_ring_header &h, structo::log_ring_text text) {
+  // A temporary guard: the lock is released at the end of the statement.
+  auto r = sink.lock()->read_one([&](const structo::log_ring_header &h, structo::log_ring_text text) {
     // Message part starts after the name and file parts of the concatenated text.
     n = text.copy_to(h.name_len + h.file_len, reloco::span<char>(line));
     got = true;
   });
-  sink.lock().unlock();
 
   if (!r || !*r) break;          // error (ring was cleared to resync) or ring empty
   if (got) uart_write(line, n);  // no lock held
@@ -99,4 +98,5 @@ for (;;) {
 ```
 
 `read_one` consumes one frame, passing it to the callback only if the written tag is intact; a
-corrupt frame is skipped and counted in `stats().corrupt`. `stats()` must be read under the lock.
+corrupt frame is skipped and counted in `stats().corrupt`. Both live on `log_ring_state`, the value the
+sink's `reloco::guarded_mutex` guards (Rust's `Mutex<L, State>`): `sink.lock()->stats()`.

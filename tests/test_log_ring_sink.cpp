@@ -44,9 +44,8 @@ struct drained {
 };
 
 bool pop(sink_t &s, drained &out) {
-  s.lock().lock();
   bool got = false;
-  auto r = s.read_one([&](const log_ring_header &h, log_ring_text t) {
+  auto r = s.lock()->read_one([&](const log_ring_header &h, log_ring_text t) {
     out.hdr = h;
     text_t all;
     EXPECT_TRUE(all.try_resize(t.size()).has_value());
@@ -57,7 +56,6 @@ bool pop(sink_t &s, drained &out) {
     EXPECT_TRUE(out.message.try_assign(v.substr(h.name_len + h.file_len)).has_value());
     got = true;
   });
-  s.lock().unlock();
   return r.has_value() && *r && got;
 }
 
@@ -119,9 +117,9 @@ TEST_F(LogRingSink, CanWaitRecordIsDroppedWhenFullAndOldDataKept) {
   sink.log_impl(m);
   sink.log_impl(m);
   sink.log_impl(m);
-  EXPECT_EQ(sink.stats().written, 2u);
-  EXPECT_EQ(sink.stats().dropped, 1u);
-  EXPECT_EQ(sink.stats().overwritten_messages, 0u);
+  EXPECT_EQ(sink.lock()->stats().written, 2u);
+  EXPECT_EQ(sink.lock()->stats().dropped, 1u);
+  EXPECT_EQ(sink.lock()->stats().overwritten_messages, 0u);
 }
 
 TEST_F(LogRingSink, NoWaitRecordEvictsWholeOldestFramesAndReportsThem) {
@@ -131,10 +129,10 @@ TEST_F(LogRingSink, NoWaitRecordEvictsWholeOldestFramesAndReportsThem) {
   for (int i = 0; i < 5; ++i) {
     sink.log_impl(make_msg("0123456789", false));
   }
-  EXPECT_EQ(sink.stats().written, 5u);
-  EXPECT_EQ(sink.stats().dropped, 0u);
-  EXPECT_EQ(sink.stats().overwritten_messages, 3u);
-  EXPECT_EQ(sink.stats().overwritten_bytes, 3 * need);
+  EXPECT_EQ(sink.lock()->stats().written, 5u);
+  EXPECT_EQ(sink.lock()->stats().dropped, 0u);
+  EXPECT_EQ(sink.lock()->stats().overwritten_messages, 3u);
+  EXPECT_EQ(sink.lock()->stats().overwritten_bytes, 3 * need);
 
   // The survivors are the newest two, and the reader can see the gap in seq.
   drained d;
@@ -160,7 +158,7 @@ TEST_F(LogRingSink, WrappedFramesDecodeCorrectly) {
     ASSERT_TRUE(pop(sink, d));
     EXPECT_EQ(d.message.view(), text.view());
   }
-  EXPECT_EQ(sink.stats().corrupt, 0u);
+  EXPECT_EQ(sink.lock()->stats().corrupt, 0u);
 }
 
 TEST_F(LogRingSink, OversizedTextIsTruncatedToFitRing) {
@@ -169,7 +167,7 @@ TEST_F(LogRingSink, OversizedTextIsTruncatedToFitRing) {
   text_t big;
   EXPECT_TRUE(big.try_resize(1000, 'x').has_value());
   sink.log_impl(make_msg(big.data(), false));
-  EXPECT_EQ(sink.stats().truncated, 1u);
+  EXPECT_EQ(sink.lock()->stats().truncated, 1u);
   EXPECT_LE(ring.size(), ring.capacity());
 
   drained d;
@@ -183,7 +181,7 @@ TEST_F(LogRingSink, RingTooSmallForAnyFrameDropsRecord) {
   sink_t sink(ring);
   EXPECT_EQ(sink.space_needed(make_msg("x", false)), 0u);
   sink.log_impl(make_msg("x", false));
-  EXPECT_EQ(sink.stats().dropped, 1u);
+  EXPECT_EQ(sink.lock()->stats().dropped, 1u);
   EXPECT_TRUE(ring.empty());
 }
 
@@ -247,18 +245,17 @@ TEST_F(LogRingSink, CorruptWrittenTagIsCountedAndSkipped) {
 
   drained d;
   ASSERT_TRUE(pop(sink, d) == false); // corrupt frame consumed, not delivered
-  EXPECT_EQ(sink.stats().corrupt, 1u);
+  EXPECT_EQ(sink.lock()->stats().corrupt, 1u);
   ASSERT_TRUE(pop(sink, d));
   EXPECT_EQ(d.message.view(), "b");
 }
 
-// Borrowing from a temporary sink must not compile.
+// The ring and the counters are reached only through the guard: the sink itself has no unguarded accessors.
 template <typename T>
-concept lock_borrowable = requires { std::declval<T>().lock(); };
+concept ring_reachable = requires { std::declval<T &>().ring(); };
 template <typename T>
-concept ring_borrowable = requires { std::declval<T>().ring(); };
-template <typename T>
-concept stats_borrowable = requires { std::declval<T>().stats(); };
-static_assert(!lock_borrowable<sink_t> && !ring_borrowable<sink_t> && !stats_borrowable<sink_t>);
+concept stats_reachable = requires { std::declval<T &>().stats(); };
+static_assert(!ring_reachable<sink_t> && !stats_reachable<sink_t>);
+static_assert(ring_reachable<sink_t::state_type> && stats_reachable<sink_t::state_type>);
 
 } // namespace

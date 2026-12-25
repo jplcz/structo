@@ -26,11 +26,11 @@
  * - **text**: the three strings concatenated without separators or terminators (lengths are in the header).
  *   Because the ring may wrap, the reader receives the text as two spans (see @ref log_ring_text).
  *
- * The ring is *external storage*: the sink holds a reference to `reloco::detail::unowned_ring_base<char>`, so
- * you can back it with `inline_ring_buffer`, `outline_ring_buffer` over a static array or reserved memory,
- * etc., and the same ring can be handed to a crash-dump reader. The sink is templated on a `Lock` (anything
- * with `lock()`/`unlock()`, e.g. `reloco::spin_lock`) that protects the ring *and the sink's counters*. The
- * lock is exposed through @ref log_ring_sink::lock: **readers must take it** while they pump the ring.
+ * The ring is *external storage*: the sink borrows a `reloco::detail::unowned_ring_base<char>`, so you can back
+ * it with `inline_ring_buffer`, `outline_ring_buffer` over a static array or reserved memory, etc. The sink is
+ * Rust's `Mutex<L, State>`: a `reloco::guarded_mutex` over @ref log_ring_state (the ring borrow, the counters and
+ * the sequence number), templated on its `Lock` (e.g. `reloco::spin_lock`). Readers reach the ring and the
+ * counters only through the guard @ref log_ring_sink::lock returns, so none of them can forget the lock.
  *
  * Behaviour on a full ring follows the `microfmt::log::log_meta::can_wait()` flag of the record:
  * - **no-wait** (IRQ, early boot): the oldest *whole* frames are evicted until the new one fits. Every
@@ -59,21 +59,19 @@
  * microfmt::log::extended_log_sink s(structo::log_ring_sink_tag<reloco::spin_lock>{}, sink,
  *                                    microfmt::log::level::info);   // level: minimum level to store
  *
- * // Reader (log daemon). The sink's lock is the ring's lock: hold it while reading, but do the slow work
- * // (UART output, disk write) after releasing it.
+ * // Reader (log daemon): read under the guard, but do the slow work (UART output, disk write) after it is
+ * // dropped. `sink.lock()` is a temporary guard, released at the end of the statement.
  * for (;;) {
  *   bool got = false;
- *   char line[160];
+ *   reloco::array<char, 160> line{};
  *   std::size_t n = 0;
- *   sink.lock().lock();
- *   auto r = sink.read_one([&](const structo::log_ring_header &h, structo::log_ring_text text) {
- *     // Copy the message part (offset after name+file) out of the wrapped text while we hold the lock.
+ *   auto r = sink.lock()->read_one([&](const structo::log_ring_header &h, structo::log_ring_text text) {
+ *     // Copy the message part (offset after name+file) out of the wrapped text while the guard holds the lock.
  *     n = text.copy_to(h.name_len + h.file_len, reloco::span<char>(line));
  *     got = true;
  *   });
- *   sink.lock().unlock();
  *   if (!r || !*r) break;          // error (corruption was cleared) or ring empty
- *   if (got) uart_write(line, n);  // lock is no longer held here
+ *   if (got) uart_write(line, n);  // the lock is no longer held here
  *   sink.notify_space();           // wake can-wait writers; must be called WITHOUT the lock (see below)
  * }
  * @endcode
@@ -90,6 +88,7 @@
 #include <reloco/array.hpp>
 #include <reloco/duration.hpp>
 #include <reloco/function_ref.hpp>
+#include <reloco/guarded_mutex.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/packed_header.hpp>
 #include <reloco/ring_buffer.hpp>
@@ -221,7 +220,7 @@ private:
  * @brief The text area of a frame as the up-to-two contiguous pieces it occupies in the ring.
  *
  * The three strings are concatenated; use the lengths in @ref log_ring_header to split them. Valid only while
- * the reader still holds the sink's lock (the callback of `read_one`).
+ * the reader's guard holds the sink's lock (the callback of `read_one`).
  */
 struct RELOCO_POINTER log_ring_text {
   reloco::span<const char> first{};
@@ -253,7 +252,7 @@ struct RELOCO_POINTER log_ring_text {
   }
 };
 
-/** @brief Counters kept by a @ref log_ring_sink. Read them under the sink's lock. */
+/** @brief Counters kept by a @ref log_ring_sink, read through its guard (`sink.lock()->stats()`). */
 struct log_ring_stats {
   /** @brief Frames written to the ring. */
   std::uint64_t written{0};
@@ -314,65 +313,115 @@ private:
 template <typename Lock> struct log_ring_sink_tag {};
 
 /**
- * @brief Extended log sink that stores typed records (header + written tag + text) in an external ring.
- *
- * @tparam Lock Lockable (`lock()`/`unlock()`) protecting the ring and the sink's counters. It is exposed by
- *         @ref lock; readers take it while draining.
- *
- * The ring must be used only through this sink and under its lock once the sink is attached.
+ * @brief What a @ref log_ring_sink's lock guards (the `State` of Rust's `Mutex<L, State<'r>>`): the borrowed ring,
+ * the counters and the next sequence number. Reached only through the sink's guard (`sink.lock()`), so every
+ * use holds the lock.
  */
-template <typename Lock> class RELOCO_POINTER log_ring_sink {
+class RELOCO_POINTER log_ring_state {
 public:
-  using lock_type = Lock;
   using ring_type = reloco::detail::unowned_ring_base<char>;
 
   /** @brief Worst-case ring bytes taken by the packed header and the written tag of a frame. */
   static constexpr std::size_t max_frame_overhead = log_ring_header_codec::max_header_size + log_ring_written_tag_size;
 
-  /** @param ring External ring storage; must outlive the sink. */
-  explicit log_ring_sink(ring_type &ring RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : ring_(ring) {}
+  explicit log_ring_state(ring_type &ring RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
+      : ring_(ring) {}
 
-  log_ring_sink(const log_ring_sink &) = delete;
-  log_ring_sink &operator=(const log_ring_sink &) = delete;
-
-  /** @brief The lock protecting the ring; readers take it while pumping messages. */
-  [[nodiscard]] Lock &lock() & noexcept RELOCO_LIFETIMEBOUND { return lock_; }
-
-  /** @brief The underlying ring, for readers. Touch it only while holding @ref lock. */
+  /** @brief The ring, for readers that drain it some other way. */
   [[nodiscard]] ring_type &ring() & noexcept RELOCO_LIFETIMEBOUND { return ring_; }
+  [[nodiscard]] const ring_type &ring() const & noexcept RELOCO_LIFETIMEBOUND { return ring_; }
 
-  /** @brief Counters. Call with @ref lock held. */
+  /** @brief The counters. */
   [[nodiscard]] const log_ring_stats &stats() const & noexcept RELOCO_LIFETIMEBOUND { return stats_; }
-  const log_ring_stats &stats() const && = delete; // would dangle: the temporary sink dies first
 
   /**
-   * @brief Exact number of ring bytes the frame for @p msg would occupy right now (after any truncation needed
-   * to fit the ring; the packed header size depends on the next sequence number), or 0 if it can never fit.
-   * Takes the lock itself.
+   * @brief Decodes and consumes the oldest frame.
+   *
+   * @param fn `void(const log_ring_header &, log_ring_text)`; called only for frames whose written tag is intact.
+   *        Copy what you need and return quickly: the guard holds the lock meanwhile.
+   * @return `true` if a frame was consumed (even a corrupt one, which is counted in `stats().corrupt` and
+   *         not passed to @p fn), `false` if the ring is empty, or an error if the ring head was corrupt
+   *         (the ring is then cleared to resynchronise).
    */
+  template <typename Fn> [[nodiscard]] reloco::result<bool> read_one(Fn &&fn) & noexcept {
+    auto res = ring_.template try_consume_packed_frame<log_ring_header_codec>(
+        [this, &fn](const log_ring_header &h, reloco::span<const char> c1, reloco::span<const char> c2) {
+          if (!take_tag(c1, c2)) {
+            ++stats_.corrupt;
+            return;
+          }
+          fn(h, log_ring_text{c1, c2});
+        });
+    if (!res) {
+      ++stats_.corrupt;
+    }
+    return res;
+  }
+
+private:
+  template <typename Lock> friend class log_ring_sink;
+
+  struct RELOCO_POINTER plan {
+    bool ok{false};
+    bool truncated{false};
+    microfmt::string_view file{};
+    log_ring_header header{};
+    std::size_t frame_size{0};
+  };
+
+  // Builds the header for @p msg with the next sequence number, clipping name, file and message (in that
+  // priority) so the frame fits the ring, and computes the exact packed frame size.
+  [[nodiscard]] plan make_plan(const microfmt::log::extended_log_msg &msg) const & noexcept {
+    plan p;
+    const std::size_t cap = std::min<std::size_t>(ring_.capacity(), 0xFFFFFFFFU);
+    if (cap < max_frame_overhead) {
+      return p;
+    }
+    p.file = msg.loc.has_value() ? microfmt::string_view(msg.loc.value().file) : microfmt::string_view{};
+    std::size_t budget = cap - max_frame_overhead;
+    const std::size_t want_name = msg.logger_name.size();
+    const std::size_t want_file = p.file.size();
+    const std::size_t want_msg = msg.payload.size();
+
+    log_ring_header &h = p.header;
+    h.name_len = static_cast<std::uint16_t>(std::min<std::size_t>({want_name, budget, 0xFFFFU}));
+    budget -= h.name_len;
+    h.file_len = static_cast<std::uint16_t>(std::min<std::size_t>({want_file, budget, 0xFFFFU}));
+    budget -= h.file_len;
+    h.message_len = static_cast<std::uint32_t>(std::min<std::size_t>({want_msg, budget, 0xFFFFFFFFU}));
+    h.seq = next_seq_;
+    // The wire format keeps a column field; microfmt no longer records columns, so it is 0.
+    h.line = msg.loc.has_value() ? static_cast<std::uint32_t>(msg.loc.value().line) : 0U;
+    h.column = 0;
+    h.time = msg.time;
+    h.meta = msg.meta;
+    h.lvl = static_cast<std::uint8_t>(msg.lvl);
+
+    p.truncated = h.name_len != want_name || h.file_len != want_file || h.message_len != want_msg;
+
+    reloco::array<char, log_ring_header_codec::max_header_size> scratch{};
+    reloco::packed_writer w{reloco::span<char>(scratch)};
+    log_ring_header_codec::encode(h, w);
+    p.frame_size = log_ring_header_codec::frame_size(h, w.size());
+    p.ok = w.ok();
+    return p;
+  }
+
   [[nodiscard]] std::size_t space_needed(const microfmt::log::extended_log_msg &msg) const & noexcept {
-    guard g(lock_);
-    const plan p = make_plan(msg, next_seq_);
+    const plan p = make_plan(msg);
     return p.ok ? p.frame_size : 0;
   }
 
-  /**
-   * @brief Whether storing @p msg would need to wait (can-wait) or overwrite (no-wait): the free space is
-   * smaller than @ref space_needed. Takes the lock itself.
-   */
-  [[nodiscard]] bool full_impl(const microfmt::log::extended_log_msg &msg) const & noexcept {
-    guard g(lock_);
-    const plan p = make_plan(msg, next_seq_);
+  [[nodiscard]] bool full(const microfmt::log::extended_log_msg &msg) const & noexcept {
+    const plan p = make_plan(msg);
     if (!p.ok) {
-      return false; // can never fit: waiting would not help, log_impl drops it
+      return false; // can never fit: waiting would not help, store() drops it
     }
     return ring_.free_space() < p.frame_size;
   }
 
-  /** @brief Stores @p msg. Takes the lock itself; see the file comment for the full-ring policy. */
-  void log_impl(const microfmt::log::extended_log_msg &msg) const & noexcept {
-    guard g(lock_);
-    const plan p = make_plan(msg, next_seq_);
+  void store(const microfmt::log::extended_log_msg &msg, const log_ring_sync &sync) & noexcept {
+    const plan p = make_plan(msg);
     if (!p.ok) {
       ++stats_.dropped;
       return;
@@ -401,113 +450,18 @@ public:
     if (ring_.template try_write_packed_frame_evicting<log_ring_header_codec>(p.header, parts).has_value()) {
       ++next_seq_;
       ++stats_.written;
-      if (sync_) {
-        sync_(log_ring_sync_info{ring_, p.header.seq, p.frame_size, was_empty,
-                                 static_cast<std::size_t>(stats_.overwritten_messages - evicted_messages_before),
-                                 static_cast<std::size_t>(stats_.overwritten_bytes - evicted_bytes_before)});
+      if (sync) {
+        sync(log_ring_sync_info{ring_, p.header.seq, p.frame_size, was_empty,
+                                static_cast<std::size_t>(stats_.overwritten_messages - evicted_messages_before),
+                                static_cast<std::size_t>(stats_.overwritten_bytes - evicted_bytes_before)});
       }
     } else {
       ++stats_.dropped;
     }
   }
 
-  /**
-   * @brief Decodes and consumes the oldest frame. **Caller must hold @ref lock.**
-   *
-   * @param fn `void(const log_ring_header &, log_ring_text)`; called with the lock held, only for frames
-   *        whose written tag is intact. Copy what you need and return quickly.
-   * @return `true` if a frame was consumed (even a corrupt one, which is counted in `stats().corrupt` and
-   *         not passed to @p fn), `false` if the ring is empty, or an error if the ring head was corrupt
-   *         (the ring is then cleared to resynchronise).
-   */
-  template <typename Fn> [[nodiscard]] reloco::result<bool> read_one(Fn &&fn) noexcept {
-    auto res = ring_.template try_consume_packed_frame<log_ring_header_codec>(
-        [this, &fn](const log_ring_header &h, reloco::span<const char> c1, reloco::span<const char> c2) {
-          if (!take_tag(c1, c2)) {
-            ++stats_.corrupt;
-            return;
-          }
-          fn(h, log_ring_text{c1, c2});
-        });
-    if (!res) {
-      ++stats_.corrupt;
-    }
-    return res;
-  }
-
-  /**
-   * @brief Installs the per-write sync hook (see @ref log_ring_sync); an empty one removes it. Call it before
-   * records flow, or with @ref lock held.
-   */
-  void set_sync(log_ring_sync hook RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept { sync_ = std::move(hook); }
-
-  /** @brief Registers the callback used by @ref notify_space (e.g. `fanout_log_sink::notifier()`). */
-  void set_space_notifier(microfmt::log::space_notifier n) & noexcept { notifier_ = n; }
-
-  /**
-   * @brief Tells waiting writers that space was freed. Call it **without** @ref lock held: a fan-out takes its
-   * own channel lock before calling `full()`/`log()` (which take this sink's lock), so notifying under the
-   * sink's lock would invert the order.
-   */
-  void notify_space() const & noexcept { notifier_.notify(); }
-
-private:
-  struct RELOCO_POINTER guard {
-    explicit guard(Lock &l RELOCO_LIFETIMEBOUND) noexcept : l_(l) { l_.lock(); }
-    ~guard() noexcept { l_.unlock(); }
-    guard(const guard &) = delete;
-    guard &operator=(const guard &) = delete;
-    Lock &l_;
-  };
-
-  struct RELOCO_POINTER plan {
-    bool ok{false};
-    bool truncated{false};
-    microfmt::string_view file{};
-    log_ring_header header{};
-    std::size_t frame_size{0};
-  };
-
-  // Builds the header for @p msg with sequence number @p seq, clipping name, file and message (in that
-  // priority) so the frame fits the ring, and computes the exact packed frame size.
-  [[nodiscard]] plan make_plan(const microfmt::log::extended_log_msg &msg, std::uint32_t seq) const & noexcept {
-    plan p;
-    const std::size_t cap = std::min<std::size_t>(ring_.capacity(), 0xFFFFFFFFU);
-    if (cap < max_frame_overhead) {
-      return p;
-    }
-    p.file = msg.loc.has_value() ? microfmt::string_view(msg.loc.value().file) : microfmt::string_view{};
-    std::size_t budget = cap - max_frame_overhead;
-    const std::size_t want_name = msg.logger_name.size();
-    const std::size_t want_file = p.file.size();
-    const std::size_t want_msg = msg.payload.size();
-
-    log_ring_header &h = p.header;
-    h.name_len = static_cast<std::uint16_t>(std::min<std::size_t>({want_name, budget, 0xFFFFU}));
-    budget -= h.name_len;
-    h.file_len = static_cast<std::uint16_t>(std::min<std::size_t>({want_file, budget, 0xFFFFU}));
-    budget -= h.file_len;
-    h.message_len = static_cast<std::uint32_t>(std::min<std::size_t>({want_msg, budget, 0xFFFFFFFFU}));
-    h.seq = seq;
-    // The wire format keeps a column field; microfmt no longer records columns, so it is 0.
-    h.line = msg.loc.has_value() ? static_cast<std::uint32_t>(msg.loc.value().line) : 0U;
-    h.column = 0;
-    h.time = msg.time;
-    h.meta = msg.meta;
-    h.lvl = static_cast<std::uint8_t>(msg.lvl);
-
-    p.truncated = h.name_len != want_name || h.file_len != want_file || h.message_len != want_msg;
-
-    reloco::array<char, log_ring_header_codec::max_header_size> scratch{};
-    reloco::packed_writer w{reloco::span<char>(scratch)};
-    log_ring_header_codec::encode(h, w);
-    p.frame_size = log_ring_header_codec::frame_size(h, w.size());
-    p.ok = w.ok();
-    return p;
-  }
-
   // Drops whole oldest frames, counting each, until 'needed' bytes are free.
-  void evict_for(std::size_t needed) const & noexcept {
+  void evict_for(std::size_t needed) & noexcept {
     while (ring_.free_space() < needed) {
       log_ring_header oldest{};
       std::size_t header_bytes = 0;
@@ -548,12 +502,74 @@ private:
   }
 
   ring_type &ring_;
-  mutable Lock lock_{};
-  RELOCO_UNSAFE("guarded by lock_: only code holding it reads or writes the counters") mutable log_ring_stats stats_ {};
-  RELOCO_UNSAFE("guarded by lock_: only code holding it reads or advances the sequence")
-  mutable std::uint32_t next_seq_ {
-    0
-  };
+  log_ring_stats stats_{};
+  std::uint32_t next_seq_{0};
+};
+
+/**
+ * @brief Extended log sink that stores typed records (header + written tag + text) in an external ring.
+ *
+ * @tparam Lock The lock of the sink's `reloco::guarded_mutex` (e.g. `reloco::spin_lock`), guarding the ring and the
+ *         counters (@ref log_ring_state). Readers take it with @ref lock.
+ *
+ * The ring must be used only through this sink once the sink is attached.
+ */
+template <typename Lock> class RELOCO_POINTER log_ring_sink {
+public:
+  using lock_type = Lock;
+  using ring_type = log_ring_state::ring_type;
+  using state_type = log_ring_state;
+  /** @brief The guard @ref lock returns: Rust's `MutexGuard<State>`. */
+  using guard = typename reloco::guarded_mutex<log_ring_state, Lock>::guard;
+
+  /** @brief Worst-case ring bytes taken by the packed header and the written tag of a frame. */
+  static constexpr std::size_t max_frame_overhead = log_ring_state::max_frame_overhead;
+
+  /** @param ring External ring storage; must outlive the sink. */
+  explicit log_ring_sink(ring_type &ring RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
+      : state_(std::in_place, ring) {}
+
+  log_ring_sink(const log_ring_sink &) = delete;
+  log_ring_sink &operator=(const log_ring_sink &) = delete;
+
+  /** @brief Locks the sink: the guard reaches the ring and the counters (`sink.lock()->read_one(...)`). */
+  [[nodiscard]] guard lock() const & noexcept RELOCO_LIFETIMEBOUND { return state_.lock(); }
+
+  /**
+   * @brief Exact number of ring bytes the frame for @p msg would occupy right now (after any truncation needed
+   * to fit the ring; the packed header size depends on the next sequence number), or 0 if it can never fit.
+   * Takes the lock itself.
+   */
+  [[nodiscard]] std::size_t space_needed(const microfmt::log::extended_log_msg &msg) const & noexcept {
+    return state_.lock()->space_needed(msg);
+  }
+
+  /**
+   * @brief Whether storing @p msg would need to wait (can-wait) or overwrite (no-wait): the free space is
+   * smaller than @ref space_needed. Takes the lock itself.
+   */
+  [[nodiscard]] bool full_impl(const microfmt::log::extended_log_msg &msg) const & noexcept {
+    return state_.lock()->full(msg);
+  }
+
+  /** @brief Stores @p msg. Takes the lock itself; see the file comment for the full-ring policy. */
+  void log_impl(const microfmt::log::extended_log_msg &msg) const & noexcept { state_.lock()->store(msg, sync_); }
+
+  /** @brief Installs the per-write sync hook (see @ref log_ring_sync); an empty one removes it. */
+  void set_sync(log_ring_sync hook RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept { sync_ = std::move(hook); }
+
+  /** @brief Registers the callback used by @ref notify_space (e.g. `fanout_log_sink::notifier()`). */
+  void set_space_notifier(microfmt::log::space_notifier n) & noexcept { notifier_ = n; }
+
+  /**
+   * @brief Tells waiting writers that space was freed. Call it **without** a guard alive: a fan-out takes its own
+   * channel lock before calling `full()`/`log()` (which take this sink's lock), so notifying under the sink's
+   * lock would invert the order.
+   */
+  void notify_space() const & noexcept { notifier_.notify(); }
+
+private:
+  reloco::guarded_mutex<log_ring_state, Lock> state_;
   microfmt::log::space_notifier notifier_{};
   log_ring_sync sync_{};
 };

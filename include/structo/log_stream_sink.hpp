@@ -36,11 +36,9 @@
  * microfmt::log::extended_log_sink s(structo::log_stream_sink_tag<reloco::spin_lock, my_format>{}, sink,
  *                                    microfmt::log::level::info);
  *
- * // Reader (e.g. pumping a virtual device): hold the lock, read bytes.
- * sink.lock().lock();
- * char buf[64];
- * std::size_t n = sink.read(reloco::span<char>(buf));
- * sink.lock().unlock();
+ * // Reader (e.g. pumping a virtual device): read through the guard, released at the end of the statement.
+ * reloco::array<char, 64> buf{};
+ * const std::size_t n = sink.lock()->read(reloco::span<char>(buf));
  * sink.notify_space();   // wake can-wait writers; WITHOUT the lock
  * @endcode
  *
@@ -101,7 +99,7 @@ private:
   std::size_t used_{0};
 };
 
-/** @brief Counters of a @ref log_stream_sink. Read with the sink's lock held. */
+/** @brief Counters of a @ref log_stream_sink, read through its guard (`sink.lock()->stats()`). */
 struct log_stream_stats {
   /** @brief Records appended. */
   std::uint64_t written{0};
@@ -117,50 +115,36 @@ struct log_stream_stats {
 template <typename Lock, typename Format> struct log_stream_sink_tag {};
 
 /**
- * @brief Extended log sink appending text produced by the owner's @p Format policy to an external byte ring.
- *
- * @tparam Lock   Lockable protecting the ring and counters; exposed by @ref lock for readers.
- * @tparam Format Default-constructible policy with `size_t size(const extended_log_msg &) const noexcept` and
- *         `void format(const extended_log_msg &, log_stream_writer &) const noexcept`; see the file comment.
+ * @brief What a @ref log_stream_sink's lock guards (the `State` of Rust's `Mutex<L, State<'r>>`): the borrowed
+ * ring and the counters. Reached only through the sink's guard (`sink.lock()`).
  */
-template <typename Lock, typename Format> class RELOCO_POINTER log_stream_sink {
+class RELOCO_POINTER log_stream_state {
 public:
-  using lock_type = Lock;
-  using format_type = Format;
   using ring_type = reloco::detail::unowned_ring_base<char>;
 
-  /** @param ring External ring storage; must outlive the sink. */
-  explicit log_stream_sink(ring_type &ring RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
-                           Format format = Format{}) noexcept
-      : ring_(ring), format_(std::move(format)) {}
+  explicit log_stream_state(ring_type &ring RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
+      : ring_(ring) {}
 
-  log_stream_sink(const log_stream_sink &) = delete;
-  log_stream_sink &operator=(const log_stream_sink &) = delete;
-
-  /** @brief The lock protecting the ring; readers take it while draining. */
-  [[nodiscard]] Lock &lock() & noexcept RELOCO_LIFETIMEBOUND { return lock_; }
-
-  /** @brief The underlying ring, for readers. Touch it only while holding @ref lock. */
+  /** @brief The ring, for readers that drain it some other way. */
   [[nodiscard]] ring_type &ring() & noexcept RELOCO_LIFETIMEBOUND { return ring_; }
+  [[nodiscard]] const ring_type &ring() const & noexcept RELOCO_LIFETIMEBOUND { return ring_; }
 
-  /** @brief Counters. Call with @ref lock held. */
+  /** @brief The counters. */
   [[nodiscard]] const log_stream_stats &stats() const & noexcept RELOCO_LIFETIMEBOUND { return stats_; }
-  const log_stream_stats &stats() const && = delete; // would dangle: the temporary sink dies first
 
-  /** @brief Reads and consumes up to `dest.size()` bytes. **Caller must hold @ref lock.** */
-  std::size_t read(reloco::span<char> dest) noexcept { return ring_.read(dest); }
+  /** @brief Reads and consumes up to `dest.size()` bytes. */
+  std::size_t read(reloco::span<char> dest) & noexcept { return ring_.read(dest); }
 
-  /** @brief Whether @p msg would need to wait (can-wait) or overwrite (no-wait). Takes the lock itself. */
-  [[nodiscard]] bool full_impl(const microfmt::log::extended_log_msg &msg) const & noexcept {
-    const std::size_t need = format_.size(msg);
-    guard g(lock_);
+private:
+  template <typename Lock, typename Format> friend class log_stream_sink;
+
+  [[nodiscard]] bool full(std::size_t need) const & noexcept {
     return need <= ring_.capacity() && ring_.free_space() < need;
   }
 
-  /** @brief Formats and appends @p msg. Takes the lock itself; see the file comment for the policy. */
-  void log_impl(const microfmt::log::extended_log_msg &msg) const & noexcept {
-    const std::size_t need = format_.size(msg);
-    guard g(lock_);
+  template <typename Format>
+  void store(const microfmt::log::extended_log_msg &msg, std::size_t need, const Format &format,
+             const log_ring_sync &sync) & noexcept {
     if (need > ring_.capacity()) {
       ++stats_.dropped;
       return;
@@ -177,13 +161,56 @@ public:
       stats_.overwritten_bytes += evicted;
     }
     log_stream_writer out(ring_, need);
-    format_.format(msg, out);
+    format.format(msg, out);
     ++stats_.written;
     stats_.written_bytes += out.written();
-    if (sync_) {
-      sync_(
-          log_ring_sync_info{ring_, static_cast<std::uint32_t>(stats_.written), out.written(), was_empty, 0, evicted});
+    if (sync) {
+      sync(log_ring_sync_info{ring_, static_cast<std::uint32_t>(stats_.written), out.written(), was_empty, 0, evicted});
     }
+  }
+
+  ring_type &ring_;
+  log_stream_stats stats_{};
+};
+
+/**
+ * @brief Extended log sink appending text produced by the owner's @p Format policy to an external byte ring.
+ *
+ * @tparam Lock   The lock of the sink's `reloco::guarded_mutex` (e.g. `reloco::spin_lock`), guarding the ring and the
+ *         counters (@ref log_stream_state). Readers take it with @ref lock.
+ * @tparam Format Default-constructible policy with `size_t size(const extended_log_msg &) const noexcept` and
+ *         `void format(const extended_log_msg &, log_stream_writer &) const noexcept`; see the file comment.
+ */
+template <typename Lock, typename Format> class RELOCO_POINTER log_stream_sink {
+public:
+  using lock_type = Lock;
+  using format_type = Format;
+  using ring_type = log_stream_state::ring_type;
+  using state_type = log_stream_state;
+  /** @brief The guard @ref lock returns: Rust's `MutexGuard<State>`. */
+  using guard = typename reloco::guarded_mutex<log_stream_state, Lock>::guard;
+
+  /** @param ring External ring storage; must outlive the sink. */
+  explicit log_stream_sink(ring_type &ring RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
+                           Format format = Format{}) noexcept
+      : state_(std::in_place, ring), format_(std::move(format)) {}
+
+  log_stream_sink(const log_stream_sink &) = delete;
+  log_stream_sink &operator=(const log_stream_sink &) = delete;
+
+  /** @brief Locks the sink: the guard reaches the ring and the counters (`sink.lock()->read(buf)`). */
+  [[nodiscard]] guard lock() const & noexcept RELOCO_LIFETIMEBOUND { return state_.lock(); }
+
+  /** @brief Whether @p msg would need to wait (can-wait) or overwrite (no-wait). Takes the lock itself. */
+  [[nodiscard]] bool full_impl(const microfmt::log::extended_log_msg &msg) const & noexcept {
+    const std::size_t need = format_.size(msg);
+    return state_.lock()->full(need);
+  }
+
+  /** @brief Formats and appends @p msg. Takes the lock itself; see the file comment for the policy. */
+  void log_impl(const microfmt::log::extended_log_msg &msg) const & noexcept {
+    const std::size_t need = format_.size(msg);
+    state_.lock()->store(msg, need, format_, sync_);
   }
 
   /** @brief Installs the per-record sync hook (see @ref log_ring_sync); empty removes it. */
@@ -192,23 +219,12 @@ public:
   /** @brief Registers the callback used by @ref notify_space. */
   void set_space_notifier(microfmt::log::space_notifier n) & noexcept { notifier_ = n; }
 
-  /** @brief Tells waiting writers space was freed. Call **without** @ref lock held (lock-order: see log_ring_sink). */
+  /** @brief Tells waiting writers space was freed. Call with no guard alive (lock order: see log_ring_sink). */
   void notify_space() const & noexcept { notifier_.notify(); }
 
 private:
-  struct RELOCO_POINTER guard {
-    explicit guard(Lock &l RELOCO_LIFETIMEBOUND) noexcept : l_(l) { l_.lock(); }
-    ~guard() noexcept { l_.unlock(); }
-    guard(const guard &) = delete;
-    guard &operator=(const guard &) = delete;
-    Lock &l_;
-  };
-
-  ring_type &ring_;
-  mutable Lock lock_{};
+  reloco::guarded_mutex<log_stream_state, Lock> state_;
   Format format_;
-  RELOCO_UNSAFE("guarded by lock_: only code holding it reads or writes the counters")
-  mutable log_stream_stats stats_ {};
   microfmt::log::space_notifier notifier_{};
   log_ring_sync sync_{};
 };
