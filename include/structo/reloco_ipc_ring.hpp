@@ -487,4 +487,39 @@ private:
   }
 };
 
+// =========================================================================
+// BOTH HALVES IN ONE PROCESS
+// =========================================================================
+
+/** @brief The two halves of one ring, mounted by @ref ipc_split; both borrow its mapping. */
+struct RELOCO_POINTER ipc_ring_halves {
+  ipc_producer producer;
+  ipc_consumer consumer;
+};
+
+/**
+ * @brief Mounts both halves of the ring on one mapping (Rust's ringbuf `split()`, `mpsc::channel()`): the producer
+ * first, then the consumer, which checks the header the producer accepted.
+ *
+ * One borrow of the mapping covers both halves. Mounting each with its own `create()` would take the mapping
+ * exclusively twice; across processes each side maps the page itself and calls its own `create()`.
+ * @return The halves; `invalid_argument` as `ipc_producer::create` and `ipc_consumer::create` report it.
+ */
+[[nodiscard]] inline result<ipc_ring_halves> ipc_split(span<uint8_t> mapping RELOCO_LIFETIMEBOUND,
+                                                       uint32_t expected_capacity_bytes) noexcept {
+  auto producer = ipc_producer::create(mapping, expected_capacity_bytes);
+  if (!producer) {
+    return reloco::unexpected(producer.error());
+  }
+  RELOCO_UNSAFE("producer and consumer change disjoint parts of the page, as SPSC requires: each its own index, the "
+                "producer the free payload and the consumer the published payload; create checked the mapping, and "
+                "the result borrows it") {
+    auto consumer = ipc_consumer::unsafe_create(mapping.data(), expected_capacity_bytes);
+    if (!consumer) {
+      return reloco::unexpected(consumer.error());
+    }
+    return ipc_ring_halves{std::move(*producer), std::move(*consumer)};
+  }
+}
+
 } // namespace reloco

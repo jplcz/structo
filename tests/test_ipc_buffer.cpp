@@ -39,10 +39,8 @@ TEST(IpcRingBufferCppTest, FallibleMountValidation) {
   format_shared_page(sim.data(), 1024);
 
   // 1. Success case
-  auto p_res = reloco::ipc_producer::create(sim.memory, 1024);
-  auto c_res = reloco::ipc_consumer::create(sim.memory, 1024);
-  EXPECT_TRUE(p_res.has_value());
-  EXPECT_TRUE(c_res.has_value());
+  auto halves = reloco::ipc_split(sim.memory, 1024);
+  EXPECT_TRUE(halves.has_value());
 
   // 2. Graceful Failure: Expected capacity does not match
   auto bad_cap_res = reloco::ipc_producer::create(sim.memory, 2048);
@@ -59,8 +57,7 @@ TEST(IpcRingBufferCppTest, FallibleMountValidation) {
 TEST(IpcRingBufferCppTest, BasicByteStreamWriteAndRead) {
   SharedMemorySim sim;
   format_shared_page(sim.data(), 32);
-  auto p = reloco::ipc_producer::create(sim.memory, 32).value();
-  auto c = reloco::ipc_consumer::create(sim.memory, 32).value();
+  auto [p, c] = reloco::ipc_split(sim.memory, 32).value();
 
   reloco::array<uint8_t, 4> in_data = {0xDE, 0xAD, 0xBE, 0xEF};
 
@@ -87,8 +84,7 @@ TEST(IpcRingBufferCppTest, BasicByteStreamWriteAndRead) {
 TEST(IpcRingBufferCppTest, ZeroCopyTransactions_Linear) {
   SharedMemorySim sim;
   format_shared_page(sim.data(), 16);
-  auto p = reloco::ipc_producer::create(sim.memory, 16).value();
-  auto c = reloco::ipc_consumer::create(sim.memory, 16).value();
+  auto [p, c] = reloco::ipc_split(sim.memory, 16).value();
 
   // ---- PRODUCER ----
   {
@@ -129,8 +125,7 @@ TEST(IpcRingBufferCppTest, ZeroCopyTransactions_Linear) {
 TEST(IpcRingBufferCppTest, ZeroCopyTransactions_WrapAroundSplit) {
   SharedMemorySim sim;
   format_shared_page(sim.data(), 8); // Tiny 8-byte capacity to force wrap
-  auto p = reloco::ipc_producer::create(sim.memory, 8).value();
-  auto c = reloco::ipc_consumer::create(sim.memory, 8).value();
+  auto [p, c] = reloco::ipc_split(sim.memory, 8).value();
 
   // Step 1: Advance indices near the end. write_idx = 6, read_idx = 6.
   uint8_t dummy[6] = {0};
