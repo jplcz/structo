@@ -111,14 +111,18 @@ public:
   // Pointer handles (Rust's `UnsafeRef<T>`): the list cannot know what a handle points to, so taking one is unsafe.
   RELOCO_UNSAFE("p names a live descriptor that stays alive while linked, and is linked into no other list")
   void push_front(os_page_type p) & noexcept {
-    RELOCO_ASSERT(p != nullptr, "tailq_free_list: push_front(nullptr)");
-    list_.push_front(*p);
+    RELOCO_UNSAFE("p names a live descriptor that stays alive while linked, and is linked into no other list") {
+      RELOCO_ASSERT(p != nullptr, "tailq_free_list: push_front(nullptr)");
+      list_.push_front(*p);
+    }
   }
 
   RELOCO_UNSAFE("p names a live descriptor that stays alive while linked, and is linked into no other list")
   void remove(os_page_type p) & noexcept {
-    RELOCO_ASSERT(p != nullptr, "tailq_free_list: remove(nullptr)");
-    list_.remove(*p);
+    RELOCO_UNSAFE("p names a live descriptor that stays alive while linked, and is linked into no other list") {
+      RELOCO_ASSERT(p != nullptr, "tailq_free_list: remove(nullptr)");
+      list_.remove(*p);
+    }
   }
 
   [[nodiscard]] os_page_type pop_front() & noexcept RELOCO_LIFETIMEBOUND { return list_.pop_front(); }

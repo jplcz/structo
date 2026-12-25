@@ -306,20 +306,22 @@ struct reloco_ipc_spsc_page {
  */
 RELOCO_IPC_UNSAFE("page is null or points at a mapped reloco_ipc_spsc_page header")
 static inline int reloco_ipc_validate_mount(const struct reloco_ipc_spsc_page *page, uint32_t expected_capacity) {
-  if (page == nullptr)
-    return -1;
-  if (page->magic != RELOCO_IPC_MAGIC)
-    return -1;
-  if (page->version != RELOCO_IPC_VERSION)
-    return -1;
-  if (page->flags != 0)
-    return -1;
-  if (page->untrusted_capacity != expected_capacity)
-    return -1;
-  /* Capacity must be at least 2 bytes and strictly a power of 2 */
-  if (expected_capacity < 2 || (expected_capacity & (expected_capacity - 1)) != 0)
-    return -1;
-  return 0;
+  RELOCO_UNSAFE("page is null or points at a mapped reloco_ipc_spsc_page header") {
+    if (page == nullptr)
+      return -1;
+    if (page->magic != RELOCO_IPC_MAGIC)
+      return -1;
+    if (page->version != RELOCO_IPC_VERSION)
+      return -1;
+    if (page->flags != 0)
+      return -1;
+    if (page->untrusted_capacity != expected_capacity)
+      return -1;
+    /* Capacity must be at least 2 bytes and strictly a power of 2 */
+    if (expected_capacity < 2 || (expected_capacity & (expected_capacity - 1)) != 0)
+      return -1;
+    return 0;
+  }
 }
 
 /* =========================================================================
@@ -456,13 +458,15 @@ struct reloco_ipc_producer {
 RELOCO_IPC_UNSAFE("p is writable; page is a mapping of capacity payload bytes that outlives p")
 static inline int reloco_ipc_producer_init(struct reloco_ipc_producer *p, struct reloco_ipc_spsc_page *page,
                                            const uint32_t expected_capacity) {
-  if (reloco_ipc_validate_mount(page, expected_capacity) != 0)
-    return -1;
-  p->page = page;
-  RELOCO_IPC_LOAD_ACQUIRE_FAULT(&page->read_idx, producer_read_idx_refresh, p->cached_read_idx);
-  /* Lock the verified constants into local trusted memory */
-  p->capacity = expected_capacity;
-  return 0;
+  RELOCO_UNSAFE("p is writable; page is a mapping of capacity payload bytes that outlives p") {
+    if (reloco_ipc_validate_mount(page, expected_capacity) != 0)
+      return -1;
+    p->page = page;
+    RELOCO_IPC_LOAD_ACQUIRE_FAULT(&page->read_idx, producer_read_idx_refresh, p->cached_read_idx);
+    /* Lock the verified constants into local trusted memory */
+    p->capacity = expected_capacity;
+    return 0;
+  }
 }
 
 /**
@@ -475,56 +479,58 @@ static inline int reloco_ipc_producer_init(struct reloco_ipc_producer *p, struct
  */
 RELOCO_IPC_UNSAFE("p was mounted by reloco_ipc_producer_init; data points at count readable bytes")
 static inline reloco_ipc_ssize_t reloco_ipc_try_write(struct reloco_ipc_producer *p, const void *data, uint32_t count) {
-  struct reloco_ipc_spsc_page *page = p->page;
-  const uint64_t w = RELOCO_IPC_LOAD_RELAXED(&page->write_idx);
-  uint64_t r = p->cached_read_idx;
-  const uint32_t cap = p->capacity;
-  uint32_t available = {};
-  uint32_t physical_w = {};
-  uint32_t first_chunk = {};
-  const uint8_t *src = {};
+  RELOCO_UNSAFE("p was mounted by reloco_ipc_producer_init; data points at count readable bytes") {
+    struct reloco_ipc_spsc_page *page = p->page;
+    const uint64_t w = RELOCO_IPC_LOAD_RELAXED(&page->write_idx);
+    uint64_t r = p->cached_read_idx;
+    const uint32_t cap = p->capacity;
+    uint32_t available = {};
+    uint32_t physical_w = {};
+    uint32_t first_chunk = {};
+    const uint8_t *src = {};
 
-  uint64_t in_use = w - r;
+    uint64_t in_use = w - r;
 
-  /* Demand-driven cache refresh */
-  if (in_use >= cap || cap - in_use < count) {
-    RELOCO_IPC_LOAD_ACQUIRE_FAULT(&page->read_idx, producer_read_idx_refresh, r);
-    p->cached_read_idx = r;
-    in_use = w - r;
+    /* Demand-driven cache refresh */
+    if (in_use >= cap || cap - in_use < count) {
+      RELOCO_IPC_LOAD_ACQUIRE_FAULT(&page->read_idx, producer_read_idx_refresh, r);
+      p->cached_read_idx = r;
+      in_use = w - r;
+    }
+
+    /* IPC SECURITY BOUNDARY: Detect malicious consumer index spoofing */
+    if (in_use > cap) {
+      return -EFAULT; /* Ring compromised: Consumer advanced read_idx beyond write_idx */
+    }
+
+    /* Formally verified (see `reloco_ipc_available_from_in_use()` above,
+     * and proofs/README.md): `in_use <= cap` was just checked, so this
+     * narrowing to uint32_t is lossless. */
+    available = reloco_ipc_available_from_in_use(in_use, cap);
+    if (available < count) {
+      return 0; /* Not enough space for all-or-nothing write (benign) */
+    }
+
+    /* Formally verified (see `reloco_ipc_offset_in_page()`/
+     * `reloco_ipc_first_chunk_len()` above, and proofs/README.md):
+     * `count <= available <= cap` (both checks above), and `cap` is a
+     * validated power of two (>= 2), so `physical_w` is strictly less
+     * than `cap`, meaning `first_chunk` cannot underflow and always fits
+     * in uint32_t (bounded by `cap`, itself a uint32_t). */
+    physical_w = reloco_ipc_offset_in_page(w, cap);
+    first_chunk = reloco_ipc_first_chunk_len(physical_w, cap, count);
+
+    src = (const uint8_t *)data;
+
+    memcpy(page->payload + physical_w, src, first_chunk);
+    if (first_chunk < count) {
+      memcpy(page->payload, src + first_chunk, (count - first_chunk));
+    }
+
+    /* Commit write (Release ensures memory writes are visible before idx update) */
+    RELOCO_IPC_STORE_RELEASE(&page->write_idx, w + count);
+    return (reloco_ipc_ssize_t)count;
   }
-
-  /* IPC SECURITY BOUNDARY: Detect malicious consumer index spoofing */
-  if (in_use > cap) {
-    return -EFAULT; /* Ring compromised: Consumer advanced read_idx beyond write_idx */
-  }
-
-  /* Formally verified (see `reloco_ipc_available_from_in_use()` above,
-   * and proofs/README.md): `in_use <= cap` was just checked, so this
-   * narrowing to uint32_t is lossless. */
-  available = reloco_ipc_available_from_in_use(in_use, cap);
-  if (available < count) {
-    return 0; /* Not enough space for all-or-nothing write (benign) */
-  }
-
-  /* Formally verified (see `reloco_ipc_offset_in_page()`/
-   * `reloco_ipc_first_chunk_len()` above, and proofs/README.md):
-   * `count <= available <= cap` (both checks above), and `cap` is a
-   * validated power of two (>= 2), so `physical_w` is strictly less
-   * than `cap`, meaning `first_chunk` cannot underflow and always fits
-   * in uint32_t (bounded by `cap`, itself a uint32_t). */
-  physical_w = reloco_ipc_offset_in_page(w, cap);
-  first_chunk = reloco_ipc_first_chunk_len(physical_w, cap, count);
-
-  src = (const uint8_t *)data;
-
-  memcpy(page->payload + physical_w, src, first_chunk);
-  if (first_chunk < count) {
-    memcpy(page->payload, src + first_chunk, (count - first_chunk));
-  }
-
-  /* Commit write (Release ensures memory writes are visible before idx update) */
-  RELOCO_IPC_STORE_RELEASE(&page->write_idx, w + count);
-  return (reloco_ipc_ssize_t)count;
 }
 
 /* =========================================================================
@@ -543,13 +549,15 @@ struct reloco_ipc_consumer {
 RELOCO_IPC_UNSAFE("c is writable; page is a mapping of capacity payload bytes that outlives c")
 static inline int reloco_ipc_consumer_init(struct reloco_ipc_consumer *c, struct reloco_ipc_spsc_page *page,
                                            uint32_t expected_capacity) {
-  if (reloco_ipc_validate_mount(page, expected_capacity) != 0)
-    return -1;
-  c->page = page;
-  RELOCO_IPC_LOAD_ACQUIRE_FAULT(&page->write_idx, consumer_write_idx_refresh, c->cached_write_idx);
-  /* Lock the verified constants into local trusted memory */
-  c->capacity = expected_capacity;
-  return 0;
+  RELOCO_UNSAFE("c is writable; page is a mapping of capacity payload bytes that outlives c") {
+    if (reloco_ipc_validate_mount(page, expected_capacity) != 0)
+      return -1;
+    c->page = page;
+    RELOCO_IPC_LOAD_ACQUIRE_FAULT(&page->write_idx, consumer_write_idx_refresh, c->cached_write_idx);
+    /* Lock the verified constants into local trusted memory */
+    c->capacity = expected_capacity;
+    return 0;
+  }
 }
 
 /**
@@ -564,51 +572,53 @@ static inline int reloco_ipc_consumer_init(struct reloco_ipc_consumer *c, struct
  */
 RELOCO_IPC_UNSAFE("c was mounted by reloco_ipc_consumer_init; dest points at max_count writable bytes")
 static inline reloco_ipc_ssize_t reloco_ipc_try_read(struct reloco_ipc_consumer *c, void *dest, uint32_t max_count) {
-  struct reloco_ipc_spsc_page *page = c->page;
-  const uint64_t r = RELOCO_IPC_LOAD_RELAXED(&page->read_idx);
-  uint64_t w = c->cached_write_idx;
-  uint32_t cap = {};
-  uint32_t physical_r = {};
-  uint32_t first_chunk = {};
-  uint8_t *dst = {};
-  uint64_t available = w - r;
+  RELOCO_UNSAFE("c was mounted by reloco_ipc_consumer_init; dest points at max_count writable bytes") {
+    struct reloco_ipc_spsc_page *page = c->page;
+    const uint64_t r = RELOCO_IPC_LOAD_RELAXED(&page->read_idx);
+    uint64_t w = c->cached_write_idx;
+    uint32_t cap = {};
+    uint32_t physical_r = {};
+    uint32_t first_chunk = {};
+    uint8_t *dst = {};
+    uint64_t available = w - r;
 
-  cap = c->capacity;
+    cap = c->capacity;
 
-  /* Demand-driven cache refresh */
-  if (available < max_count) {
-    RELOCO_IPC_LOAD_ACQUIRE_FAULT(&page->write_idx, consumer_write_idx_refresh, w);
-    c->cached_write_idx = w;
-    available = w - r;
+    /* Demand-driven cache refresh */
+    if (available < max_count) {
+      RELOCO_IPC_LOAD_ACQUIRE_FAULT(&page->write_idx, consumer_write_idx_refresh, w);
+      c->cached_write_idx = w;
+      available = w - r;
+    }
+
+    /* IPC SECURITY BOUNDARY: Detect malicious producer index spoofing */
+    if (available > cap) {
+      return -EFAULT; /* Ring compromised: Producer advanced write_idx out of bounds */
+    }
+
+    if (available < max_count) {
+      return 0; /* Not enough data for all-or-nothing read (benign) */
+    }
+
+    /* Formally verified (see `reloco_ipc_offset_in_page()`/
+     * `reloco_ipc_first_chunk_len()` above, and proofs/README.md):
+     * `max_count <= available <= cap` (both checks above), and `cap` is a
+     * validated power of two (>= 2), so `physical_r` is strictly less
+     * than `cap`, meaning `first_chunk` cannot underflow. */
+    physical_r = reloco_ipc_offset_in_page(r, cap);
+    first_chunk = reloco_ipc_first_chunk_len(physical_r, cap, max_count);
+
+    dst = (uint8_t *)dest;
+
+    memcpy(dst, page->payload + physical_r, first_chunk);
+    if (first_chunk < max_count) {
+      memcpy(dst + first_chunk, page->payload, (max_count - first_chunk));
+    }
+
+    /* Commit read (Release ensures we are done reading memory before recycling slot) */
+    RELOCO_IPC_STORE_RELEASE(&page->read_idx, r + max_count);
+    return (reloco_ipc_ssize_t)max_count;
   }
-
-  /* IPC SECURITY BOUNDARY: Detect malicious producer index spoofing */
-  if (available > cap) {
-    return -EFAULT; /* Ring compromised: Producer advanced write_idx out of bounds */
-  }
-
-  if (available < max_count) {
-    return 0; /* Not enough data for all-or-nothing read (benign) */
-  }
-
-  /* Formally verified (see `reloco_ipc_offset_in_page()`/
-   * `reloco_ipc_first_chunk_len()` above, and proofs/README.md):
-   * `max_count <= available <= cap` (both checks above), and `cap` is a
-   * validated power of two (>= 2), so `physical_r` is strictly less
-   * than `cap`, meaning `first_chunk` cannot underflow. */
-  physical_r = reloco_ipc_offset_in_page(r, cap);
-  first_chunk = reloco_ipc_first_chunk_len(physical_r, cap, max_count);
-
-  dst = (uint8_t *)dest;
-
-  memcpy(dst, page->payload + physical_r, first_chunk);
-  if (first_chunk < max_count) {
-    memcpy(dst + first_chunk, page->payload, (max_count - first_chunk));
-  }
-
-  /* Commit read (Release ensures we are done reading memory before recycling slot) */
-  RELOCO_IPC_STORE_RELEASE(&page->read_idx, r + max_count);
-  return (reloco_ipc_ssize_t)max_count;
 }
 
 #ifdef __cplusplus

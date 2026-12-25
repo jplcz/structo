@@ -108,7 +108,11 @@ public:
                 "backend is used, and no reference or view covers them")
   constexpr explicit mmio_space_backend(volatile void *base RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS,
                                         std::size_t size = 0) noexcept
-      : base_(static_cast<volatile std::byte *>(base)), size_(size) {}
+      : size_(size) {
+    RELOCO_UNSAFE("the caller passes size bytes of device registers at base") {
+      base_ = static_cast<volatile std::byte *>(base);
+    }
+  }
 
   /** @brief Whether this backend was bound to a non-null window. */
   [[nodiscard]] constexpr bool is_bound() const noexcept { return base_ != nullptr; }

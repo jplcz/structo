@@ -321,7 +321,9 @@ private:
 RELOCO_UNSAFE("callers pass null or a type descriptor the compiler emitted: its name is NUL-terminated and static")
 STRUCTO_RT_NO_SANITIZE inline microfmt::string_view
 ubsan_type_name(const ubsan_type_descriptor *type RELOCO_LIFETIMEBOUND) noexcept {
-  return type != nullptr ? microfmt::string_view(type->name) : microfmt::string_view("<unknown type>");
+  RELOCO_UNSAFE("callers pass null or a type descriptor the compiler emitted: its name is NUL-terminated and static") {
+    return type != nullptr ? microfmt::string_view(type->name) : microfmt::string_view("<unknown type>");
+  }
 }
 
 STRUCTO_RT_NO_SANITIZE inline ubsan_location ubsan_public_location(const ubsan_raw_location &loc,
@@ -436,6 +438,7 @@ enum class itanium_class_kind : std::uint8_t { not_a_class, no_bases, single_bas
 
 RELOCO_UNSAFE("callers pass a readable type_info")
 STRUCTO_RT_NO_SANITIZE inline itanium_class_kind ubsan_class_kind(const itanium_class_type_info *ti) noexcept {
+  RELOCO_UNSAFE("callers pass a readable type_info") {
 #if defined(__clang__) || defined(__GNUC__)
   // A type_info object's vptr points two words into its class's vtable (past offset-to-top and the type_info).
   const auto points_into = [ti](const char &vtable) noexcept {
@@ -455,6 +458,7 @@ STRUCTO_RT_NO_SANITIZE inline itanium_class_kind ubsan_class_kind(const itanium_
   static_cast<void>(ti);
 #endif
   return itanium_class_kind::not_a_class;
+  }
 }
 
 /**
@@ -464,19 +468,21 @@ STRUCTO_RT_NO_SANITIZE inline itanium_class_kind ubsan_class_kind(const itanium_
 RELOCO_UNSAFE("callers pass readable type_infos whose names are null or NUL-terminated")
 STRUCTO_RT_NO_SANITIZE inline bool ubsan_same_type(const itanium_class_type_info *a,
                                                    const itanium_class_type_info *b) noexcept {
-  if (a == b || a->name == b->name) {
-    return true;
+  RELOCO_UNSAFE("callers pass readable type_infos whose names are null or NUL-terminated") {
+    if (a == b || a->name == b->name) {
+      return true;
+    }
+    const char *x = a->name;
+    const char *y = b->name;
+    if (x == nullptr || y == nullptr || *x == '*' || *y == '*') {
+      return false;
+    }
+    while (*x != '\0' && *x == *y) {
+      ++x;
+      ++y;
+    }
+    return *x == *y;
   }
-  const char *x = a->name;
-  const char *y = b->name;
-  if (x == nullptr || y == nullptr || *x == '*' || *y == '*') {
-    return false;
-  }
-  while (*x != '\0' && *x == *y) {
-    ++x;
-    ++y;
-  }
-  return *x == *y;
 }
 
 /** @brief compiler-rt's `isDerivedFromAtOffset`: is there a @p base subobject at @p offset within @p derived? */
@@ -486,37 +492,40 @@ RELOCO_UNSAFE("callers pass type_infos the compiler emitted or the RTTI walk rea
 STRUCTO_RT_NO_SANITIZE
     bool ubsan_derived_at_offset(const itanium_class_type_info *derived, const itanium_class_type_info *base,
                                  std::intptr_t offset, int depth = 0) noexcept {
-  if (depth > ubsan_vptr_max_depth || !ubsan_readable<Traits>(derived, sizeof(itanium_vmi_class_type_info))) {
-    return false;
-  }
-  if (ubsan_same_type(derived, base)) {
-    return offset == 0;
-  }
-  switch (ubsan_class_kind(derived)) {
-  case itanium_class_kind::single_base:
-    return ubsan_derived_at_offset<Traits>(reinterpret_cast<const itanium_si_class_type_info *>(derived)->base_type,
-                                           base, offset, depth + 1);
-  case itanium_class_kind::multiple_bases: {
-    const auto *vmi = reinterpret_cast<const itanium_vmi_class_type_info *>(derived);
-    if (!ubsan_readable<Traits>(vmi, sizeof(*vmi) + vmi->base_count * sizeof(itanium_base_class_type_info))) {
+  RELOCO_UNSAFE("callers pass type_infos the compiler emitted or the RTTI walk reached; without Traits::readable each "
+                "must be readable") {
+    if (depth > ubsan_vptr_max_depth || !ubsan_readable<Traits>(derived, sizeof(itanium_vmi_class_type_info))) {
       return false;
     }
-    for (unsigned int i = 0; i != vmi->base_count; ++i) {
-      const itanium_base_class_type_info &b = vmi->base_info[i];
-      if ((b.offset_flags & 1) != 0) {
-        return true; // a virtual base's offset is only known from the vtable: give the benefit of the doubt
+    if (ubsan_same_type(derived, base)) {
+      return offset == 0;
+    }
+    switch (ubsan_class_kind(derived)) {
+    case itanium_class_kind::single_base:
+      return ubsan_derived_at_offset<Traits>(reinterpret_cast<const itanium_si_class_type_info *>(derived)->base_type,
+                                             base, offset, depth + 1);
+    case itanium_class_kind::multiple_bases: {
+      const auto *vmi = reinterpret_cast<const itanium_vmi_class_type_info *>(derived);
+      if (!ubsan_readable<Traits>(vmi, sizeof(*vmi) + vmi->base_count * sizeof(itanium_base_class_type_info))) {
+        return false;
       }
-      if (ubsan_derived_at_offset<Traits>(b.base_type, base, offset - (b.offset_flags >> 8), depth + 1)) {
-        return true;
+      for (unsigned int i = 0; i != vmi->base_count; ++i) {
+        const itanium_base_class_type_info &b = vmi->base_info[i];
+        if ((b.offset_flags & 1) != 0) {
+          return true; // a virtual base's offset is only known from the vtable: give the benefit of the doubt
+        }
+        if (ubsan_derived_at_offset<Traits>(b.base_type, base, offset - (b.offset_flags >> 8), depth + 1)) {
+          return true;
+        }
       }
+      return false;
+    }
+    case itanium_class_kind::no_bases:
+    case itanium_class_kind::not_a_class:
+      break;
     }
     return false;
   }
-  case itanium_class_kind::no_bases:
-  case itanium_class_kind::not_a_class:
-    break;
-  }
-  return false;
 }
 
 /** @brief The vtable prefix for @p object, or null when its vptr does not lead to one. */
@@ -524,19 +533,22 @@ template <typename Traits>
 RELOCO_UNSAFE("callers pass the address of the object the instrumented code checks; without Traits::readable it must "
               "hold a readable vptr")
 STRUCTO_RT_NO_SANITIZE const itanium_vtable_prefix *ubsan_vtable_prefix(std::uintptr_t object) noexcept {
-  const auto *vptr_slot = reinterpret_cast<const itanium_vtable_prefix *const *>(object);
-  if (!ubsan_readable<Traits>(vptr_slot, sizeof(void *))) {
-    return nullptr;
+  RELOCO_UNSAFE("callers pass the address of the object the instrumented code checks; without Traits::readable it must "
+                "hold a readable vptr") {
+    const auto *vptr_slot = reinterpret_cast<const itanium_vtable_prefix *const *>(object);
+    if (!ubsan_readable<Traits>(vptr_slot, sizeof(void *))) {
+      return nullptr;
+    }
+    const itanium_vtable_prefix *vptr = *vptr_slot;
+    if (vptr == nullptr) {
+      return nullptr;
+    }
+    const itanium_vtable_prefix *prefix = vptr - 1;
+    if (!ubsan_readable<Traits>(prefix, sizeof(*prefix)) || prefix->type_info == nullptr) {
+      return nullptr;
+    }
+    return prefix;
   }
-  const itanium_vtable_prefix *vptr = *vptr_slot;
-  if (vptr == nullptr) {
-    return nullptr;
-  }
-  const itanium_vtable_prefix *prefix = vptr - 1;
-  if (!ubsan_readable<Traits>(prefix, sizeof(*prefix)) || prefix->type_info == nullptr) {
-    return nullptr;
-  }
-  return prefix;
 }
 
 /** @brief compiler-rt's `checkDynamicType` without its cache: does @p object really contain a @p type? */
@@ -544,18 +556,21 @@ template <typename Traits>
 RELOCO_UNSAFE("callers pass the address of the object the instrumented code checks; without Traits::readable it must "
               "hold a readable vptr; type is the compiler's static type_info")
 STRUCTO_RT_NO_SANITIZE bool ubsan_dynamic_type_matches(std::uintptr_t object, const void *type) noexcept {
-  const itanium_vtable_prefix *prefix = ubsan_vtable_prefix<Traits>(object);
-  if (prefix == nullptr || prefix->offset_to_top < -ubsan_vptr_max_offset_to_top ||
-      prefix->offset_to_top > ubsan_vptr_max_offset_to_top) {
-    return false;
+  RELOCO_UNSAFE("callers pass the address of the object the instrumented code checks; without Traits::readable it must "
+                "hold a readable vptr; type is the compiler's static type_info") {
+    const itanium_vtable_prefix *prefix = ubsan_vtable_prefix<Traits>(object);
+    if (prefix == nullptr || prefix->offset_to_top < -ubsan_vptr_max_offset_to_top ||
+        prefix->offset_to_top > ubsan_vptr_max_offset_to_top) {
+      return false;
+    }
+    const itanium_class_type_info *derived = prefix->type_info;
+    if (!ubsan_readable<Traits>(derived, sizeof(*derived)) ||
+        ubsan_class_kind(derived) == itanium_class_kind::not_a_class) {
+      return false;
+    }
+    return ubsan_derived_at_offset<Traits>(derived, static_cast<const itanium_class_type_info *>(type),
+                                           -prefix->offset_to_top);
   }
-  const itanium_class_type_info *derived = prefix->type_info;
-  if (!ubsan_readable<Traits>(derived, sizeof(*derived)) ||
-      ubsan_class_kind(derived) == itanium_class_kind::not_a_class) {
-    return false;
-  }
-  return ubsan_derived_at_offset<Traits>(derived, static_cast<const itanium_class_type_info *>(type),
-                                         -prefix->offset_to_top);
 }
 
 /** @brief What the object really is: its most-derived type's mangled name (null if the vptr is bad) and offset. */
@@ -568,17 +583,20 @@ template <typename Traits>
 RELOCO_UNSAFE("callers pass the address of the object the instrumented code checks; without Traits::readable it must "
               "hold a readable vptr")
 STRUCTO_RT_NO_SANITIZE ubsan_dynamic_type ubsan_dynamic_type_of(std::uintptr_t object) noexcept {
-  const itanium_vtable_prefix *prefix = ubsan_vtable_prefix<Traits>(object);
-  if (prefix == nullptr) {
-    return {};
+  RELOCO_UNSAFE("callers pass the address of the object the instrumented code checks; without Traits::readable it must "
+                "hold a readable vptr") {
+    const itanium_vtable_prefix *prefix = ubsan_vtable_prefix<Traits>(object);
+    if (prefix == nullptr) {
+      return {};
+    }
+    if (prefix->offset_to_top < -ubsan_vptr_max_offset_to_top || prefix->offset_to_top > ubsan_vptr_max_offset_to_top) {
+      return {nullptr, -prefix->offset_to_top};
+    }
+    if (!ubsan_readable<Traits>(prefix->type_info, sizeof(itanium_class_type_info))) {
+      return {};
+    }
+    return {prefix->type_info->name, -prefix->offset_to_top};
   }
-  if (prefix->offset_to_top < -ubsan_vptr_max_offset_to_top || prefix->offset_to_top > ubsan_vptr_max_offset_to_top) {
-    return {nullptr, -prefix->offset_to_top};
-  }
-  if (!ubsan_readable<Traits>(prefix->type_info, sizeof(itanium_class_type_info))) {
-    return {};
-  }
-  return {prefix->type_info->name, -prefix->offset_to_top};
 }
 
 #ifndef STRUCTO_UBSAN_VPTR_SEEN_ENTRIES
@@ -633,18 +651,22 @@ RELOCO_UNSAFE("callers pass the address of the object the instrumented code chec
               "hold a readable vptr; type is the compiler's static type_info; __ubsan_vptr_type_cache is defined "
               "(STRUCTO_UBSAN_VPTR_RUNTIME)")
 STRUCTO_RT_NO_SANITIZE bool ubsan_vptr_check(std::uintptr_t object, const void *type, std::uintptr_t hash) noexcept {
-  std::atomic<std::uintptr_t> *seen = ubsan_vptr_seen<Traits>::bucket(hash);
-  const bool known = seen != nullptr && seen->load(std::memory_order_relaxed) == hash;
-  if (!known && !ubsan_dynamic_type_matches<Traits>(object, type)) {
-    return false;
-  }
-  if (!known && seen != nullptr) {
-    seen->store(hash, std::memory_order_relaxed);
-  }
+  RELOCO_UNSAFE("callers pass the address of the object the instrumented code checks; without Traits::readable it must "
+                "hold a readable vptr; type is the compiler's static type_info; __ubsan_vptr_type_cache is defined "
+                "(STRUCTO_UBSAN_VPTR_RUNTIME)") {
+    std::atomic<std::uintptr_t> *seen = ubsan_vptr_seen<Traits>::bucket(hash);
+    const bool known = seen != nullptr && seen->load(std::memory_order_relaxed) == hash;
+    if (!known && !ubsan_dynamic_type_matches<Traits>(object, type)) {
+      return false;
+    }
+    if (!known && seen != nullptr) {
+      seen->store(hash, std::memory_order_relaxed);
+    }
 #if defined(__clang__) || defined(__GNUC__)
   __atomic_store_n(&__ubsan_vptr_type_cache[hash % ubsan_vptr_cache_size], hash, __ATOMIC_RELAXED);
 #endif
   return true;
+  }
 }
 
 } // namespace detail
@@ -679,56 +701,76 @@ public:
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void add_overflow(detail::ubsan_overflow_data *d, std::uintptr_t lhs,
                                                   std::uintptr_t rhs, bool fatal, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::add_overflow, fatal, &d->loc, d, {lhs, rhs, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::add_overflow, fatal, &d->loc, d, {lhs, rhs, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void sub_overflow(detail::ubsan_overflow_data *d, std::uintptr_t lhs,
                                                   std::uintptr_t rhs, bool fatal, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::sub_overflow, fatal, &d->loc, d, {lhs, rhs, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::sub_overflow, fatal, &d->loc, d, {lhs, rhs, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void mul_overflow(detail::ubsan_overflow_data *d, std::uintptr_t lhs,
                                                   std::uintptr_t rhs, bool fatal, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::mul_overflow, fatal, &d->loc, d, {lhs, rhs, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::mul_overflow, fatal, &d->loc, d, {lhs, rhs, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void negate_overflow(detail::ubsan_overflow_data *d, std::uintptr_t value, bool fatal,
                                                      std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::negate_overflow, fatal, &d->loc, d, {value, 0, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::negate_overflow, fatal, &d->loc, d, {value, 0, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void divrem_overflow(detail::ubsan_overflow_data *d, std::uintptr_t lhs,
                                                      std::uintptr_t rhs, bool fatal, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::divrem_overflow, fatal, &d->loc, d, {lhs, rhs, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::divrem_overflow, fatal, &d->loc, d, {lhs, rhs, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void shift_out_of_bounds(detail::ubsan_shift_data *d, std::uintptr_t lhs,
                                                          std::uintptr_t rhs, bool fatal, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::shift_out_of_bounds, fatal, &d->loc, d, {lhs, rhs, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::shift_out_of_bounds, fatal, &d->loc, d, {lhs, rhs, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void out_of_bounds(detail::ubsan_out_of_bounds_data *d, std::uintptr_t index,
                                                    bool fatal, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::out_of_bounds, fatal, &d->loc, d, {index, 0, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::out_of_bounds, fatal, &d->loc, d, {index, 0, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void type_mismatch(detail::ubsan_type_mismatch_data *d, std::uintptr_t pointer,
                                                    bool fatal, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::type_mismatch, fatal, &d->loc, d, {pointer, 0, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::type_mismatch, fatal, &d->loc, d, {pointer, 0, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void alignment_assumption(detail::ubsan_alignment_assumption_data *d,
                                                           std::uintptr_t pointer, std::uintptr_t alignment,
                                                           std::uintptr_t offset, bool fatal,
                                                           std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::alignment_assumption, fatal, &d->loc, d, {pointer, alignment, offset}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::alignment_assumption, fatal, &d->loc, d, {pointer, alignment, offset}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void return_alignment_assumption(detail::ubsan_return_alignment_assumption_data *d,
                                                                  raw_location *loc, std::uintptr_t pointer,
                                                                  std::uintptr_t alignment, std::uintptr_t offset,
                                                                  bool fatal, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::return_alignment_assumption, fatal, loc, d, {pointer, alignment, offset}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::return_alignment_assumption, fatal, loc, d, {pointer, alignment, offset}, ret);
+    }
   }
   /** @brief No record: Clang passes nothing for `-fsanitize=local-bounds`, so only the address identifies it. */
   STRUCTO_RT_NO_SANITIZE static void local_out_of_bounds(bool fatal, std::uintptr_t ret) noexcept {
@@ -739,65 +781,91 @@ public:
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void pointer_overflow(detail::ubsan_location_data *d, std::uintptr_t base,
                                                       std::uintptr_t result, bool fatal, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::pointer_overflow, fatal, &d->loc, d, {base, result, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::pointer_overflow, fatal, &d->loc, d, {base, result, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void builtin_unreachable(detail::ubsan_location_data *d, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::builtin_unreachable, true, &d->loc, d, {0, 0, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::builtin_unreachable, true, &d->loc, d, {0, 0, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void missing_return(detail::ubsan_location_data *d, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::missing_return, true, &d->loc, d, {0, 0, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::missing_return, true, &d->loc, d, {0, 0, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void vla_bound_not_positive(detail::ubsan_typed_data *d, std::uintptr_t bound,
                                                             bool fatal, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::vla_bound_not_positive, fatal, &d->loc, d, {bound, 0, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::vla_bound_not_positive, fatal, &d->loc, d, {bound, 0, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void float_cast_overflow(detail::ubsan_float_cast_data *d, std::uintptr_t from,
                                                          bool fatal, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::float_cast_overflow, fatal, &d->loc, d, {from, 0, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::float_cast_overflow, fatal, &d->loc, d, {from, 0, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void load_invalid_value(detail::ubsan_typed_data *d, std::uintptr_t value, bool fatal,
                                                         std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::load_invalid_value, fatal, &d->loc, d, {value, 0, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::load_invalid_value, fatal, &d->loc, d, {value, 0, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void implicit_conversion(detail::ubsan_implicit_conversion_data *d, std::uintptr_t src,
                                                          std::uintptr_t dst, bool fatal, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::implicit_conversion, fatal, &d->loc, d, {src, dst, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::implicit_conversion, fatal, &d->loc, d, {src, dst, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void invalid_builtin(detail::ubsan_invalid_builtin_data *d, bool fatal,
                                                      std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::invalid_builtin, fatal, &d->loc, d, {0, 0, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::invalid_builtin, fatal, &d->loc, d, {0, 0, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void nonnull_return(detail::ubsan_nonnull_return_data *d, raw_location *loc, bool fatal,
                                                     std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::nonnull_return, fatal, loc, d, {0, 0, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::nonnull_return, fatal, loc, d, {0, 0, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void nullability_return(detail::ubsan_nonnull_return_data *d, raw_location *loc,
                                                         bool fatal, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::nullability_return, fatal, loc, d, {0, 0, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::nullability_return, fatal, loc, d, {0, 0, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void nonnull_arg(detail::ubsan_nonnull_arg_data *d, bool fatal,
                                                  std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::nonnull_arg, fatal, &d->loc, d, {0, 0, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::nonnull_arg, fatal, &d->loc, d, {0, 0, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void nullability_arg(detail::ubsan_nonnull_arg_data *d, bool fatal,
                                                      std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::nullability_arg, fatal, &d->loc, d, {0, 0, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::nullability_arg, fatal, &d->loc, d, {0, 0, 0}, ret);
+    }
   }
   RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)")
   STRUCTO_RT_NO_SANITIZE static void function_type_mismatch(detail::ubsan_typed_data *d, std::uintptr_t function,
                                                             bool fatal, std::uintptr_t ret) noexcept {
-    dispatch(ubsan_check::function_type_mismatch, fatal, &d->loc, d, {function, 0, 0}, ret);
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      dispatch(ubsan_check::function_type_mismatch, fatal, &d->loc, d, {function, 0, 0}, ret);
+    }
   }
 
   /**
@@ -808,14 +876,16 @@ public:
   STRUCTO_RT_NO_SANITIZE static void dynamic_type_cache_miss(detail::ubsan_dynamic_type_cache_miss_data *d,
                                                              std::uintptr_t pointer, std::uintptr_t hash, bool fatal,
                                                              std::uintptr_t ret) noexcept {
-    if (detail::ubsan_vptr_check<Traits>(pointer, d->type_info, hash)) {
-      return;
+    RELOCO_UNSAFE("d (and loc, where given) are the compiler's records for the failing check site (static storage)") {
+      if (detail::ubsan_vptr_check<Traits>(pointer, d->type_info, hash)) {
+        return;
+      }
+      const detail::ubsan_dynamic_type actual = detail::ubsan_dynamic_type_of<Traits>(pointer);
+      dispatch(
+          ubsan_check::dynamic_type_mismatch, fatal, &d->loc, d,
+          {pointer, reinterpret_cast<std::uintptr_t>(actual.most_derived), static_cast<std::uintptr_t>(actual.offset)},
+          ret);
     }
-    const detail::ubsan_dynamic_type actual = detail::ubsan_dynamic_type_of<Traits>(pointer);
-    dispatch(
-        ubsan_check::dynamic_type_mismatch, fatal, &d->loc, d,
-        {pointer, reinterpret_cast<std::uintptr_t>(actual.most_derived), static_cast<std::uintptr_t>(actual.offset)},
-        ret);
   }
 
   /** @brief A `-fsanitize-minimal-runtime` handler: only the check and the address are known. */
@@ -837,6 +907,7 @@ private:
   /** @brief Takes the report for @p loc: false when it was already reported (compiler-rt's de-duplication). */
   RELOCO_UNSAFE("loc is the compiler's location record for a check site")
   STRUCTO_RT_NO_SANITIZE static bool claim(raw_location *loc, std::uint32_t &column) noexcept {
+    RELOCO_UNSAFE("loc is the compiler's location record for a check site") {
 #if defined(__clang__) || defined(__GNUC__)
     column = __atomic_exchange_n(&loc->column, ~std::uint32_t{0}, __ATOMIC_RELAXED);
 #else
@@ -844,32 +915,36 @@ private:
     loc->column = ~std::uint32_t{0};
 #endif
     return column != ~std::uint32_t{0};
+    }
   }
 
   RELOCO_UNSAFE("loc is null or the compiler's location record for the site; data and values are its record and "
                 "handles for check")
   STRUCTO_RT_NO_SANITIZE static void dispatch(ubsan_check check, bool fatal, raw_location *loc, const void *data,
                                               reloco::array<std::uintptr_t, 3> values, std::uintptr_t ret) noexcept {
-    // While reporting is inhibited, recoverable checks return without claiming their location, so they still report
-    // once enabled again; fatal ones still halt (their handlers must not return).
-    if (!fatal && !enabled()) {
-      return;
-    }
-    ubsan_report r{};
-    r.check = check;
-    r.fatal = fatal;
-    r.return_address = ret;
-    r.payload = detail::ubsan_payload(check, data, values);
-    if (loc != nullptr) {
-      std::uint32_t column = 0;
-      if (fatal) {
-        column = loc->column;
-      } else if (!claim(loc, column)) {
+    RELOCO_UNSAFE("loc is null or the compiler's location record for the site; data and values are its record and "
+                  "handles for check") {
+      // While reporting is inhibited, recoverable checks return without claiming their location, so they still report
+      // once enabled again; fatal ones still halt (their handlers must not return).
+      if (!fatal && !enabled()) {
         return;
       }
-      r.location = detail::ubsan_public_location(*loc, column);
+      ubsan_report r{};
+      r.check = check;
+      r.fatal = fatal;
+      r.return_address = ret;
+      r.payload = detail::ubsan_payload(check, data, values);
+      if (loc != nullptr) {
+        std::uint32_t column = 0;
+        if (fatal) {
+          column = loc->column;
+        } else if (!claim(loc, column)) {
+          return;
+        }
+        r.location = detail::ubsan_public_location(*loc, column);
+      }
+      deliver(r);
     }
-    deliver(r);
   }
 
   STRUCTO_RT_NO_SANITIZE static bool enabled() noexcept {
@@ -901,35 +976,39 @@ namespace detail {
 // wider ones behind it.
 RELOCO_UNSAFE("callers pass an integer type descriptor the compiler emitted")
 STRUCTO_RT_NO_SANITIZE inline unsigned ubsan_int_bits(const ubsan_type_descriptor *t) noexcept {
-  return 1U << (t->info >> 1);
+  RELOCO_UNSAFE("callers pass an integer type descriptor the compiler emitted") { return 1U << (t->info >> 1); }
 }
 
 RELOCO_UNSAFE("callers pass null or a type descriptor the compiler emitted")
 STRUCTO_RT_NO_SANITIZE inline bool ubsan_is_signed(const ubsan_type_descriptor *t) noexcept {
-  return t != nullptr && t->kind == 0 && (t->info & 1U) != 0;
+  RELOCO_UNSAFE("callers pass null or a type descriptor the compiler emitted") {
+    return t != nullptr && t->kind == 0 && (t->info & 1U) != 0;
+  }
 }
 
 /** @brief Reads @p bytes (at most 8) of native-order memory as an unsigned integer. */
 RELOCO_UNSAFE("callers pass p readable for bytes (1, 2, 4 or 8) bytes")
 STRUCTO_RT_NO_SANITIZE inline std::uint64_t ubsan_read_bytes(const void *p, std::size_t bytes) noexcept {
-  if (bytes == 8) {
-    std::uint64_t v = 0;
-    __builtin_memcpy(&v, p, 8);
+  RELOCO_UNSAFE("callers pass p readable for bytes (1, 2, 4 or 8) bytes") {
+    if (bytes == 8) {
+      std::uint64_t v = 0;
+      __builtin_memcpy(&v, p, 8);
+      return v;
+    }
+    if (bytes == 4) {
+      std::uint32_t v = 0;
+      __builtin_memcpy(&v, p, 4);
+      return v;
+    }
+    if (bytes == 2) {
+      std::uint16_t v = 0;
+      __builtin_memcpy(&v, p, 2);
+      return v;
+    }
+    std::uint8_t v = 0;
+    __builtin_memcpy(&v, p, 1);
     return v;
   }
-  if (bytes == 4) {
-    std::uint32_t v = 0;
-    __builtin_memcpy(&v, p, 4);
-    return v;
-  }
-  if (bytes == 2) {
-    std::uint16_t v = 0;
-    __builtin_memcpy(&v, p, 2);
-    return v;
-  }
-  std::uint8_t v = 0;
-  __builtin_memcpy(&v, p, 1);
-  return v;
 }
 
 /** @brief An integer value as signed or unsigned 64 bits; `fits` is false for a 128-bit value outside that range. */
@@ -945,18 +1024,20 @@ RELOCO_UNSAFE("callers pass an integer type descriptor and its handler value han
               "wider than a pointer")
 STRUCTO_RT_NO_SANITIZE inline ubsan_int_value ubsan_decode_int(const ubsan_type_descriptor *t,
                                                                std::uintptr_t handle) noexcept {
-  const unsigned bits = ubsan_int_bits(t);
-  const bool is_signed = (t->info & 1U) != 0;
-  ubsan_int_value v{is_signed, true, 0, 0, 0};
-  std::uint64_t raw = 0;
-  if (bits <= sizeof(std::uintptr_t) * 8) {
-    raw = static_cast<std::uint64_t>(handle);
-  } else if (bits == 64) {
-    raw = ubsan_read_bytes(reinterpret_cast<const void *>(handle), 8);
-  } else if (bits == 128) {
-    const auto *p = reinterpret_cast<const unsigned char *>(handle);
-    const std::uint64_t first = ubsan_read_bytes(p, 8);
-    const std::uint64_t second = ubsan_read_bytes(p + 8, 8);
+  RELOCO_UNSAFE("callers pass an integer type descriptor and its handler value handle: a pointer to the value when it "
+                "is wider than a pointer") {
+    const unsigned bits = ubsan_int_bits(t);
+    const bool is_signed = (t->info & 1U) != 0;
+    ubsan_int_value v{is_signed, true, 0, 0, 0};
+    std::uint64_t raw = 0;
+    if (bits <= sizeof(std::uintptr_t) * 8) {
+      raw = static_cast<std::uint64_t>(handle);
+    } else if (bits == 64) {
+      raw = ubsan_read_bytes(reinterpret_cast<const void *>(handle), 8);
+    } else if (bits == 128) {
+      const auto *p = reinterpret_cast<const unsigned char *>(handle);
+      const std::uint64_t first = ubsan_read_bytes(p, 8);
+      const std::uint64_t second = ubsan_read_bytes(p + 8, 8);
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
     raw = second;
     v.high = first;
@@ -977,58 +1058,65 @@ STRUCTO_RT_NO_SANITIZE inline ubsan_int_value ubsan_decode_int(const ubsan_type_
   v.u = raw;
   v.s = static_cast<std::int64_t>(raw);
   return v;
+  }
 }
 
 RELOCO_UNSAFE("callers pass null or a type descriptor and its handler value handle: a pointer to the value when it is "
               "wider than a pointer")
 STRUCTO_RT_NO_SANITIZE inline void ubsan_write_value(const microfmt::sink &out, const ubsan_type_descriptor *t,
                                                      std::uintptr_t handle) noexcept {
-  if (t != nullptr && t->kind == 0) {
-    const ubsan_int_value v = ubsan_decode_int(t, handle);
-    if (!v.fits) {
-      out.write("0x");
-      microfmt::detail::format_unsigned<microfmt::detail::radix::hex>(out, v.high, false, 0);
-      microfmt::detail::format_unsigned<microfmt::detail::radix::hex>(out, v.u, false, 16);
-    } else if (v.is_signed) {
-      microfmt::detail::format_signed(out, v.s);
-    } else {
-      microfmt::detail::format_unsigned<microfmt::detail::radix::decimal>(out, v.u, false, 0);
-    }
-    return;
-  }
-  if (t != nullptr && t->kind == 1) {
-    const unsigned bits = t->info;
-    if (bits == 16 || bits == 32 || bits == 64) {
-      // Inline floats are the handle's low-order bits on either byte order (as compiler-rt reads them).
-      const std::uint64_t raw =
-          bits <= sizeof(std::uintptr_t) * 8
-              ? static_cast<std::uint64_t>(handle) & (bits == 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << bits) - 1)
-              : ubsan_read_bytes(reinterpret_cast<const void *>(handle), bits / 8);
-      out.write("0x");
-      microfmt::detail::format_unsigned<microfmt::detail::radix::hex>(out, raw, false, static_cast<int>(bits / 4));
-      out.write(" (bits of a ");
-      microfmt::detail::format_unsigned<microfmt::detail::radix::decimal>(out, bits, false, 0);
-      out.write("-bit float)");
+  RELOCO_UNSAFE("callers pass null or a type descriptor and its handler value handle: a pointer to the value when it "
+                "is wider than a pointer") {
+    if (t != nullptr && t->kind == 0) {
+      const ubsan_int_value v = ubsan_decode_int(t, handle);
+      if (!v.fits) {
+        out.write("0x");
+        microfmt::detail::format_unsigned<microfmt::detail::radix::hex>(out, v.high, false, 0);
+        microfmt::detail::format_unsigned<microfmt::detail::radix::hex>(out, v.u, false, 16);
+      } else if (v.is_signed) {
+        microfmt::detail::format_signed(out, v.s);
+      } else {
+        microfmt::detail::format_unsigned<microfmt::detail::radix::decimal>(out, v.u, false, 0);
+      }
       return;
     }
-    out.write("<");
-    microfmt::detail::format_unsigned<microfmt::detail::radix::decimal>(out, bits, false, 0);
-    out.write("-bit float>");
-    return;
+    if (t != nullptr && t->kind == 1) {
+      const unsigned bits = t->info;
+      if (bits == 16 || bits == 32 || bits == 64) {
+        // Inline floats are the handle's low-order bits on either byte order (as compiler-rt reads them).
+        const std::uint64_t raw =
+            bits <= sizeof(std::uintptr_t) * 8
+                ? static_cast<std::uint64_t>(handle) & (bits == 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << bits) - 1)
+                : ubsan_read_bytes(reinterpret_cast<const void *>(handle), bits / 8);
+        out.write("0x");
+        microfmt::detail::format_unsigned<microfmt::detail::radix::hex>(out, raw, false, static_cast<int>(bits / 4));
+        out.write(" (bits of a ");
+        microfmt::detail::format_unsigned<microfmt::detail::radix::decimal>(out, bits, false, 0);
+        out.write("-bit float)");
+        return;
+      }
+      out.write("<");
+      microfmt::detail::format_unsigned<microfmt::detail::radix::decimal>(out, bits, false, 0);
+      out.write("-bit float>");
+      return;
+    }
+    out.write("<value 0x");
+    microfmt::detail::format_unsigned<microfmt::detail::radix::hex>(out, handle, false, 0);
+    out.put('>');
   }
-  out.write("<value 0x");
-  microfmt::detail::format_unsigned<microfmt::detail::radix::hex>(out, handle, false, 0);
-  out.put('>');
 }
 
 RELOCO_UNSAFE("callers pass null or a type descriptor and its handler value handle: a pointer to the value when it is "
               "wider than a pointer")
 STRUCTO_RT_NO_SANITIZE inline bool ubsan_is_negative(const ubsan_type_descriptor *t, std::uintptr_t handle) noexcept {
-  if (!ubsan_is_signed(t)) {
-    return false;
+  RELOCO_UNSAFE("callers pass null or a type descriptor and its handler value handle: a pointer to the value when it "
+                "is wider than a pointer") {
+    if (!ubsan_is_signed(t)) {
+      return false;
+    }
+    const ubsan_int_value v = ubsan_decode_int(t, handle);
+    return v.fits ? v.s < 0 : (v.high >> 63) != 0;
   }
-  const ubsan_int_value v = ubsan_decode_int(t, handle);
-  return v.fits ? v.s < 0 : (v.high >> 63) != 0;
 }
 
 STRUCTO_RT_NO_SANITIZE inline void ubsan_write_address(const microfmt::sink &out, std::uintptr_t address) noexcept {

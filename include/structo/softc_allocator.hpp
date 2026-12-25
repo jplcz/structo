@@ -287,22 +287,25 @@ public:
       reloco::result<reloco::mem_block> try_reallocate_block(
           void *ptr RELOCO_LIFETIME_CAPTURE_BY_THIS RELOCO_LIFETIMEBOUND, std::size_t old_size, std::size_t new_size,
           std::size_t alignment) const noexcept RELOCO_LIFETIMEBOUND {
-    if (find_bucket(old_size) == bucket_count) {
-      if (!upstream_.can_reallocate())
-        return reloco::unexpected(reloco::error::allocation_failed);
-      RELOCO_UNSAFE("this function's contract: its size says upstream_ handed it out directly, with old_size") {
-        return upstream_.reallocate(ptr, old_size, new_size, alignment);
+    RELOCO_UNSAFE(
+        "callers pass a live block this allocator returned, with its size, and use only the result afterwards") {
+      if (find_bucket(old_size) == bucket_count) {
+        if (!upstream_.can_reallocate())
+          return reloco::unexpected(reloco::error::allocation_failed);
+        RELOCO_UNSAFE("this function's contract: its size says upstream_ handed it out directly, with old_size") {
+          return upstream_.reallocate(ptr, old_size, new_size, alignment);
+        }
       }
-    }
-    auto grown = try_allocate_block(new_size, alignment);
-    if (!grown)
+      auto grown = try_allocate_block(new_size, alignment);
+      if (!grown)
+        return grown;
+      RELOCO_UNSAFE("this function's contract: ptr is a live block with old_size bytes; the new block holds at least "
+                    "new_size, and the copy covers the smaller; the old block is given back once") {
+        std::memcpy(grown->ptr, ptr, old_size < new_size ? old_size : new_size);
+        deallocate_block(ptr, old_size);
+      }
       return grown;
-    RELOCO_UNSAFE("this function's contract: ptr is a live block with old_size bytes; the new block holds at least "
-                  "new_size, and the copy covers the smaller; the old block is given back once") {
-      std::memcpy(grown->ptr, ptr, old_size < new_size ? old_size : new_size);
-      deallocate_block(ptr, old_size);
     }
-    return grown;
   }
 
   /** @brief Returns cached blocks to upstream, largest class first, until at most @p keep_bytes stay cached.

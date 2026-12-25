@@ -111,7 +111,9 @@ namespace structo::rt {
  */
 RELOCO_UNSAFE("no stack-protected frame is live, and no other thread runs code that reads the canary meanwhile")
 STRUCTO_NO_STACK_PROTECTOR inline void set_stack_guard(std::uintptr_t guard) noexcept {
-  *static_cast<volatile std::uintptr_t *>(&__stack_chk_guard) = guard;
+  RELOCO_UNSAFE("no stack-protected frame is live, and no other thread runs code that reads the canary meanwhile") {
+    *static_cast<volatile std::uintptr_t *>(&__stack_chk_guard) = guard;
+  }
 }
 
 } // namespace structo::rt

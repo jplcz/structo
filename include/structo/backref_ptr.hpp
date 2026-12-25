@@ -405,7 +405,12 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
     [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
     RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only guards "
                   "the pointer field, Rust's Mutex<Option<*mut T>>)")
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only "
+                    "guards the pointer field, Rust's Mutex<Option<*mut T>>)") {
+        return *slot_;
+      }
+    }
 
   private:
     friend struct striped_mutex_cell;
@@ -469,7 +474,12 @@ struct striped_rw_cell {
     [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
     RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only guards "
                   "the pointer field, Rust's Mutex<Option<*mut T>>)")
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only "
+                    "guards the pointer field, Rust's Mutex<Option<*mut T>>)") {
+        return *slot_;
+      }
+    }
 
   private:
     friend struct striped_rw_cell;
@@ -496,7 +506,12 @@ struct striped_rw_cell {
     [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
     RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only guards "
                   "the pointer field, Rust's Mutex<Option<*mut T>>)")
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only "
+                    "guards the pointer field, Rust's Mutex<Option<*mut T>>)") {
+        return *slot_;
+      }
+    }
 
   private:
     friend struct striped_rw_cell;
@@ -575,7 +590,12 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
     [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
     RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only guards "
                   "the pointer field, Rust's Mutex<Option<*mut T>>)")
-    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND { return *slot_; }
+    [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only "
+                    "guards the pointer field, Rust's Mutex<Option<*mut T>>)") {
+        return *slot_;
+      }
+    }
 
   private:
     friend struct striped_seqlock_cell;

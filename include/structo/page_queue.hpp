@@ -315,15 +315,33 @@ public:
 
   // Pointer handles (Rust's `UnsafeRef<T>`): the list cannot know what a handle points to, so taking one is unsafe.
   RELOCO_UNSAFE("each handle points to a live descriptor, linked into this list or into none")
-  void push_front(T *p) noexcept { list_.push_front(*p); }
+  void push_front(T *p) noexcept {
+    RELOCO_UNSAFE("each handle points to a live descriptor, linked into this list or into none") {
+      list_.push_front(*p);
+    }
+  }
   RELOCO_UNSAFE("each handle points to a live descriptor, linked into this list or into none")
-  void push_back(T *p) noexcept { list_.push_back(*p); }
+  void push_back(T *p) noexcept {
+    RELOCO_UNSAFE("each handle points to a live descriptor, linked into this list or into none") {
+      list_.push_back(*p);
+    }
+  }
   RELOCO_UNSAFE("each handle points to a live descriptor, linked into this list or into none")
-  void insert_after(T *pos, T *p) noexcept { list_.insert_after(*pos, *p); }
+  void insert_after(T *pos, T *p) noexcept {
+    RELOCO_UNSAFE("each handle points to a live descriptor, linked into this list or into none") {
+      list_.insert_after(*pos, *p);
+    }
+  }
   RELOCO_UNSAFE("each handle points to a live descriptor, linked into this list or into none")
-  void insert_before(T *pos, T *p) noexcept { list_.insert_before(*pos, *p); }
+  void insert_before(T *pos, T *p) noexcept {
+    RELOCO_UNSAFE("each handle points to a live descriptor, linked into this list or into none") {
+      list_.insert_before(*pos, *p);
+    }
+  }
   RELOCO_UNSAFE("each handle points to a live descriptor, linked into this list or into none")
-  void remove(T *p) noexcept { list_.remove(*p); }
+  void remove(T *p) noexcept {
+    RELOCO_UNSAFE("each handle points to a live descriptor, linked into this list or into none") { list_.remove(*p); }
+  }
   [[nodiscard]] reloco::optional<T *> pop_front() noexcept { return wrap(list_.pop_front()); }
 
 private:

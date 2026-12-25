@@ -473,43 +473,45 @@ public:
   [[nodiscard]] static RELOCO_CONSTEXPR20 result<paddr_type> encode(const InIterable &input, Allocator &&alloc,
                                                                     Mapper &&mapper,
                                                                     OutPageContainer &allocated_pages) noexcept {
-    // Descriptor pages are raw hardware/DMA memory reached through whatever
-    // `mapper()` returns (see sg_mapper_detail::mapped_ptr() above), not a
-    // bounds-checked span: the safety invariant here is
-    // `entries_per_page`/`header_elements`, enforced manually below, rather
-    // than anything the type system can prove.
-    if (input.empty())
-      return paddr_type{nullptr};
+    RELOCO_UNSAFE("mapper(paddr) maps the whole page at paddr for CPU access, which stays mapped while the handle it "
+                  "returns lives") {
+      // Descriptor pages are raw hardware/DMA memory reached through whatever
+      // `mapper()` returns (see sg_mapper_detail::mapped_ptr() above), not a
+      // bounds-checked span: the safety invariant here is
+      // `entries_per_page`/`header_elements`, enforced manually below, rather
+      // than anything the type system can prove.
+      if (input.empty())
+        return paddr_type{nullptr};
 
-    auto root_page_res = alloc();
-    if (!root_page_res)
-      RELOCO_UNLIKELY
-    return reloco::unexpected(root_page_res.error());
+      auto root_page_res = alloc();
+      if (!root_page_res)
+        RELOCO_UNLIKELY
+      return reloco::unexpected(root_page_res.error());
 
-    // Transfer ownership of the allocated page to the caller.
-    auto push_res = allocated_pages.try_push_back(*root_page_res);
-    if (!push_res)
-      RELOCO_UNLIKELY
-    return reloco::unexpected(push_res.error());
+      // Transfer ownership of the allocated page to the caller.
+      auto push_res = allocated_pages.try_push_back(*root_page_res);
+      if (!push_res)
+        RELOCO_UNLIKELY
+      return reloco::unexpected(push_res.error());
 
-    paddr_type current_page_paddr = *root_page_res;
-    auto map_res = mapper(current_page_paddr);
-    if (!map_res)
-      RELOCO_UNLIKELY
-    return reloco::unexpected(map_res.error());
+      paddr_type current_page_paddr = *root_page_res;
+      auto map_res = mapper(current_page_paddr);
+      if (!map_res)
+        RELOCO_UNLIKELY
+      return reloco::unexpected(map_res.error());
 
-    // Named, function-scoped handle: kept alive for as long as the current
-    // page is in use, reassigned (not redeclared) on every page transition
-    // below so a move-only RAII `Mapper` handle (slot_map_ptr::guard) is
-    // properly released before the next page's handle replaces it.
-    using page_handle_type = typename decltype(map_res)::value_type;
-    page_handle_type current_page_handle = std::move(*map_res);
+      // Named, function-scoped handle: kept alive for as long as the current
+      // page is in use, reassigned (not redeclared) on every page transition
+      // below so a move-only RAII `Mapper` handle (slot_map_ptr::guard) is
+      // properly released before the next page's handle replaces it.
+      using page_handle_type = typename decltype(map_res)::value_type;
+      page_handle_type current_page_handle = std::move(*map_res);
 
-    // Advance pointer past the header
-    auto current_page_vaddr =
-        sg_mapper_detail::mapped_entries<packed_type, header_elements, entries_per_page>(current_page_handle);
+      // Advance pointer past the header
+      auto current_page_vaddr =
+          sg_mapper_detail::mapped_entries<packed_type, header_elements, entries_per_page>(current_page_handle);
 
-    // Prefetch the first cache line of the newly mapped page
+      // Prefetch the first cache line of the newly mapped page
 #if defined(__has_builtin) && __has_builtin(__builtin_prefetch)
     // rw = 0 -  prepare the prefetch for a read
     // locality = 3 - (default): High, L1 cache, leave the data in the L1, L2, and L3 cache levels after the access.
@@ -621,6 +623,7 @@ public:
     }
 
     return *root_page_res;
+    }
   }
 
   /**
@@ -642,30 +645,32 @@ public:
       "mapper(paddr) maps the whole page at paddr for CPU access, which stays mapped while the handle it returns lives")
   [[nodiscard]] static RELOCO_CONSTEXPR20 result<void> decode(paddr_type root_page, sg_list<OutContainer> &output,
                                                               Mapper &&mapper, size_t max_pages) noexcept {
-    // See the `encode()` note above: descriptor pages are raw hardware/DMA
-    // memory, bounds-enforced manually via `entries_per_page`.
-    if (root_page.is_null())
-      RELOCO_UNLIKELY
-    return {};
-
-    paddr_type current_page_paddr = root_page;
-    size_t pages_processed = 0;
-
-    while (true) {
-      // --- Cyclic Chain Defense ---
-      if (++pages_processed > max_pages)
-        RELOCO_UNLIKELY { return reloco::unexpected(error::security_violation); }
-
-      auto map_res = mapper(current_page_paddr);
-      if (!map_res)
+    RELOCO_UNSAFE("mapper(paddr) maps the whole page at paddr for CPU access, which stays mapped while the handle it "
+                  "returns lives") {
+      // See the `encode()` note above: descriptor pages are raw hardware/DMA
+      // memory, bounds-enforced manually via `entries_per_page`.
+      if (root_page.is_null())
         RELOCO_UNLIKELY
-      return reloco::unexpected(map_res.error());
-      // Named (not a bare temporary) so a move-only RAII handle stays
-      // mapped for this iteration's full scope, released automatically at
-      // the closing brace -- i.e. before the next iteration's `mapper()` call.
-      auto current_page_handle = std::move(*map_res);
-      const auto current_page_vaddr =
-          sg_mapper_detail::mapped_entries<const packed_type, header_elements, entries_per_page>(current_page_handle);
+      return {};
+
+      paddr_type current_page_paddr = root_page;
+      size_t pages_processed = 0;
+
+      while (true) {
+        // --- Cyclic Chain Defense ---
+        if (++pages_processed > max_pages)
+          RELOCO_UNLIKELY { return reloco::unexpected(error::security_violation); }
+
+        auto map_res = mapper(current_page_paddr);
+        if (!map_res)
+          RELOCO_UNLIKELY
+        return reloco::unexpected(map_res.error());
+        // Named (not a bare temporary) so a move-only RAII handle stays
+        // mapped for this iteration's full scope, released automatically at
+        // the closing brace -- i.e. before the next iteration's `mapper()` call.
+        auto current_page_handle = std::move(*map_res);
+        const auto current_page_vaddr =
+            sg_mapper_detail::mapped_entries<const packed_type, header_elements, entries_per_page>(current_page_handle);
 
 #if defined(__has_builtin) && __has_builtin(__builtin_prefetch)
       // rw = 0 -  prepare the prefetch for a read
@@ -735,6 +740,7 @@ public:
             RELOCO_UNLIKELY { return {}; }
         }
       }
+    }
     }
   }
 };
@@ -965,21 +971,23 @@ public:
       "mapper(paddr) maps the whole page at paddr for CPU access, which stays mapped while the handle it returns lives")
   [[nodiscard]] static RELOCO_CONSTEXPR20 result<void> decode(paddr_type root_page, sg_list<OutContainer> &output,
                                                               Mapper &&mapper, size_t l1_entry_limit) noexcept {
-    // See `chained_sg_codec::decode()`: L1/L2 pages are raw hardware/DMA
-    // memory, bounds-enforced manually via `l1_/l2_entries_per_page`.
-    if (root_page.is_null())
-      RELOCO_UNLIKELY
-    return {};
+    RELOCO_UNSAFE("mapper(paddr) maps the whole page at paddr for CPU access, which stays mapped while the handle it "
+                  "returns lives") {
+      // See `chained_sg_codec::decode()`: L1/L2 pages are raw hardware/DMA
+      // memory, bounds-enforced manually via `l1_/l2_entries_per_page`.
+      if (root_page.is_null())
+        RELOCO_UNLIKELY
+      return {};
 
-    auto l1_map_res = mapper(root_page);
-    if (!l1_map_res)
-      RELOCO_UNLIKELY
-    return reloco::unexpected(l1_map_res.error());
+      auto l1_map_res = mapper(root_page);
+      if (!l1_map_res)
+        RELOCO_UNLIKELY
+      return reloco::unexpected(l1_map_res.error());
 
-    // Held for the entire call, concurrently with each L2 handle below.
-    auto l1_handle = std::move(*l1_map_res);
-    const auto l1_vaddr =
-        sg_mapper_detail::mapped_entries<const l1_packed_type, l1_header_elements, l1_entries_per_page>(l1_handle);
+      // Held for the entire call, concurrently with each L2 handle below.
+      auto l1_handle = std::move(*l1_map_res);
+      const auto l1_vaddr =
+          sg_mapper_detail::mapped_entries<const l1_packed_type, l1_header_elements, l1_entries_per_page>(l1_handle);
 
 #if defined(__has_builtin) && __has_builtin(__builtin_prefetch)
     // rw = 0 -  prepare the prefetch for a read
@@ -1070,6 +1078,7 @@ public:
     }
 
     return {};
+    }
   }
 };
 

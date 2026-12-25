@@ -59,6 +59,7 @@ struct irq_traits {
 
   RELOCO_UNSAFE("writes the interrupt state back; the caller passes what hw_save_irqs returned on this CPU")
   static void hw_restore_irqs(flags_type flags) noexcept {
+    RELOCO_UNSAFE("writes the interrupt state back; the caller passes what hw_save_irqs returned on this CPU") {
 #if defined(__x86_64__)
     asm volatile("pushq %0\n\t"
                  "popfq"
@@ -72,6 +73,7 @@ struct irq_traits {
                  : "r"(flags)
                  : "memory", "cc");
 #endif
+    }
   }
 };
 

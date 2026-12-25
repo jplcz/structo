@@ -119,7 +119,12 @@ struct cr0 {
   /** @brief Writes `raw` to the live `CR0` register. Privileged (CPL0); not unit tested. */
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%cr0" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                  "value keeps every live borrow valid") {
+      asm volatile("mov %0, %%cr0" ::"r"(raw) : "memory");
+    }
+  }
 #endif // defined(__i386__) || defined(__x86_64__)
 };
 
@@ -183,7 +188,12 @@ struct cr3 {
   /** @brief Writes `raw` to the live `CR3` register. Privileged (CPL0); not unit tested. */
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%cr3" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                  "value keeps every live borrow valid") {
+      asm volatile("mov %0, %%cr3" ::"r"(raw) : "memory");
+    }
+  }
 #endif // defined(__i386__) || defined(__x86_64__)
 };
 
@@ -252,7 +262,12 @@ struct cr4 {
   /** @brief Writes `raw` to the live `CR4` register. Privileged (CPL0); not unit tested. */
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
-  void write() const noexcept { asm volatile("mov %0, %%cr4" ::"r"(raw) : "memory"); }
+  void write() const noexcept {
+    RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                  "value keeps every live borrow valid") {
+      asm volatile("mov %0, %%cr4" ::"r"(raw) : "memory");
+    }
+  }
 #endif // defined(__i386__) || defined(__x86_64__)
 };
 
@@ -307,9 +322,12 @@ struct efer {
   RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
                 "value keeps every live borrow valid")
   void write() const noexcept {
-    const std::uint32_t lo = static_cast<std::uint32_t>(raw);
-    const std::uint32_t hi = static_cast<std::uint32_t>(raw >> 32);
-    asm volatile("wrmsr" ::"a"(lo), "d"(hi), "c"(msr_address) : "memory");
+    RELOCO_UNSAFE("a system register controls how the CPU translates, protects and orders memory: callers know the new "
+                  "value keeps every live borrow valid") {
+      const std::uint32_t lo = static_cast<std::uint32_t>(raw);
+      const std::uint32_t hi = static_cast<std::uint32_t>(raw >> 32);
+      asm volatile("wrmsr" ::"a"(lo), "d"(hi), "c"(msr_address) : "memory");
+    }
   }
 #endif // defined(__i386__) || defined(__x86_64__)
 };

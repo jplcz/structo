@@ -105,38 +105,50 @@ namespace detail {
 
 RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 [[nodiscard]] inline std::uint8_t hw_inb(std::uint16_t port) noexcept {
-  std::uint8_t value = {};
-  asm volatile("inb %1, %0" : "=a"(value) : "Nd"(port));
-  return value;
+  RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port") {
+    std::uint8_t value = {};
+    asm volatile("inb %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+  }
 }
 
 RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 inline void hw_outb(std::uint16_t port, std::uint8_t value) noexcept {
-  asm volatile("outb %0, %1" : : "a"(value), "Nd"(port));
+  RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port") {
+    asm volatile("outb %0, %1" : : "a"(value), "Nd"(port));
+  }
 }
 
 RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 [[nodiscard]] inline std::uint16_t hw_inw(std::uint16_t port) noexcept {
-  std::uint16_t value = {};
-  asm volatile("inw %1, %0" : "=a"(value) : "Nd"(port));
-  return value;
+  RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port") {
+    std::uint16_t value = {};
+    asm volatile("inw %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+  }
 }
 
 RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 inline void hw_outw(std::uint16_t port, std::uint16_t value) noexcept {
-  asm volatile("outw %0, %1" : : "a"(value), "Nd"(port));
+  RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port") {
+    asm volatile("outw %0, %1" : : "a"(value), "Nd"(port));
+  }
 }
 
 RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 [[nodiscard]] inline std::uint32_t hw_inl(std::uint16_t port) noexcept {
-  std::uint32_t value = {};
-  asm volatile("inl %1, %0" : "=a"(value) : "Nd"(port));
-  return value;
+  RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port") {
+    std::uint32_t value = {};
+    asm volatile("inl %1, %0" : "=a"(value) : "Nd"(port));
+    return value;
+  }
 }
 
 RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")
 inline void hw_outl(std::uint16_t port, std::uint32_t value) noexcept {
-  asm volatile("outl %0, %1" : : "a"(value), "Nd"(port));
+  RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port") {
+    asm volatile("outl %0, %1" : : "a"(value), "Nd"(port));
+  }
 }
 
 RELOCO_UNSAFE("the caller holds a port_io_backend, whose creator vouched for the port")

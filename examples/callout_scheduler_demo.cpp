@@ -84,13 +84,15 @@ public:
       // scan -- a real timer wheel would bucket by deadline instead of
       // sorting a flat list): splice `h` in right before the first entry
       // due no earlier than it.
-      for (auto &existing : pending_) {
+      // The queue through its address (Rust 2024's `&raw mut PENDING`): no reference to the mutable static.
+      auto *const queue = &pending_;
+      for (auto &existing : *queue) {
         if (h.deadline < existing.deadline) {
-          pending_.insert_before(existing, h);
+          queue->insert_before(existing, h);
           return {};
         }
       }
-      pending_.push_back(h);
+      queue->push_back(h);
     }
     return {};
   }
@@ -100,7 +102,7 @@ public:
     // of an intrusive link over the flat-array/pointer-scan alternative.
     RELOCO_UNSAFE("callout.hpp cancels only a submitted entry, which is linked into this queue; only the one timer "
                   "context touches the queue") {
-      pending_.remove(self.hook());
+      (&pending_)->remove(self.hook());
     }
     return {};
   }
@@ -116,8 +118,9 @@ public:
     RELOCO_UNSAFE("queued hooks belong to live, pinned callouts (submit's contract), and obj/fire were set together "
                   "for the owner's type; only the one timer context touches the queue") {
       now_ = now;
-      while (!pending_.empty() && pending_.front()->deadline <= now_) {
-        hook_type *h = pending_.pop_front();
+      auto *const queue = &pending_;
+      while (!queue->empty() && queue->front()->deadline <= now_) {
+        hook_type *h = queue->pop_front();
         h->fire(h->obj);
       }
     }

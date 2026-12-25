@@ -374,7 +374,13 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
-  static void on_yield(Entry &entry, instant now = instant{}) noexcept { enqueue(entry, now); }
+  static void on_yield(Entry &entry, instant now = instant{}) noexcept {
+    RELOCO_UNSAFE(
+        "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call (its "
+        "scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or pinned") {
+      enqueue(entry, now);
+    }
+  }
 
   /** @brief A dispatched @p entry blocks (becomes non-runnable); normally a no-op -- `pick_next` already
    * removed it from the queue, and this policy has nothing else to track until `on_wake`/`enqueue` -- except
@@ -398,7 +404,13 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
-  static void on_wake(Entry &entry, instant now = instant{}) noexcept { enqueue(entry, now); }
+  static void on_wake(Entry &entry, instant now = instant{}) noexcept {
+    RELOCO_UNSAFE(
+        "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call (its "
+        "scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or pinned") {
+      enqueue(entry, now);
+    }
+  }
 
   /** @brief Re-enqueues a just-dispatched @p entry at the tail -- call this (instead of leaving it dispatched)
    * when a caller-armed, tickless round-robin quantum timer fires while @p entry is still runnable. Same as
@@ -407,7 +419,13 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
-  static void requeue(Entry &entry, instant now = instant{}) noexcept { enqueue(entry, now); }
+  static void requeue(Entry &entry, instant now = instant{}) noexcept {
+    RELOCO_UNSAFE(
+        "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call (its "
+        "scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or pinned") {
+      enqueue(entry, now);
+    }
+  }
 
   /** @brief Removes @p entry. O(1). Precondition: `is_linked(entry)` -- unless @p entry is the current
    * `force_next` pin, which is not linked by construction; in that case the pin is simply released instead of
@@ -546,7 +564,13 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
-  static void requeue(Entry &entry, instant now = instant{}) noexcept { enqueue(entry, now); }
+  static void requeue(Entry &entry, instant now = instant{}) noexcept {
+    RELOCO_UNSAFE(
+        "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call (its "
+        "scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or pinned") {
+      enqueue(entry, now);
+    }
+  }
 
   /** @brief A dispatched @p entry voluntarily gives up the CPU but stays runnable; same as `requeue` -- this
    * policy has no interactivity/decay state to recompute. O(1). */
@@ -554,7 +578,13 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
-  static void on_yield(Entry &entry, instant now = instant{}) noexcept { requeue(entry, now); }
+  static void on_yield(Entry &entry, instant now = instant{}) noexcept {
+    RELOCO_UNSAFE(
+        "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call (its "
+        "scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or pinned") {
+      requeue(entry, now);
+    }
+  }
 
   /** @brief A dispatched @p entry blocks (becomes non-runnable); normally a no-op -- `pick_next` already
    * removed it from the queue, and this policy has nothing else to track until `on_wake`/`enqueue` -- except
@@ -577,7 +607,13 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
-  static void on_wake(Entry &entry, instant now = instant{}) noexcept { enqueue(entry, now); }
+  static void on_wake(Entry &entry, instant now = instant{}) noexcept {
+    RELOCO_UNSAFE(
+        "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call (its "
+        "scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or pinned") {
+      enqueue(entry, now);
+    }
+  }
 
   /** @brief Removes @p entry. O(1). Precondition: `is_linked(entry)` -- unless @p entry is the current
    * `force_next` pin, which is not linked by construction; in that case the pin is simply released instead of
@@ -712,14 +748,26 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
-  static void requeue(Entry &entry, instant now = instant{}) noexcept { enqueue(entry, now); }
+  static void requeue(Entry &entry, instant now = instant{}) noexcept {
+    RELOCO_UNSAFE(
+        "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call (its "
+        "scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or pinned") {
+      enqueue(entry, now);
+    }
+  }
 
   /** @brief A dispatched @p entry voluntarily gives up the CPU but stays runnable; same as `requeue`. O(n). */
   RELOCO_UNSAFE(
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
-  static void on_yield(Entry &entry, instant now = instant{}) noexcept { requeue(entry, now); }
+  static void on_yield(Entry &entry, instant now = instant{}) noexcept {
+    RELOCO_UNSAFE(
+        "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call (its "
+        "scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or pinned") {
+      requeue(entry, now);
+    }
+  }
 
   /** @brief A dispatched @p entry blocks (becomes non-runnable); normally a no-op -- `pick_next` already
    * removed it from the queue, and this policy has nothing else to track until `on_wake`/`enqueue` -- except
@@ -742,7 +790,13 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
-  static void on_wake(Entry &entry, instant now = instant{}) noexcept { enqueue(entry, now); }
+  static void on_wake(Entry &entry, instant now = instant{}) noexcept {
+    RELOCO_UNSAFE(
+        "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call (its "
+        "scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or pinned") {
+      enqueue(entry, now);
+    }
+  }
 
   /** @brief Removes @p entry. O(1). Precondition: `is_linked(entry)` -- unless @p entry is the current
    * `force_next` pin, which is not linked by construction; in that case the pin is simply released instead of
@@ -923,8 +977,12 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void on_yield(Entry &entry, instant now) noexcept {
-    accumulate_run(entry, now);
-    requeue_after_run(entry);
+    RELOCO_UNSAFE(
+        "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call (its "
+        "scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or pinned") {
+      accumulate_run(entry, now);
+      requeue_after_run(entry);
+    }
   }
 
   /** @brief Re-scores and requeues a just-dispatched @p entry that's still runnable -- call this (instead of
@@ -933,7 +991,12 @@ public:
   RELOCO_UNSAFE(
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off)")
-  static void requeue(Entry &entry, instant now) noexcept { on_yield(entry, now); }
+  static void requeue(Entry &entry, instant now) noexcept {
+    RELOCO_UNSAFE("callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the "
+                  "call (its scheduler lock is held, or preemption is off)") {
+      on_yield(entry, now);
+    }
+  }
 
   /** @brief A dispatched @p entry blocks (becomes non-runnable); not requeued until `on_wake`. Also clears
    * @p entry's `force_next` pin, if it happened to still be the pinned entry (blocking before ever being
@@ -957,8 +1020,12 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void on_wake(Entry &entry, instant now) noexcept {
-    accumulate_sleep(entry, now);
-    requeue_after_run(entry);
+    RELOCO_UNSAFE(
+        "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call (its "
+        "scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or pinned") {
+      accumulate_sleep(entry, now);
+      requeue_after_run(entry);
+    }
   }
 
   /** @brief Removes @p entry from whichever of `curr`/`next` it currently sits in. O(1). Precondition:
@@ -1204,7 +1271,12 @@ public:
   RELOCO_UNSAFE(
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off)")
-  static void requeue(Entry &entry, instant now) noexcept { on_yield(entry, now); }
+  static void requeue(Entry &entry, instant now) noexcept {
+    RELOCO_UNSAFE("callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the "
+                  "call (its scheduler lock is held, or preemption is off)") {
+      on_yield(entry, now);
+    }
+  }
 
   /** @brief A dispatched @p entry blocks (becomes non-runnable); not requeued until `on_wake`. Also clears
    * @p entry's `force_next` pin, if it happened to still be the pinned entry (blocking before ever being

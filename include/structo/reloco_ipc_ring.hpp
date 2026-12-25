@@ -161,12 +161,14 @@ public:
   RELOCO_UNSAFE("mapped_page must hold the page and its payload while the producer lives")
   [[nodiscard]] static result<ipc_producer> unsafe_create(void *mapped_page RELOCO_LIFETIMEBOUND,
                                                           uint32_t expected_capacity_bytes) noexcept {
-    ipc_producer p;
-    if (reloco_ipc_producer_init(&p.ctx_, static_cast<reloco_ipc_spsc_page *>(mapped_page), expected_capacity_bytes) !=
-        0) {
-      return reloco::unexpected(error::invalid_argument);
+    RELOCO_UNSAFE("mapped_page must hold the page and its payload while the producer lives") {
+      ipc_producer p;
+      if (reloco_ipc_producer_init(&p.ctx_, static_cast<reloco_ipc_spsc_page *>(mapped_page),
+                                   expected_capacity_bytes) != 0) {
+        return reloco::unexpected(error::invalid_argument);
+      }
+      return p;
     }
-    return p;
   }
 
   // Disable Copy
@@ -334,12 +336,14 @@ public:
   RELOCO_UNSAFE("mapped_page must hold the page and its payload while the consumer lives")
   [[nodiscard]] static result<ipc_consumer> unsafe_create(void *mapped_page RELOCO_LIFETIMEBOUND,
                                                           uint32_t expected_capacity_bytes) noexcept {
-    ipc_consumer c;
-    if (reloco_ipc_consumer_init(&c.ctx_, static_cast<reloco_ipc_spsc_page *>(mapped_page), expected_capacity_bytes) !=
-        0) {
-      return reloco::unexpected(error::invalid_argument);
+    RELOCO_UNSAFE("mapped_page must hold the page and its payload while the consumer lives") {
+      ipc_consumer c;
+      if (reloco_ipc_consumer_init(&c.ctx_, static_cast<reloco_ipc_spsc_page *>(mapped_page),
+                                   expected_capacity_bytes) != 0) {
+        return reloco::unexpected(error::invalid_argument);
+      }
+      return c;
     }
-    return c;
   }
 
   // Disable Copy

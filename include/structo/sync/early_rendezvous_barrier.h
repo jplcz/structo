@@ -139,29 +139,31 @@ STRUCTO_EARLY_RENDEZVOUS_UNSAFE static inline int
 structo_early_rendezvous_wait(struct structo_early_rendezvous_state *state, size_t num_cores, void (*spin_wait)(void),
                               void (*on_spin)(size_t arrived, void *user_data),
                               void *user_data) STRUCTO_EARLY_RENDEZVOUS_NOEXCEPT {
-  // NOLINTNEXTLINE(reloco-banned-construct): plain C header; C-style casts are idiomatic here.
-  const unsigned int threshold = (num_cores == 0) ? 1u : (unsigned int)num_cores;
-  const unsigned int generation = __atomic_load_n(&state->generation, __ATOMIC_ACQUIRE);
+  RELOCO_UNSAFE("state points to a live barrier state every participant shares; user_data is what on_spin expects") {
+    // NOLINTNEXTLINE(reloco-banned-construct): plain C header; C-style casts are idiomatic here.
+    const unsigned int threshold = (num_cores == 0) ? 1u : (unsigned int)num_cores;
+    const unsigned int generation = __atomic_load_n(&state->generation, __ATOMIC_ACQUIRE);
 
-  if (__atomic_add_fetch(&state->arrived, 1u, __ATOMIC_ACQ_REL) == threshold) {
-    /* Last arrival in this wave: become the leader, reset for the next
-     * wave, and advance the generation so every spinning participant
-     * observes the release. */
-    __atomic_store_n(&state->arrived, 0u, __ATOMIC_RELAXED);
-    __atomic_store_n(&state->generation, generation + 1u, __ATOMIC_RELEASE);
-    return 1;
-  }
+    if (__atomic_add_fetch(&state->arrived, 1u, __ATOMIC_ACQ_REL) == threshold) {
+      /* Last arrival in this wave: become the leader, reset for the next
+       * wave, and advance the generation so every spinning participant
+       * observes the release. */
+      __atomic_store_n(&state->arrived, 0u, __ATOMIC_RELAXED);
+      __atomic_store_n(&state->generation, generation + 1u, __ATOMIC_RELEASE);
+      return 1;
+    }
 
-  while (__atomic_load_n(&state->generation, __ATOMIC_ACQUIRE) == generation) {
-    if (on_spin != NULL) {
-      // NOLINTNEXTLINE(reloco-banned-construct): plain C header; C-style casts are idiomatic here.
-      on_spin((size_t)__atomic_load_n(&state->arrived, __ATOMIC_RELAXED), user_data);
+    while (__atomic_load_n(&state->generation, __ATOMIC_ACQUIRE) == generation) {
+      if (on_spin != NULL) {
+        // NOLINTNEXTLINE(reloco-banned-construct): plain C header; C-style casts are idiomatic here.
+        on_spin((size_t)__atomic_load_n(&state->arrived, __ATOMIC_RELAXED), user_data);
+      }
+      if (spin_wait != NULL) {
+        spin_wait();
+      }
     }
-    if (spin_wait != NULL) {
-      spin_wait();
-    }
+    return 0;
   }
-  return 0;
 }
 
 #ifdef __cplusplus

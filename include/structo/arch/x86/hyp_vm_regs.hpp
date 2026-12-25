@@ -94,11 +94,14 @@ struct vm_debug_state {
   RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
                 "its memory mappings and protections valid")
   void restore() const noexcept {
-    dr0.write();
-    dr1.write();
-    dr2.write();
-    dr3.write();
-    dr6.write();
+    RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                  "its memory mappings and protections valid") {
+      dr0.write();
+      dr1.write();
+      dr2.write();
+      dr3.write();
+      dr6.write();
+    }
   }
 };
 
@@ -128,10 +131,13 @@ struct vm_misc_sysreg_state {
   RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
                 "its memory mappings and protections valid")
   void restore() const noexcept {
-    xcr0.write();
+    RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                  "its memory mappings and protections valid") {
+      xcr0.write();
 #if defined(__x86_64__)
     ia32_kernel_gs_base.write();
 #endif
+    }
   }
 };
 
@@ -147,8 +153,11 @@ struct vm_sysreg_state {
   RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
                 "its memory mappings and protections valid")
   void restore() const noexcept {
-    debug.restore();
-    misc.restore();
+    RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                  "its memory mappings and protections valid") {
+      debug.restore();
+      misc.restore();
+    }
   }
 };
 
@@ -165,7 +174,12 @@ struct vcpu_sysreg_traits {
 
   RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
                 "its memory mappings and protections valid")
-  static void restore(const state_type &state) noexcept { state.restore(); }
+  static void restore(const state_type &state) noexcept {
+    RELOCO_UNSAFE("the state holds register values saved from, or built for, the context being switched to: they keep "
+                  "its memory mappings and protections valid") {
+      state.restore();
+    }
+  }
 };
 
 } // namespace structo::arch::x86
