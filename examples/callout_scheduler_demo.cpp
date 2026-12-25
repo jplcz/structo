@@ -27,6 +27,8 @@
 #include <microfmt/sinks/stdio.hpp>
 #include <reloco/cell.hpp>
 #include <reloco/intrusive_c_tailq.hpp>
+#include <reloco/mem.hpp>
+#include <reloco/optional.hpp>
 
 #include <cstdint>
 
@@ -69,8 +71,11 @@ public:
                   "so the hook may link it and point back at it; only the one timer context touches the queue") {
       // The type-erased owner first: `self.hook()` then borrows `self` until the hook is filled in (as Rust's
       // `let obj = self as *mut _ as *mut c_void; let h = self.hook();`).
-      void *const obj = &self;
-      hook_type &h = self.hook();
+      // The static queue keeps the hook, and through it the owner, from here until it fires or is cancelled: this
+      // contract's span, no borrow's. Both lifetimes are detached by name (Rust's lifetime transmute into a `static`
+      // list).
+      void *const obj = reloco::unsafe_unbound(static_cast<void *>(&self));
+      hook_type &h = *reloco::unsafe_unbound(reloco::optional<hook_type &>(self.hook()));
       h.obj = obj;
       h.fire = [](void *ctx) noexcept { static_cast<Obj *>(ctx)->fire(); };
       h.deadline = now_ + period;
