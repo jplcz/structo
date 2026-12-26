@@ -84,6 +84,7 @@
 #include <reloco/function_ref.hpp>
 #include <reloco/inline_string.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/mem.hpp>
 #include <reloco/string_view.hpp>
 
 extern "C" {
@@ -165,12 +166,16 @@ public:
   static constexpr std::uint32_t reserved_offset_base = 0xffff'ff00u;
 
   /** @brief Block with a private engine. Prefer the shared-engine constructor when there are several blocks. */
-  lua_block() noexcept : bank_(defs_) { init(own_); }
+  lua_block() noexcept : bank_(defs_) {
+    init();
+    L_ = own_.state();
+  }
 
   /** @brief Block running on the shared @p engine, which must outlive it. Each block gets its own global
    * environment, so scripts cannot clobber each other's globals. */
   explicit lua_block(lua_engine &engine RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : bank_(defs_) {
-    init(engine);
+    init();
+    L_ = engine.state();
   }
 
   ~lua_block() { release_all(); }
@@ -271,12 +276,17 @@ private:
     int on_write = LUA_NOREF;
   };
 
-  void init(lua_engine &engine RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
+  void init() noexcept {
     for (std::size_t i = 0; i < MaxRegs; ++i)
       defs_[i].offset = reserved_offset_base + static_cast<std::uint32_t>((i & 0x3fu) * 4u);
+    // The timer callbacks reach the block that owns them (a self-reference of a pinned object).
+    reloco::optional<const lua_block &> self;
+    RELOCO_UNSAFE("a pinned owner of its timer callbacks: copy and move deleted, and only its own timers_, driven "
+                  "through this block, calls them") {
+      self = reloco::unsafe_unbound(reloco::optional<const lua_block &>(*this));
+    }
     for (std::size_t i = 0; i < MaxTimers; ++i)
-      timer_cbs_[i].owner = *this;
-    L_ = engine.state();
+      timer_cbs_[i].owner = self;
   }
 
   // Drops every registry reference this block holds, so a shared VM does not accumulate garbage.

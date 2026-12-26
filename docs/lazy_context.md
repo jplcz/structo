@@ -23,8 +23,9 @@ ASCII-art diagram for the full transition map) across `on_trap()`,
 `on_thread_enter()`/`on_thread_leave()`, `on_thread_local_sync()`/
 `on_thread_remote_sync()`, and `on_thread_construct()`/`on_thread_exit()`.
 `static_per_cpu_storage` is the bundled zero-allocation
-`*_active_context()` residency-tracking implementation (a flat
-`Context*[MaxCpus]` array) most `Traits` types can simply inherit from.
+`*_active_context()` residency-tracking implementation (one atomic
+`context_identity` slot per CPU: the resident context's address as a number,
+only ever compared) most `Traits` types can simply inherit from.
 
 `Traits` must provide a `state_type` plus `is_enabled()`, `enable()`,
 `disable()`, `save_context(state_type&)`, `restore_context(state_type&)`,

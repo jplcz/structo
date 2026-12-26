@@ -409,7 +409,7 @@ reloco::array<std::uint32_t, 8> ipi_order{};
 bool defer_next = false;
 mswi_t *deferring = nullptr;
 
-void on_ipi(irq_source &src) {
+void on_ipi(const irq_source &src) {
   if (ipi_handled < 8)
     ipi_order[static_cast<std::size_t>(ipi_handled)] = src.irq();
   ++ipi_handled;
@@ -430,7 +430,7 @@ struct SwiTest : AclintTest {
     deferring = &swi;
   }
   void init() { ASSERT_TRUE(swi.try_init({4}, {lines, two_harts, pending})); }
-  irq_source &setup(std::uint32_t id) {
+  const irq_source &setup(std::uint32_t id) {
     auto s = pic.map_intr(irq_map_data::from_gsi(id));
     EXPECT_TRUE(s);
     EXPECT_TRUE(pic.setup_intr(*s, edge, on_ipi));
@@ -500,7 +500,7 @@ TEST_F(SwiTest, OneInterruptCarriesSeveralIdentitiesLowestFirst) {
 
 TEST_F(SwiTest, AMaskedIdentityStaysPendingAndUnmaskingRaisesIt) {
   init();
-  irq_source &s = setup(2);
+  const irq_source &s = setup(2);
   ASSERT_TRUE(pic.disable_intr(s));
   ASSERT_TRUE(swi.send_to(0, 2));
   EXPECT_EQ(swi.dispatch().handled, 0u);
@@ -524,7 +524,7 @@ TEST_F(SwiTest, AnIdentityWithNoHandlerIsMasked) {
 
 TEST_F(SwiTest, ADeferredIdentityStaysMaskedUntilItsThreadIsDone) {
   init();
-  irq_source &s = setup(1);
+  const irq_source &s = setup(1);
   defer_next = true;
   ASSERT_TRUE(swi.send_to(0, 1));
   EXPECT_EQ(swi.dispatch().handled, 1u);

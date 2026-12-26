@@ -185,7 +185,7 @@ namespace {
 
 struct trap_frame {};
 
-struct fake_fp_traits : fake_regs, structo::arch::static_per_cpu_storage<2, void, std::size_t> {};
+struct fake_fp_traits : fake_regs, structo::arch::static_per_cpu_storage<2, std::size_t> {};
 using fake_switcher = structo::arch::lazy_context_switcher<fake_fp_traits>;
 
 } // namespace
@@ -201,7 +201,7 @@ TEST_F(FpContextTest, LazySwitcherOpensTheGateAndLoadsTheContextOnFirstTrap) {
   EXPECT_TRUE(fake_gate::is_enabled());
   EXPECT_EQ(fake_bank::hw.lanes[0], 42u);
   EXPECT_EQ(events.substr(0, 1), "C"); // the gate opens before any register moves
-  fake_switcher::on_thread_leave(&ctx, 0);
+  fake_switcher::on_thread_leave(ctx, 0);
   EXPECT_FALSE(fake_gate::is_enabled());
 }
 
@@ -211,7 +211,7 @@ TEST_F(FpContextTest, LazySwitcherSavesWhatTheThreadLeftInTheRegisters) {
   fake_bank::hw = {{9, 8}};
   fake_status<'T'>::hw = 6;
 
-  fake_switcher::on_thread_leave(&ctx, 0); // saves the resident registers, then closes the gate
+  fake_switcher::on_thread_leave(ctx, 0); // saves the resident registers, then closes the gate
 
   EXPECT_EQ(ctx.state().bank.lanes[0], 9u);
   EXPECT_EQ(std::get<1>(ctx.state().status).raw, 6u);

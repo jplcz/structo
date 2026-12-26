@@ -147,7 +147,7 @@ void dispatch_non_secure() noexcept { stray = stray + non_secure_gic.dispatch().
 template <typename Regs, int Level> arm::generic_timer<Regs> timer_at;
 template <auto &T> volatile std::uint32_t hits = 0;
 template <auto &T> void on_expiry() noexcept { hits<T> = hits<T> + 1; }
-template <auto &T> void on_ppi(irq_source &) noexcept {
+template <auto &T> void on_ppi(const irq_source &) noexcept {
   if (!T.handle_interrupt())
     stray = stray + 1;
 }

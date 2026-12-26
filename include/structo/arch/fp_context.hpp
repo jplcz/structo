@@ -30,7 +30,7 @@
  * @code
  * // A complete lazy_context Traits: the per-arch composition plus residency tracking.
  * struct my_fpsimd_traits : structo::arch::arm64::fpsimd_regs,
- *                           structo::arch::static_per_cpu_storage<8, void, std::size_t> {};
+ *                           structo::arch::static_per_cpu_storage<8, std::size_t> {};
  * using fpsimd_switcher = structo::arch::lazy_context_switcher<my_fpsimd_traits>;
  * @endcode
  */

@@ -345,9 +345,10 @@ public:
    */
   template <typename Fn> [[nodiscard]] reloco::result<bool> read_one(Fn &&fn) & noexcept {
     auto res = ring_.template try_consume_packed_frame<log_ring_header_codec>(
-        [this, &fn](const log_ring_header &h, reloco::span<const char> c1, reloco::span<const char> c2) {
+        // Only the counters: the ring itself is lent to the call (Rust 2021's disjoint closure captures).
+        [&stats = stats_, &fn](const log_ring_header &h, reloco::span<const char> c1, reloco::span<const char> c2) {
           if (!take_tag(c1, c2)) {
-            ++stats_.corrupt;
+            ++stats.corrupt;
             return;
           }
           fn(h, log_ring_text{c1, c2});

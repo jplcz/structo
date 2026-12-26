@@ -54,6 +54,8 @@
  * @endcode
  */
 
+#include <reloco/lifetime.hpp>
+
 #include <cstddef>
 #include <type_traits>
 
@@ -124,9 +126,13 @@ public:
    */
   [[nodiscard]] static T *get() noexcept {
     if constexpr (detail::has_get_current_thread_ptr<Tag>::value) {
-      return static_cast<T *>(Tag::get_current_ptr());
+      RELOCO_UNSAFE("the tag's slots hold only what set() stored there: a T * of this class's T") {
+        return static_cast<T *>(Tag::get_current_ptr());
+      }
     } else {
-      return static_cast<T *>(Tag::get_ptr(Tag::current()));
+      RELOCO_UNSAFE("the tag's slots hold only what set() stored there: a T * of this class's T") {
+        return static_cast<T *>(Tag::get_ptr(Tag::current()));
+      }
     }
   }
 

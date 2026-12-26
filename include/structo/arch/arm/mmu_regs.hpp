@@ -351,7 +351,7 @@ template <bool IsTtbr1> struct ttbr_short {
 
   [[nodiscard]] constexpr std::uint32_t base_addr() const noexcept { return ttbr_short_bits::baddr::get(raw) << 14; }
   /** @brief Sets the translation table base address. `addr`'s low 14 bits must be `0` (masked off regardless). */
-  constexpr ttbr_short &set_base_addr(std::uint32_t addr) & noexcept {
+  constexpr ttbr_short &set_base_addr(std::uint32_t addr) & noexcept RELOCO_LIFETIMEBOUND {
     raw = ttbr_short_bits::baddr::set(raw, addr >> 14);
     return *this;
   }
@@ -410,7 +410,7 @@ template <bool IsTtbr1> struct ttbr_lpae {
 
   [[nodiscard]] constexpr std::uint64_t base_addr() const noexcept { return ttbr_lpae_bits::baddr::get(raw) << 1; }
   /** @brief Sets the translation table base address. `addr`'s bit 0 must be `0` (masked off regardless). */
-  constexpr ttbr_lpae &set_base_addr(std::uint64_t addr) & noexcept {
+  constexpr ttbr_lpae &set_base_addr(std::uint64_t addr) & noexcept RELOCO_LIFETIMEBOUND {
     raw = ttbr_lpae_bits::baddr::set(raw, addr >> 1);
     return *this;
   }
@@ -418,7 +418,7 @@ template <bool IsTtbr1> struct ttbr_lpae {
   [[nodiscard]] constexpr std::uint8_t asid() const noexcept {
     return static_cast<std::uint8_t>(ttbr_lpae_bits::asid::get(raw));
   }
-  constexpr ttbr_lpae &set_asid(std::uint8_t value) & noexcept {
+  constexpr ttbr_lpae &set_asid(std::uint8_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = ttbr_lpae_bits::asid::set(raw, value);
     return *this;
   }

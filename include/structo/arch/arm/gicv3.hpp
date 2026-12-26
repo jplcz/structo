@@ -77,7 +77,7 @@
  * (`gic::dma_buffer`, sizes from `property_table_bytes`/`pending_table_bytes`). LPIs are Non-secure Group 1, edge
  * triggered, without an active state, and are routed by the ITS that raises them. Changing one's enable or priority
  * rewrites its byte and has the GIC reread it: through `GICR_INVLPIR` when the redistributors have
- * `GICR_TYPER.DirectLPI`, otherwise through the invalidation hook the ITS driver installs (`set_lpi_invalidator`).
+ * `GICR_TYPER.DirectLPI`, otherwise through the invalidator the ITS driver links (`link_lpi_invalidator`).
  * As `irqc_ref` sources, LPIs are MSIs: `irq_map_data::from_msi(n)` is LPI `8192 + n`.
  *
  * ## Ending interrupts
@@ -110,8 +110,9 @@
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
+#include <reloco/pin_list.hpp>
 #include <reloco/span.hpp>
-#include <reloco/value_ptr.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -129,29 +130,36 @@ struct redistributor_region {
   std::uint64_t stride = 0; ///< Bytes between redistributors (`redistributor-stride`); 0: from `GICR_TYPER.VLPIS`.
 };
 
-/** @brief How the GIC is made to reread an LPI's configuration when the redistributors cannot (installed by the ITS
- * driver). */
-class RELOCO_POINTER lpi_invalidator {
+/**
+ * @brief How the GIC is made to reread an LPI's configuration when the redistributors cannot: an ITS driver is one.
+ * A pinned node the `gicv3` holds through `link_lpi_invalidator` (Rust's `Pin<&dyn Invalidate>`), unlinked from it
+ * when it goes, so the GIC never reaches a destroyed invalidator and keeps no borrow of it.
+ */
+class lpi_invalidator {
 public:
-  lpi_invalidator() noexcept = default;
-  /** Binds @p target (an ITS): invalidating an LPI calls `target.invalidate_all()`. */
-  template <typename Target>
-  explicit lpi_invalidator(Target &target RELOCO_LIFETIMEBOUND) noexcept
-      : ctx_(std::addressof(target)), fn_(&invalidate<Target>) {}
+  lpi_invalidator(const lpi_invalidator &) = delete;
+  lpi_invalidator &operator=(const lpi_invalidator &) = delete;
+  lpi_invalidator(lpi_invalidator &&) = delete;
+  lpi_invalidator &operator=(lpi_invalidator &&) = delete;
 
-  [[nodiscard]] explicit operator bool() const noexcept { return fn_ != nullptr; }
-  /** Has the bound target invalidate LPI @p intid; nothing when unbound. */
-  [[nodiscard]] reloco::result<void> operator()(std::uint32_t intid) const noexcept {
-    return fn_ != nullptr ? fn_(ctx_.get(), intid) : reloco::result<void>{};
-  }
+  /** @brief Has the GIC reread every LPI's configuration. */
+  [[nodiscard]] virtual reloco::result<void> invalidate_lpis() const noexcept = 0;
+
+  /** @brief Whether a `gicv3` holds this invalidator. */
+  [[nodiscard]] bool linked() const noexcept { return hook_.linked(); }
+  /** @brief Takes this invalidator off the `gicv3` holding it, if any. */
+  void unlink() const noexcept { hook_.unlink(); }
+
+protected:
+  lpi_invalidator() noexcept = default;
+  ~lpi_invalidator() = default;
 
 private:
-  template <typename Target> static reloco::result<void> invalidate(void *ctx, std::uint32_t) noexcept {
-    return ::structo::detail::erased_as<Target>(ctx).invalidate_all();
-  }
+  reloco::pin_list_hook hook_{};
 
-  reloco::value_ptr<void> ctx_{};
-  reloco::result<void> (*fn_)(void *ctx, std::uint32_t intid) noexcept = nullptr;
+public:
+  /// The invalidators a `gicv3` holds.
+  using list = reloco::pin_list<lpi_invalidator, &lpi_invalidator::hook_>;
 };
 
 } // namespace gic
@@ -416,9 +424,12 @@ public:
     return enable_lpis(cpu, pending.bus.value, true);
   }
 
-  /** @brief Installs how LPI configuration changes reach the GIC when the redistributors lack `DirectLPI` (the ITS
-   * driver does this). */
-  void set_lpi_invalidator(gic::lpi_invalidator inv RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { invalidator_ = inv; }
+  /** @brief Has @p inv make LPI configuration changes reach the GIC when the redistributors lack `DirectLPI` (the ITS
+   * driver links itself): the GIC holds it until it goes, and the first one linked is used. */
+  void link_lpi_invalidator(const gic::lpi_invalidator &inv) const noexcept {
+    inv.unlink();
+    invalidators_.push_back(inv);
+  }
   /** @brief Whether `try_init_lpis` succeeded. */
   [[nodiscard]] bool lpis_enabled() const noexcept { return lpis_ready_; }
   /** @brief The INTID bits the LPI tables cover (after `try_init_lpis`). */
@@ -873,13 +884,13 @@ public:
   // For irqc_ref
   // ------------------------------------------------------------------
 
-  [[nodiscard]] reloco::result<std::reference_wrapper<hw::irq_source>>
+  [[nodiscard]] reloco::result<std::reference_wrapper<const hw::irq_source>>
   source(std::uint32_t intid) & noexcept RELOCO_LIFETIMEBOUND {
     return table_.try_get(intid);
   }
-  reloco::result<std::reference_wrapper<hw::irq_source>> source(std::uint32_t) && = delete;
+  reloco::result<std::reference_wrapper<const hw::irq_source>> source(std::uint32_t) && = delete;
   /** @brief MSI vector @p vector is LPI `8192 + vector` (after `try_init_lpis`). */
-  [[nodiscard]] reloco::result<std::reference_wrapper<hw::irq_source>>
+  [[nodiscard]] reloco::result<std::reference_wrapper<const hw::irq_source>>
   msi_source(std::uint32_t vector) & noexcept RELOCO_LIFETIMEBOUND {
     if (!lpis_ready_)
       return reloco::unexpected(reloco::error::unsupported_operation);
@@ -887,7 +898,7 @@ public:
       return reloco::unexpected(reloco::error::not_found);
     return table_.try_get(gic::lpi_base + vector);
   }
-  reloco::result<std::reference_wrapper<hw::irq_source>> msi_source(std::uint32_t) && = delete;
+  reloco::result<std::reference_wrapper<const hw::irq_source>> msi_source(std::uint32_t) && = delete;
 
   [[nodiscard]] reloco::result<hw::irqc_capabilities> capabilities() const noexcept {
     hw::irqc_capabilities c;
@@ -1029,10 +1040,9 @@ private:
     }
     return {};
   }
-  [[nodiscard]] reloco::result<void> restore_spi_word(const gic::detail::intid_regs &r,
-                                                      const gic::detail::reg_offsets &o, std::uint32_t w,
-                                                      std::uint32_t first_intid,
-                                                      gic::detail::context_cursor<const std::uint32_t> &c) noexcept {
+  [[nodiscard]] reloco::result<void>
+  restore_spi_word(const gic::detail::intid_regs &r, const gic::detail::reg_offsets &o, std::uint32_t w,
+                   std::uint32_t first_intid, gic::detail::context_cursor<const std::uint32_t> &c) const noexcept {
     RELOCO_RETURN_IF_ERROR(gic::detail::word_context::restore(r, o, w, true, false, c));
     for (std::uint32_t i = 0; i < 32; ++i) {
       RELOCO_ASSIGN_OR_RETURN(const std::uint32_t lo, c.get());
@@ -1079,7 +1089,9 @@ private:
       }
       return {};
     }
-    return invalidator_(intid);
+    if (const reloco::optional<gic::lpi_invalidator &> inv = invalidators_.front())
+      return inv->invalidate_lpis();
+    return {};
   }
 
   /** Writes a `PROPBASER`/`PENDBASER`; if it reads back Non-shareable (a GIC that does not snoop), rewrites it
@@ -1267,7 +1279,7 @@ private:
   std::uint32_t lpi_bits_ = 0;
   reloco::span<std::uint8_t> props_{};
   std::uint64_t props_bus_ = 0;
-  gic::lpi_invalidator invalidator_{};
+  gic::lpi_invalidator::list invalidators_{};
 };
 
 } // namespace structo::arch::arm

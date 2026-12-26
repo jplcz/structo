@@ -38,7 +38,7 @@ public:
     deselect(old);
     return v;
   }
-  void write(std::uint32_t sel, std::uint64_t value) noexcept {
+  void write(std::uint32_t sel, std::uint64_t value) const noexcept {
     const unsigned long old = select(sel);
     const unsigned long v = static_cast<unsigned long>(value);
     if constexpr (Level == irq::privilege::machine)
@@ -48,7 +48,7 @@ public:
     deselect(old);
   }
   /** Sets the bits of @p mask in the selected register (`csrs`: no read-modify-write race with the hart). */
-  void set(std::uint32_t sel, std::uint64_t mask) noexcept {
+  void set(std::uint32_t sel, std::uint64_t mask) const noexcept {
     const unsigned long old = select(sel);
     const unsigned long v = static_cast<unsigned long>(mask);
     if constexpr (Level == irq::privilege::machine)
@@ -57,7 +57,7 @@ public:
       asm volatile("csrs 0x151, %0" ::"r"(v) : "memory");
     deselect(old);
   }
-  void clear(std::uint32_t sel, std::uint64_t mask) noexcept {
+  void clear(std::uint32_t sel, std::uint64_t mask) const noexcept {
     const unsigned long old = select(sel);
     const unsigned long v = static_cast<unsigned long>(mask);
     if constexpr (Level == irq::privilege::machine)
@@ -68,7 +68,7 @@ public:
   }
   /** Claims the highest-priority pending and enabled interrupt (`*topei` swapped with 0): the identity in [26:16],
    * 0 if none. */
-  [[nodiscard]] std::uint32_t claim() noexcept {
+  [[nodiscard]] std::uint32_t claim() const noexcept {
     unsigned long v;
     if constexpr (Level == irq::privilege::machine)
       asm volatile("csrrw %0, 0x35c, zero" : "=r"(v)::"memory");

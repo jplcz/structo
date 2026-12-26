@@ -41,7 +41,7 @@
  *
  * structo::hw::irqc_ref irqc(pic);
  * auto timer_irq = irqc.map_intr(structo::hw::irq_map_data::from_gsi(0));
- * auto on_timer = [](structo::hw::irq_source &) { ++ticks; };
+ * auto on_timer = [](const structo::hw::irq_source &) { ++ticks; };
  * (void)irqc.setup_intr(timer_irq->get(), {}, on_timer);
  *
  * // From the real vector-0x20 trap entry, after dispatching:
@@ -161,7 +161,9 @@ public:
   [[nodiscard]] constexpr bool is_initialized() const noexcept { return initialized_; }
 
   /** @brief The `irq_source` for flat IRQ line @p irq (`< num_lines`). */
-  [[nodiscard]] structo::hw::irq_source &line(std::size_t irq) & noexcept RELOCO_LIFETIMEBOUND { return lines_[irq]; }
+  [[nodiscard]] const structo::hw::irq_source &line(std::size_t irq) & noexcept RELOCO_LIFETIMEBOUND {
+    return lines_[irq];
+  }
   [[nodiscard]] const structo::hw::irq_source &line(std::size_t irq) const & noexcept RELOCO_LIFETIMEBOUND {
     return lines_[irq];
   }
@@ -201,7 +203,7 @@ namespace structo::hw {
 template <> struct irqc_traits<structo::arch::x86::pic_8259> {
   using pic_8259 = structo::arch::x86::pic_8259;
 
-  [[nodiscard]] static reloco::result<void> enable_intr(pic_8259 &pic, irq_source &src) noexcept {
+  [[nodiscard]] static reloco::result<void> enable_intr(pic_8259 &pic, const irq_source &src) noexcept {
     if (!pic.initialized_)
       return reloco::unexpected(reloco::error::not_initialized);
     pic.mask_ &= static_cast<std::uint16_t>(~(std::uint16_t{1} << src.irq()));
@@ -211,7 +213,7 @@ template <> struct irqc_traits<structo::arch::x86::pic_8259> {
     return {};
   }
 
-  [[nodiscard]] static reloco::result<void> disable_intr(pic_8259 &pic, irq_source &src) noexcept {
+  [[nodiscard]] static reloco::result<void> disable_intr(pic_8259 &pic, const irq_source &src) noexcept {
     if (!pic.initialized_)
       return reloco::unexpected(reloco::error::not_initialized);
     pic.mask_ |= static_cast<std::uint16_t>(std::uint16_t{1} << src.irq());
@@ -222,8 +224,8 @@ template <> struct irqc_traits<structo::arch::x86::pic_8259> {
   }
 
   [[nodiscard]] static reloco::result<void>
-  setup_intr(pic_8259 &pic, irq_source &src, irq_config cfg,
-             reloco::function_ref<void(irq_source &)> handler RELOCO_LIFETIME_CAPTURE_BY(src)) noexcept {
+  setup_intr(pic_8259 &pic, const irq_source &src, irq_config cfg,
+             reloco::function_ref<void(const irq_source &)> handler RELOCO_LIFETIME_CAPTURE_BY(src)) noexcept {
     // Trigger/polarity is fixed in hardware (edge, active-high) on a stock 8259; `cfg`
     // is recorded purely for `irq_source::config()`'s own bookkeeping, same as any
     // other backend that cannot actually vary it.
@@ -232,18 +234,18 @@ template <> struct irqc_traits<structo::arch::x86::pic_8259> {
     return enable_intr(pic, src);
   }
 
-  [[nodiscard]] static reloco::result<void> teardown_intr(pic_8259 &pic, irq_source &src) noexcept {
+  [[nodiscard]] static reloco::result<void> teardown_intr(pic_8259 &pic, const irq_source &src) noexcept {
     if (const auto r = disable_intr(pic, src); !r)
       return r;
     src.clear_handler();
     return {};
   }
 
-  [[nodiscard]] static reloco::result<std::reference_wrapper<irq_source>> map_intr(pic_8259 &pic RELOCO_LIFETIMEBOUND,
-                                                                                   const irq_map_data &data) noexcept {
+  [[nodiscard]] static reloco::result<std::reference_wrapper<const irq_source>>
+  map_intr(pic_8259 &pic RELOCO_LIFETIMEBOUND, const irq_map_data &data) noexcept {
     if (data.kind != irq_map_kind::gsi || data.gsi >= pic_8259::num_lines)
       return reloco::unexpected(reloco::error::not_found);
-    return std::reference_wrapper<irq_source>(pic.line(data.gsi));
+    return std::reference_wrapper<const irq_source>(pic.line(data.gsi));
   }
 
   /**
@@ -254,7 +256,7 @@ template <> struct irqc_traits<structo::arch::x86::pic_8259> {
    * to the master -- the master never learns a cascaded interrupt
    * happened otherwise.
    */
-  [[nodiscard]] static reloco::result<void> post_filter(pic_8259 &pic, irq_source &src) noexcept {
+  [[nodiscard]] static reloco::result<void> post_filter(pic_8259 &pic, const irq_source &src) noexcept {
     if (src.irq() >= 8) {
       if (const auto r = pic.out8(pic_8259::slave_command_port, 0x20); !r)
         return r;

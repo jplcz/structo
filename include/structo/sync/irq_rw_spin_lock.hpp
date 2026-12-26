@@ -121,7 +121,9 @@ public:
     /** @brief Early explicit release before scope exit; idempotent. */
     void unlock() noexcept {
       if (m_lock != nullptr) {
-        m_lock->read_unlock();
+        RELOCO_UNSAFE("m_lock is the lock this guard holds; released once, as m_lock is cleared") {
+          m_lock->read_unlock();
+        }
         m_lock = nullptr;
       }
       m_irq.unlock();
@@ -153,7 +155,7 @@ public:
   private:
     friend class irq_rw_spin_lock;
 
-    explicit read_guard(RwLock &lock RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_lock(&lock) { m_lock->read_lock(); }
+    explicit read_guard(RwLock &lock RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_lock(&lock) { lock.read_lock(); }
 
     IrqLocker m_irq;
     RwLock *m_lock{nullptr};
@@ -230,10 +232,10 @@ public:
   private:
     friend class irq_rw_spin_lock;
 
-    explicit write_guard(RwLock &lock RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_lock(&lock) { m_lock->write_lock(); }
+    explicit write_guard(RwLock &lock RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_lock(&lock) { lock.write_lock(); }
     write_guard(RwLock &lock RELOCO_LIFETIMEBOUND, node &n RELOCO_LIFETIMEBOUND) noexcept
         : m_irq(), m_lock(&lock), m_node(&n) {
-      m_lock->write_lock(n);
+      lock.write_lock(n);
     }
 
     IrqLocker m_irq;

@@ -1,0 +1,17 @@
+// SPDX-FileCopyrightText: 2026 Jarosław Pelczar
+//
+// SPDX-License-Identifier: BSD-2-Clause
+
+// mbedtls's message-digest API, as Rust bindings would state it: a context is borrowed per call, buffers come with
+// their lengths, and the digest info the library hands out is static.
+unsafe extern "C" in "mbedtls/md.h" {
+  safe fn mbedtls_md_info_from_type(md_type: _) -> Option<&'static mbedtls_md_info_t>;
+  safe fn mbedtls_md_init(ctx: Out<mbedtls_md_context_t>);
+  safe fn mbedtls_md_free(ctx: &mut mbedtls_md_context_t);
+  safe fn mbedtls_md_setup(ctx: &mut mbedtls_md_context_t, md_info: &'static mbedtls_md_info_t, hmac: c_int) -> c_int;
+  safe fn mbedtls_md_hmac_starts(ctx: &mut mbedtls_md_context_t, key: &[u8; keylen], keylen: usize) -> c_int;
+  safe fn mbedtls_md_hmac_update(ctx: &mut mbedtls_md_context_t, input: &[u8; ilen], ilen: usize) -> c_int;
+  // The output has no length: it must hold the digest size of the algorithm the context was set up with.
+  unsafe("output must hold the digest size of the context's algorithm")
+  fn mbedtls_md_hmac_finish(ctx: &mut mbedtls_md_context_t, output: *mut u8) -> c_int;
+}

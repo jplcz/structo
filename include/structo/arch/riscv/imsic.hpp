@@ -43,6 +43,7 @@
 #include "../../hw/irqc_ref.hpp"
 #include "../../io_space_ref.hpp"
 
+#include <reloco/cell.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/lifetime.hpp>
@@ -113,7 +114,7 @@ public:
    * registers covering @p num_ids are touched: some implementations (QEMU's) trap an access past their last
    * identity rather than reading zero.
    */
-  [[nodiscard]] reloco::result<imsic_info> probe(std::uint32_t num_ids = imsic_regs::max_ids) noexcept {
+  [[nodiscard]] reloco::result<imsic_info> probe(std::uint32_t num_ids = imsic_regs::max_ids) const noexcept {
     imsic_info info;
     if (num_ids == 0 || num_ids > imsic_regs::max_ids)
       num_ids = imsic_regs::max_ids;
@@ -149,7 +150,7 @@ public:
   }
   /** @brief The calling hart's file (after `try_init` on the boot hart): every identity disabled, the threshold
    * from the configuration, delivery on. */
-  [[nodiscard]] reloco::result<void> try_init_hart() noexcept {
+  [[nodiscard]] reloco::result<void> try_init_hart() const noexcept {
     RELOCO_RETURN_IF_ERROR(ready());
     csr_.write(imsic_regs::eidelivery, 0);
     for (std::uint32_t r = 0; r < register_count(info_.ids); ++r)
@@ -160,7 +161,7 @@ public:
     return {};
   }
   /** @brief Stops delivery from the calling hart's file, before it goes offline. */
-  [[nodiscard]] reloco::result<void> try_disable_hart() noexcept {
+  [[nodiscard]] reloco::result<void> try_disable_hart() const noexcept {
     RELOCO_RETURN_IF_ERROR(ready());
     csr_.write(imsic_regs::eidelivery, 0);
     Sync::after_csr();
@@ -174,7 +175,7 @@ public:
   // Per identity, in the calling hart's file
   // ------------------------------------------------------------------
 
-  [[nodiscard]] reloco::result<void> set_enabled(std::uint32_t id, bool enabled) noexcept {
+  [[nodiscard]] reloco::result<void> set_enabled(std::uint32_t id, bool enabled) const noexcept {
     RELOCO_RETURN_IF_ERROR(checked(id));
     if (enabled)
       csr_.set(sel_of(imsic_regs::eie0, id), mask_of(id));
@@ -182,11 +183,11 @@ public:
       csr_.clear(sel_of(imsic_regs::eie0, id), mask_of(id));
     return {};
   }
-  [[nodiscard]] reloco::result<bool> enabled(std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::result<bool> enabled(std::uint32_t id) const noexcept {
     RELOCO_RETURN_IF_ERROR(checked(id));
     return (csr_.read(sel_of(imsic_regs::eie0, id)) & mask_of(id)) != 0;
   }
-  [[nodiscard]] reloco::result<void> set_pending(std::uint32_t id, bool pending) noexcept {
+  [[nodiscard]] reloco::result<void> set_pending(std::uint32_t id, bool pending) const noexcept {
     RELOCO_RETURN_IF_ERROR(checked(id));
     if (pending)
       csr_.set(sel_of(imsic_regs::eip0, id), mask_of(id));
@@ -194,18 +195,18 @@ public:
       csr_.clear(sel_of(imsic_regs::eip0, id), mask_of(id));
     return {};
   }
-  [[nodiscard]] reloco::result<bool> pending(std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::result<bool> pending(std::uint32_t id) const noexcept {
     RELOCO_RETURN_IF_ERROR(checked(id));
     return (csr_.read(sel_of(imsic_regs::eip0, id)) & mask_of(id)) != 0;
   }
   /** @brief Identities at or above @p threshold are not delivered to the calling hart; 0 masks none. */
-  [[nodiscard]] reloco::result<void> set_threshold(std::uint32_t threshold) noexcept {
+  [[nodiscard]] reloco::result<void> set_threshold(std::uint32_t threshold) const noexcept {
     RELOCO_RETURN_IF_ERROR(ready());
     csr_.write(imsic_regs::eithreshold, threshold);
     return {};
   }
   /** @brief MSIs are edge-triggered: a level request is `error::invalid_argument`. */
-  [[nodiscard]] reloco::result<void> set_trigger(std::uint32_t id, hw::irq_config cfg) noexcept {
+  [[nodiscard]] reloco::result<void> set_trigger(std::uint32_t id, hw::irq_config cfg) const noexcept {
     RELOCO_RETURN_IF_ERROR(checked(id));
     if (cfg.trigger == hw::irq_trigger::level)
       return reloco::unexpected(reloco::error::invalid_argument);
@@ -213,15 +214,15 @@ public:
   }
   [[nodiscard]] reloco::result<void> claim(std::uint32_t id) noexcept { return checked(id); }
   /** @brief Only the calling hart: an identity is set up in the file of the hart that takes it. */
-  [[nodiscard]] reloco::result<void> set_target(std::uint32_t id, std::uint32_t hart) noexcept {
+  [[nodiscard]] reloco::result<void> set_target(std::uint32_t id, std::uint32_t hart) const noexcept {
     RELOCO_RETURN_IF_ERROR(checked(id));
     if (hart != Hart::current())
       return reloco::unexpected(reloco::error::unsupported_operation);
-    if (const reloco::optional<hw::irq_source &> src = table_.get(id))
+    if (const reloco::optional<const hw::irq_source &> src = table_.get(id))
       src->set_target_cpu(hart);
     return {};
   }
-  [[nodiscard]] reloco::result<void> route_to_current(std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::result<void> route_to_current(std::uint32_t id) const noexcept {
     return set_target(id, Hart::current());
   }
 
@@ -235,7 +236,7 @@ public:
     return bus_base_ + file + imsic_regs::seteipnum_le;
   }
   /** @brief Pends identity @p id in hart @p hart's file (an IPI when it is another hart). */
-  [[nodiscard]] reloco::result<void> send_to(std::uint32_t hart, std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::result<void> send_to(std::uint32_t hart, std::uint32_t id) const noexcept {
     RELOCO_RETURN_IF_ERROR(checked(id));
     RELOCO_ASSIGN_OR_RETURN(const std::uint64_t file, file_of(hart));
     Sync::before_ipi();
@@ -255,7 +256,7 @@ public:
   }
 
   /** @brief Hands identities `f.first .. f.first + f.count - 1` to another driver (see `aplic::connect`). */
-  void set_forwarder(msi_forwarder f RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { forwarder_ = f; }
+  void set_forwarder(msi_forwarder f RELOCO_LIFETIME_CAPTURE_BY_THIS) const noexcept { forwarder_.set(f); }
 
   // ------------------------------------------------------------------
   // Taking interrupts
@@ -263,7 +264,7 @@ public:
 
   /** @brief Claims and handles the calling hart's interrupts until none is pending; for the external interrupt
    * trap. Claiming clears the identity's pending bit: there is nothing to end. */
-  irq::dispatch_result dispatch() noexcept {
+  irq::dispatch_result dispatch() const noexcept {
     irq::dispatch_result r;
     if (!initialized_)
       return r;
@@ -271,21 +272,22 @@ public:
       const std::uint32_t id = (csr_.claim() >> imsic_regs::topei_id_shift) & imsic_regs::topei_id_mask;
       if (id == 0)
         return r;
-      deferred_ = false;
-      const bool handled = forwarder_.covers(id) ? (*forwarder_.handler)(id) : table_.dispatch(id);
+      deferred_.set(false);
+      const msi_forwarder fwd = forwarder_.get();
+      const bool handled = fwd.covers(id) ? (*fwd.handler)(id) : table_.dispatch(id);
       if (handled)
         ++r.handled;
       else
         ++r.unhandled;
-      if (!handled || deferred_)
+      if (!handled || deferred_.get())
         mask(id);
     }
   }
 
   /** @brief From a handler `dispatch` called: mask the identity until its thread calls `complete_deferred` (an MSI
    * arriving meanwhile stays pending). */
-  void defer_to_thread() noexcept { deferred_ = true; }
-  [[nodiscard]] reloco::result<void> complete_deferred(std::uint32_t id, bool unmask = true) noexcept {
+  void defer_to_thread() const noexcept { deferred_.set(true); }
+  [[nodiscard]] reloco::result<void> complete_deferred(std::uint32_t id, bool unmask = true) const noexcept {
     return set_enabled(id, unmask);
   }
   [[nodiscard]] reloco::result<void> mask_for_thread(std::uint32_t id) noexcept { return set_enabled(id, false); }
@@ -300,7 +302,7 @@ public:
   }
   /** @brief Hart going offline (or suspend): saves its file, pending MSIs included (they are edges: lost
    * otherwise). Follow with `try_disable_hart`. */
-  [[nodiscard]] reloco::result<void> save_hart(reloco::span<std::uint32_t> words) noexcept {
+  [[nodiscard]] reloco::result<void> save_hart(reloco::span<std::uint32_t> words) const noexcept {
     RELOCO_RETURN_IF_ERROR(ready());
     irq::detail::context_cursor<std::uint32_t> cur(words);
     RELOCO_RETURN_IF_ERROR(cur.put(static_cast<std::uint32_t>(csr_.read(imsic_regs::eidelivery))));
@@ -312,7 +314,7 @@ public:
     return {};
   }
   /** @brief Hart back online, on that hart: writes back its file (pending bits added to what arrived since). */
-  [[nodiscard]] reloco::result<void> restore_hart(reloco::span<const std::uint32_t> words) noexcept {
+  [[nodiscard]] reloco::result<void> restore_hart(reloco::span<const std::uint32_t> words) const noexcept {
     RELOCO_RETURN_IF_ERROR(ready());
     irq::detail::context_cursor<const std::uint32_t> cur(words);
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t delivery, cur.get());
@@ -334,12 +336,13 @@ public:
   // irqc_ref
   // ------------------------------------------------------------------
 
-  [[nodiscard]] reloco::result<std::reference_wrapper<hw::irq_source>> source(std::uint32_t id) & noexcept {
+  [[nodiscard]] reloco::result<std::reference_wrapper<const hw::irq_source>> source(std::uint32_t id) const & noexcept {
     return table_.try_get(id);
   }
-  reloco::result<std::reference_wrapper<hw::irq_source>> source(std::uint32_t) && = delete;
+  reloco::result<std::reference_wrapper<const hw::irq_source>> source(std::uint32_t) && = delete;
   /** @brief MSI vector @p vector is identity @p vector. */
-  [[nodiscard]] reloco::result<std::reference_wrapper<hw::irq_source>> msi_source(std::uint32_t vector) & noexcept {
+  [[nodiscard]] reloco::result<std::reference_wrapper<const hw::irq_source>>
+  msi_source(std::uint32_t vector) const & noexcept {
     return table_.try_get(vector);
   }
   [[nodiscard]] hw::irqc_capabilities capabilities() const noexcept {
@@ -397,10 +400,10 @@ private:
         return h.file;
     return reloco::unexpected(reloco::error::not_found);
   }
-  void mask(std::uint32_t id) noexcept {
+  void mask(std::uint32_t id) const noexcept {
     if (id <= info_.ids)
       csr_.clear(sel_of(imsic_regs::eie0, id), mask_of(id));
-    if (const reloco::optional<hw::irq_source &> src = table_.get(id); src && !deferred_)
+    if (const reloco::optional<const hw::irq_source &> src = table_.get(id); src && !deferred_.get())
       src->set_enabled(false);
   }
 
@@ -411,9 +414,11 @@ private:
   imsic_info info_{};
   reloco::span<const imsic_hart> harts_{};
   irq::detail::line_table table_;
-  msi_forwarder forwarder_{};
+  /// The driver `dispatch` hands a range of identities to (an APLIC, which holds this driver too).
+  reloco::cell<msi_forwarder> forwarder_{};
   bool initialized_ = false;
-  bool deferred_ = false;
+  /// Set by a handler (through `defer_to_thread`) while `dispatch` runs it.
+  reloco::cell<bool> deferred_{false};
 };
 
 } // namespace structo::arch::riscv

@@ -208,7 +208,7 @@ public:
   page_queue_chunked_scan &operator=(const page_queue_chunked_scan &) = delete;
 
   /** Starts a run of up to `ceil(size / chunks)` pages (at least 1) and returns the range to loop over. */
-  page_queue_chunked_scan &chunk(std::size_t size) & noexcept {
+  page_queue_chunked_scan &chunk(std::size_t size) & noexcept RELOCO_LIFETIMEBOUND {
     limit_ = (size + chunks_ - 1) / chunks_;
     if (limit_ == 0) {
       limit_ = 1;

@@ -223,7 +223,8 @@ private:
 template <typename Traits, typename F>
 RELOCO_UNSAFE("guest_state holds register values for the guest being entered (see vcpu_entry_guard's constructor)")
 decltype(auto) with_vcpu_entry(typename Traits::state_type &guest_state, F &&f) noexcept {
-  vcpu_entry_guard<Traits> guard(guest_state);
+  RELOCO_UNSAFE("the caller passes guest_state for the guest being entered: this function's contract")
+  vcpu_entry_guard<Traits> guard(guest_state); // the callback below runs as safe code
 
   if constexpr (std::is_invocable_v<F, vcpu_entry_guard<Traits> &>) {
     return f(guard);

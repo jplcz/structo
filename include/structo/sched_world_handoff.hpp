@@ -171,6 +171,8 @@ public:
    * `Sched::force_next`, same as `request_force_switch` does for the world thread itself. Left unconsumed (not
    * cleared) if it blocks before ever being dispatched; see `on_block`.
    */
+  RELOCO_UNSAFE("calls Sched::force_next: callers hold its contract (on this CPU, under its scheduler lock or with "
+                "preemption off)")
   void on_world_entered(instant now, world_entry_kind kind,
                         reloco::optional<Entry &> resume_hint RELOCO_LIFETIME_CAPTURE_BY_THIS = {}) noexcept {
     in_world_ = true;
@@ -179,7 +181,9 @@ public:
     force_switch_needed_ = false;
     resume_hint_ = resume_hint;
     if (resume_hint_)
-      Sched::force_next(*resume_hint_);
+      RELOCO_UNSAFE("the caller holds force_next's contract, stated on this function") {
+        Sched::force_next(*resume_hint_);
+      }
   }
 
   /**
@@ -213,9 +217,13 @@ public:
    * since the world thread blocking partway through a forced return (e.g. needing a lock) must not cost it its
    * "runs next" guarantee once it wakes back up.
    */
+  RELOCO_UNSAFE("calls Sched::force_next: callers hold its contract (on this CPU, under its scheduler lock or with "
+                "preemption off)")
   void on_wake(Entry &entry) noexcept {
     if (force_switch_needed_ && &entry == &world_thread_)
-      Sched::force_next(world_thread_);
+      RELOCO_UNSAFE("the caller holds force_next's contract, stated on this function") {
+        Sched::force_next(world_thread_);
+      }
   }
 
   /**
@@ -224,10 +232,14 @@ public:
    * whatever else is runnable or how it compares in priority. Idempotent: calling this again while already
    * outstanding is a cheap no-op beyond re-affirming the flag.
    */
+  RELOCO_UNSAFE("calls Sched::force_next: callers hold its contract (on this CPU, under its scheduler lock or with "
+                "preemption off)")
   void request_force_switch(instant now) noexcept {
     (void)now;
     force_switch_needed_ = true;
-    Sched::force_next(world_thread_);
+    RELOCO_UNSAFE("the caller holds force_next's contract, stated on this function") {
+      Sched::force_next(world_thread_);
+    }
   }
 
   /**
@@ -238,6 +250,8 @@ public:
    * as `request_force_switch` -- so a caller need only check this return value, not separately force anything.
    * Always false while the other world is not currently executing (`in_world()` is false).
    */
+  RELOCO_UNSAFE("calls Sched::force_next: callers hold its contract (on this CPU, under its scheduler lock or with "
+                "preemption off)")
   [[nodiscard]] bool should_switch_to_world(instant now) noexcept {
     if (!in_world_)
       return false;
@@ -245,7 +259,9 @@ public:
       return true;
     if (entry_kind_ == world_entry_kind::cooperative && dwell_time(now) >= Traits::max_dwell()) {
       force_switch_needed_ = true;
-      Sched::force_next(world_thread_);
+      RELOCO_UNSAFE("the caller holds force_next's contract, stated on this function") {
+        Sched::force_next(world_thread_);
+      }
       return true;
     }
     return false;

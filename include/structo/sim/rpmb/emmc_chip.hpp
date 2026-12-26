@@ -173,7 +173,8 @@ public:
       err = do_op_cond(rep);
       break;
     case mmc_cmd::all_send_cid:
-      err = state_ == emmc_state::ready ? advance(emmc_state::ident, 0, rep, cid_) : mmc_status::illegal_command;
+      err =
+          state_ == emmc_state::ready ? advance(state_, emmc_state::ident, 0, rep, cid_) : mmc_status::illegal_command;
       break;
     case mmc_cmd::set_relative_addr:
       err = do_set_rca(cmd.arg);
@@ -299,8 +300,10 @@ private:
     ext_[emmc_ext_csd_hs_timing] = 0;
   }
 
-  [[nodiscard]] std::uint32_t advance(emmc_state next, std::uint32_t err, mmc_reply &rep, const id_t &id) noexcept {
-    state_ = next;
+  // Over the state alone: the identity it replies with is another field of the chip.
+  [[nodiscard]] static std::uint32_t advance(emmc_state &state, emmc_state next, std::uint32_t err, mmc_reply &rep,
+                                             const id_t &id) noexcept {
+    state = next;
     fill_long(rep, id);
     return err;
   }
@@ -337,7 +340,7 @@ private:
     return 0;
   }
 
-  [[nodiscard]] std::uint32_t do_id_read(std::uint32_t arg, const id_t &id, mmc_reply &rep) noexcept {
+  [[nodiscard]] std::uint32_t do_id_read(std::uint32_t arg, const id_t &id, mmc_reply &rep) const noexcept {
     if (state_ != emmc_state::stby || (arg >> 16) != rca_)
       return mmc_status::illegal_command;
     fill_long(rep, id);

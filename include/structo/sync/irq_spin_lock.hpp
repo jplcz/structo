@@ -192,9 +192,9 @@ public:
   private:
     friend class irq_spin_lock;
 
-    explicit guard(Lock &lock RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_lock(&lock) { m_lock->lock(); }
+    explicit guard(Lock &lock RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_lock(&lock) { lock.lock(); }
     guard(Lock &lock RELOCO_LIFETIMEBOUND, node &n RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_lock(&lock), m_node(&n) {
-      m_lock->lock(n);
+      lock.lock(n);
     }
 
     IrqLocker m_irq;

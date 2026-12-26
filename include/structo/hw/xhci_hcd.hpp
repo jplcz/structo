@@ -75,6 +75,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/span.hpp>
+#include <reloco/volatile_cell.hpp>
 
 #include "usb_hcd_env.hpp"
 #include "usb_host_controller_ref.hpp"
@@ -88,50 +89,96 @@ namespace structo::hw {
 /** @brief Hardware structures and register constants of xHCI (fixed-width little-endian, host byte order = LE). */
 namespace xhci_detail {
 
-/** @brief Transfer/command/event ring entry (xHCI 6.4). */
+/** @brief Words of the structures the controller shares: each access is one volatile load or store, through shared
+ * access (Rust's `VolatileCell`). */
+using dword = reloco::volatile_cell<std::uint32_t>;
+using qword = reloco::volatile_cell<std::uint64_t>;
+
+/** @brief Transfer/command/event ring entry (xHCI 6.4), in DMA memory. */
 struct trb {
-  std::uint64_t param{};
-  std::uint32_t status{};
-  std::uint32_t control{};
+  qword param{};
+  dword status{};
+  dword control{};
 };
 static_assert(sizeof(trb) == 16 && alignof(trb) == 8);
 
+/** @brief The value of a TRB, read out of the ring. */
+struct trb_value {
+  std::uint64_t param = 0;
+  std::uint32_t status = 0;
+  std::uint32_t control = 0;
+};
+
+/** @brief Reads a TRB the controller wrote: the control word (with the cycle bit) first. */
+[[nodiscard]] inline trb_value load(const trb &t) noexcept {
+  trb_value d;
+  d.control = t.control.get();
+  d.param = t.param.get();
+  d.status = t.status.get();
+  return d;
+}
+
 /** @brief Event Ring Segment Table entry (xHCI 6.5). */
 struct erst_entry {
-  std::uint64_t base{};
-  std::uint32_t size{};
-  std::uint32_t reserved{};
+  qword base{};
+  dword size{};
+  dword reserved{};
 };
 static_assert(sizeof(erst_entry) == 16 && alignof(erst_entry) == 8);
 
 /** @brief Input Control Context (xHCI 6.2.5.1): first 32 bytes of the input context. */
 struct input_control_context {
-  std::uint32_t drop_flags{};
-  std::uint32_t add_flags{};
-  reloco::array<std::uint32_t, 5> reserved{};
-  std::uint32_t config{};
+  dword drop_flags{};
+  dword add_flags{};
+  reloco::array<dword, 5> reserved{};
+  dword config{};
 };
 static_assert(sizeof(input_control_context) == 32 && alignof(input_control_context) == 4);
 
 /** @brief Slot Context (xHCI 6.2.2). */
 struct slot_context {
-  std::uint32_t dw0{}; ///< Route string, speed [23:20], MTT, hub, context entries [31:27].
-  std::uint32_t dw1{}; ///< Max exit latency [15:0], root hub port number [23:16], number of ports [31:24].
-  std::uint32_t dw2{}; ///< TT hub slot/port, interrupter target [31:22].
-  std::uint32_t dw3{}; ///< USB device address [7:0], slot state [31:27].
-  reloco::array<std::uint32_t, 4> reserved{};
+  dword dw0{}; ///< Route string, speed [23:20], MTT, hub, context entries [31:27].
+  dword dw1{}; ///< Max exit latency [15:0], root hub port number [23:16], number of ports [31:24].
+  dword dw2{}; ///< TT hub slot/port, interrupter target [31:22].
+  dword dw3{}; ///< USB device address [7:0], slot state [31:27].
+  reloco::array<dword, 4> reserved{};
 };
 static_assert(sizeof(slot_context) == 32 && alignof(slot_context) == 4);
 
 /** @brief Endpoint Context (xHCI 6.2.3). */
 struct endpoint_context {
-  std::uint32_t dw0{}; ///< EP state [2:0], mult, max primary streams, interval [23:16], max ESIT payload hi [31:24].
-  std::uint32_t dw1{}; ///< CErr [2:1], EP type [5:3], max burst [15:8], max packet size [31:16].
-  std::uint64_t tr_dequeue{}; ///< Transfer ring dequeue pointer | DCS (bit 0).
-  std::uint32_t dw4{};        ///< Average TRB length [15:0], max ESIT payload lo [31:16].
-  reloco::array<std::uint32_t, 3> reserved{};
+  dword dw0{};        ///< EP state [2:0], mult, max primary streams, interval [23:16], max ESIT payload hi [31:24].
+  dword dw1{};        ///< CErr [2:1], EP type [5:3], max burst [15:8], max packet size [31:16].
+  qword tr_dequeue{}; ///< Transfer ring dequeue pointer | DCS (bit 0).
+  dword dw4{};        ///< Average TRB length [15:0], max ESIT payload lo [31:16].
+  reloco::array<dword, 3> reserved{};
 };
 static_assert(sizeof(endpoint_context) == 32 && alignof(endpoint_context) == 8);
+
+/// Zeroes every word of a context, as `T{}` would (each store volatile).
+inline void clear(const input_control_context &c) noexcept {
+  c.drop_flags.set(0);
+  c.add_flags.set(0);
+  for (const dword &w : c.reserved)
+    w.set(0);
+  c.config.set(0);
+}
+inline void clear(const slot_context &c) noexcept {
+  c.dw0.set(0);
+  c.dw1.set(0);
+  c.dw2.set(0);
+  c.dw3.set(0);
+  for (const dword &w : c.reserved)
+    w.set(0);
+}
+inline void clear(const endpoint_context &c) noexcept {
+  c.dw0.set(0);
+  c.dw1.set(0);
+  c.tr_dequeue.set(0);
+  c.dw4.set(0);
+  for (const dword &w : c.reserved)
+    w.set(0);
+}
 
 // Capability registers (offsets from the window start).
 inline constexpr std::size_t cap_hcsparams1 = 0x04;
@@ -279,7 +326,7 @@ public:
   static constexpr unsigned max_endpoints = 8;
   static constexpr unsigned max_root_ports = 16;
 
-  explicit xhci_hcd(Env &env RELOCO_LIFETIMEBOUND) noexcept : env_(env) {}
+  explicit xhci_hcd(const Env &env RELOCO_LIFETIMEBOUND) noexcept : env_(env), hw_(env) {}
   xhci_hcd(const xhci_hcd &) = delete;
   xhci_hcd &operator=(const xhci_hcd &) = delete;
   ~xhci_hcd() { stop(); }
@@ -308,15 +355,14 @@ public:
       return;
     }
     started_ = false;
-    wr(op_ + xhci_detail::op_usbcmd, 0);
-    (void)spin_until([this] { return (rd(op_ + xhci_detail::op_usbsts) & xhci_detail::sts_hch) != 0; });
+    hw_.wr(hw_.op + xhci_detail::op_usbcmd, 0);
+    (void)spin_until([this] { return (hw_.rd(hw_.op + xhci_detail::op_usbsts) & xhci_detail::sts_hch) != 0; });
     reloco::array<reloco::optional<usb_transfer &>, MaxTransfers> pending{};
     std::size_t n = 0;
     for (std::size_t i = 0; i < MaxTransfers; ++i) {
       auto &e = table_[i];
       if (e.busy()) {
-        pending[n++] = e.transfer();
-        e.release();
+        pending[n++] = e.take_transfer(); // completed below, out of the table
       }
     }
     release_all();
@@ -335,10 +381,10 @@ public:
     if (!started_ || in_irq_)
       return;
     in_irq_ = true;
-    const std::uint32_t sts = rd(op_ + op_usbsts);
+    const std::uint32_t sts = hw_.rd(hw_.op + op_usbsts);
     if ((sts & (sts_eint | sts_hse | sts_pcd)) != 0)
-      wr(op_ + op_usbsts, sts & (sts_eint | sts_hse | sts_pcd)); // write-1-to-clear
-    wr(rt_ + rt_ir0 + ir_iman, iman_ie | iman_ip);
+      hw_.wr(hw_.op + op_usbsts, sts & (sts_eint | sts_hse | sts_pcd)); // write-1-to-clear
+    hw_.wr(hw_.rt + rt_ir0 + ir_iman, iman_ie | iman_ip);
     drain_events();
     if (started_) {
       pump();
@@ -353,7 +399,7 @@ public:
   // ---- usb_host_traits backend ----
 
   [[nodiscard]] unsigned port_count() const noexcept {
-    return started_ ? (max_ports_ < max_root_ports ? max_ports_ : max_root_ports) : 0u;
+    return started_ ? (hw_.max_ports < max_root_ports ? hw_.max_ports : max_root_ports) : 0u;
   }
 
   /** @brief Reads PORTSC and clears the change bits (without disabling the port: PED is write-1-to-disable). */
@@ -363,11 +409,11 @@ public:
       return reloco::unexpected(reloco::error::invalid_argument);
     const unsigned p = port + 1;
     absorb_port(p);
-    const std::uint32_t v = rd(portsc_off(p));
+    const std::uint32_t v = hw_.rd(hw_.portsc_off(p));
     usb_port_status s;
     s.connected = (v & pc_ccs) != 0;
     s.enabled = (v & pc_ped) != 0;
-    s.speed = map_speed(p, (v & pc_speed_mask) >> pc_speed_shift);
+    s.speed = hw_.map_speed(p, (v & pc_speed_mask) >> pc_speed_shift);
     s.changed = changed_[p];
     changed_[p] = false;
     return s;
@@ -391,34 +437,34 @@ public:
     for (unsigned i = 0; i < 100 && slot_on_port(p); ++i)
       (void)co_await env_.delay_ms(1);
 
-    std::uint32_t v = rd(portsc_off(p));
+    std::uint32_t v = hw_.rd(hw_.portsc_off(p));
     if ((v & pc_ccs) == 0)
       co_await reloco::unexpected(reloco::error::not_found);
-    reloco::optional<const proto_group &> g = group_of(p);
+    reloco::optional<const proto_group &> g = hw_.group_of(p);
     const bool usb3 = g.has_value() && g->major >= 3;
     const unsigned pls = (v & pc_pls_mask) >> pc_pls_shift;
     const bool warm = usb3 && (pls == 6 || pls == 10); // Inactive / Compliance Mode need a warm reset
-    wr(portsc_off(p), (v & pc_preserve) | pc_prc | pc_wrc | (warm ? pc_wpr : pc_pr));
+    hw_.wr(hw_.portsc_off(p), (v & pc_preserve) | pc_prc | pc_wrc | (warm ? pc_wpr : pc_pr));
     bool done = false;
     for (unsigned i = 0; i < 100 && !done; ++i) {
       (void)co_await env_.delay_ms(5);
-      v = rd(portsc_off(p));
+      v = hw_.rd(hw_.portsc_off(p));
       if ((v & pc_ccs) == 0)
         co_await reloco::unexpected(reloco::error::not_found);
       done = (v & (warm ? pc_wrc : pc_prc)) != 0;
     }
     if (!done)
       co_await reloco::unexpected(reloco::error::timed_out);
-    wr(portsc_off(p), (v & pc_preserve) | pc_prc | pc_wrc);
+    hw_.wr(hw_.portsc_off(p), (v & pc_preserve) | pc_prc | pc_wrc);
     (void)co_await env_.delay_ms(10); // TRSTRCY
 
-    v = rd(portsc_off(p));
+    v = hw_.rd(hw_.portsc_off(p));
     if ((v & pc_ccs) == 0)
       co_await reloco::unexpected(reloco::error::not_found);
     if (usb3 && (v & pc_ped) != 0 && ((v & pc_pls_mask) >> pc_pls_shift) != 0) {
-      wr(portsc_off(p), (v & pc_preserve) | pc_lws); // request U0
+      hw_.wr(hw_.portsc_off(p), (v & pc_preserve) | pc_lws); // request U0
       (void)co_await env_.delay_ms(5);
-      v = rd(portsc_off(p));
+      v = hw_.rd(hw_.portsc_off(p));
     }
     if ((v & pc_ped) == 0 || ((v & pc_pls_mask) >> pc_pls_shift) != 0)
       co_await reloco::unexpected(reloco::error::io_error);
@@ -461,7 +507,7 @@ public:
         return reloco::unexpected(reloco::error::not_found);
       st.dci = narrow8(control ? 1u : (static_cast<unsigned>(pp.endpoint) * 2u + (t.is_in() ? 1u : 0u)));
       slot_state &sl = slots_[st.slot];
-      if (!find_ep(sl, st.dci) && !alloc_ep(sl, st.dci, pp, t.is_in()))
+      if (!find_ep(sl, st.dci) && !alloc_ep(sl, env_, st.dci, pp, t.is_in()))
         return reloco::unexpected(reloco::error::resource_exhausted);
     }
     reloco::optional<entry &> e = table_.acquire(t);
@@ -522,7 +568,7 @@ public:
 
   [[nodiscard]] bool running() const noexcept { return started_; }
   /** @brief Bytes per context structure the controller uses (32, or 64 when HCCPARAMS1.CSZ is set). */
-  [[nodiscard]] unsigned context_size() const noexcept { return ctx_size_; }
+  [[nodiscard]] unsigned context_size() const noexcept { return hw_.ctx_size; }
   /** @brief Transfers currently queued or in flight. */
   [[nodiscard]] std::size_t transfers_in_use() const noexcept { return table_.in_use(); }
   /** @brief Maximum bytes of one transfer (one TD). */
@@ -581,17 +627,17 @@ private:
 
   /** @brief A transfer ring segment (or the command ring): producer side. */
   struct RELOCO_POINTER ring {
-    reloco::optional<Env &> env{};
+    reloco::optional<const Env &> env{};
     dma_block mem;
     unsigned size = 0;
     unsigned enq = 0;
     bool pcs = true;
 
-    [[nodiscard]] trb &at(unsigned i) const & noexcept RELOCO_LIFETIMEBOUND {
+    [[nodiscard]] const trb &at(unsigned i) const & noexcept RELOCO_LIFETIMEBOUND {
       return mem.template at<trb>(i * sizeof(trb));
     }
 
-    [[nodiscard]] trb &at(unsigned i) const && = delete;
+    [[nodiscard]] const trb &at(unsigned i) const && = delete;
     [[nodiscard]] std::uint64_t phys(unsigned i) const noexcept { return mem.phys_at(i * sizeof(trb)); }
     [[nodiscard]] std::uint64_t dequeue_ptr() const noexcept { return phys(enq) | (pcs ? 1u : 0u); }
 
@@ -599,30 +645,30 @@ private:
     unsigned push(std::uint64_t param, std::uint32_t status, std::uint32_t control, bool hold) noexcept {
       using namespace xhci_detail;
       const unsigned idx = enq;
-      trb &t = at(idx);
-      t.param = param;
-      t.status = status;
+      const trb &t = at(idx);
+      t.param.set(param);
+      t.status.set(status);
       env->barrier();
       const bool c = hold ? !pcs : pcs;
-      t.control = (control & ~trb_cycle) | (c ? trb_cycle : 0u);
+      t.control.set((control & ~trb_cycle) | (c ? trb_cycle : 0u));
       enq = idx + 1;
       if (enq == size - 1) { // eager Link TRB: follow the chain bit of the TD, toggle the cycle state
-        trb &l = at(enq);
-        l.param = phys(0);
-        l.status = 0;
-        l.control = (trb_link << 10) | trb_tc | (control & trb_chain) | (pcs ? trb_cycle : 0u);
+        const trb &l = at(enq);
+        l.param.set(phys(0));
+        l.status.set(0);
+        l.control.set((trb_link << 10) | trb_tc | (control & trb_chain) | (pcs ? trb_cycle : 0u));
         pcs = !pcs;
         enq = 0;
       }
       return idx;
     }
 
-    void set_cycle(unsigned idx, bool cycle) noexcept {
-      trb &t = at(idx);
-      t.control = (t.control & ~xhci_detail::trb_cycle) | (cycle ? xhci_detail::trb_cycle : 0u);
+    void set_cycle(unsigned idx, bool cycle) const noexcept {
+      const trb &t = at(idx);
+      t.control.set((t.control.get() & ~xhci_detail::trb_cycle) | (cycle ? xhci_detail::trb_cycle : 0u));
     }
 
-    [[nodiscard]] bool init(Env &e RELOCO_LIFETIME_CAPTURE_BY_THIS, unsigned trbs) noexcept {
+    [[nodiscard]] bool init(const Env &e RELOCO_LIFETIME_CAPTURE_BY_THIS, unsigned trbs) noexcept {
       env = e;
       // e is env's from here on: reach it through env (Rust's `self.env.as_mut()`).
       if (!mem.allocate(*env, trbs * sizeof(trb), trbs * sizeof(trb)))
@@ -630,9 +676,9 @@ private:
       size = trbs;
       enq = 0;
       pcs = true;
-      trb &l = at(trbs - 1);
-      l.param = phys(0);
-      l.control = (xhci_detail::trb_link << 10) | xhci_detail::trb_tc;
+      const trb &l = at(trbs - 1);
+      l.param.set(phys(0));
+      l.control.set((xhci_detail::trb_link << 10) | xhci_detail::trb_tc);
       return true;
     }
   };
@@ -694,15 +740,83 @@ private:
 
   // ---- register helpers ----
 
-  [[nodiscard]] std::uint32_t rd(std::size_t off) noexcept { return env_.read32(off); }
-  void wr(std::size_t off, std::uint32_t v) noexcept { env_.write32(off, v); }
-  void wr64(std::size_t off, std::uint64_t v) noexcept {
-    env_.write32(off, xhci_detail::narrow32(v));
-    env_.write32(off + 4, xhci_detail::narrow32(v >> 32));
-  }
-  [[nodiscard]] std::size_t portsc_off(unsigned p) const noexcept {
-    return op_ + xhci_detail::op_portsc + 0x10u * (p - 1u);
-  }
+  /** @brief The controller as the driver found it: register window layout, capabilities and the protocol table,
+   * with `&self` register/DMA helpers. A field of its own, so a slot, endpoint or transfer held meanwhile is a
+   * disjoint borrow (Rust: methods of `self.hw`, not of `self`). */
+  struct RELOCO_POINTER controller {
+    explicit controller(const Env &e RELOCO_LIFETIMEBOUND) noexcept : env(e) {}
+
+    const Env &env;
+    bool ac64 = false;
+    unsigned ctx_size = 32;
+    std::size_t op = 0;
+    std::size_t db = 0;
+    std::size_t rt = 0;
+    unsigned max_slots_en = 0;
+    unsigned max_ports = 0;
+    reloco::array<proto_group, max_groups> groups{};
+    unsigned n_groups = 0;
+
+    [[nodiscard]] std::uint32_t rd(std::size_t off) const noexcept { return env.read32(off); }
+    void wr(std::size_t off, std::uint32_t v) const noexcept { env.write32(off, v); }
+    void wr64(std::size_t off, std::uint64_t v) const noexcept {
+      env.write32(off, xhci_detail::narrow32(v));
+      env.write32(off + 4, xhci_detail::narrow32(v >> 32));
+    }
+    [[nodiscard]] std::size_t portsc_off(unsigned p) const noexcept {
+      return op + xhci_detail::op_portsc + 0x10u * (p - 1u);
+    }
+
+    [[nodiscard]] bool alloc(dma_block &b, std::size_t size, std::size_t align) const noexcept
+        RELOCO_LIFETIME_CAPTURE_BY(b) {
+      if (!b.allocate(env, size, align))
+        return false;
+      if (!ac64 && ((b.phys() + size - 1) >> 32) != 0) { // 32-bit controller: the memory must be below 4 GiB
+        b.reset();
+        return false;
+      }
+      return true;
+    }
+
+    [[nodiscard]] reloco::optional<const proto_group &> group_of(unsigned port) const & noexcept RELOCO_LIFETIMEBOUND {
+      for (unsigned i = 0; i < n_groups; ++i)
+        if (port >= groups[i].first && port < static_cast<unsigned>(groups[i].first) + groups[i].count)
+          return groups[i];
+      return reloco::nullopt;
+    }
+
+    [[nodiscard]] reloco::optional<const proto_group &> group_of(unsigned port) const && = delete;
+
+    /** @brief Port speed ID (PSIV) -> usb_speed using the protocol's speed ID table; default table if unknown. */
+    [[nodiscard]] usb_speed map_speed(unsigned port, unsigned psiv) const noexcept {
+      reloco::optional<const proto_group &> g = group_of(port);
+      if (g.has_value()) {
+        for (unsigned i = 0; i < g->psi_count; ++i) {
+          const std::uint32_t d = g->psi[i];
+          if ((d & 0xFu) != psiv)
+            continue;
+          std::uint64_t rate = d >> 16;
+          for (unsigned e = 0; e < ((d >> 4) & 3u); ++e)
+            rate *= 1000u;
+          if (g->major >= 3)
+            return rate >= 10'000'000'000ull ? usb_speed::super_plus : usb_speed::super;
+          return rate >= 400'000'000ull ? usb_speed::high : (rate >= 10'000'000ull ? usb_speed::full : usb_speed::low);
+        }
+      }
+      switch (psiv) {
+      case 2:
+        return usb_speed::low;
+      case 3:
+        return usb_speed::high;
+      case 4:
+        return usb_speed::super;
+      case 5:
+        return usb_speed::super_plus;
+      default:
+        return usb_speed::full;
+      }
+    }
+  };
 
   template <typename Pred> [[nodiscard]] static bool spin_until(Pred pred) noexcept {
     for (unsigned i = 0; i < spin_limit; ++i)
@@ -711,93 +825,84 @@ private:
     return false;
   }
 
-  [[nodiscard]] bool alloc(dma_block &b, std::size_t size, std::size_t align) noexcept RELOCO_LIFETIME_CAPTURE_BY(b) {
-    if (!b.allocate(env_, size, align))
-      return false;
-    if (!ac64_ && ((b.phys() + size - 1) >> 32) != 0) { // 32-bit controller: the memory must be below 4 GiB
-      b.reset();
-      return false;
-    }
-    return true;
-  }
 
   // ---- start ----
 
   [[nodiscard]] reloco::result<void> start_impl() noexcept {
     using namespace xhci_detail;
-    const std::uint32_t cap0 = rd(0);
+    const std::uint32_t cap0 = hw_.rd(0);
     const unsigned caplen = cap0 & 0xFFu;
     if (caplen < 0x20 || (cap0 >> 16) < 0x0100)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    const std::uint32_t hcs1 = rd(cap_hcsparams1);
-    const std::uint32_t hcs2 = rd(cap_hcsparams2);
-    const std::uint32_t hcc1 = rd(cap_hccparams1);
-    op_ = caplen;
-    db_ = rd(cap_dboff) & ~std::size_t{3};
-    rt_ = rd(cap_rtsoff) & ~std::size_t{0x1F};
-    ac64_ = (hcc1 & 1u) != 0;
-    ctx_size_ = (hcc1 & 4u) != 0 ? 64u : 32u;
+    const std::uint32_t hcs1 = hw_.rd(cap_hcsparams1);
+    const std::uint32_t hcs2 = hw_.rd(cap_hcsparams2);
+    const std::uint32_t hcc1 = hw_.rd(cap_hccparams1);
+    hw_.op = caplen;
+    hw_.db = hw_.rd(cap_dboff) & ~std::size_t{3};
+    hw_.rt = hw_.rd(cap_rtsoff) & ~std::size_t{0x1F};
+    hw_.ac64 = (hcc1 & 1u) != 0;
+    hw_.ctx_size = (hcc1 & 4u) != 0 ? 64u : 32u;
     const unsigned hw_slots = hcs1 & 0xFFu;
-    max_ports_ = hcs1 >> 24;
-    if (hw_slots == 0 || max_ports_ == 0)
+    hw_.max_ports = hcs1 >> 24;
+    if (hw_slots == 0 || hw_.max_ports == 0)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    max_slots_en_ = hw_slots < max_slots ? hw_slots : max_slots;
+    hw_.max_slots_en = hw_slots < max_slots ? hw_slots : max_slots;
     const unsigned scratch = (((hcs2 >> 21) & 0x1Fu) << 5) | ((hcs2 >> 27) & 0x1Fu);
 
     walk_extended_capabilities(hcc1);
 
     // Stop whatever the firmware left running, then reset.
-    if ((rd(op_ + op_usbsts) & sts_hch) == 0) {
-      wr(op_ + op_usbcmd, rd(op_ + op_usbcmd) & ~cmd_rs);
-      if (!spin_until([this] { return (rd(op_ + op_usbsts) & sts_hch) != 0; }))
+    if ((hw_.rd(hw_.op + op_usbsts) & sts_hch) == 0) {
+      hw_.wr(hw_.op + op_usbcmd, hw_.rd(hw_.op + op_usbcmd) & ~cmd_rs);
+      if (!spin_until([this] { return (hw_.rd(hw_.op + op_usbsts) & sts_hch) != 0; }))
         return reloco::unexpected(reloco::error::timed_out);
     }
-    wr(op_ + op_usbcmd, cmd_hcrst);
-    if (!spin_until([this] { return (rd(op_ + op_usbcmd) & cmd_hcrst) == 0; }))
+    hw_.wr(hw_.op + op_usbcmd, cmd_hcrst);
+    if (!spin_until([this] { return (hw_.rd(hw_.op + op_usbcmd) & cmd_hcrst) == 0; }))
       return reloco::unexpected(reloco::error::timed_out);
-    if (!spin_until([this] { return (rd(op_ + op_usbsts) & sts_cnr) == 0; }))
+    if (!spin_until([this] { return (hw_.rd(hw_.op + op_usbsts) & sts_cnr) == 0; }))
       return reloco::unexpected(reloco::error::timed_out);
-    if ((rd(op_ + op_pagesize) & 1u) == 0) // only 4 KiB pages are used for scratchpad buffers
+    if ((hw_.rd(hw_.op + op_pagesize) & 1u) == 0) // only 4 KiB pages are used for scratchpad buffers
       return reloco::unexpected(reloco::error::unsupported_operation);
 
-    if (!alloc(dcbaa_, (max_slots_en_ + 1u) * 8u, 256))
+    if (!hw_.alloc(dcbaa_, (hw_.max_slots_en + 1u) * 8u, 256))
       return reloco::unexpected(reloco::error::allocation_failed);
     if (scratch != 0) {
-      if (!alloc(scratch_arr_, scratch * 8u, 64) || !alloc(scratch_pages_, scratch * 4096u, 4096))
+      if (!hw_.alloc(scratch_arr_, scratch * 8u, 64) || !hw_.alloc(scratch_pages_, scratch * 4096u, 4096))
         return reloco::unexpected(reloco::error::allocation_failed);
       for (unsigned i = 0; i < scratch; ++i)
-        scratch_arr_.template at<std::uint64_t>(i * 8u) = scratch_pages_.phys_at(i * 4096u);
-      dcbaa_.template at<std::uint64_t>(0) = scratch_arr_.phys();
+        scratch_arr_.template at<xhci_detail::qword>(i * 8u).set(scratch_pages_.phys_at(i * 4096u));
+      dcbaa_.template at<xhci_detail::qword>(0).set(scratch_arr_.phys());
     }
-    if (!cmd_ring_.init(env_, cmd_ring_trbs) || !alloc(erst_, sizeof(erst_entry), 64) ||
-        !alloc(evt_seg_, evt_ring_trbs * sizeof(trb), evt_ring_trbs * sizeof(trb)))
+    if (!cmd_ring_.init(env_, cmd_ring_trbs) || !hw_.alloc(erst_, sizeof(erst_entry), 64) ||
+        !hw_.alloc(evt_seg_, evt_ring_trbs * sizeof(trb), evt_ring_trbs * sizeof(trb)))
       return reloco::unexpected(reloco::error::allocation_failed);
-    if (cmd_ring_.mem.phys() >> 32 != 0 && !ac64_)
+    if (cmd_ring_.mem.phys() >> 32 != 0 && !hw_.ac64)
       return reloco::unexpected(reloco::error::allocation_failed);
-    erst_entry &seg = erst_.template at<erst_entry>(0);
-    seg.base = evt_seg_.phys();
-    seg.size = evt_ring_trbs;
+    const erst_entry &seg = erst_.template at<erst_entry>(0);
+    seg.base.set(evt_seg_.phys());
+    seg.size.set(evt_ring_trbs);
     evt_deq_ = 0;
     evt_ccs_ = true;
 
-    wr(op_ + op_config, max_slots_en_);
-    wr64(op_ + op_dcbaap, dcbaa_.phys());
-    wr64(op_ + op_crcr, cmd_ring_.phys(0) | 1u); // RCS = 1
-    const std::size_t ir = rt_ + rt_ir0;
-    wr(ir + ir_erstsz, 1);
-    wr64(ir + ir_erdp, evt_seg_.phys());
-    wr64(ir + ir_erstba, erst_.phys());
-    wr(ir + ir_imod, 4000); // 1 ms moderation
-    wr(ir + ir_iman, iman_ie | iman_ip);
+    hw_.wr(hw_.op + op_config, hw_.max_slots_en);
+    hw_.wr64(hw_.op + op_dcbaap, dcbaa_.phys());
+    hw_.wr64(hw_.op + op_crcr, cmd_ring_.phys(0) | 1u); // RCS = 1
+    const std::size_t ir = hw_.rt + rt_ir0;
+    hw_.wr(ir + ir_erstsz, 1);
+    hw_.wr64(ir + ir_erdp, evt_seg_.phys());
+    hw_.wr64(ir + ir_erstba, erst_.phys());
+    hw_.wr(ir + ir_imod, 4000); // 1 ms moderation
+    hw_.wr(ir + ir_iman, iman_ie | iman_ip);
 
     for (unsigned p = 1; p <= port_count(); ++p) { // PPC controllers need port power
-      const std::uint32_t v = rd(portsc_off(p));
+      const std::uint32_t v = hw_.rd(hw_.portsc_off(p));
       if ((v & pc_pp) == 0)
-        wr(portsc_off(p), (v & pc_preserve) | pc_pp);
+        hw_.wr(hw_.portsc_off(p), (v & pc_preserve) | pc_pp);
     }
     env_.barrier();
-    wr(op_ + op_usbcmd, cmd_rs | cmd_inte | cmd_hsee);
-    if (!spin_until([this] { return (rd(op_ + op_usbsts) & sts_hch) == 0; }))
+    hw_.wr(hw_.op + op_usbcmd, cmd_rs | cmd_inte | cmd_hsee);
+    if (!spin_until([this] { return (hw_.rd(hw_.op + op_usbsts) & sts_hch) == 0; }))
       return reloco::unexpected(reloco::error::timed_out);
     started_ = true;
     return {};
@@ -806,24 +911,25 @@ private:
   /** @brief USB legacy handoff (id 1) and supported protocol (id 2) capabilities. */
   void walk_extended_capabilities(std::uint32_t hcc1) noexcept {
     using namespace xhci_detail;
-    n_groups_ = 0;
+    hw_.n_groups = 0;
     std::size_t off = static_cast<std::size_t>(hcc1 >> 16) * 4u;
     for (unsigned guard = 0; off != 0 && guard < 64; ++guard) {
-      const std::uint32_t h = rd(off);
+      const std::uint32_t h = hw_.rd(off);
       const std::uint32_t id = h & 0xFFu;
       if (id == 1 && (h & (1u << 16)) != 0) { // BIOS owns the controller: request OS ownership
-        wr(off, h | (1u << 24));
-        (void)spin_until([this, off] { return (rd(off) & (1u << 16)) == 0; });
-      } else if (id == 2 && n_groups_ < max_groups) {
-        const std::uint32_t dw2 = rd(off + 8);
-        proto_group &g = groups_[n_groups_++];
+        hw_.wr(off, h | (1u << 24));
+        (void)spin_until([this, off] { return (hw_.rd(off) & (1u << 16)) == 0; });
+      } else if (id == 2 && hw_.n_groups < max_groups) {
+        const std::uint32_t dw2 = hw_.rd(off + 8);
+        proto_group g{};
         g.major = narrow8(h >> 24);
         g.first = narrow8(dw2 & 0xFFu);
         g.count = narrow8((dw2 >> 8) & 0xFFu);
         const unsigned psic = (dw2 >> 28) & 0xFu;
         g.psi_count = narrow8(psic < max_psi ? psic : max_psi);
         for (unsigned i = 0; i < g.psi_count; ++i)
-          g.psi[i] = rd(off + 0x10u + 4u * i);
+          g.psi[i] = hw_.rd(off + 0x10u + 4u * i);
+        hw_.groups[hw_.n_groups++] = g;
       }
       const std::size_t next = (h >> 8) & 0xFFu;
       if (next == 0)
@@ -832,55 +938,17 @@ private:
     }
   }
 
-  [[nodiscard]] reloco::optional<const proto_group &> group_of(unsigned port) const & noexcept RELOCO_LIFETIMEBOUND {
-    for (unsigned i = 0; i < n_groups_; ++i)
-      if (port >= groups_[i].first && port < static_cast<unsigned>(groups_[i].first) + groups_[i].count)
-        return groups_[i];
-    return reloco::nullopt;
-  }
-
-  [[nodiscard]] reloco::optional<const proto_group &> group_of(unsigned port) const && = delete;
-
-  /** @brief Port speed ID (PSIV) -> usb_speed using the protocol's speed ID table; default table if unknown. */
-  [[nodiscard]] usb_speed map_speed(unsigned port, unsigned psiv) const noexcept {
-    reloco::optional<const proto_group &> g = group_of(port);
-    if (g.has_value()) {
-      for (unsigned i = 0; i < g->psi_count; ++i) {
-        const std::uint32_t d = g->psi[i];
-        if ((d & 0xFu) != psiv)
-          continue;
-        std::uint64_t rate = d >> 16;
-        for (unsigned e = 0; e < ((d >> 4) & 3u); ++e)
-          rate *= 1000u;
-        if (g->major >= 3)
-          return rate >= 10'000'000'000ull ? usb_speed::super_plus : usb_speed::super;
-        return rate >= 400'000'000ull ? usb_speed::high : (rate >= 10'000'000ull ? usb_speed::full : usb_speed::low);
-      }
-    }
-    switch (psiv) {
-    case 2:
-      return usb_speed::low;
-    case 3:
-      return usb_speed::high;
-    case 4:
-      return usb_speed::super;
-    case 5:
-      return usb_speed::super_plus;
-    default:
-      return usb_speed::full;
-    }
-  }
 
   // ---- ports ----
 
   /** @brief Latches a connect change and clears the miscellaneous change bits (not PRC/WRC, never PED). */
   void absorb_port(unsigned p) noexcept {
     using namespace xhci_detail;
-    const std::uint32_t v = rd(portsc_off(p));
+    const std::uint32_t v = hw_.rd(hw_.portsc_off(p));
     if ((v & pc_csc) != 0)
       changed_[p] = true;
     if ((v & pc_misc_changes) != 0)
-      wr(portsc_off(p), (v & pc_preserve) | (v & pc_misc_changes));
+      hw_.wr(hw_.portsc_off(p), (v & pc_preserve) | (v & pc_misc_changes));
   }
 
   void teardown_port(unsigned p, usb_status status) noexcept {
@@ -901,7 +969,7 @@ private:
     using namespace xhci_detail;
     if (p == 0 || p > max_root_ports)
       return;
-    const std::uint32_t v = rd(portsc_off(p));
+    const std::uint32_t v = hw_.rd(hw_.portsc_off(p));
     absorb_port(p);
     if (port_slot_[p] != 0 && ((v & pc_ccs) == 0 || (v & pc_csc) != 0))
       teardown_slot(port_slot_[p], usb_status::disconnected);
@@ -944,9 +1012,9 @@ private:
     return xhci_detail::narrow8(exp > 10 ? 10u : exp);
   }
 
-  [[nodiscard]] reloco::optional<endpoint_state &> alloc_ep(slot_state &sl, unsigned dci, const usb_pipe &p,
-                                                            bool in) & noexcept RELOCO_LIFETIMEBOUND
-      RELOCO_LIFETIME_CAPTURE_BY(sl) {
+  [[nodiscard]] static reloco::optional<endpoint_state &> alloc_ep(slot_state &sl RELOCO_LIFETIMEBOUND,
+                                                                   const Env &env RELOCO_LIFETIME_CAPTURE_BY(sl),
+                                                                   unsigned dci, const usb_pipe &p, bool in) noexcept {
     for (auto &e : sl.eps) {
       if (e.dci != 0)
         continue;
@@ -955,7 +1023,7 @@ private:
       e.type = type_code(p, in);
       e.max_packet = p.max_packet;
       e.interval = ctx_interval(p);
-      if (!e.tr.init(env_, ring_trbs)) {
+      if (!e.tr.init(env, ring_trbs)) {
         e = endpoint_state{};
         return reloco::nullopt;
       }
@@ -974,49 +1042,51 @@ private:
     return m < 1 ? 1 : m;
   }
 
-  [[nodiscard]] static xhci_detail::input_control_context &in_ctrl(dma_block &in_ctx RELOCO_LIFETIMEBOUND) noexcept {
+  [[nodiscard]] static const xhci_detail::input_control_context &
+  in_ctrl(const dma_block &in_ctx RELOCO_LIFETIMEBOUND) noexcept {
     return in_ctx.template at<xhci_detail::input_control_context>(0);
   }
-  [[nodiscard]] static xhci_detail::slot_context &in_slot(dma_block &in_ctx RELOCO_LIFETIMEBOUND,
-                                                          std::size_t ctx_size) noexcept {
+  [[nodiscard]] static const xhci_detail::slot_context &in_slot(const dma_block &in_ctx RELOCO_LIFETIMEBOUND,
+                                                                std::size_t ctx_size) noexcept {
     return in_ctx.template at<xhci_detail::slot_context>(ctx_size);
   }
-  [[nodiscard]] static xhci_detail::endpoint_context &in_ep(dma_block &in_ctx RELOCO_LIFETIMEBOUND,
-                                                            std::size_t ctx_size, unsigned dci) noexcept {
+  [[nodiscard]] static const xhci_detail::endpoint_context &in_ep(const dma_block &in_ctx RELOCO_LIFETIMEBOUND,
+                                                                  std::size_t ctx_size, unsigned dci) noexcept {
     return in_ctx.template at<xhci_detail::endpoint_context>((dci + 1u) * ctx_size);
   }
-  [[nodiscard]] static xhci_detail::endpoint_context &out_ep(dma_block &dev_ctx RELOCO_LIFETIMEBOUND,
-                                                             std::size_t ctx_size, unsigned dci) noexcept {
+  [[nodiscard]] static const xhci_detail::endpoint_context &out_ep(const dma_block &dev_ctx RELOCO_LIFETIMEBOUND,
+                                                                   std::size_t ctx_size, unsigned dci) noexcept {
     return dev_ctx.template at<xhci_detail::endpoint_context>(dci * ctx_size);
   }
 
-  static void fill_endpoint_context(xhci_detail::endpoint_context &c, const endpoint_state &ep) noexcept {
+  static void fill_endpoint_context(const xhci_detail::endpoint_context &c, const endpoint_state &ep) noexcept {
     using namespace xhci_detail;
-    c = endpoint_context{};
+    clear(c);
     const std::uint32_t avg = ep.type == ep_type_control
                                   ? 8u
                                   : (ep.type == ep_type_bulk_in || ep.type == ep_type_bulk_out ? 1024u : ep.max_packet);
     const bool periodic = ep.type == ep_type_interrupt_in || ep.type == ep_type_interrupt_out;
     const std::uint32_t esit = periodic ? ep.max_packet : 0u; // burst 0: one packet per service interval
-    c.dw0 = (static_cast<std::uint32_t>(ep.interval) << 16) | (((esit >> 16) & 0xFFu) << 24);
-    c.dw1 = (3u << 1) | (static_cast<std::uint32_t>(ep.type) << 3) | (static_cast<std::uint32_t>(ep.max_packet) << 16);
-    c.tr_dequeue = ep.tr.dequeue_ptr();
-    c.dw4 = avg | ((esit & 0xFFFFu) << 16);
+    c.dw0.set((static_cast<std::uint32_t>(ep.interval) << 16) | (((esit >> 16) & 0xFFu) << 24));
+    c.dw1.set((3u << 1) | (static_cast<std::uint32_t>(ep.type) << 3) |
+              (static_cast<std::uint32_t>(ep.max_packet) << 16));
+    c.tr_dequeue.set(ep.tr.dequeue_ptr());
+    c.dw4.set(avg | ((esit & 0xFFFFu) << 16));
   }
 
   static void set_slot_entries(dma_block &in_ctx, std::size_t ctx_size, unsigned entries) noexcept {
-    xhci_detail::slot_context &c = in_slot(in_ctx, ctx_size);
-    c.dw0 = (c.dw0 & ~(0x1Fu << 27)) | (entries << 27);
+    const xhci_detail::slot_context &c = in_slot(in_ctx, ctx_size);
+    c.dw0.set((c.dw0.get() & ~(0x1Fu << 27)) | (entries << 27));
   }
 
-  void request_enable(const xfer_state &st, const usb_transfer &t) noexcept {
-    if (enable_req_.pending)
+  static void request_enable(enable_request &rq, const xfer_state &st, const usb_transfer &t) noexcept {
+    if (rq.pending)
       return;
-    enable_req_ = enable_request{};
-    enable_req_.pending = true;
-    enable_req_.port = st.port;
-    enable_req_.bsr = !st.set_address;
-    enable_req_.mps = t.pipe.max_packet;
+    rq = enable_request{};
+    rq.pending = true;
+    rq.port = st.port;
+    rq.bsr = !st.set_address;
+    rq.mps = t.pipe.max_packet;
   }
 
   /** @brief Builds the slot after Enable Slot succeeded: contexts, EP0 ring, DCBAA entry. */
@@ -1028,10 +1098,10 @@ private:
     sl.addr_bsr = rq.bsr;
     sl.phase = slot_phase::need_address;
     port_slot_[rq.port] = narrow8(s);
-    const std::uint32_t pv = rd(portsc_off(rq.port));
+    const std::uint32_t pv = hw_.rd(hw_.portsc_off(rq.port));
     sl.speed_id = narrow8((pv & pc_speed_mask) >> pc_speed_shift);
-    const usb_speed spd = map_speed(rq.port, sl.speed_id);
-    if (!alloc(sl.in_ctx, 33u * ctx_size_, 64) || !alloc(sl.dev_ctx, 32u * ctx_size_, 64))
+    const usb_speed spd = hw_.map_speed(rq.port, sl.speed_id);
+    if (!hw_.alloc(sl.in_ctx, 33u * hw_.ctx_size, 64) || !hw_.alloc(sl.dev_ctx, 32u * hw_.ctx_size, 64))
       return false;
     endpoint_state &e0 = sl.eps[0];
     e0.dci = 1;
@@ -1040,7 +1110,7 @@ private:
     e0.configured = true;
     if (!e0.tr.init(env_, ring_trbs))
       return false;
-    dcbaa_.template at<std::uint64_t>(s * 8u) = sl.dev_ctx.phys();
+    dcbaa_.template at<xhci_detail::qword>(s * 8u).set(sl.dev_ctx.phys());
     return true;
   }
 
@@ -1065,8 +1135,7 @@ private:
       if (e.st.phase == xphase::active)
         if (reloco::optional<endpoint_state &> ep = find_ep(sl, e.st.dci))
           ep->active.clear(); // bounce stays until the slot is freed
-      done[n++] = e.transfer();
-      e.release();
+      done[n++] = e.take_transfer(); // completed below, out of the table
     }
     for (std::size_t i = 0; i < n; ++i)
       done[i]->complete(status, 0);
@@ -1076,9 +1145,8 @@ private:
     return st.slot != 0 ? st.slot == s : (st.addr0 && st.port == sl.port);
   }
 
-  void fail_entry(entry &e, usb_status status) noexcept {
-    usb_transfer &t = e.transfer();
-    e.release();
+  static void fail_entry(entry &e, usb_status status) noexcept {
+    usb_transfer &t = e.take_transfer();
     t.complete(status, 0);
   }
 
@@ -1088,8 +1156,7 @@ private:
     for (std::size_t i = 0; i < MaxTransfers; ++i) {
       auto &e = table_[i];
       if (e.busy() && e.st.phase == xphase::queued && e.st.dci == dci && e.st.slot == s) {
-        done[n++] = e.transfer();
-        e.release();
+        done[n++] = e.take_transfer(); // completed below, out of the table
       }
     }
     for (std::size_t i = 0; i < n; ++i)
@@ -1118,7 +1185,7 @@ private:
         if (best == MaxTransfers)
           break;
         last = std::as_const(table_)[best].st.seq;
-        if (try_start(table_[best]))
+        if (try_start(best))
           progress = true;
       }
     }
@@ -1126,20 +1193,21 @@ private:
   }
 
   /** @brief True if something changed (started, failed, or a plan was begun). */
-  [[nodiscard]] bool try_start(entry &e) noexcept {
+  [[nodiscard]] bool try_start(std::size_t ei) noexcept {
     using namespace xhci_detail;
-    usb_transfer &t = e.transfer(); // before st borrows e.st mutably
+    entry &e = table_[ei];
+    usb_transfer &t = e.reg.transfer(); // disjoint from e.st (two fields of the slot)
     xfer_state &st = e.st;
     if (st.addr0) {
       st.slot = port_slot_[st.port];
       if (st.slot == 0) {
-        request_enable(st, t);
+        request_enable(enable_req_, st, t);
         return false;
       }
     }
     slot_state &sl = slots_[st.slot];
     if (st.set_address)
-      return begin_set_address(e, sl);
+      return begin_set_address(hw_, e, sl);
     const bool usable = st.addr0 ? (sl.phase == slot_phase::default_state || sl.phase == slot_phase::addressed)
                                  : sl.phase == slot_phase::addressed;
     if (!usable)
@@ -1157,7 +1225,7 @@ private:
       ep->attempts = 0;
       return true;
     }
-    if (st.dci == 1 && spd_of(sl) < usb_speed::super && t.pipe.max_packet != ep->max_packet &&
+    if (st.dci == 1 && spd_of(hw_, sl) < usb_speed::super && t.pipe.max_packet != ep->max_packet &&
         (t.pipe.max_packet == 8 || t.pipe.max_packet == 16 || t.pipe.max_packet == 32 || t.pipe.max_packet == 64)) {
       ep->max_packet = t.pipe.max_packet;
       ep->plan = ep_plan::evaluate;
@@ -1165,13 +1233,15 @@ private:
       ep->attempts = 0;
       return true;
     }
-    return start_td(e, sl, *ep);
+    return start_td(hw_, e, *ep);
   }
 
-  [[nodiscard]] usb_speed spd_of(const slot_state &sl) const noexcept { return map_speed(sl.port, sl.speed_id); }
+  [[nodiscard]] static usb_speed spd_of(const controller &hw, const slot_state &sl) noexcept {
+    return hw.map_speed(sl.port, sl.speed_id);
+  }
 
-  [[nodiscard]] bool begin_set_address(entry &e, slot_state &sl) noexcept {
-    usb_transfer &t = e.transfer();
+  [[nodiscard]] static bool begin_set_address(const controller &hw, entry &e, slot_state &sl) noexcept {
+    usb_transfer &t = e.reg.transfer();
     const bool in_progress = sl.phase == slot_phase::need_address || sl.phase == slot_phase::addressing;
     if ((sl.phase != slot_phase::default_state && !in_progress) || sl.addr_xfer.busy()) {
       fail_entry(e, usb_status::bus_error); // already addressed (or two SET_ADDRESS at once)
@@ -1185,7 +1255,8 @@ private:
     } else {
       sl.phase = slot_phase::need_address;
       sl.addr_bsr = false;
-      if (reloco::optional<endpoint_state &> ep0 = find_ep(sl, 1); ep0.has_value() && spd_of(sl) < usb_speed::super) {
+      if (reloco::optional<endpoint_state &> ep0 = find_ep(sl, 1);
+          ep0.has_value() && spd_of(hw, sl) < usb_speed::super) {
         const std::uint16_t m = t.pipe.max_packet;
         if (m == 8 || m == 16 || m == 32 || m == 64)
           ep0->max_packet = m; // the context in the Address Device command carries the real EP0 packet size
@@ -1211,9 +1282,10 @@ private:
     return t.buffer.subspan(0, n);
   }
 
-  [[nodiscard]] bool start_td(entry &e, slot_state &, endpoint_state &ep) noexcept RELOCO_LIFETIME_CAPTURE_BY(ep) {
+  [[nodiscard]] static bool start_td(const controller &hw, entry &e, endpoint_state &ep) noexcept
+      RELOCO_LIFETIME_CAPTURE_BY(ep) {
     using namespace xhci_detail;
-    usb_transfer &t = e.transfer();
+    usb_transfer &t = e.reg.transfer();
     xfer_state &st = e.st;
     const bool in = t.is_in();
     const bool control = t.pipe.type == usb_transfer_type::control;
@@ -1222,7 +1294,7 @@ private:
       std::size_t align = 64;
       while (align < len && align < 4096)
         align <<= 1;
-      if (!alloc(ep.bounce, len, align)) {
+      if (!hw.alloc(ep.bounce, len, align)) {
         fail_entry(e, usb_status::bus_error);
         return true;
       }
@@ -1291,15 +1363,15 @@ private:
       const bool status_in = len == 0 || !in;
       put(0, 0, (trb_status << 10) | trb_ioc | (status_in ? trb_dir_in : 0u));
     }
-    env_.barrier();
+    hw.env.barrier();
     ep.tr.set_cycle(first, cycle0); // hand the TD to the controller: first TRB last
-    env_.barrier();
+    hw.env.barrier();
     st.phase = xphase::active;
     st.td_first = narrow16(first);
     st.td_trbs = narrow8(count);
     st.ctl_actual = narrow32(len);
     ep.active.bind(t);
-    wr(db_ + 4u * st.slot, st.dci);
+    hw.wr(hw.db + 4u * st.slot, st.dci);
     return true;
   }
 
@@ -1310,7 +1382,7 @@ private:
     bool any = false;
     for (unsigned guard = 0; guard < evt_ring_trbs * 4 && started_; ++guard) {
       env_.barrier();
-      const trb ev = evt_seg_.template at<trb>(evt_deq_ * sizeof(trb));
+      const trb_value ev = load(evt_seg_.template at<trb>(evt_deq_ * sizeof(trb)));
       if (((ev.control & trb_cycle) != 0) != evt_ccs_)
         break;
       if (++evt_deq_ == evt_ring_trbs) {
@@ -1333,7 +1405,7 @@ private:
       }
     }
     if (any && started_)
-      wr64(rt_ + rt_ir0 + ir_erdp, evt_seg_.phys_at(evt_deq_ * sizeof(trb)) | erdp_ehb);
+      hw_.wr64(hw_.rt + rt_ir0 + ir_erdp, evt_seg_.phys_at(evt_deq_ * sizeof(trb)) | erdp_ehb);
   }
 
   [[nodiscard]] static usb_status map_cc(std::uint32_t cc) noexcept {
@@ -1368,10 +1440,10 @@ private:
     for (unsigned k = 0; k < pos; ++k)
       if (++p == r.size - 1)
         p = 0;
-    return r.at(p).status & 0x1FFFFu;
+    return r.at(p).status.get() & 0x1FFFFu;
   }
 
-  void transfer_event(const xhci_detail::trb &ev) noexcept {
+  void transfer_event(const xhci_detail::trb_value &ev) noexcept {
     using namespace xhci_detail;
     const unsigned s = ev.control >> 24;
     const unsigned dci = (ev.control >> 16) & 0x1Fu;
@@ -1389,7 +1461,7 @@ private:
     if (!e || e->st.phase != xphase::active)
       return;
     xfer_state &st = e->st;
-    usb_transfer &t = e->transfer();
+    usb_transfer &t = e->reg.transfer();
     const std::uint64_t base = ep->tr.phys(0);
     if (ev.param < base || ev.param >= base + static_cast<std::uint64_t>(ring_trbs) * sizeof(trb))
       return;
@@ -1430,19 +1502,18 @@ private:
 
   /** @brief Completes the active transfer: copies IN data, frees the bounce buffer, schedules endpoint recovery
    * after an error, and only then calls `complete()`. */
-  void finish_transfer(entry &e, endpoint_state &ep, usb_status status, std::size_t actual) noexcept {
-    usb_transfer &t = e.transfer();
+  static void finish_transfer(entry &e, endpoint_state &ep, usb_status status, std::size_t actual) noexcept {
+    usb_transfer &t = e.take_transfer(); // out of the table: completed below
     if (status == usb_status::ok && t.is_in() && actual != 0 && ep.bounce)
       ep.bounce.copy_out(0, xfer_span(t, actual < t.buffer.size() ? actual : t.buffer.size()));
     ep.bounce.reset();
     ep.active.clear();
-    e.release();
     if (status != usb_status::ok)
       start_resync(ep);
     t.complete(status, status == usb_status::ok ? actual : 0);
   }
 
-  void start_resync(endpoint_state &ep) noexcept {
+  static void start_resync(endpoint_state &ep) noexcept {
     ep.plan = ep_plan::resync;
     ep.plan_step = 0;
     ep.attempts = 0;
@@ -1460,7 +1531,7 @@ private:
     inflight_.dci = xhci_detail::narrow8(dci);
     inflight_.phys = cmd_ring_.phys(idx);
     env_.barrier();
-    wr(db_, 0);
+    hw_.wr(hw_.db, 0);
   }
 
   /** @brief Picks the next command to send (one at a time); disabling slots comes first. */
@@ -1505,14 +1576,14 @@ private:
       if (sl.phase != slot_phase::need_address)
         continue;
       sl.phase = slot_phase::addressing;
-      input_control_context &c = in_ctrl(sl.in_ctx);
-      c = input_control_context{};
-      c.add_flags = 0x3; // A0 (slot) | A1 (EP0)
-      slot_context &sc = in_slot(sl.in_ctx, ctx_size_);
-      sc = slot_context{};
-      sc.dw0 = (1u << 27) | (static_cast<std::uint32_t>(sl.speed_id) << 20);
-      sc.dw1 = static_cast<std::uint32_t>(sl.port) << 16;
-      fill_endpoint_context(in_ep(sl.in_ctx, ctx_size_, 1), sl.eps[0]);
+      const input_control_context &c = in_ctrl(sl.in_ctx);
+      clear(c);
+      c.add_flags.set(0x3); // A0 (slot) | A1 (EP0)
+      const slot_context &sc = in_slot(sl.in_ctx, hw_.ctx_size);
+      clear(sc);
+      sc.dw0.set((1u << 27) | (static_cast<std::uint32_t>(sl.speed_id) << 20));
+      sc.dw1.set(static_cast<std::uint32_t>(sl.port) << 16);
+      fill_endpoint_context(in_ep(sl.in_ctx, hw_.ctx_size, 1), sl.eps[0]);
       // Read before issue(), which writes the controller (the slots included).
       const std::uint64_t in_phys = sl.in_ctx.phys();
       const bool bsr = sl.addr_bsr;
@@ -1532,7 +1603,7 @@ private:
    * included, so the slot's borrow ends first (Rust's split of `&mut self`). */
   [[nodiscard]] bool issue_ep_command(unsigned s, std::size_t ei) noexcept {
     using namespace xhci_detail;
-    const std::size_t cs = ctx_size_;
+    const std::size_t cs = hw_.ctx_size;
     cmd_kind kind = cmd_kind::none;
     std::uint64_t param = 0;
     std::uint32_t control = 0;
@@ -1545,13 +1616,13 @@ private:
       case ep_plan::toggle: {
         const bool drop = sl.eps[ei].plan == ep_plan::toggle && sl.eps[ei].plan_step == 0;
         const unsigned entries = drop ? max_dci(sl.eps, 1, dci) : max_dci(sl.eps, dci, 0);
-        input_control_context &c = in_ctrl(sl.in_ctx);
-        c = input_control_context{};
+        const input_control_context &c = in_ctrl(sl.in_ctx);
+        clear(c);
         if (drop) {
-          c.drop_flags = 1u << dci;
-          c.add_flags = 1;
+          c.drop_flags.set(1u << dci);
+          c.add_flags.set(1);
         } else {
-          c.add_flags = 1u | (1u << dci);
+          c.add_flags.set(1u | (1u << dci));
         }
         set_slot_entries(sl.in_ctx, cs, entries);
         if (!drop)
@@ -1563,9 +1634,9 @@ private:
         break;
       }
       case ep_plan::evaluate: {
-        input_control_context &c = in_ctrl(sl.in_ctx);
-        c = input_control_context{};
-        c.add_flags = 0x3;
+        const input_control_context &c = in_ctrl(sl.in_ctx);
+        clear(c);
+        c.add_flags.set(0x3);
         fill_endpoint_context(in_ep(sl.in_ctx, cs, 1), sl.eps[ei]);
         sl.eps[ei].sent = true;
         kind = cmd_kind::evaluate_context;
@@ -1575,7 +1646,7 @@ private:
       }
       case ep_plan::resync: {
         env_.barrier();
-        const std::uint32_t state = out_ep(sl.dev_ctx, cs, dci).dw0 & 7u;
+        const std::uint32_t state = out_ep(sl.dev_ctx, cs, dci).dw0.get() & 7u;
         const std::uint32_t ids = (dci << 16) | (s << 24);
         endpoint_state &ep = sl.eps[ei];
         if (state == ep_state_running) {
@@ -1611,19 +1682,21 @@ private:
       ep.bounce.reset(); // a cancelled TD's buffer: the controller no longer references it
   }
 
-  void plan_failed(unsigned s, slot_state &sl, endpoint_state &ep, bool give_up) noexcept {
+  /** @brief A plan step failed; true when the endpoint is given up, and the caller then fails what is queued on it
+   * (`fail_queued_on_ep`) once it no longer holds the endpoint: completions may re-enter the driver. */
+  [[nodiscard]] static bool plan_failed(endpoint_state &ep, bool give_up) noexcept {
     ep.sent = false;
     if (give_up || ++ep.attempts > 6) {
       ep.plan = ep_plan::none;
       ep.dead = true;
       if (!ep.active.busy())
         ep.bounce.reset();
-      fail_queued_on_ep(s, ep.dci, usb_status::bus_error);
-      (void)sl;
+      return true;
     }
+    return false;
   }
 
-  void command_completed(const xhci_detail::trb &ev) noexcept {
+  void command_completed(const xhci_detail::trb_value &ev) noexcept {
     using namespace xhci_detail;
     if (inflight_.kind == cmd_kind::none || ev.param != inflight_.phys)
       return;
@@ -1648,7 +1721,7 @@ private:
 
     slot_state &sl = slots_[cmd.slot];
     if (cmd.kind == cmd_kind::disable_slot) {
-      dcbaa_.template at<std::uint64_t>(cmd.slot * 8u) = 0;
+      dcbaa_.template at<xhci_detail::qword>(cmd.slot * 8u).set(0);
       sl = slot_state{};
       return;
     }
@@ -1660,17 +1733,18 @@ private:
         teardown_slot(cmd.slot, usb_status::bus_error);
         return;
       }
-      address_done(cmd.slot, sl);
+      address_done(cmd.slot);
       return;
     }
 
     reloco::optional<endpoint_state &> ep = find_ep(sl, cmd.dci);
     if (!ep)
       return;
+    bool dead = false;
     switch (cmd.kind) {
     case cmd_kind::configure_endpoint:
       if (!ok) {
-        plan_failed(cmd.slot, sl, *ep, true);
+        dead = plan_failed(*ep, true);
       } else if (ep->plan == ep_plan::toggle && ep->plan_step == 0) {
         ep->configured = false;
         ep->plan_step = 1;
@@ -1687,23 +1761,26 @@ private:
     case cmd_kind::reset_endpoint:
       ep->sent = false;
       if (!ok && cc != cc_context_state_error)
-        plan_failed(cmd.slot, sl, *ep, false);
+        dead = plan_failed(*ep, false);
       else if (!ok && ++ep->attempts > 6)
-        plan_failed(cmd.slot, sl, *ep, true);
+        dead = plan_failed(*ep, true);
       break;
     case cmd_kind::set_tr_dequeue:
       ep->sent = false;
       if (ok)
         ep->deq_done = true;
       else if (++ep->attempts > 6)
-        plan_failed(cmd.slot, sl, *ep, true);
+        dead = plan_failed(*ep, true);
       break;
     default:
       break;
     }
+    if (dead)
+      fail_queued_on_ep(cmd.slot, cmd.dci, usb_status::bus_error);
   }
 
-  void address_done(unsigned s, slot_state &sl) noexcept {
+  void address_done(unsigned s) noexcept {
+    slot_state &sl = slots_[s];
     const bool bsr = sl.addr_bsr;
     if (bsr) {
       sl.phase = slot_phase::default_state;
@@ -1718,8 +1795,7 @@ private:
     if (sl.usb_addr != 0)
       addr_slot_[sl.usb_addr] = xhci_detail::narrow8(s);
     if (sl.addr_xfer.busy()) {
-      usb_transfer &t = sl.addr_xfer.transfer();
-      sl.addr_xfer.clear();
+      usb_transfer &t = sl.addr_xfer.take();
       if (reloco::optional<entry &> e = table_.find(t)) {
         e->release();
         t.complete(usb_status::ok, 0);
@@ -1733,8 +1809,7 @@ private:
     for (std::size_t i = 0; i < MaxTransfers; ++i) {
       auto &e = table_[i];
       if (e.busy() && e.st.addr0 && e.st.slot == 0 && e.st.port == port) {
-        done[n++] = e.transfer();
-        e.release();
+        done[n++] = e.take_transfer(); // completed below, out of the table
       }
     }
     for (std::size_t i = 0; i < n; ++i)
@@ -1758,17 +1833,11 @@ private:
     reset_port_ = 0;
   }
 
-  Env &env_;
+  const Env &env_; // shared (`&self`): DMA blocks keep it too
+  controller hw_;
   bool started_ = false;
   bool in_irq_ = false;
   bool in_pump_ = false;
-  bool ac64_ = false;
-  unsigned ctx_size_ = 32;
-  std::size_t op_ = 0;
-  std::size_t db_ = 0;
-  std::size_t rt_ = 0;
-  unsigned max_slots_en_ = 0;
-  unsigned max_ports_ = 0;
   dma_block dcbaa_;
   dma_block scratch_arr_;
   dma_block scratch_pages_;
@@ -1777,8 +1846,6 @@ private:
   dma_block evt_seg_;
   unsigned evt_deq_ = 0;
   bool evt_ccs_ = true;
-  reloco::array<proto_group, max_groups> groups_{};
-  unsigned n_groups_ = 0;
   reloco::array<slot_state, max_slots + 1> slots_{};
   reloco::array<std::uint8_t, max_root_ports + 1> port_slot_{};
   reloco::array<bool, max_root_ports + 1> changed_{};
@@ -1797,7 +1864,9 @@ template <typename Env, std::size_t N> struct usb_host_traits<xhci_hcd<Env, N>> 
   RELOCO_CORO_WRAPPER static reloco::local_task<void> reset_port(hcd &h RELOCO_LIFETIMEBOUND, unsigned p) noexcept {
     return h.reset_port(p);
   }
-  static reloco::result<void> submit(hcd &h, usb_transfer &t) noexcept { return h.submit(t); }
+  static reloco::result<void> submit(hcd &h, usb_transfer &t RELOCO_LIFETIME_CAPTURE_BY(h)) noexcept {
+    return h.submit(t);
+  }
   static void cancel(hcd &h, usb_transfer &t) noexcept { h.cancel(t); }
   static void reset_data_toggle(hcd &h, const usb_pipe &p) noexcept { h.reset_data_toggle(p); }
 };

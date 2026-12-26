@@ -11,32 +11,34 @@
  * C++20 only (empty otherwise).
  *
  * The controller drivers know *nothing* about the SoC: no addresses, no cache maintenance, no clocks and
- * no interrupt controller. Everything board specific goes through one `Env` class:
+ * no interrupt controller. Everything board specific goes through one `Env` class. Its operations are `const`
+ * (Rust `&self`): the controller and every DMA block it allocates share it, so any state it keeps (an allocator's
+ * free list, a delay count) sits in a cell or a lock.
  *
  * @code
  * struct my_usb_env {
  *   // Reads/writes a 32-bit controller register. `offset` is a byte offset from the start of the
  *   // controller's MMIO window (for xHCI/EHCI: from the first capability register). The implementation
  *   // does the volatile access and any bus/endianness fix-up the SoC needs.
- *   std::uint32_t read32(std::size_t offset) noexcept;
- *   void write32(std::size_t offset, std::uint32_t value) noexcept;
+ *   std::uint32_t read32(std::size_t offset) const noexcept;
+ *   void write32(std::size_t offset, std::uint32_t value) const noexcept;
  *
  *   // Allocates `size` bytes of ZEROED memory that the controller can DMA to and from, aligned to `align`
  *   // (a power of two, up to 4096) and physically contiguous. The memory must be coherent (uncached, or
  *   // the platform keeps it coherent): the drivers do not do cache maintenance. For OHCI/EHCI without
  *   // 64-bit support the memory must lie below 4 GiB. `phys` is the address the *controller* uses (the
  *   // bus address, after any IOMMU/offset). On failure return an empty buffer (virt == nullptr).
- *   structo::hw::usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) noexcept;
- *   void dma_free(const structo::hw::usb_dma_buffer &buf) noexcept;
+ *   structo::hw::usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) const noexcept;
+ *   void dma_free(const structo::hw::usb_dma_buffer &buf) const noexcept;
  *
  *   // Full memory barrier: called after descriptors are written and before the controller is told to
  *   // look at them (ring a doorbell, set a list pointer, ...), and after reading a completion flag
  *   // before reading the descriptor it covers.
- *   void barrier() noexcept;
+ *   void barrier() const noexcept;
  *
  *   // Waits `ms` milliseconds without blocking the CPU (used for the >= 50 ms port reset). Typically
  *   // `reloco::io::sleep_for(reactor, reloco::duration::from_millis(ms))` in a task, or a timer-interrupt driven
- * awaitable. reloco::local_task<void> delay_ms(unsigned ms) noexcept;
+ * awaitable. reloco::local_task<void> delay_ms(unsigned ms) const noexcept;
  * };
  * @endcode
  *
@@ -64,6 +66,7 @@
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
+#include <reloco/volatile_cell.hpp>
 
 #include "usb_host_controller_ref.hpp"
 
@@ -89,11 +92,12 @@ namespace detail {
 template <typename Env, typename = void> struct is_usb_hcd_env : std::false_type {};
 template <typename Env>
 struct is_usb_hcd_env<
-    Env, std::void_t<decltype(std::declval<Env &>().read32(std::size_t{})),
-                     decltype(std::declval<Env &>().write32(std::size_t{}, std::uint32_t{})),
-                     decltype(std::declval<Env &>().dma_alloc(std::size_t{}, std::size_t{})),
-                     decltype(std::declval<Env &>().dma_free(std::declval<const usb_dma_buffer &>())),
-                     decltype(std::declval<Env &>().barrier()), decltype(std::declval<Env &>().delay_ms(0u))>>
+    Env,
+    std::void_t<decltype(std::declval<const Env &>().read32(std::size_t{})),
+                decltype(std::declval<const Env &>().write32(std::size_t{}, std::uint32_t{})),
+                decltype(std::declval<const Env &>().dma_alloc(std::size_t{}, std::size_t{})),
+                decltype(std::declval<const Env &>().dma_free(std::declval<const usb_dma_buffer &>())),
+                decltype(std::declval<const Env &>().barrier()), decltype(std::declval<const Env &>().delay_ms(0u))>>
     : std::true_type {};
 
 } // namespace detail
@@ -120,7 +124,8 @@ public:
   ~usb_dma_block() { reset(); }
 
   /** @brief Allocates `size` zeroed bytes aligned to `align`; false on failure (the block stays empty). */
-  [[nodiscard]] bool allocate(Env &env RELOCO_LIFETIME_CAPTURE_BY_THIS, std::size_t size, std::size_t align) noexcept {
+  [[nodiscard]] bool allocate(const Env &env RELOCO_LIFETIME_CAPTURE_BY_THIS, std::size_t size,
+                              std::size_t align) noexcept {
     reset();
     usb_dma_buffer b = env.dma_alloc(size, align);
     if (b.virt == nullptr)
@@ -169,20 +174,21 @@ public:
   /** @brief Bus address of byte `offset` into the block. */
   [[nodiscard]] std::uint64_t phys_at(std::size_t offset) const noexcept { return buf_.phys + offset; }
   /** @brief The hardware structure at byte `offset` (bounds- and alignment-checked). The controller writes this
-   * memory too, so every bit pattern must be a `T` (zerocopy's `FromBytes`). */
-  template <typename T> [[nodiscard]] T &at(std::size_t offset = 0) const & noexcept RELOCO_LIFETIMEBOUND {
+   * memory too, so every bit pattern must be a `T` (zerocopy's `FromBytes`), and it is reached through shared access
+   * only: `T` changes through `reloco::volatile_cell` words (Rust's `VolatileCell`). */
+  template <typename T> [[nodiscard]] const T &at(std::size_t offset = 0) const & noexcept RELOCO_LIFETIMEBOUND {
     static_assert(reloco::is_from_bytes_v<T>, "the controller may leave any bit pattern in a DMA structure");
     const reloco::span<std::uint8_t> place = as_span().subspan(offset, sizeof(T));
     RELOCO_ASSERT(reinterpret_cast<std::uintptr_t>(place.data()) % alignof(T) == 0,
                   "usb_dma_block::at: offset is not aligned for T");
     RELOCO_UNSAFE("place is sizeof(T) bytes of this block, aligned for T (checked above), and every pattern is a T; "
                   "the reference borrows the block") {
-      return *reinterpret_cast<T *>(place.data());
+      return *reinterpret_cast<const T *>(place.data());
     }
   }
 
 private:
-  reloco::optional<Env &> env_{};
+  reloco::optional<const Env &> env_{};
   usb_dma_buffer buf_{};
 };
 
@@ -196,12 +202,33 @@ public:
   [[nodiscard]] bool busy() const noexcept { return xfer_ != nullptr; }
   [[nodiscard]] bool holds(const usb_transfer &t) const noexcept { return xfer_ == &t; }
 
-  /** @brief The registered transfer (the registration must be busy). */
-  [[nodiscard]] usb_transfer &transfer() const noexcept {
+  /** @brief The registered transfer (the registration must be busy), borrowed through the registration (Rust:
+   * `&mut self -> &mut UsbTransfer`). */
+  [[nodiscard]] usb_transfer &transfer() & noexcept RELOCO_LIFETIMEBOUND {
     RELOCO_ASSERT(xfer_ != nullptr, "registered_transfer: nothing is registered");
     RELOCO_UNSAFE("a registered transfer outlives its registration: it is cancelled, which clears it, before it is "
                   "destroyed") {
       return *xfer_;
+    }
+  }
+  /** @brief Read-only view of the registered transfer (the registration must be busy). */
+  [[nodiscard]] const usb_transfer &transfer() const & noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_ASSERT(xfer_ != nullptr, "registered_transfer: nothing is registered");
+    RELOCO_UNSAFE("a registered transfer outlives its registration: it is cancelled, which clears it, before it is "
+                  "destroyed") {
+      return *xfer_;
+    }
+  }
+  usb_transfer &transfer() && = delete;
+
+  /** @brief Ends the registration and hands the transfer over (Rust: `Option<&'a mut UsbTransfer>::take`): the
+   * result no longer goes through the registration, so it outlives this borrow of it. The caller completes it. */
+  [[nodiscard]] usb_transfer &take() noexcept {
+    RELOCO_ASSERT(xfer_ != nullptr, "registered_transfer: nothing is registered");
+    usb_transfer *const t = std::exchange(xfer_, nullptr);
+    RELOCO_UNSAFE("the transfer was registered, so it is alive until it completes: its owner cancels it before it is "
+                  "destroyed, and cancelling finds nothing once it is taken") {
+      return *t;
     }
   }
 
@@ -220,26 +247,39 @@ private:
  */
 template <typename State, std::size_t N> class usb_transfer_table {
 public:
-  /** @brief One registration: a transfer in flight and the driver's state for it. */
-  struct slot : registered_transfer {
+  /** @brief One registration: a transfer in flight and the driver's state for it. Two fields, so the transfer
+   * (`reg.transfer()`) and the state (`st`) are disjoint borrows of the slot (Rust's struct field split). */
+  struct slot {
+    registered_transfer reg;
     State st{};
+
+    [[nodiscard]] bool busy() const noexcept { return reg.busy(); }
+    [[nodiscard]] bool holds(const usb_transfer &t) const noexcept { return reg.holds(t); }
 
     /** @brief Frees the slot (the state is reset). A slot method, not the table's: releasing one slot borrows only
      * it (Rust rejects `table.release(&mut table[i])`). */
     void release() noexcept {
-      clear();
+      reg.clear();
       st = State{};
+    }
+    /** @brief Frees the slot and hands its transfer over (see `registered_transfer::take`). */
+    [[nodiscard]] usb_transfer &take_transfer() noexcept {
+      usb_transfer &t = reg.take();
+      st = State{};
+      return t;
     }
   };
 
   [[nodiscard]] static constexpr std::size_t capacity() noexcept { return N; }
 
-  /** @brief Claims a free slot for `t` with default-initialized state; nullptr if the table is full. */
+  /** @brief Claims a free slot for `t` with default-initialized state; nullptr if the table is full. The table keeps
+   * `t`; the slot borrows the table, and so `t` through it (Rust: `fn acquire<'s>(&'s mut self, t: &'a mut
+   * UsbTransfer) -> Option<&'s mut Slot<'a>>`). */
   [[nodiscard]] reloco::optional<slot &>
-  acquire(usb_transfer &t RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept RELOCO_LIFETIMEBOUND {
+  acquire(usb_transfer &t RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept RELOCO_LIFETIMEBOUND {
     for (auto &s : slots_) {
       if (!s.busy()) {
-        s.bind(t);
+        s.reg.bind(t);
         s.st = State{};
         return s;
       }
@@ -251,6 +291,27 @@ public:
     for (auto &s : slots_)
       if (s.holds(t))
         return s;
+    return reloco::nullopt;
+  }
+
+  /** @brief `acquire`, by index: what a driver keeps beside the table (Rust keeps an index, not a borrow of a
+   * sibling field). */
+  [[nodiscard]] reloco::optional<std::size_t>
+  acquire_index(usb_transfer &t RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
+    for (std::size_t i = 0; i < N; ++i) {
+      if (!slots_[i].busy()) {
+        slots_[i].reg.bind(t);
+        slots_[i].st = State{};
+        return i;
+      }
+    }
+    return reloco::nullopt;
+  }
+  /** @brief `find`, by index. */
+  [[nodiscard]] reloco::optional<std::size_t> find_index(const usb_transfer &t) const noexcept {
+    for (std::size_t i = 0; i < N; ++i)
+      if (slots_[i].holds(t))
+        return i;
     return reloco::nullopt;
   }
 

@@ -435,7 +435,9 @@ protected:
   template <typename T>
   RELOCO_UNSAFE("callers pass the address of a live object whose first word is readable")
   static bool matches(std::uintptr_t object) noexcept {
-    return d::ubsan_dynamic_type_matches<basic_traits>(object, &typeid(T));
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      return d::ubsan_dynamic_type_matches<basic_traits>(object, &typeid(T));
+    }
   }
 };
 

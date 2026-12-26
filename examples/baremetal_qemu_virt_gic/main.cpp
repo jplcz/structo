@@ -74,13 +74,14 @@ v2 secure_v2(regs, gicd_offset, gicc_offset);
 v2 non_secure_v2(regs, gicd_offset, gicc_offset);
 v3 secure_v3(regs, gicd_offset, gicr_offset, platform::make_cpu_interface(true));
 v3 non_secure_v3(regs, gicd_offset, gicr_offset, platform::make_cpu_interface(false));
-its_t its(regs, gits_offset, non_secure_v3, gic_window);
+its_t its(regs, gits_offset, gic_window);
 
 // Storage the drivers are given, carved to what probe() reports.
 reloco::array<gic::line, 2048> line_pool;
 std::size_t line_pool_used = 0;
 reloco::array<arm::gicv3_cpu, 1> secure_cpus{};
 reloco::array<arm::gicv3_cpu, 1> non_secure_cpus{};
+reloco::array<std::uint64_t, 1> its_targets{}; // One per non_secure_cpus entry.
 reloco::array<std::uint32_t, 2048> context_pool{};
 
 // LPI and ITS memory. The MMU is off: the GIC sees the same addresses as the CPU.
@@ -134,24 +135,24 @@ constexpr std::uint32_t uart_imsc = 0x38;
 constexpr std::uint32_t uart_icr = 0x44;
 constexpr std::uint32_t uart_txim = 1u << 5;
 
-void on_sgi(irq_source &) noexcept { sgi_hits = sgi_hits + 1; }
-void on_vtimer(irq_source &) noexcept {
+void on_sgi(const irq_source &) noexcept { sgi_hits = sgi_hits + 1; }
+void on_vtimer(const irq_source &) noexcept {
   platform::vtimer_stop();
   vtimer_hits = vtimer_hits + 1;
 }
-void on_uart(irq_source &) noexcept {
+void on_uart(const irq_source &) noexcept {
   uart_reg(uart_imsc, 0);
   uart_reg(uart_icr, uart_txim);
   uart_hits = uart_hits + 1;
 }
-void on_soft(irq_source &) noexcept { soft_hits = soft_hits + 1; }
-void on_lpi(irq_source &s) noexcept { lpi_hits[s.irq() - gic::lpi_base] = lpi_hits[s.irq() - gic::lpi_base] + 1; }
+void on_soft(const irq_source &) noexcept { soft_hits = soft_hits + 1; }
+void on_lpi(const irq_source &s) noexcept { lpi_hits[s.irq() - gic::lpi_base] = lpi_hits[s.irq() - gic::lpi_base] + 1; }
 void (*volatile defer_current)() noexcept = nullptr;
-void on_deferred(irq_source &) noexcept {
+void on_deferred(const irq_source &) noexcept {
   defer_current(); // The driver's defer_to_thread(): the thread (here, the test) finishes it.
   deferred_hits = deferred_hits + 1;
 }
-void on_secure_timer(irq_source &) noexcept {
+void on_secure_timer(const irq_source &) noexcept {
   mask_secure_timer(); // The timer keeps its output asserted; masking the PPI is enough (and world-independent).
   secure_timer_hits = secure_timer_hits + 1;
 }
@@ -183,7 +184,7 @@ void check(bool ok, const char *phase, const char *what) noexcept {
     failures = failures + 1;
 }
 
-irq_source *source_of(irqc_ref pic, std::uint32_t intid) noexcept {
+const irq_source *source_of(irqc_ref pic, std::uint32_t intid) noexcept {
   auto s = pic.map_intr(irq_map_data::from_gsi(intid));
   return s ? &s->get() : nullptr;
 }
@@ -197,10 +198,10 @@ template <typename D> void run_phase(D &d, const char *phase, bool secure_world)
   auto caps = pic.capabilities();
   check(caps && caps->max_sources == 288, phase, "capabilities report the 288 lines probed");
 
-  irq_source *sgi = source_of(pic, test_sgi);
-  irq_source *vtimer = source_of(pic, vtimer_ppi);
-  irq_source *uart_src = source_of(pic, uart_spi);
-  irq_source *soft = source_of(pic, soft_spi);
+  const irq_source *sgi = source_of(pic, test_sgi);
+  const irq_source *vtimer = source_of(pic, vtimer_ppi);
+  const irq_source *uart_src = source_of(pic, uart_spi);
+  const irq_source *soft = source_of(pic, soft_spi);
   check(sgi && vtimer && uart_src && soft, phase, "map_intr finds SGI 1, PPI 27, SPI 33, SPI 40");
   if (!(sgi && vtimer && uart_src && soft))
     return;
@@ -243,7 +244,7 @@ template <typename D> void run_phase(D &d, const char *phase, bool secure_world)
           "the Non-secure world cannot move an interrupt to Group 0");
   }
 
-  for (irq_source *s : {sgi, vtimer, uart_src, soft})
+  for (const irq_source *s : {sgi, vtimer, uart_src, soft})
     (void)pic.teardown_intr(*s);
   check(stray == 0, phase, "no interrupt without a handler");
 }
@@ -255,7 +256,7 @@ template <typename D> void hand_over(D &d, dispatch_fn dispatch, void (*mask)() 
     (void)d.set_priority(intid, d.default_priority(gic::group1_non_secure));
   }
   irqc_ref pic(d);
-  irq_source *timer = source_of(pic, secure_timer_ppi);
+  const irq_source *timer = source_of(pic, secure_timer_ppi);
   monitor_dispatch = dispatch;
   mask_secure_timer = mask;
   const bool ok = timer && pic.setup_intr(*timer, level, on_secure_timer);
@@ -319,7 +320,7 @@ template <typename D> void run_eoi_phase(D &d, gic::world w, const char *phase) 
     if (!init(d, w, phase, split))
       return;
     irqc_ref pic(d);
-    irq_source *soft = source_of(pic, soft_spi);
+    const irq_source *soft = source_of(pic, soft_spi);
     if (soft == nullptr)
       return;
     soft_hits = deferred_hits = 0;
@@ -352,8 +353,8 @@ template <typename D> void run_eoi_phase(D &d, gic::world w, const char *phase) 
 /** A system suspend and this CPU going offline: save, lose the state, restore, and the interrupts still work. */
 template <typename D> void run_context_phase(D &d, const char *phase, bool may_sleep) noexcept {
   irqc_ref pic(d);
-  irq_source *soft = source_of(pic, soft_spi);
-  irq_source *vtimer = source_of(pic, vtimer_ppi);
+  const irq_source *soft = source_of(pic, soft_spi);
+  const irq_source *vtimer = source_of(pic, vtimer_ppi);
   if (soft == nullptr || vtimer == nullptr)
     return;
   soft_hits = vtimer_hits = 0;
@@ -424,7 +425,8 @@ void run_lpi_phase(v3 &d, const char *phase) noexcept {
   check(static_cast<bool>(its_info), phase, "ITS found");
   if (!its_info)
     return;
-  r = its.try_init({dma(its_commands), dma(its_devices), dma(its_collections)});
+  r = its.try_init(non_secure_v3, {dma(its_commands), dma(its_devices), dma(its_collections),
+                                   reloco::span<std::uint64_t>(its_targets.data(), its_targets.size())});
   check(static_cast<bool>(r), phase, "ITS tables, command queue and collection set up");
   if (!r)
     return print_error(r.error());

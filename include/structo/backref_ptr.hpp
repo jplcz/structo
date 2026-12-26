@@ -183,7 +183,7 @@ template <typename T, typename MutexT = reloco::mutex> struct embedded_mutex_cel
                   "the pointer field, Rust's Mutex<Option<*mut T>>)")
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
-      return **inner_;
+      RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") { return **inner_; }
     }
 
   private:
@@ -239,7 +239,7 @@ template <typename T, typename SharedMutexT = reloco::shared_mutex> struct embed
                   "the pointer field, Rust's Mutex<Option<*mut T>>)")
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
-      return **inner_;
+      RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") { return **inner_; }
     }
 
   private:
@@ -269,7 +269,7 @@ template <typename T, typename SharedMutexT = reloco::shared_mutex> struct embed
                   "the pointer field, Rust's Mutex<Option<*mut T>>)")
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
-      return **inner_;
+      RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") { return **inner_; }
     }
 
   private:
@@ -337,7 +337,7 @@ template <typename T> struct embedded_seqlock_cell {
                   "the pointer field, Rust's Mutex<Option<*mut T>>)")
     [[nodiscard]] std::add_lvalue_reference_t<T> operator*() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(*inner_ != nullptr, "null dereference");
-      return **inner_;
+      RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") { return **inner_; }
     }
 
   private:
@@ -401,7 +401,7 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
     [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
 
     [[nodiscard]] T *get() const && = delete;
-    void reset(T *target) noexcept { slot_ = target; }
+    void reset(T *target RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { slot_ = target; }
     [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
     RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only guards "
                   "the pointer field, Rust's Mutex<Option<*mut T>>)")
@@ -470,7 +470,7 @@ struct striped_rw_cell {
     [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
 
     [[nodiscard]] T *get() const && = delete;
-    void reset(T *target) noexcept { slot_ = target; }
+    void reset(T *target RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { slot_ = target; }
     [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
     RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only guards "
                   "the pointer field, Rust's Mutex<Option<*mut T>>)")
@@ -586,7 +586,7 @@ template <typename T, std::size_t N, typename LockT = reloco::spin_lock, typenam
     [[nodiscard]] T *get() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
 
     [[nodiscard]] T *get() const && = delete;
-    void reset(T *target) noexcept { slot_ = target; }
+    void reset(T *target RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { slot_ = target; }
     [[nodiscard]] T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return slot_; }
     RELOCO_UNSAFE("the pointee is alive: whoever attached it keeps it so while it stays attached (the cell only guards "
                   "the pointer field, Rust's Mutex<Option<*mut T>>)")

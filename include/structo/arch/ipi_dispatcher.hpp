@@ -175,6 +175,7 @@
 #include <reloco/guarded_mutex.hpp>
 #include <reloco/intrusive_c_list.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/mem.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/optional_ref.hpp>
 #include <reloco/span.hpp>
@@ -202,18 +203,23 @@ class ipi_dispatcher;
  *
  * Non-copyable, non-movable: a pushed `ipi_message` is linked by
  * address into either a target CPU's intrusive Treiber stack or the
- * shared multicast list, so its storage must outlive every use
- * (`wait()`/`is_done()`) a sender makes of it, and every claim a target
- * CPU makes of it.
+ * shared multicast list. Like the node of tokio's intrusive list (`Pin`
+ * and `Drop`), it outlives every claim a target makes of it: its
+ * destructor waits until every target has released it.
  * @tparam MaskT A `cpu_mask<Tag, N>` instantiation (see
  * `arch/cpu_mask.hpp`), matching the `ipi_dispatcher` this message is
  * used with.
  */
-template <typename MaskT> class ipi_message {
+template <typename MaskT>
+class RELOCO_PIN_LINK RELOCO_SEND RELOCO_SYNC RELOCO_UNSAFE(
+    "the links change only under the multicast lock or by the unicast stack's compare-exchange, the callback is "
+    "bound only to Sync callables, and the rest is atomic or written under the lock") ipi_message {
 public:
   using mask_type = MaskT;
 
   constexpr ipi_message() noexcept = default;
+  /** @brief Waits until every target has released the message: none can reach it afterwards. */
+  ~ipi_message() { wait(); }
 
   ipi_message(const ipi_message &) = delete;
   ipi_message &operator=(const ipi_message &) = delete;
@@ -250,6 +256,8 @@ public:
    * directly (fire-and-forget, no blocking `wait()`) must call this
    * themselves first. */
   void bind(reloco::function_ref<void(std::size_t)> fn RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept { fn_ = fn; }
+  /** @brief Drops the binding (the message must be idle). */
+  void unbind() noexcept { fn_.reset(); }
 
 private:
   template <typename, typename, typename, typename, std::size_t> friend class ipi_dispatcher;
@@ -409,7 +417,7 @@ public:
       if (msg.pending_.test(cpu)) {
         msg.pending_.clear(cpu);
         if (msg.pending_.none()) {
-          queue->remove(msg);
+          RELOCO_UNSAFE("msg is linked in this queue (it was pending), and the lock is held") { queue->remove(msg); }
         }
         abort_claim(msg); // never runs fn_
       }
@@ -492,7 +500,10 @@ public:
     msg.pending_ = targets;
     {
       auto queue = multicast_.lock();
-      queue->push_front(msg);
+      RELOCO_UNSAFE("msg is idle, so linked nowhere; it is a pin link, and the last target to claim it unlinks it "
+                    "before releasing it") {
+        queue->push_front(msg);
+      }
     }
     multicast_generation_.fetch_add(1, std::memory_order_release);
   }
@@ -522,7 +533,7 @@ public:
    */
   template <typename Fn>
   static reloco::result<void> call_sync(std::size_t self_cpu, const mask_type &targets, message_type &msg,
-                                        std::uint32_t ipi_id, Fn &&fn) noexcept {
+                                        std::uint32_t ipi_id, Fn &&fn RELOCO_REQUIRE_SYNC) noexcept {
     static_assert(std::is_nothrow_invocable_v<Fn, std::size_t>, "call_sync's Fn must be noexcept");
 
     mask_type remote_targets = targets;
@@ -533,7 +544,11 @@ public:
 
     reloco::result<void> sent{};
     if (!remote_targets.none()) {
-      msg.bind(fn);
+      // The targets reach fn through msg only until they release it, which is waited for below: a scoped borrow, as
+      // std::thread::scope lends its closures (the same lifetime transmute).
+      RELOCO_UNSAFE("this function waits for every target to release msg, then unbinds it, before fn goes away") {
+        msg.bind(reloco::unsafe_unbound(reloco::function_ref<void(std::size_t)>(fn)));
+      }
       push_message(remote_targets, msg);
       sent = send(remote_targets, ipi_id);
     }
@@ -542,13 +557,12 @@ public:
       fn(self_cpu);
     }
 
-    if (!sent.has_value()) {
-      return sent;
-    }
     if (!remote_targets.none()) {
+      // Also when the send failed: the targets still find msg at their next poll, and run fn then.
       msg.wait();
+      msg.unbind();
     }
-    return {};
+    return sent;
   }
 
 private:
@@ -558,7 +572,9 @@ private:
     const state_type &state = state_of(target_cpu);
     message_type *head = state.unicast_head.load(std::memory_order_relaxed);
     do {
-      msg.link_.next = head;
+      RELOCO_UNSAFE("msg is not published until the exchange below succeeds: nothing else reads its link") {
+        msg.link_.next = head;
+      }
     } while (
         !state.unicast_head.compare_exchange_weak(head, &msg, std::memory_order_release, std::memory_order_relaxed));
   }
@@ -622,7 +638,9 @@ private:
         }
         claimed->pending_.clear(executing_cpu);
         if (claimed->pending_.none()) {
-          queue->remove(*claimed);
+          RELOCO_UNSAFE("claimed is linked in this queue (it was pending), and the lock is held") {
+            queue->remove(*claimed);
+          }
         }
         claimed_message = claimed.as_ptr();
       }

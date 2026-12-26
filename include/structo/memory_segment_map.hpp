@@ -197,11 +197,15 @@ public:
   }
 
   /** Reverse lookup: which segment/page index holds this descriptor (O(segments), address comparison). */
-  [[nodiscard]] reloco::optional<hit> find_page(const Page &page) const noexcept {
+  [[nodiscard]] reloco::optional<hit> find_page(const Page &page) const noexcept { return find_address(&page); }
+
+  /** Reverse lookup by address alone: @p page is compared, never read, so it may be any pointer (Rust's
+   * `ptr as usize`); a descriptor of the map is reached through `page_at` of the hit. */
+  [[nodiscard]] reloco::optional<hit> find_address(const Page *page) const noexcept {
     // Integer address comparison: descriptors of different segments are unrelated objects.
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    const auto addr = reinterpret_cast<std::uintptr_t>(&page);
+    const auto addr = reinterpret_cast<std::uintptr_t>(page);
     for (std::size_t i = 0; i < segments_.size(); ++i) {
       const reloco::span<Page> &arr = segments_[i].pages;
       // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed
@@ -400,6 +404,9 @@ public:
 
   [[nodiscard]] const Tag &tag_at(const hit &h) const && = delete;
   [[nodiscard]] reloco::optional<hit> find_page(const Page &page) const noexcept { return view().find_page(page); }
+  [[nodiscard]] reloco::optional<hit> find_address(const Page *page) const noexcept {
+    return view().find_address(page);
+  }
   [[nodiscard]] pfn_type pfn_of(const hit &h) const noexcept { return view().pfn_of(h); }
 
   [[nodiscard]] reloco::result<change> check_insert(const segment &seg) const noexcept {

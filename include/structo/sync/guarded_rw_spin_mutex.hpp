@@ -211,7 +211,7 @@ public:
       owner.m_lock.read_lock();
     }
 
-    [[nodiscard]] const T &value() const noexcept {
+    [[nodiscard]] const T &value() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(m_owner != nullptr, "guarded_rw_spin_mutex read_guard used after unlock() or a move");
       RELOCO_UNSAFE("this guard holds a read lock of m_owner (checked not null), so only readers reach the value") {
         return m_owner->m_value.get();
@@ -317,7 +317,7 @@ public:
       owner.m_lock.write_lock(n);
     }
 
-    [[nodiscard]] T &value() const noexcept {
+    [[nodiscard]] T &value() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(m_owner != nullptr, "guarded_rw_spin_mutex write_guard used after unlock() or a move");
       RELOCO_UNSAFE(
           "this guard holds the write lock of m_owner (checked not null), so no other guard reaches the value") {

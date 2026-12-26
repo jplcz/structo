@@ -53,6 +53,7 @@
 #include <reloco/array.hpp>
 #include <reloco/call_location.hpp>
 #include <reloco/detail/assert.hpp>
+#include <reloco/mem.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/optional_ref.hpp>
 #include <reloco/span.hpp>
@@ -214,7 +215,14 @@ template <std::size_t Capacity> class RELOCO_OWNER log_line_buffer : public log_
   static_assert(Capacity > 0, "log_line_buffer needs a non-zero capacity");
 
 public:
-  log_line_buffer() noexcept { bind(reloco::span<char>(inline_)); }
+  log_line_buffer() noexcept {
+    // A self-reference of a pinned object: the base keeps a view of this object's own inline_.
+    RELOCO_UNSAFE("inline_ is this object's own storage, reached only through storage_; the object does not move "
+                  "(copy and move deleted) and the base never reads storage_ once the derived part is destroyed") {
+      const reloco::span<char> own = reloco::unsafe_unbound(reloco::span<char>(inline_));
+      bind(own);
+    }
+  }
 
   /** @param upstream Sink receiving the records (a cheap handle; copied). */
   explicit log_line_buffer(microfmt::log::extended_log_sink upstream RELOCO_LIFETIMEBOUND) noexcept

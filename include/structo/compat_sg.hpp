@@ -338,6 +338,7 @@ public:
       // closing brace below, before the next page is mapped -- so a
       // single-slot slot_map_mapper suffices, same as chained_sg_codec::decode().
       auto page_handle = std::move(*map_res);
+      RELOCO_UNSAFE("the page was just mapped whole through mapper (this function's contract), and stays mapped while its handle lives")
       const auto page_vaddr = sg_mapper_detail::mapped_entries<const packed_type, 0, entries_per_page>(page_handle);
 
       // `header_elements` may itself span more than one page (e.g. a large
@@ -832,6 +833,7 @@ public:
     // Held for the entire call: the L1 Root Table stays mapped concurrently
     // with whichever L2 Leaf page is currently being written.
     auto l1_handle = std::move(*l1_map_res);
+    RELOCO_UNSAFE("the page was just mapped whole through mapper (this function's contract), and stays mapped while its handle lives")
     auto l1_vaddr =
         sg_mapper_detail::mapped_entries<l1_packed_type, l1_header_elements, l1_entries_per_page>(l1_handle);
 
@@ -879,8 +881,11 @@ public:
           return reloco::unexpected(l2_map_res.error());
 
           current_l2_handle = std::move(*l2_map_res);
-          current_l2_vaddr = sg_mapper_detail::mapped_entries<l2_packed_type, l2_header_elements, l2_entries_per_page>(
-              current_l2_handle);
+          RELOCO_UNSAFE("the page was just mapped whole through mapper (this function's contract), and stays mapped while its handle lives") {
+            current_l2_vaddr =
+                sg_mapper_detail::mapped_entries<l2_packed_type, l2_header_elements, l2_entries_per_page>(
+                    current_l2_handle);
+          }
 
           // Write L1 Entry pointing to the new L2 page
           l1_vaddr[l1_idx].template truncating_set<typename L1Layout::pfn_field>(current_l2_paddr.value >>

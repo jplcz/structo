@@ -18,6 +18,7 @@
 #include <structo/io_space_ref.hpp>
 
 #include <reloco/array.hpp>
+#include <reloco/cell.hpp>
 
 #include <cstdint>
 
@@ -331,7 +332,7 @@ constexpr irq_config level{irq_trigger::level, irq_polarity::active_high};
 constexpr irq_config edge{irq_trigger::edge, irq_polarity::active_high};
 
 int handled_intid = -1;
-void on_irq(irq_source &s) noexcept { handled_intid = static_cast<int>(s.irq()); }
+void on_irq(const irq_source &s) noexcept { handled_intid = static_cast<int>(s.irq()); }
 
 gic::config with_world(gic::world w) noexcept {
   gic::config c;
@@ -731,7 +732,7 @@ TEST_F(GicEncodingTest, VirtualInterruptsRoundTripThroughListRegisters) {
 // ============================================================================
 
 gicv2_t *deferring_v2 = nullptr;
-void defer_v2(irq_source &s) noexcept {
+void defer_v2(const irq_source &s) noexcept {
   handled_intid = static_cast<int>(s.irq());
   deferring_v2->defer_to_thread();
 }
@@ -839,7 +840,7 @@ TEST_F(Gicv2Test, DistributorAndCpuContextsSurvivePowerLoss) {
 // ============================================================================
 
 gicv3_t *deferring_v3 = nullptr;
-void defer_v3(irq_source &s) noexcept {
+void defer_v3(const irq_source &s) noexcept {
   handled_intid = static_cast<int>(s.irq());
   deferring_v3->defer_to_thread();
 }
@@ -1090,10 +1091,10 @@ TEST_F(Gicv3LpiTest, TablesAndConfiguration) {
   EXPECT_EQ(caps->max_sources, 96u + 64u);
 }
 
-struct invalidation_counter {
-  int invalidations = 0;
-  reloco::result<void> invalidate_all() noexcept {
-    ++invalidations;
+struct invalidation_counter final : gic::lpi_invalidator {
+  reloco::cell<int> invalidations{0};
+  reloco::result<void> invalidate_lpis() const noexcept override {
+    invalidations.set(invalidations.get() + 1);
     return {};
   }
 };
@@ -1102,9 +1103,9 @@ TEST_F(Gicv3LpiTest, WithoutDirectLpiTheInvalidatorIsCalled) {
   ASSERT_TRUE(init(with_world(gic::world::non_secure)));
   ASSERT_TRUE(init_lpis());
   invalidation_counter counter;
-  drv.set_lpi_invalidator(gic::lpi_invalidator(counter));
+  drv.link_lpi_invalidator(counter);
   ASSERT_TRUE(drv.set_priority(8200, 0x30));
-  EXPECT_EQ(counter.invalidations, 1);
+  EXPECT_EQ(counter.invalidations.get(), 1);
   EXPECT_EQ(props.bytes[8], gic::gicr::lpi_property(0x30, false));
   EXPECT_EQ(drv.set_pending(8200, true).error(), reloco::error::unsupported_operation);
   EXPECT_EQ(hw.invlpir.count, 0u);
@@ -1153,7 +1154,8 @@ struct Gicv3ItsTest : Gicv3LpiTest {
   dma_memory<4096> devices{0x5001'0000};
   dma_memory<4096> collections{0x5002'0000};
   dma_memory<256> itt{0x5003'0000};
-  its_t its{regs, gits, drv, 0x0800'0000};
+  reloco::array<std::uint64_t, 4> targets{}; // One per cpus entry.
+  its_t its{regs, gits, 0x0800'0000};
 
   void SetUp() override {
     Gicv3LpiTest::SetUp();
@@ -1167,7 +1169,9 @@ struct Gicv3ItsTest : Gicv3LpiTest {
     ASSERT_TRUE(init(with_world(gic::world::non_secure)));
     ASSERT_TRUE(init_lpis());
   }
-  reloco::result<void> init_its() { return its.try_init({commands.buffer(), devices.buffer(), collections.buffer()}); }
+  reloco::result<void> init_its() {
+    return its.try_init(drv, {commands.buffer(), devices.buffer(), collections.buffer(), span_of(targets)});
+  }
   [[nodiscard]] const its_command &last(std::size_t back = 0) const { return hw.its_log[hw.its_count - 1 - back]; }
 };
 
@@ -1242,9 +1246,10 @@ TEST_F(Gicv3ItsTest, AStalledQueueIsAnError) {
 
 TEST_F(Gicv3ItsTest, NeedsLpis) {
   gicv3_t other(regs, gicd, gicr, fake_icc(&icc));
-  its_t lonely(regs, gits, other);
-  EXPECT_EQ(lonely.try_init({commands.buffer(), devices.buffer(), collections.buffer()}).error(),
-            reloco::error::invalid_argument);
+  its_t lonely(regs, gits);
+  EXPECT_EQ(
+      lonely.try_init(other, {commands.buffer(), devices.buffer(), collections.buffer(), span_of(targets)}).error(),
+      reloco::error::invalid_argument);
 }
 
 TEST_F(Gicv3ItsTest, ContextSurvivesPowerLoss) {

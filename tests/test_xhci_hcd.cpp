@@ -1053,9 +1053,29 @@ private:
   bool fifo_out_tg_ = false, fifo_in_tg_ = false;
 };
 
-static_assert(is_usb_hcd_env_v<sim_env>);
+// The driver's Env (shared, `&self`): the model, reached through a pointer. The model's step() completes
+// transfers, which re-enter the driver and so this Env: a RefCell over the model would refuse that nested borrow.
+struct sim_port {
+  sim_env *sim;
+  [[nodiscard]] sim_env &model() const noexcept {
+    RELOCO_UNSAFE("sim points at the fixture's model, which outlives the driver given this port; the model is "
+                  "single-threaded and holds no reference into itself across these calls") {
+      return *sim;
+    }
+  }
+  std::uint32_t read32(std::size_t off) const noexcept { return model().read32(off); }
+  void write32(std::size_t off, std::uint32_t v) const noexcept { model().write32(off, v); }
+  void barrier() const noexcept {}
+  RELOCO_CORO_WRAPPER reloco::local_task<void> delay_ms(unsigned ms) const noexcept { return model().delay_ms(ms); }
+  usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) const noexcept {
+    return model().dma_alloc(size, align);
+  }
+  void dma_free(const usb_dma_buffer &b) const noexcept { model().dma_free(b); }
+};
 
-using test_hcd = xhci_hcd<sim_env, 4>;
+static_assert(is_usb_hcd_env_v<sim_port>);
+
+using test_hcd = xhci_hcd<sim_port, 4>;
 
 struct xfer : usb_transfer {
   [[nodiscard]] bool finished() const noexcept { return state_.load() == done; }
@@ -1065,7 +1085,8 @@ struct xfer : usb_transfer {
 class XhciTest : public ::testing::TestWithParam<bool> {
 protected:
   sim_env env{GetParam()};
-  test_hcd hcd{env};
+  sim_port env_port{&env};
+  test_hcd hcd{env_port};
   usb_host_controller_ref ref{hcd};
   usb::usb_host host{ref};
   reloco::array<std::uint8_t, 512> cfg{};
@@ -1165,7 +1186,8 @@ TEST_P(XhciTest, StartFailsOnAllocationFailureAndCleansUp) {
   for (std::size_t n = 1; n <= 6; ++n) {
     sim_env e{GetParam()};
     e.fail_alloc_at = n;
-    test_hcd h{e};
+    const sim_port p{&e};
+    test_hcd h{p};
     auto r = h.start();
     ASSERT_FALSE(r.has_value()) << n;
     EXPECT_EQ(r.error(), reloco::error::allocation_failed);
@@ -1667,7 +1689,8 @@ namespace {
 
 struct stack_fixture {
   sim_env env{false};
-  test_hcd hcd{env};
+  sim_port env_port{&env};
+  test_hcd hcd{env_port};
   std::uint64_t now = 0;
   bootldr_test::loop io;
   usb_host_controller_ref ref{hcd};

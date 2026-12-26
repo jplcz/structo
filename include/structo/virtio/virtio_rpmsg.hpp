@@ -274,10 +274,10 @@ public:
   [[nodiscard]] reloco::result<void> try_bind(std::uint32_t addr, rx_fn fn RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     if (addr == rpmsg::addr_any)
       return reloco::unexpected(reloco::error::invalid_argument);
-    for (const auto &e : eps_)
+    for (const auto &e : rx_.eps)
       if (e.fn && e.addr == addr)
         return reloco::unexpected(reloco::error::already_exists);
-    for (auto &e : eps_) {
+    for (auto &e : rx_.eps) {
       if (!e.fn) {
         e = endpoint{addr, fn};
         return {};
@@ -288,7 +288,7 @@ public:
 
   /** @brief Removes the endpoint at @p addr; `not_found` if none. */
   [[nodiscard]] reloco::result<void> try_unbind(std::uint32_t addr) noexcept {
-    for (auto &e : eps_) {
+    for (auto &e : rx_.eps) {
       if (e.fn && e.addr == addr) {
         e = endpoint{};
         return {};
@@ -374,49 +374,57 @@ private:
       if (!popped->has_value())
         return {};
       const auto &c = **popped;
-      handle(mem, c);
+      rx_.handle(mem, c, outbox_, stats_);
       if (auto r = q.try_push_used(c, 0); !r)
         return r;
     }
   }
 
-  template <typename Mem, typename Chain> void handle(const Mem &mem, const Chain &c) noexcept {
-    if (c.readable_bytes < rpmsg::header_size ||
-        !try_read_chain(mem, c.readable, 0, reloco::span<std::byte>(rx_hdr_.data(), rx_hdr_.size()))) {
-      ++stats_.rx_malformed;
-      return;
-    }
-    const auto h = rpmsg::decode_header(reloco::span<const std::byte>(rx_hdr_.data(), rx_hdr_.size()));
-    if (h.len > c.readable_bytes - rpmsg::header_size) {
-      ++stats_.rx_malformed;
-      return;
-    }
-    if (h.len > MaxPayload) {
-      ++stats_.rx_oversize;
-      return;
-    }
-    if (h.len != 0 && !try_read_chain(mem, c.readable, rpmsg::header_size,
-                                      reloco::span<std::byte>(rx_buf_.data(), std::size_t{h.len}))) {
-      ++stats_.rx_malformed;
-      return;
-    }
-    for (const auto &e : eps_) {
-      if (e.fn && e.addr == h.dst) {
-        ++stats_.rx_delivered;
-        (*e.fn)(h.src, h.dst, rx_buf_.as_span().first(std::size_t{h.len}), outbox_);
+  /// The receive side: the bound endpoints and the staging buffers a guest message is read into. A field of its own,
+  /// so a popped chain (borrowing segs_) and dispatching are disjoint borrows; the outbox and the counters are lent
+  /// per call.
+  struct inbox {
+    template <typename Mem, typename Chain>
+    void handle(const Mem &mem, const Chain &c, outbox_type &outbox, rpmsg::stats &stats) noexcept {
+      if (c.readable_bytes < rpmsg::header_size ||
+          !try_read_chain(mem, c.readable, 0, reloco::span<std::byte>(hdr.data(), hdr.size()))) {
+        ++stats.rx_malformed;
         return;
       }
+      const auto h = rpmsg::decode_header(reloco::span<const std::byte>(hdr.data(), hdr.size()));
+      if (h.len > c.readable_bytes - rpmsg::header_size) {
+        ++stats.rx_malformed;
+        return;
+      }
+      if (h.len > MaxPayload) {
+        ++stats.rx_oversize;
+        return;
+      }
+      if (h.len != 0 && !try_read_chain(mem, c.readable, rpmsg::header_size,
+                                        reloco::span<std::byte>(buf.data(), std::size_t{h.len}))) {
+        ++stats.rx_malformed;
+        return;
+      }
+      for (const auto &e : eps) {
+        if (e.fn && e.addr == h.dst) {
+          ++stats.rx_delivered;
+          (*e.fn)(h.src, h.dst, buf.as_span().first(std::size_t{h.len}), outbox);
+          return;
+        }
+      }
+      ++stats.rx_unrouted;
     }
-    ++stats_.rx_unrouted;
-  }
+
+    reloco::array<endpoint, MaxEndpoints> eps{};
+    reloco::array<std::byte, rpmsg::header_size> hdr{};
+    reloco::array<std::byte, MaxPayload> buf{};
+  };
 
   bool offer_ns_;
-  reloco::array<endpoint, MaxEndpoints> eps_{};
+  inbox rx_{};
   outbox_type outbox_{};
   rpmsg::stats stats_{};
   reloco::array<chain_segment<GuestSpace>, 16> segs_{};
-  reloco::array<std::byte, rpmsg::header_size> rx_hdr_{};
-  reloco::array<std::byte, MaxPayload> rx_buf_{};
   reloco::array<std::byte, rpmsg::header_size + MaxPayload> tx_buf_{};
 };
 

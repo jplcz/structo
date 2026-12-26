@@ -284,18 +284,17 @@ struct trigger_on_wait_policy {
   static inline void *pending_release = nullptr;
   static inline void (*release_fn)(void *) = nullptr;
 
-  template <typename LockT> static result<void> wait(LockT &lock) noexcept {
+  template <typename Mutex, typename Guard> static result<Guard> wait(const Mutex &mutex, Guard held) noexcept {
     ++wait_calls;
+    // Must unlock before re-entering the mapper (release_fn() calls
+    // release(), which itself locks the same, non-reentrant lock), then
+    // relock before returning, per the WaitPolicy contract.
+    { const Guard unlocked = std::move(held); }
     if (pending_release != nullptr && release_fn != nullptr) {
-      // Must unlock before re-entering the mapper (release_fn() calls
-      // release(), which itself locks the same, non-reentrant lock), then
-      // relock before returning, per the WaitPolicy contract.
-      lock.unlock();
       release_fn(pending_release);
       pending_release = nullptr;
-      lock.lock();
     }
-    return {}; // Always succeeds; acquire() re-scans for a free row afterward.
+    return mutex.lock(); // Always succeeds; acquire() re-scans for a free row afterward.
   }
 
   static void notify_all() noexcept { ++notify_calls; }

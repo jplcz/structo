@@ -78,12 +78,12 @@ public:
   static constexpr std::uint32_t queue_count = 1;
   static constexpr std::uint32_t queue_max_size = 128;
 
-  explicit virtio_blk_function(Store &store RELOCO_LIFETIMEBOUND) noexcept : store_(&store) {}
+  explicit virtio_blk_function(Store &store RELOCO_LIFETIMEBOUND) noexcept : store_(store) {}
 
   [[nodiscard]] std::uint64_t device_features() const noexcept {
     std::uint64_t f = (std::uint64_t{1} << blk::feature_flush) | (std::uint64_t{1} << blk::feature_seg_max) |
                       (std::uint64_t{1} << blk::feature_blk_size);
-    if (store_->read_only())
+    if (store_.read_only())
       f |= std::uint64_t{1} << blk::feature_ro;
     return f;
   }
@@ -96,7 +96,7 @@ public:
       return reloco::unexpected(reloco::error::out_of_range);
     reloco::array<std::byte, blk::config_size> raw{};
     auto rs = raw.as_span();
-    store_le<std::uint64_t>(rs, store_->capacity_sectors());
+    store_le<std::uint64_t>(rs, store_.capacity_sectors());
     store_le<std::uint32_t>(rs.subspan(12), seg_max());
     store_le<std::uint32_t>(rs.subspan(20), blk::sector_size);
     for (std::size_t i = 0; i < dst.size(); ++i)
@@ -108,20 +108,22 @@ public:
   template <typename QueueView, typename Mem>
   [[nodiscard]] reloco::result<void> process(const Mem &mem, std::uint32_t, QueueView &q) noexcept {
     for (;;) {
-      auto popped = q.try_pop(reloco::span<typename QueueView::segment>(segs_.data(), segs_.size()));
+      auto popped = q.try_pop(reloco::span<typename QueueView::segment>(segs_.as_span()));
       if (!popped)
         return reloco::unexpected(popped.error());
       if (!popped->has_value())
         return {};
       const auto &c = **popped;
-      const std::uint32_t written = handle(mem, c);
+      // The chain borrows segs_; the request borrows only the store and the bounce buffer (disjoint fields).
+      const std::uint32_t written = handle(store_, buf_.as_span(), mem, c);
       if (auto r = q.try_push_used(c, written); !r)
         return r;
     }
   }
 
 private:
-  template <typename Mem, typename Chain> std::uint32_t handle(const Mem &mem, const Chain &c) noexcept {
+  template <typename Mem, typename Chain>
+  static std::uint32_t handle(Store &store, reloco::span<std::byte> buf, const Mem &mem, const Chain &c) noexcept {
     if (c.writable_bytes == 0 || c.readable_bytes < blk::header_size)
       return 0; // no room for a status byte: nothing sensible to report
 
@@ -139,14 +141,14 @@ private:
       type = ~std::uint32_t{0}; // more data segments than seg_max: refuse
     switch (type) {
     case blk::req_in:
-      status = do_in(mem, c, sector, data_written);
+      status = do_in(store, buf, mem, c, sector, data_written);
       break;
     case blk::req_out:
-      status = do_out(mem, c, sector);
+      status = do_out(store, buf, mem, c, sector);
       break;
     case blk::req_flush:
-      status = c.readable_bytes == blk::header_size && c.writable_bytes == 1 && store_->try_flush() ? blk::status_ok
-                                                                                                    : blk::status_ioerr;
+      status = c.readable_bytes == blk::header_size && c.writable_bytes == 1 && store.try_flush() ? blk::status_ok
+                                                                                                   : blk::status_ioerr;
       break;
     case blk::req_get_id:
       status = do_get_id(mem, c, data_written);
@@ -165,7 +167,7 @@ private:
   static constexpr std::uint32_t seg_max() noexcept { return queue_max_size - 2; }
 
   template <typename Mem, typename Chain>
-  std::uint8_t do_get_id(const Mem &mem, const Chain &c, std::uint32_t &written) noexcept {
+  static std::uint8_t do_get_id(const Mem &mem, const Chain &c, std::uint32_t &written) noexcept {
     if (c.readable_bytes != blk::header_size || c.writable_bytes != blk::id_size + 1)
       return blk::status_ioerr;
     reloco::array<std::byte, blk::id_size> id{}; // NUL-padded serial
@@ -178,27 +180,28 @@ private:
     return blk::status_ok;
   }
 
-  [[nodiscard]] bool range_ok(std::uint64_t sector, std::uint64_t bytes) const noexcept {
+  [[nodiscard]] static bool range_ok(const Store &store, std::uint64_t sector, std::uint64_t bytes) noexcept {
     if (bytes == 0 || bytes % blk::sector_size != 0)
       return false;
     const std::uint64_t n = bytes / blk::sector_size;
-    const std::uint64_t cap = store_->capacity_sectors();
+    const std::uint64_t cap = store.capacity_sectors();
     return sector <= cap && n <= cap - sector;
   }
 
   template <typename Mem, typename Chain>
-  std::uint8_t do_in(const Mem &mem, const Chain &c, std::uint64_t sector, std::uint32_t &written) noexcept {
+  static std::uint8_t do_in(Store &store, reloco::span<std::byte> buf, const Mem &mem, const Chain &c,
+                            std::uint64_t sector, std::uint32_t &written) noexcept {
     if (c.readable_bytes != blk::header_size)
       return blk::status_ioerr;
     const std::uint64_t bytes = c.writable_bytes - 1;
-    if (!range_ok(sector, bytes))
+    if (!range_ok(store, sector, bytes))
       return blk::status_ioerr;
     std::uint64_t done = 0;
     while (done < bytes) {
-      const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(bytes - done, buf_.size()));
-      if (!store_->try_read(sector + done / blk::sector_size, reloco::span<std::byte>(buf_.data(), n)))
+      const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(bytes - done, buf.size()));
+      if (!store.try_read(sector + done / blk::sector_size, buf.first(n)))
         return blk::status_ioerr;
-      if (!try_write_chain(mem, c.writable, done, reloco::span<const std::byte>(buf_.data(), n)))
+      if (!try_write_chain(mem, c.writable, done, reloco::span<const std::byte>(buf.first(n))))
         return blk::status_ioerr;
       done += n;
       written = static_cast<std::uint32_t>(done);
@@ -207,25 +210,26 @@ private:
   }
 
   template <typename Mem, typename Chain>
-  std::uint8_t do_out(const Mem &mem, const Chain &c, std::uint64_t sector) noexcept {
-    if (store_->read_only() || c.writable_bytes != 1)
+  static std::uint8_t do_out(Store &store, reloco::span<std::byte> buf, const Mem &mem, const Chain &c,
+                             std::uint64_t sector) noexcept {
+    if (store.read_only() || c.writable_bytes != 1)
       return blk::status_ioerr;
     const std::uint64_t bytes = c.readable_bytes - blk::header_size;
-    if (!range_ok(sector, bytes))
+    if (!range_ok(store, sector, bytes))
       return blk::status_ioerr;
     std::uint64_t done = 0;
     while (done < bytes) {
-      const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(bytes - done, buf_.size()));
-      if (!try_read_chain(mem, c.readable, blk::header_size + done, reloco::span<std::byte>(buf_.data(), n)))
+      const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(bytes - done, buf.size()));
+      if (!try_read_chain(mem, c.readable, blk::header_size + done, buf.first(n)))
         return blk::status_ioerr;
-      if (!store_->try_write(sector + done / blk::sector_size, reloco::span<const std::byte>(buf_.data(), n)))
+      if (!store.try_write(sector + done / blk::sector_size, reloco::span<const std::byte>(buf.first(n))))
         return blk::status_ioerr;
       done += n;
     }
     return blk::status_ok;
   }
 
-  Store *store_;
+  Store &store_;
   reloco::array<chain_segment<GuestSpace>, queue_max_size> segs_{};
   reloco::array<std::byte, 4096> buf_{};
 };

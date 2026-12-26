@@ -633,7 +633,7 @@ public:
   [[nodiscard]] reloco::result<void> set_target(std::uint32_t id, std::uint32_t hart) noexcept {
     RELOCO_RETURN_IF_ERROR(checked(id));
     RELOCO_RETURN_IF_ERROR(index_of(hart));
-    if (const reloco::optional<hw::irq_source &> src = table_.get(id))
+    if (const reloco::optional<const hw::irq_source &> src = table_.get(id))
       src->set_target_cpu(hart);
     return {};
   }
@@ -728,12 +728,12 @@ public:
   // irqc_ref
   // ------------------------------------------------------------------
 
-  [[nodiscard]] reloco::result<std::reference_wrapper<hw::irq_source>> source(std::uint32_t id) & noexcept {
+  [[nodiscard]] reloco::result<std::reference_wrapper<const hw::irq_source>> source(std::uint32_t id) & noexcept {
     return table_.try_get(id);
   }
-  reloco::result<std::reference_wrapper<hw::irq_source>> source(std::uint32_t) && = delete;
+  reloco::result<std::reference_wrapper<const hw::irq_source>> source(std::uint32_t) && = delete;
   /** @brief A software interrupt has no MSI. */
-  [[nodiscard]] reloco::result<std::reference_wrapper<hw::irq_source>> msi_source(std::uint32_t) & noexcept {
+  [[nodiscard]] reloco::result<std::reference_wrapper<const hw::irq_source>> msi_source(std::uint32_t) & noexcept {
     return reloco::unexpected(reloco::error::unsupported_operation);
   }
   [[nodiscard]] hw::irqc_capabilities capabilities() const noexcept {
@@ -792,7 +792,7 @@ private:
   }
   void mask(std::uint32_t id) noexcept {
     enabled_.fetch_and(~irq::detail::bit_of(id), std::memory_order_acq_rel);
-    if (const reloco::optional<hw::irq_source &> src = table_.get(id); src && !deferred_)
+    if (const reloco::optional<const hw::irq_source &> src = table_.get(id); src && !deferred_)
       src->set_enabled(false);
   }
 
@@ -826,7 +826,8 @@ template <typename Hart> struct structo::hw::timer_traits<structo::arch::riscv::
   [[nodiscard]] static reloco::result<void> try_wait(timer &t) noexcept { return t.try_wait(); }
   [[nodiscard]] static reloco::result<reloco::duration> remaining(timer &t) noexcept { return t.remaining(); }
   [[nodiscard]] static reloco::result<timer_capabilities> capabilities(timer &t) noexcept { return t.capabilities(); }
-  [[nodiscard]] static reloco::result<void> set_callback(timer &t, reloco::function_ref<void()> cb) noexcept {
+  [[nodiscard]] static reloco::result<void>
+  set_callback(timer &t, reloco::function_ref<void()> cb RELOCO_LIFETIME_CAPTURE_BY(t)) noexcept {
     return t.set_callback(cb);
   }
   [[nodiscard]] static reloco::result<void> clear_callback(timer &t) noexcept { return t.clear_callback(); }

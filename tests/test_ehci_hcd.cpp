@@ -15,6 +15,7 @@
 #include <structo/hw/ehci_hcd.hpp>
 #include <structo/usb/usb_host.hpp>
 
+#include <reloco/cell.hpp>
 #include <reloco/array.hpp>
 #include <reloco/span.hpp>
 
@@ -673,20 +674,20 @@ class test_env {
 public:
   test_env(arena &mem, ehci_model &hw) noexcept : mem_(&mem), hw_(&hw) {}
 
-  std::uint32_t read32(std::size_t off) noexcept { return hw_->read32(off); }
-  void write32(std::size_t off, std::uint32_t v) noexcept { hw_->write32(off, v); }
-  usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) noexcept {
-    return fail_alloc ? usb_dma_buffer{} : mem_->alloc(size, align);
+  std::uint32_t read32(std::size_t off) const noexcept { return hw_->read32(off); }
+  void write32(std::size_t off, std::uint32_t v) const noexcept { hw_->write32(off, v); }
+  usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) const noexcept {
+    return fail_alloc.get() ? usb_dma_buffer{} : mem_->alloc(size, align);
   }
-  void dma_free(const usb_dma_buffer &b) noexcept { mem_->release(b); }
-  void barrier() noexcept {}
-  reloco::local_task<void> delay_ms(unsigned ms) noexcept {
-    delayed += ms;
+  void dma_free(const usb_dma_buffer &b) const noexcept { mem_->release(b); }
+  void barrier() const noexcept {}
+  reloco::local_task<void> delay_ms(unsigned ms) const noexcept {
+    delayed.set(delayed.get() + ms);
     co_return;
   }
 
-  bool fail_alloc = false;
-  unsigned delayed = 0;
+  reloco::cell<bool> fail_alloc{false}; // shared (`&self` env): the HCD and its DMA blocks hold it
+  reloco::cell<unsigned> delayed{0};
 
 private:
   arena *mem_;
@@ -871,7 +872,7 @@ TEST_F(EhciTest, StartFailsBoundedWhenResetNeverClears) {
 }
 
 TEST_F(EhciTest, StartReportsAllocationFailure) {
-  r.env.fail_alloc = true;
+  r.env.fail_alloc.set(true);
   auto st = r.hcd.start();
   ASSERT_FALSE(st.has_value());
   EXPECT_EQ(st.error(), reloco::error::allocation_failed);
@@ -933,7 +934,7 @@ TEST_F(EhciTest, PortConnectIsReportedOnceAndResetEnablesIt) {
 
   auto rr = r.run(r.hcd.reset_port(0));
   ASSERT_TRUE(rr.has_value());
-  EXPECT_GE(r.env.delayed, 60u); // 50 ms reset + 10 ms recovery
+  EXPECT_GE(r.env.delayed.get(), 60u); // 50 ms reset + 10 ms recovery
   EXPECT_FALSE(r.model.ports[0].pr);
   st = r.hcd.port_status(0);
   EXPECT_TRUE(st->connected && st->enabled);

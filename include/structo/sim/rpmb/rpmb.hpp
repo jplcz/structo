@@ -155,7 +155,9 @@ public:
 
   [[nodiscard]] bool start(reloco::span<const std::uint8_t> key) noexcept {
     const mbedtls_md_info_t *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
-    if (info == nullptr || mbedtls_md_setup(&ctx_, info, 1) != 0)
+    if (info == nullptr)
+      return false;
+    if (mbedtls_md_setup(&ctx_, info, 1) != 0)
       return false;
     return mbedtls_md_hmac_starts(&ctx_, key.data(), key.size()) == 0;
   }
@@ -163,7 +165,9 @@ public:
     return mbedtls_md_hmac_update(&ctx_, d.data(), d.size()) == 0;
   }
   [[nodiscard]] bool finish(reloco::array<std::uint8_t, 32> &out) noexcept {
-    return mbedtls_md_hmac_finish(&ctx_, out.data()) == 0;
+    RELOCO_UNSAFE("out holds 32 bytes, SHA-256's digest size, the algorithm start() set the context up with") {
+      return mbedtls_md_hmac_finish(&ctx_, out.data()) == 0;
+    }
   }
 
 private:

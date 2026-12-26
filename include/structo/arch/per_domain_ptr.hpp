@@ -68,6 +68,8 @@
  * @endcode
  */
 
+#include <reloco/lifetime.hpp>
+
 #include <cstddef>
 #include <type_traits>
 
@@ -129,7 +131,11 @@ public:
   static inline constexpr std::size_t max_domains = Tag::max_domains;
 
   /** @brief Returns the `T*` registered for `domain` (nullptr if none was ever set). */
-  [[nodiscard]] static T *get(domain_id_type domain) noexcept { return static_cast<T *>(Tag::get_ptr(domain)); }
+  [[nodiscard]] static T *get(domain_id_type domain) noexcept {
+    RELOCO_UNSAFE("the tag's slots hold only what set() stored there: a T * of this class's T") {
+      return static_cast<T *>(Tag::get_ptr(domain));
+    }
+  }
 
   /** @brief Registers `ptr` as `domain`'s slot (pass `nullptr` to clear it). */
   static void set(domain_id_type domain, T *ptr) noexcept { Tag::set_ptr(domain, static_cast<void *>(ptr)); }
@@ -141,7 +147,9 @@ public:
    */
   [[nodiscard]] static T *get() noexcept {
     if constexpr (detail::has_get_current_domain_ptr<Tag>::value) {
-      return static_cast<T *>(Tag::get_current_ptr());
+      RELOCO_UNSAFE("the tag's slots hold only what set() stored there: a T * of this class's T") {
+        return static_cast<T *>(Tag::get_current_ptr());
+      }
     } else {
       return get(Tag::current());
     }

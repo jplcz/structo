@@ -720,10 +720,11 @@ private:
       if (i == requesting_slot) {
         continue; // about to receive a freshly allocated ASID of its own
       }
-      context_id &a = active_[i];
+      const context_id a = active_[i];
       if (a.is_valid()) {
-        mark_used(asid_of(a));
-        a = context_id(pack(generation_, asid_of(a)));
+        const raw_type asid = asid_of(a);
+        mark_used(asid);
+        active_[i] = context_id(pack(generation_, asid));
       }
     }
   }

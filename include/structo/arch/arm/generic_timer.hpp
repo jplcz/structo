@@ -562,7 +562,8 @@ template <typename Regs> struct structo::hw::timer_traits<structo::arch::arm::ge
   [[nodiscard]] static reloco::result<void> try_wait(timer &t) noexcept { return t.try_wait(); }
   [[nodiscard]] static reloco::result<reloco::duration> remaining(timer &t) noexcept { return t.remaining(); }
   [[nodiscard]] static reloco::result<timer_capabilities> capabilities(timer &t) noexcept { return t.capabilities(); }
-  [[nodiscard]] static reloco::result<void> set_callback(timer &t, reloco::function_ref<void()> cb) noexcept {
+  [[nodiscard]] static reloco::result<void>
+  set_callback(timer &t, reloco::function_ref<void()> cb RELOCO_LIFETIME_CAPTURE_BY(t)) noexcept {
     return t.set_callback(cb);
   }
   [[nodiscard]] static reloco::result<void> clear_callback(timer &t) noexcept { return t.clear_callback(); }

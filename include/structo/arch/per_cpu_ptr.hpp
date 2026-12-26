@@ -52,6 +52,8 @@
  * @endcode
  */
 
+#include <reloco/lifetime.hpp>
+
 #include <cstddef>
 #include <type_traits>
 
@@ -113,7 +115,11 @@ public:
   static inline constexpr std::size_t max_cpus = Tag::max_cpus;
 
   /** @brief Returns the `T*` registered for `cpu` (nullptr if none was ever set). */
-  [[nodiscard]] static T *get(cpu_id_type cpu) noexcept { return static_cast<T *>(Tag::get_ptr(cpu)); }
+  [[nodiscard]] static T *get(cpu_id_type cpu) noexcept {
+    RELOCO_UNSAFE("the tag's slots hold only what set() stored there: a T * of this class's T") {
+      return static_cast<T *>(Tag::get_ptr(cpu));
+    }
+  }
 
   /** @brief Registers `ptr` as `cpu`'s slot (pass `nullptr` to clear it). */
   static void set(cpu_id_type cpu, T *ptr) noexcept { Tag::set_ptr(cpu, static_cast<void *>(ptr)); }
@@ -125,7 +131,9 @@ public:
    */
   [[nodiscard]] static T *get() noexcept {
     if constexpr (detail::has_get_current_ptr<Tag>::value) {
-      return static_cast<T *>(Tag::get_current_ptr());
+      RELOCO_UNSAFE("the tag's slots hold only what set() stored there: a T * of this class's T") {
+        return static_cast<T *>(Tag::get_current_ptr());
+      }
     } else {
       return get(Tag::current());
     }

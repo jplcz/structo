@@ -148,8 +148,10 @@ public:
   RELOCO_UNSAFE("callers pass an entry linked into no queue, which stays alive and in place until it is dequeued or "
                 "removed")
   void enqueue(Entry &entry RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
-    queue_.push_back(entry);
-    ++size_;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      queue_.push_back(entry);
+      ++size_;
+    }
   }
 
   /** @brief Removes and returns the head entry, or `nullptr` if empty. O(1). */
@@ -173,8 +175,10 @@ public:
    */
   RELOCO_UNSAFE("callers pass an entry linked into this runqueue")
   void remove(Entry &entry) & noexcept {
-    queue_.remove(entry);
-    --size_;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      queue_.remove(entry);
+      --size_;
+    }
   }
 
   /**
@@ -219,15 +223,17 @@ public:
   RELOCO_UNSAFE("callers pass an entry linked into no queue, which stays alive and in place until it is dequeued or "
                 "removed")
   void enqueue(Entry &entry RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
-    for (auto &existing : queue_) {
-      if (entry.*Priority < existing.*Priority) {
-        queue_.insert_before(existing, entry);
-        ++size_;
-        return;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      for (auto &existing : queue_) {
+        if (entry.*Priority < existing.*Priority) {
+          queue_.insert_before(existing, entry);
+          ++size_;
+          return;
+        }
       }
+      queue_.push_back(entry);
+      ++size_;
     }
-    queue_.push_back(entry);
-    ++size_;
   }
 
   /** @brief Removes and returns the highest-priority entry, or `nullptr` if empty. O(1). */
@@ -250,8 +256,10 @@ public:
    */
   RELOCO_UNSAFE("callers pass an entry linked into this runqueue")
   void remove(Entry &entry) & noexcept {
-    queue_.remove(entry);
-    --size_;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      queue_.remove(entry);
+      --size_;
+    }
   }
 
   /**
@@ -309,11 +317,13 @@ public:
   RELOCO_UNSAFE("callers pass an entry linked into no queue, which stays alive and in place until it is dequeued or "
                 "removed")
   void enqueue(Entry &entry RELOCO_LIFETIME_CAPTURE_BY_THIS) & noexcept {
-    const std::size_t prio = static_cast<std::size_t>(entry.*Priority);
-    RELOCO_ASSERT(prio < NumPriorities, "priority_bucket_runqueue: priority out of range");
-    buckets_[prio].push_back(entry);
-    set_bit(prio);
-    ++size_;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      const std::size_t prio = static_cast<std::size_t>(entry.*Priority);
+      RELOCO_ASSERT(prio < NumPriorities, "priority_bucket_runqueue: priority out of range");
+      buckets_[prio].push_back(entry);
+      set_bit(prio);
+      ++size_;
+    }
   }
 
   /**
@@ -353,12 +363,14 @@ public:
    */
   RELOCO_UNSAFE("callers pass an entry linked into this runqueue, with the priority it was enqueued with")
   void remove(Entry &entry) & noexcept {
-    const std::size_t prio = static_cast<std::size_t>(entry.*Priority);
-    RELOCO_ASSERT(prio < NumPriorities, "priority_bucket_runqueue: priority out of range");
-    buckets_[prio].remove(entry);
-    if (buckets_[prio].empty())
-      clear_bit(prio);
-    --size_;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      const std::size_t prio = static_cast<std::size_t>(entry.*Priority);
+      RELOCO_ASSERT(prio < NumPriorities, "priority_bucket_runqueue: priority out of range");
+      buckets_[prio].remove(entry);
+      if (buckets_[prio].empty())
+        clear_bit(prio);
+      --size_;
+    }
   }
 
   /**

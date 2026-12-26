@@ -25,32 +25,32 @@ struct my_usb_env {
   // Reads one 32-bit core register. `offset` is the BYTE offset from the start of the register window
   // (GAHBCFG is at 0x008, GINTSTS at 0x014, HPRT at 0x440, host channel n at 0x500 + 0x20 * n ...). The driver calls
   // it for every register access, so do the volatile access here and any bus fix-up your board needs.
-  std::uint32_t read32(std::size_t offset) noexcept { return mmio[offset / 4]; }
+  std::uint32_t read32(std::size_t offset) const noexcept { return mmio[offset / 4]; }
 
   // Writes one 32-bit core register; `offset` as above, `value` is what the core must see.
-  void write32(std::size_t offset, std::uint32_t value) noexcept { mmio[offset / 4] = value; }
+  void write32(std::size_t offset, std::uint32_t value) const noexcept { mmio[offset / 4] = value; }
 
   // Gives the driver `size` bytes of ZEROED memory the core can DMA to and from: one bounce block per transfer
   // (setup packet, zero-length area and the data). `align` is a power of two; the driver asks for 64 (it also keeps
   // HCDMA 4-byte aligned). The memory must be physically contiguous, coherent (uncached, or the platform keeps it
   // coherent: the driver does no cache maintenance) and, since HCDMA is a 32-bit register, below 4 GiB.
   // `phys` in the result is the address the CORE uses (the AHB master's view). Return an empty buffer on failure.
-  structo::hw::usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) noexcept {
+  structo::hw::usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) const noexcept {
     void *p = my_dma_pool.alloc(size, align);
     return {p, my_virt_to_bus(p), size};
   }
 
   // Gives memory obtained from dma_alloc() back; `buf` is exactly what dma_alloc returned.
-  void dma_free(const structo::hw::usb_dma_buffer &buf) noexcept { my_dma_pool.free(buf.virt); }
+  void dma_free(const structo::hw::usb_dma_buffer &buf) const noexcept { my_dma_pool.free(buf.virt); }
 
   // Full memory barrier. The driver calls it after writing the bounce buffer and the channel registers and before
   // setting HCCHAR.ChEna, which hands the channel to the core.
-  void barrier() noexcept { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
+  void barrier() const noexcept { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
 
   // Waits `ms` milliseconds without burning the CPU. reset_port() uses it for the power-good time, the >= 50 ms USB
   // reset and the 10 ms recovery time (nothing else sleeps). Return a task that completes when the time has passed,
   // e.g. a sleep on the reactor.
-  reloco::local_task<void> delay_ms(unsigned ms) noexcept {
+  reloco::local_task<void> delay_ms(unsigned ms) const noexcept {
     (void)co_await reloco::io::sleep_for(my_reactor, reloco::duration::from_millis(ms));
   }
 };

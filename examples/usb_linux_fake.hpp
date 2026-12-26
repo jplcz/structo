@@ -256,12 +256,11 @@ public:
         return;
       if (!slot.busy())
         continue;
-      hw::usb_transfer &t = slot.transfer();
-      const reply r = (*dev_).process(t);
+      const reply r = (*dev_).process(slot.transfer());
       if (r.nak)
         continue;
-      slot.clear();
-      t.complete(r.status, r.actual); // resumes the waiting coroutine
+      // Out of the slot first: completing may resume a coroutine that submits again.
+      slot.take().complete(r.status, r.actual);
     }
   }
 

@@ -49,6 +49,8 @@
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/send_sync.hpp>
+#include <reloco/unsafe_cell.hpp>
 
 #include <atomic>
 #include <cstddef>
@@ -68,6 +70,8 @@ struct no_writer_lock {
   void unlock() noexcept {}
 };
 
+/// Shared by readers and the writer alike (Rust's `&self` throughout): readers pin a slot with the atomic counters,
+/// the writer rewrites only the slot no reader can pin, under its writer lock.
 template <typename T, typename Traits> class snapshot_domain {
   static constexpr std::size_t shards = Traits::shards;
   static_assert(shards > 0 && (shards & (shards - 1)) == 0, "Traits::shards must be a power of two");
@@ -88,29 +92,36 @@ public:
       }
     }
 
-    [[nodiscard]] const T &get() const & noexcept RELOCO_LIFETIMEBOUND { return dom_.slots_[slot_]; }
+    [[nodiscard]] const T &get() const & noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_UNSAFE("the slot is pinned while this guard lives: the writer rewrites a slot only once its readers "
+                    "drained, and readers only read") {
+        return dom_.slots_[slot_].get();
+      }
+    }
 
     [[nodiscard]] const T &get() const && = delete;
     [[nodiscard]] const T &operator*() const & noexcept RELOCO_LIFETIMEBOUND { return get(); }
-    [[nodiscard]] const T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return &dom_.slots_[slot_]; }
+    [[nodiscard]] const T *operator->() const & noexcept RELOCO_LIFETIMEBOUND { return &get(); }
 
   private:
     friend class snapshot_domain;
-    read_guard(snapshot_domain &d RELOCO_LIFETIMEBOUND, std::size_t slot, std::size_t shard) noexcept
+    read_guard(const snapshot_domain &d RELOCO_LIFETIMEBOUND, std::size_t slot, std::size_t shard) noexcept
         : dom_(d), slot_(slot), shard_(shard) {}
-    snapshot_domain &dom_;
+    const snapshot_domain &dom_;
     std::size_t slot_;
     std::size_t shard_;
     bool live_{true};
   };
 
   snapshot_domain() = default;
-  explicit snapshot_domain(T initial) noexcept(std::is_nothrow_move_assignable_v<T>) { slots_[0] = std::move(initial); }
+  explicit snapshot_domain(T initial) noexcept(std::is_nothrow_move_assignable_v<T>) {
+    slots_[0].get_mut() = std::move(initial);
+  }
   snapshot_domain(const snapshot_domain &) = delete;
   snapshot_domain &operator=(const snapshot_domain &) = delete;
 
   /** Pins and returns the current value. Wait-free apart from the (rare) retry racing a publish. */
-  [[nodiscard]] read_guard read() noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] read_guard read() const noexcept RELOCO_LIFETIMEBOUND {
     const std::size_t shard = Traits::current_shard() & (shards - 1);
     for (;;) {
       const std::size_t s = active_.load(std::memory_order_acquire);
@@ -126,7 +137,7 @@ public:
    * Builds the next value with `build(const T &current) -> reloco::result<T>`, publishes it, and waits until
    * no reader can see the previous one. On a build error nothing changes.
    */
-  template <typename F> [[nodiscard]] reloco::result<void> update(F &&build) noexcept {
+  template <typename F> [[nodiscard]] reloco::result<void> update(F &&build) const noexcept {
     return do_update(std::forward<F>(build), true);
   }
 
@@ -134,37 +145,64 @@ public:
    * Like `update`, but returns right after publishing. The previous value may still be read; call
    * `synchronize()` before releasing what it referenced. A following update waits first if needed.
    */
-  template <typename F> [[nodiscard]] reloco::result<void> update_async(F &&build) noexcept {
+  template <typename F> [[nodiscard]] reloco::result<void> update_async(F &&build) const noexcept {
     return do_update(std::forward<F>(build), false);
   }
 
   /** Blocks until no reader holds a value older than the current one. */
-  void synchronize() noexcept {
-    writer_lock lock(mutex_);
-    synchronize_locked();
+  void synchronize() const noexcept {
+    const writer_lock lock(*this);
+    synchronize_locked(lock);
   }
 
-  /** Writer-side view of the current value; only meaningful while updates are excluded by the caller. */
-  [[nodiscard]] const T &current_for_writer() const & noexcept RELOCO_LIFETIMEBOUND {
-    return slots_[active_.load(std::memory_order_acquire)];
+  /** Writer-side view of the current value, unpinned: callers exclude updates while they use it. */
+  [[nodiscard]] RELOCO_UNSAFE("callers exclude every update while they use the result, which no read guard pins")
+      const T &current_for_writer() const & noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("the caller excludes updates, so the active slot is not rewritten meanwhile") {
+      return slots_[active_.load(std::memory_order_acquire)].get();
+    }
   }
 
   [[nodiscard]] const T &current_for_writer() const && = delete;
 
 private:
   struct alignas(64) shard_counter {
-    std::atomic<std::uint32_t> count{0};
+    mutable std::atomic<std::uint32_t> count{0};
   };
 
-  struct RELOCO_POINTER writer_lock {
-    explicit writer_lock(typename Traits::mutex_type &m RELOCO_LIFETIMEBOUND) noexcept : m_(m) { m_.lock(); }
-    ~writer_lock() { m_.unlock(); }
+  // Writer-side state, guarded by the writer lock.
+  struct writer_state {
+    std::size_t drain_slot{0};
+    bool drain_pending{false};
+  };
+
+  // The writer lock held: the writer state and the slot no reader pins are its holder's (Rust's `MutexGuard`).
+  class RELOCO_POINTER writer_lock {
+  public:
+    explicit writer_lock(const snapshot_domain &d RELOCO_LIFETIMEBOUND) noexcept : d_(d) {
+      RELOCO_UNSAFE("Traits::mutex_type is a lock (or, as no_writer_lock, the caller's own serialization of every "
+                    "writer): its lock() and unlock() are made to be called by any writer") {
+        d_.mutex_.get().lock();
+      }
+    }
+    ~writer_lock() {
+      RELOCO_UNSAFE("this guard locked it") { d_.mutex_.get().unlock(); }
+    }
     writer_lock(const writer_lock &) = delete;
     writer_lock &operator=(const writer_lock &) = delete;
-    typename Traits::mutex_type &m_;
+
+    [[nodiscard]] writer_state &state() const & noexcept RELOCO_LIFETIMEBOUND {
+      RELOCO_UNSAFE("the writer lock is held: no other writer reaches the writer state, and readers never do") {
+        return d_.writer_.get();
+      }
+    }
+    [[nodiscard]] writer_state &state() const && = delete;
+
+  private:
+    const snapshot_domain &d_;
   };
 
-  void leave(std::size_t slot, std::size_t shard) noexcept {
+  void leave(std::size_t slot, std::size_t shard) const noexcept {
     counters_[slot][shard].count.fetch_sub(1, std::memory_order_seq_cst);
     if (waiters_.load(std::memory_order_seq_cst) != 0) {
       drain_seq_.fetch_add(1, std::memory_order_seq_cst);
@@ -181,50 +219,69 @@ private:
     return true;
   }
 
-  template <typename F> reloco::result<void> do_update(F &&build, bool wait) noexcept {
-    writer_lock lock(mutex_);
-    synchronize_locked(); // the slot we are about to overwrite must have no readers
+  template <typename F> reloco::result<void> do_update(F &&build, bool wait) const noexcept {
+    const writer_lock lock(*this);
+    synchronize_locked(lock); // the slot we are about to overwrite must have no readers
     const std::size_t cur = active_.load(std::memory_order_relaxed);
     const std::size_t next = cur ^ 1;
-    auto built = build(static_cast<const T &>(slots_[cur]));
+    auto built = [&] {
+      RELOCO_UNSAFE("the active slot: readers share it, and only the writer, which holds the lock, rewrites slots") {
+        return build(static_cast<const T &>(slots_[cur].get()));
+      }
+    }();
     if (!built) {
       return reloco::unexpected(built.error());
     }
-    slots_[next] = std::move(*built);
-    drain_slot_ = cur;
-    drain_pending_ = true;
+    RELOCO_UNSAFE("the inactive slot under the writer lock: synchronize_locked drained its readers, and a reader "
+                  "pins only the active slot (re-checked after pinning)") {
+      slots_[next].get() = std::move(*built);
+    }
+    lock.state().drain_slot = cur;
+    lock.state().drain_pending = true;
     active_.store(next, std::memory_order_seq_cst);
     if (wait) {
-      synchronize_locked();
+      synchronize_locked(lock);
     }
     return {};
   }
 
-  void synchronize_locked() noexcept {
-    if (!drain_pending_) {
+  void synchronize_locked(const writer_lock &lock) const noexcept {
+    writer_state &w = lock.state();
+    if (!w.drain_pending) {
       return;
     }
     waiters_.fetch_add(1, std::memory_order_seq_cst);
     for (;;) {
       const std::uint32_t seen = drain_seq_.load(std::memory_order_seq_cst);
-      if (drained(drain_slot_)) {
+      if (drained(w.drain_slot)) {
         break;
       }
       Traits::wait(drain_seq_, seen);
     }
     waiters_.fetch_sub(1, std::memory_order_seq_cst);
-    drain_pending_ = false;
+    w.drain_pending = false;
   }
 
-  reloco::array<T, 2> slots_{};
+  // Interior mutability (Rust's `UnsafeCell`): readers share the active slot, the writer rewrites the other.
+  reloco::array<reloco::unsafe_cell<T>, 2> slots_{};
+  // Atomics: shared mutation (Rust's `AtomicUsize` through `&self`).
   reloco::array<reloco::array<shard_counter, shards>, 2> counters_{};
-  std::atomic<std::size_t> active_{0};
-  std::atomic<std::uint32_t> waiters_{0};
-  std::atomic<std::uint32_t> drain_seq_{0};
-  typename Traits::mutex_type mutex_{};
-  // Writer-side state, guarded by mutex_.
-  std::size_t drain_slot_{0};
-  bool drain_pending_{false};
+  mutable std::atomic<std::size_t> active_{0};
+  mutable std::atomic<std::uint32_t> waiters_{0};
+  mutable std::atomic<std::uint32_t> drain_seq_{0};
+  reloco::unsafe_cell<typename Traits::mutex_type> mutex_{};
+  reloco::unsafe_cell<writer_state> writer_{};
 };
 
 } // namespace structo
+
+namespace reloco {
+
+// Rust's `unsafe impl<T: Send + Sync> Sync for SnapshotDomain<T>`: readers share a `&T` across threads, the writer
+// moves a new T in from its own thread, and every other change is an atomic or under the writer lock.
+template <typename T, typename Traits>
+struct RELOCO_UNSAFE("readers only read a pinned slot, the writer rewrites only the slot no reader can pin, under "
+                     "its writer lock; the counters are atomics") is_sync<structo::snapshot_domain<T, Traits>>
+    : std::bool_constant<is_send_v<T> && is_sync_v<T> && is_sync_v<typename Traits::mutex_type>> {};
+
+} // namespace reloco

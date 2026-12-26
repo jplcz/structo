@@ -89,7 +89,7 @@ struct memory_segment_os_traits : os_traits_base<Derived, OsPage> {
   [[nodiscard]] static std::uint64_t to_pfn(os_page_type p) noexcept {
     if constexpr (std::is_pointer_v<OsPage>) {
       const auto map = Provider::map();
-      auto h = map.find_page(*p);
+      auto h = map.find_address(p);
       return h ? map.pfn_of(*h).value : 0;
     } else {
       return p;
@@ -103,8 +103,8 @@ struct memory_segment_os_traits : os_traits_base<Derived, OsPage> {
     reloco::optional<typename decltype(map)::hit> ha;
     reloco::optional<typename decltype(map)::hit> hb;
     if constexpr (std::is_pointer_v<OsPage>) {
-      ha = map.find_page(*a);
-      hb = map.find_page(*b);
+      ha = map.find_address(a);
+      hb = map.find_address(b);
     } else {
       ha = map.find(pfn_type{a});
       hb = map.find(pfn_type{b});
@@ -116,7 +116,7 @@ struct memory_segment_os_traits : os_traits_base<Derived, OsPage> {
   [[nodiscard]] static Page &deref(os_page_type p) noexcept {
     const auto map = Provider::map();
     if constexpr (std::is_pointer_v<OsPage>) {
-      return *p;
+      return map.page_at(*map.find_address(p)); // the map's own descriptor at that address
     } else {
       using pfn_type = typename decltype(map)::pfn_type;
       return map.page_at(*map.find(pfn_type{p}));

@@ -52,19 +52,19 @@ struct test_env {
   reloco::array<u8, 4096> junk{};
   reloco::span<u8> mem{arena.as_span()};
   reloco::span<u8> junk_mem{junk.as_span()};
-  reloco::array<block, 128> blocks{};
+  reloco::ref_cell<reloco::array<block, 128>> blocks{}; // shared (`&self` env): the HCD and its DMA blocks
   sim_ohci *hc = nullptr;
-  unsigned violations = 0;
-  unsigned delay_total_ms = 0;
-  bool fail_alloc = false;
+  reloco::cell<unsigned> violations{0};
+  reloco::cell<unsigned> delay_total_ms{0};
+  reloco::cell<bool> fail_alloc{false};
 
-  u32 read32(std::size_t offset) noexcept;
-  void write32(std::size_t offset, u32 value) noexcept;
-  void barrier() noexcept {}
-  reloco::local_task<void> delay_ms(unsigned ms) noexcept;
+  u32 read32(std::size_t offset) const noexcept;
+  void write32(std::size_t offset, u32 value) const noexcept;
+  void barrier() const noexcept {}
+  reloco::local_task<void> delay_ms(unsigned ms) const noexcept;
 
-  usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) noexcept {
-    if (size == 0 || fail_alloc)
+  usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) const noexcept {
+    if (size == 0 || fail_alloc.get())
       return {};
     std::size_t cand = 0;
     for (;;) {
@@ -73,7 +73,8 @@ struct test_env {
         return {};
       std::size_t bump = 0;
       bool clash = false;
-      for (const block &b : blocks) {
+      const auto held = blocks.borrow();
+      for (const block &b : *held) {
         if (b.live && cand < b.off + b.len && b.off < cand + size) {
           clash = true;
           bump = b.off + b.len > bump ? b.off + b.len : bump;
@@ -83,7 +84,8 @@ struct test_env {
         break;
       cand = bump;
     }
-    for (block &b : blocks) {
+    const auto held = blocks.borrow_mut();
+    for (block &b : *held) {
       if (!b.live) {
         b = block{cand, size, true};
         reloco::span<u8> s = mem.subspan(cand, size);
@@ -95,9 +97,10 @@ struct test_env {
     return {};
   }
 
-  void dma_free(const usb_dma_buffer &buf) noexcept {
+  void dma_free(const usb_dma_buffer &buf) const noexcept {
     const std::size_t off = static_cast<std::size_t>(buf.phys - base_phys);
-    for (block &b : blocks) {
+    const auto held = blocks.borrow_mut();
+    for (block &b : *held) {
       if (b.live && b.off == off) {
         b.live = false;
         reloco::span<u8> s = mem.subspan(b.off, b.len);
@@ -106,34 +109,36 @@ struct test_env {
         return;
       }
     }
-    ++violations;
+    violations.set(violations.get() + 1);
   }
 
-  u8 get8(u32 phys) noexcept {
+  u8 get8(u32 phys) const noexcept {
     reloco::span<u8> w = window(phys, 1);
     return w[0];
   }
-  void put8(u32 phys, u8 v) noexcept {
+  void put8(u32 phys, u8 v) const noexcept {
     reloco::span<u8> w = window(phys, 1);
     w[0] = v;
   }
 
   [[nodiscard]] std::size_t live_blocks() const noexcept {
     std::size_t n = 0;
-    for (const block &b : blocks)
+    const auto held = blocks.borrow();
+    for (const block &b : *held)
       n += b.live ? 1u : 0u;
     return n;
   }
 
   // Bytes [phys, phys + len) as the controller sees them.
-  reloco::span<u8> window(u32 phys, std::size_t len) noexcept {
+  reloco::span<u8> window(u32 phys, std::size_t len) const noexcept {
     if (phys >= base_phys) {
       const std::size_t off = phys - base_phys;
-      for (const block &b : blocks)
+      const auto held = blocks.borrow();
+      for (const block &b : *held)
         if (b.live && off >= b.off && off + len <= b.off + b.len)
           return mem.subspan(off, len);
     }
-    ++violations;
+    violations.set(violations.get() + 1);
     return junk_mem.subspan(0, len < junk_mem.size() ? len : junk_mem.size());
   }
 };
@@ -565,10 +570,10 @@ struct sim_ohci {
   }
 };
 
-u32 test_env::read32(std::size_t offset) noexcept { return hc->read32(offset); }
-void test_env::write32(std::size_t offset, u32 value) noexcept { hc->write32(offset, value); }
-reloco::local_task<void> test_env::delay_ms(unsigned ms) noexcept {
-  delay_total_ms += ms;
+u32 test_env::read32(std::size_t offset) const noexcept { return hc->read32(offset); }
+void test_env::write32(std::size_t offset, u32 value) const noexcept { hc->write32(offset, value); }
+reloco::local_task<void> test_env::delay_ms(unsigned ms) const noexcept {
+  delay_total_ms.set(delay_total_ms.get() + ms);
   hc->time_passed(ms);
   co_return;
 }
@@ -649,7 +654,7 @@ protected:
   OhciTest() { env.hc = &hc; }
 
   void TearDown() override {
-    EXPECT_EQ(env.violations, 0u);
+    EXPECT_EQ(env.violations.get(), 0u);
     EXPECT_EQ(hc.bad_td, 0u);
   }
 
@@ -780,7 +785,7 @@ TEST_F(OhciTest, StartRejectsUnknownRevision) {
 }
 
 TEST_F(OhciTest, StartFailsWhenDmaMemoryUnavailable) {
-  env.fail_alloc = true;
+  env.fail_alloc.set(true);
   auto r = hcd.start();
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::allocation_failed);
@@ -848,7 +853,7 @@ TEST_F(OhciTest, RootHubStatusChangeLatchesAndNotifiesHook) {
 TEST_F(OhciTest, ResetPortWaitsAndEnablesPort) {
   start_and_plug();
   ASSERT_TRUE(run(ref.reset_port(0)).has_value());
-  EXPECT_GE(env.delay_total_ms, 50u);
+  EXPECT_GE(env.delay_total_ms.get(), 50u);
   EXPECT_EQ(hc.port_resets, 1u);
   auto s = hcd.port_status(0);
   ASSERT_TRUE(s.has_value());
@@ -1206,6 +1211,32 @@ TEST_F(OhciTest, CancelThenResubmitSameEndpoint) {
     pump();
   EXPECT_TRUE(b.finished);
   EXPECT_EQ(b.res.actual, 7u);
+  EXPECT_EQ(a.completions, 0u);
+}
+
+TEST_F(OhciTest, CancellingAnEndpointBehindAnotherKeepsTheListIntact) {
+  enumerate();
+  pump(8);
+  // Two EDs on the bulk list, the newest first: head -> b -> a. Both wait on NAKs.
+  xfer a;
+  a.pipe = bulk_pipe(2, usb_direction::in); // the interrupt endpoint NAKs until armed
+  a.buffer = rxv.subspan(4096, 8);
+  ASSERT_TRUE(ref.submit(a).has_value());
+  job b;
+  auto tb = bulk_in_job(ref, bulk_pipe(1, usb_direction::in), rx.as_span().subspan(0, 64), b);
+  tb.resume();
+  pump(4);
+
+  ref.cancel(a); // unlinking a walks past b
+  pump(10);
+  EXPECT_EQ(hcd.resources_in_use(), 1u);
+  EXPECT_NE(hc.rd(hc.bulk_head) & (1u << 14), 0u); // the list head is still the skipped dummy
+
+  fill_pattern(tx.as_span().subspan(0, 10), 3);
+  ASSERT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx.as_span().subspan(0, 10)).ok());
+  ASSERT_TRUE(wait(b.done));
+  EXPECT_TRUE(b.c.ok());
+  EXPECT_EQ(b.c.actual, 10u);
   EXPECT_EQ(a.completions, 0u);
 }
 

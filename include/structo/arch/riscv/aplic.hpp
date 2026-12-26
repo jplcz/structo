@@ -41,6 +41,7 @@
 #include "../../hw/irqc_ref.hpp"
 #include "../../io_space_ref.hpp"
 
+#include <reloco/cell.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/function_ref.hpp>
@@ -171,7 +172,7 @@ public:
    * `sourcecfg` is writable (or already set); one neither implemented nor delegated to this domain reads 0. Also the
    * delivery modes and the `IPRIO` bits. Before `try_init`: it writes registers and puts back what it found.
    */
-  [[nodiscard]] reloco::result<aplic_info> probe(std::uint32_t ndev = aplic_regs::max_sources) noexcept {
+  [[nodiscard]] reloco::result<aplic_info> probe(std::uint32_t ndev = aplic_regs::max_sources) const noexcept {
     namespace a = aplic_regs;
     aplic_info info;
     if (ndev > a::max_sources)
@@ -251,7 +252,7 @@ public:
 
   /** @brief Direct mode: the calling hart's IDC (after `try_init` on the boot hart), delivering with no threshold.
    * MSI mode: nothing (the hart's IMSIC is set up by its own driver). */
-  [[nodiscard]] reloco::result<void> try_init_hart() noexcept {
+  [[nodiscard]] reloco::result<void> try_init_hart() const noexcept {
     RELOCO_RETURN_IF_ERROR(ready());
     if (msi_mode())
       return {};
@@ -261,7 +262,7 @@ public:
     return regs_.write(idc + aplic_regs::idelivery, 1);
   }
   /** @brief Direct mode: stops delivery to the calling hart, before it goes offline. */
-  [[nodiscard]] reloco::result<void> try_disable_hart() noexcept {
+  [[nodiscard]] reloco::result<void> try_disable_hart() const noexcept {
     RELOCO_RETURN_IF_ERROR(ready());
     if (msi_mode())
       return {};
@@ -279,17 +280,18 @@ public:
    * handlers, and enabling a source enables its identity in the calling hart's file.
    */
   template <typename Imsic>
-  [[nodiscard]] reloco::result<void> connect(Imsic &imsic RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
+  [[nodiscard]] reloco::result<void> connect(const Imsic &imsic RELOCO_LIFETIME_CAPTURE_BY_THIS) const noexcept
       RELOCO_LIFETIME_CAPTURE_BY(imsic) {
     RELOCO_RETURN_IF_ERROR(ready());
     if (!msi_mode())
       return reloco::unexpected(reloco::error::invalid_state);
     if (cfg_.eiid_base + info_.sources > imsic.info().ids)
       return reloco::unexpected(reloco::error::out_of_range);
+    // Both drivers hold the other from here on (shared: their state is in cells).
+    imsic_enable_.set(imsic_enable_fn(reloco::nontype<&Imsic::set_enabled>, imsic));
     imsic.set_forwarder(
         msi_forwarder{reloco::function_ref<bool(std::uint32_t)>(reloco::nontype<&aplic::forward>, *this),
                       cfg_.eiid_base + 1, info_.sources});
-    imsic_enable_ = imsic_enable_fn(reloco::nontype<&Imsic::set_enabled>, imsic);
     return {};
   }
 
@@ -298,8 +300,8 @@ public:
   // ------------------------------------------------------------------
 
   /** @brief Hands source @p id to child domain @p child (its number among this domain's children). */
-  [[nodiscard]] reloco::result<void> delegate(std::uint32_t id, std::uint32_t child) noexcept {
-    RELOCO_ASSIGN_OR_RETURN(hw::irq_source & src, any(id));
+  [[nodiscard]] reloco::result<void> delegate(std::uint32_t id, std::uint32_t child) const noexcept {
+    RELOCO_ASSIGN_OR_RETURN(const hw::irq_source &src, any(id));
     if (child > aplic_regs::sourcecfg_child_mask)
       return reloco::unexpected(reloco::error::out_of_range);
     RELOCO_RETURN_IF_ERROR(regs_.write(aplic_regs::clrienum, id));
@@ -312,14 +314,14 @@ public:
     return {};
   }
   /** @brief Takes source @p id back from its child domain (inactive: set it up again). */
-  [[nodiscard]] reloco::result<void> undelegate(std::uint32_t id) noexcept {
-    RELOCO_ASSIGN_OR_RETURN(hw::irq_source & src, any(id));
+  [[nodiscard]] reloco::result<void> undelegate(std::uint32_t id) const noexcept {
+    RELOCO_ASSIGN_OR_RETURN(const hw::irq_source &src, any(id));
     RELOCO_RETURN_IF_ERROR(regs_.write(sourcecfg_reg(id), aplic_regs::sm_inactive));
     src.set_security_domain(hw::irq_security_domain{});
     return {};
   }
   /** @brief The child domain source @p id is delegated to, or none. */
-  [[nodiscard]] reloco::result<reloco::optional<std::uint32_t>> delegated(std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::result<reloco::optional<std::uint32_t>> delegated(std::uint32_t id) const noexcept {
     RELOCO_RETURN_IF_ERROR(any(id));
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t sc, regs_.read(sourcecfg_reg(id)));
     if ((sc & aplic_regs::sourcecfg_d) == 0)
@@ -331,26 +333,27 @@ public:
   // Per source
   // ------------------------------------------------------------------
 
-  [[nodiscard]] reloco::result<void> set_enabled(std::uint32_t id, bool enabled) noexcept {
+  [[nodiscard]] reloco::result<void> set_enabled(std::uint32_t id, bool enabled) const noexcept {
     RELOCO_RETURN_IF_ERROR(owned(id));
-    if (enabled && msi_mode() && imsic_enable_)
-      RELOCO_RETURN_IF_ERROR((*imsic_enable_)(cfg_.eiid_base + id, true));
+    if (const reloco::optional<imsic_enable_fn> imsic_enable = imsic_enable_.get();
+        enabled && msi_mode() && imsic_enable)
+      RELOCO_RETURN_IF_ERROR((*imsic_enable)(cfg_.eiid_base + id, true));
     return regs_.write(enabled ? aplic_regs::setienum : aplic_regs::clrienum, id);
   }
-  [[nodiscard]] reloco::result<bool> enabled(std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::result<bool> enabled(std::uint32_t id) const noexcept {
     RELOCO_RETURN_IF_ERROR(owned(id));
     return bit(aplic_regs::setie, id);
   }
-  [[nodiscard]] reloco::result<void> set_pending(std::uint32_t id, bool pending) noexcept {
+  [[nodiscard]] reloco::result<void> set_pending(std::uint32_t id, bool pending) const noexcept {
     RELOCO_RETURN_IF_ERROR(owned(id));
     return regs_.write(pending ? aplic_regs::setipnum : aplic_regs::clripnum, id);
   }
-  [[nodiscard]] reloco::result<bool> pending(std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::result<bool> pending(std::uint32_t id) const noexcept {
     RELOCO_RETURN_IF_ERROR(owned(id));
     return bit(aplic_regs::setip, id);
   }
   /** @brief The source mode for @p cfg: edge rising/falling, level high/low; `conform` keeps an active source's. */
-  [[nodiscard]] reloco::result<void> set_trigger(std::uint32_t id, hw::irq_config cfg) noexcept {
+  [[nodiscard]] reloco::result<void> set_trigger(std::uint32_t id, hw::irq_config cfg) const noexcept {
     RELOCO_RETURN_IF_ERROR(owned(id));
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t sc, regs_.read(sourcecfg_reg(id)));
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t sm,
@@ -359,7 +362,7 @@ public:
   }
   /** @brief Direct mode: `IPRIO` 1 (highest) .. `max_iprio`. MSI mode: `error::unsupported_operation` (the IMSIC
    * identity is the priority). */
-  [[nodiscard]] reloco::result<void> set_priority(std::uint32_t id, std::uint32_t priority) noexcept {
+  [[nodiscard]] reloco::result<void> set_priority(std::uint32_t id, std::uint32_t priority) const noexcept {
     RELOCO_RETURN_IF_ERROR(owned(id));
     if (msi_mode())
       return reloco::unexpected(reloco::error::unsupported_operation);
@@ -367,7 +370,7 @@ public:
       return reloco::unexpected(reloco::error::out_of_range);
     return regs_.modify(target_reg(id), aplic_regs::target_iprio_mask, priority);
   }
-  [[nodiscard]] reloco::result<std::uint32_t> priority(std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::result<std::uint32_t> priority(std::uint32_t id) const noexcept {
     RELOCO_RETURN_IF_ERROR(owned(id));
     if (msi_mode())
       return reloco::unexpected(reloco::error::unsupported_operation);
@@ -376,9 +379,9 @@ public:
   }
   /** @brief Routes source @p id to hart @p hart: direct mode keeps its `IPRIO` (or gives the default); MSI mode
    * sends identity `id + eiid_base` to that hart's interrupt file. The source must be active (`set_trigger`). */
-  [[nodiscard]] reloco::result<void> set_target(std::uint32_t id, std::uint32_t hart) noexcept {
+  [[nodiscard]] reloco::result<void> set_target(std::uint32_t id, std::uint32_t hart) const noexcept {
     namespace a = aplic_regs;
-    RELOCO_ASSIGN_OR_RETURN(hw::irq_source & src, owned(id));
+    RELOCO_ASSIGN_OR_RETURN(const hw::irq_source &src, owned(id));
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t index, hart_index(hart));
     std::uint32_t value = index << a::target_hart_shift;
     if (msi_mode()) {
@@ -392,17 +395,17 @@ public:
     src.set_target_cpu(hart);
     return {};
   }
-  [[nodiscard]] reloco::result<void> route_to_current(std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::result<void> route_to_current(std::uint32_t id) const noexcept {
     return set_target(id, Hart::current());
   }
-  [[nodiscard]] reloco::result<void> claim(std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::result<void> claim(std::uint32_t id) const noexcept {
     RELOCO_RETURN_IF_ERROR(owned(id));
     return {};
   }
 
   /** @brief Direct mode: interrupts with `IPRIO` at or above @p threshold are not delivered to the calling hart;
    * 0 masks none. */
-  [[nodiscard]] reloco::result<void> set_threshold(std::uint32_t threshold) noexcept {
+  [[nodiscard]] reloco::result<void> set_threshold(std::uint32_t threshold) const noexcept {
     RELOCO_RETURN_IF_ERROR(ready());
     if (msi_mode())
       return reloco::unexpected(reloco::error::unsupported_operation);
@@ -416,7 +419,7 @@ public:
 
   /** @brief Direct mode: claims (`claimi`) and handles the calling hart's interrupts until none is pending; for
    * the external interrupt trap. In MSI mode interrupts arrive through the IMSIC's `dispatch()`. */
-  irq::dispatch_result dispatch() noexcept {
+  irq::dispatch_result dispatch() const noexcept {
     irq::dispatch_result r;
     if (!initialized_ || msi_mode())
       return r;
@@ -430,15 +433,16 @@ public:
       const std::uint32_t id = (*claimed >> aplic_regs::topi_id_shift) & aplic_regs::topi_id_mask;
       if (id == 0)
         return r;
-      finish(id, handle(id), r);
+      const auto handled = handle(id);
+      finish(id, handled, r);
     }
   }
 
   /** @brief From a handler: mask the source until its thread calls `complete_deferred`. */
-  void defer_to_thread() noexcept { deferred_ = true; }
+  void defer_to_thread() const noexcept { deferred_.set(true); }
   /** @brief The thread is done with @p id: unmasks it if @p unmask (in MSI mode pending a still-asserted level
    * source again). */
-  [[nodiscard]] reloco::result<void> complete_deferred(std::uint32_t id, bool unmask = true) noexcept {
+  [[nodiscard]] reloco::result<void> complete_deferred(std::uint32_t id, bool unmask = true) const noexcept {
     RELOCO_RETURN_IF_ERROR(set_enabled(id, unmask));
     return unmask ? retrigger_level(id) : reloco::result<void>{};
   }
@@ -458,7 +462,7 @@ public:
   [[nodiscard]] std::size_t hart_context_words() const noexcept { return msi_mode() ? 0 : 2; }
 
   /** @brief System suspend: saves the domain into @p words (delegations included). */
-  [[nodiscard]] reloco::result<void> save(reloco::span<std::uint32_t> words) noexcept {
+  [[nodiscard]] reloco::result<void> save(reloco::span<std::uint32_t> words) const noexcept {
     namespace a = aplic_regs;
     RELOCO_RETURN_IF_ERROR(ready());
     irq::detail::context_cursor<std::uint32_t> cur(words);
@@ -476,7 +480,7 @@ public:
   }
   /** @brief Resume (a parent domain before its children): writes back what `save` saved, the domain disabled
    * meanwhile. */
-  [[nodiscard]] reloco::result<void> restore(reloco::span<const std::uint32_t> words) noexcept {
+  [[nodiscard]] reloco::result<void> restore(reloco::span<const std::uint32_t> words) const noexcept {
     namespace a = aplic_regs;
     RELOCO_RETURN_IF_ERROR(ready());
     irq::detail::context_cursor<const std::uint32_t> cur(words);
@@ -505,7 +509,7 @@ public:
     return regs_.write(a::domaincfg, dcfg);
   }
   /** @brief Hart going offline (direct mode): saves its IDC; follow with `try_disable_hart`. */
-  [[nodiscard]] reloco::result<void> save_hart(reloco::span<std::uint32_t> words) noexcept {
+  [[nodiscard]] reloco::result<void> save_hart(reloco::span<std::uint32_t> words) const noexcept {
     RELOCO_RETURN_IF_ERROR(ready());
     if (msi_mode())
       return {};
@@ -515,7 +519,7 @@ public:
     return copy_out(idc + aplic_regs::ithreshold, cur);
   }
   /** @brief Hart back online, on that hart: writes back its IDC. */
-  [[nodiscard]] reloco::result<void> restore_hart(reloco::span<const std::uint32_t> words) noexcept {
+  [[nodiscard]] reloco::result<void> restore_hart(reloco::span<const std::uint32_t> words) const noexcept {
     RELOCO_RETURN_IF_ERROR(ready());
     if (msi_mode())
       return {};
@@ -531,11 +535,11 @@ public:
   // irqc_ref
   // ------------------------------------------------------------------
 
-  [[nodiscard]] reloco::result<std::reference_wrapper<hw::irq_source>> source(std::uint32_t id) & noexcept {
+  [[nodiscard]] reloco::result<std::reference_wrapper<const hw::irq_source>> source(std::uint32_t id) const & noexcept {
     return table_.try_get(id);
   }
-  reloco::result<std::reference_wrapper<hw::irq_source>> source(std::uint32_t) && = delete;
-  [[nodiscard]] reloco::result<std::reference_wrapper<hw::irq_source>> msi_source(std::uint32_t) noexcept {
+  reloco::result<std::reference_wrapper<const hw::irq_source>> source(std::uint32_t) && = delete;
+  [[nodiscard]] reloco::result<std::reference_wrapper<const hw::irq_source>> msi_source(std::uint32_t) const noexcept {
     return reloco::unexpected(reloco::error::unsupported_operation);
   }
   [[nodiscard]] hw::irqc_capabilities capabilities() const noexcept {
@@ -560,22 +564,22 @@ private:
     return initialized_ ? reloco::result<void>{} : reloco::unexpected(reloco::error::invalid_argument);
   }
   /** Source @p id, delegated or not. */
-  [[nodiscard]] reloco::result<hw::irq_source &> any(std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::result<const hw::irq_source &> any(std::uint32_t id) const noexcept {
     RELOCO_RETURN_IF_ERROR(ready());
-    const reloco::optional<hw::irq_source &> src = table_.get(id);
+    const reloco::optional<const hw::irq_source &> src = table_.get(id);
     if (!src)
       return reloco::unexpected(reloco::error::out_of_range);
     return *src;
   }
   /** Source @p id, if this domain has it (not delegated to a child). */
-  [[nodiscard]] reloco::result<hw::irq_source &> owned(std::uint32_t id) noexcept {
-    RELOCO_ASSIGN_OR_RETURN(hw::irq_source & src, any(id));
+  [[nodiscard]] reloco::result<const hw::irq_source &> owned(std::uint32_t id) const noexcept {
+    RELOCO_ASSIGN_OR_RETURN(const hw::irq_source &src, any(id));
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t sc, regs_.read(sourcecfg_reg(id)));
     if ((sc & aplic_regs::sourcecfg_d) != 0)
       return reloco::unexpected(reloco::error::permission_denied);
     return src;
   }
-  [[nodiscard]] reloco::result<bool> bit(std::uint64_t array, std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::result<bool> bit(std::uint64_t array, std::uint32_t id) const noexcept {
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t w, regs_.read(array + irq::detail::word_of(id) * 4));
     return (w & irq::detail::bit_of(id)) != 0;
   }
@@ -590,7 +594,7 @@ private:
     return aplic_regs::idc + std::uint64_t{index} * aplic_regs::idc_stride;
   }
 
-  [[nodiscard]] reloco::result<void> write_msi_addresses(const aplic_msi_addresses &m) noexcept {
+  [[nodiscard]] reloco::result<void> write_msi_addresses(const aplic_msi_addresses &m) const noexcept {
     namespace a = aplic_regs;
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t mh, regs_.read(a::mmsiaddrcfgh));
     if ((mh & a::msiaddrcfgh_lock) != 0)
@@ -610,20 +614,20 @@ private:
   }
 
   /** Runs @p id's handler; false if it has none. */
-  bool handle(std::uint32_t id) noexcept {
-    deferred_ = false;
+  bool handle(std::uint32_t id) const noexcept {
+    deferred_.set(false);
     return table_.dispatch(id);
   }
   /** After a handler: masks the source if it had none or was deferred; pends an asserted level source again. */
-  void finish(std::uint32_t id, bool handled, irq::dispatch_result &r) noexcept {
+  void finish(std::uint32_t id, bool handled, irq::dispatch_result &r) const noexcept {
     if (handled)
       ++r.handled;
     else
       ++r.unhandled;
-    if (!handled || deferred_) {
+    if (!handled || deferred_.get()) {
       (void)regs_.write(aplic_regs::clrienum, id);
       if (!handled)
-        if (const reloco::optional<hw::irq_source &> src = table_.get(id))
+        if (const reloco::optional<const hw::irq_source &> src = table_.get(id))
           src->set_enabled(false);
       return;
     }
@@ -631,7 +635,7 @@ private:
   }
   /** MSI mode: a level source is sent once per assertion; one still asserted after its handler is pended again
    * (`setipnum` only pends a level source whose input is asserted). */
-  [[nodiscard]] reloco::result<void> retrigger_level(std::uint32_t id) noexcept {
+  [[nodiscard]] reloco::result<void> retrigger_level(std::uint32_t id) const noexcept {
     if (!msi_mode())
       return {};
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t sc, regs_.read(sourcecfg_reg(id)));
@@ -641,7 +645,7 @@ private:
     return regs_.write(aplic_regs::setipnum, id);
   }
   /** `msi_forwarder` entry: identity @p eiid of the connected IMSIC. */
-  bool forward(std::uint32_t eiid) noexcept {
+  bool forward(std::uint32_t eiid) const noexcept {
     const std::uint32_t id = eiid - cfg_.eiid_base;
     irq::dispatch_result r;
     const bool handled = handle(id);
@@ -650,12 +654,12 @@ private:
   }
 
   [[nodiscard]] reloco::result<void> copy_out(std::uint64_t reg,
-                                              irq::detail::context_cursor<std::uint32_t> &cur) noexcept {
+                                              irq::detail::context_cursor<std::uint32_t> &cur) const noexcept {
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t v, regs_.read(reg));
     return cur.put(v);
   }
   [[nodiscard]] reloco::result<void> copy_in(std::uint64_t reg,
-                                             irq::detail::context_cursor<const std::uint32_t> &cur) noexcept {
+                                             irq::detail::context_cursor<const std::uint32_t> &cur) const noexcept {
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t v, cur.get());
     return regs_.write(reg, v);
   }
@@ -666,9 +670,11 @@ private:
   reloco::span<const aplic_hart> harts_{};
   irq::detail::line_table table_;
   using imsic_enable_fn = reloco::function_ref<reloco::result<void>(std::uint32_t, bool)>;
-  reloco::optional<imsic_enable_fn> imsic_enable_{};
+  /// The connected IMSIC's `set_enabled` (MSI mode), set by `connect`.
+  reloco::cell<reloco::optional<imsic_enable_fn>> imsic_enable_{};
   bool initialized_ = false;
-  bool deferred_ = false;
+  /// Set by a handler (through `defer_to_thread`) while `dispatch` runs it.
+  reloco::cell<bool> deferred_{false};
 };
 
 } // namespace structo::arch::riscv
@@ -678,7 +684,7 @@ struct structo::hw::irqc_traits<structo::arch::riscv::aplic<Sync, Hart>>
     : structo::arch::riscv::irq::detail::irqc_glue<structo::arch::riscv::aplic<Sync, Hart>> {
   /** Domain 0 keeps (or takes back) the source; domain `n + 1` delegates it to child domain `n`. */
   static reloco::result<void> assign_security_domain(structo::arch::riscv::aplic<Sync, Hart> &d,
-                                                     structo::hw::irq_source &src,
+                                                     const structo::hw::irq_source &src,
                                                      structo::hw::irq_security_domain domain) noexcept {
     if (domain.value() == 0)
       return d.undelegate(src.irq());

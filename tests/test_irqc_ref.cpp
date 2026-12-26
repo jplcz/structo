@@ -35,38 +35,38 @@ struct partial_pic {
 } // namespace
 
 template <> struct structo::hw::irqc_traits<fake_pic> {
-  static result<void> enable_intr(fake_pic &, irq_source &src) noexcept {
+  static result<void> enable_intr(fake_pic &, const irq_source &src) noexcept {
     src.set_enabled(true);
     return {};
   }
-  static result<void> disable_intr(fake_pic &, irq_source &src) noexcept {
+  static result<void> disable_intr(fake_pic &, const irq_source &src) noexcept {
     src.set_enabled(false);
     return {};
   }
-  static result<void> setup_intr(fake_pic &, irq_source &src, irq_config cfg,
-                                 function_ref<void(irq_source &)> handler) noexcept {
+  static result<void> setup_intr(fake_pic &, const irq_source &src, irq_config cfg,
+                                 function_ref<void(const irq_source &)> handler) noexcept {
     src.set_config(cfg);
     src.set_handler(handler);
     src.set_enabled(true);
     return {};
   }
-  static result<void> teardown_intr(fake_pic &, irq_source &src) noexcept {
+  static result<void> teardown_intr(fake_pic &, const irq_source &src) noexcept {
     src.clear_handler();
     src.set_enabled(false);
     return {};
   }
-  static result<std::reference_wrapper<irq_source>> map_intr(fake_pic &b, const irq_map_data &data) noexcept {
+  static result<std::reference_wrapper<const irq_source>> map_intr(fake_pic &b, const irq_map_data &data) noexcept {
     if (data.kind == irq_map_kind::gsi && data.gsi == b.line.irq())
       return std::ref(b.line);
     if (data.kind == irq_map_kind::fdt && data.fdt_cell_count > 0 && data.fdt_cells[0] == b.line.irq())
       return std::ref(b.line);
     return reloco::unexpected(error::not_found);
   }
-  static result<void> assign_cpu(fake_pic &, irq_source &src, std::size_t cpu) noexcept {
+  static result<void> assign_cpu(fake_pic &, const irq_source &src, std::size_t cpu) noexcept {
     src.set_target_cpu(cpu);
     return {};
   }
-  static result<void> assign_security_domain(fake_pic &, irq_source &src, irq_security_domain domain) noexcept {
+  static result<void> assign_security_domain(fake_pic &, const irq_source &src, irq_security_domain domain) noexcept {
     src.set_security_domain(domain);
     return {};
   }
@@ -77,15 +77,15 @@ template <> struct structo::hw::irqc_traits<fake_pic> {
     b.last_ipi_id = ipi_id;
     return {};
   }
-  static result<void> pre_ithread(fake_pic &b, irq_source &) noexcept {
+  static result<void> pre_ithread(fake_pic &b, const irq_source &) noexcept {
     b.pre_ithread_called = true;
     return {};
   }
-  static result<void> post_ithread(fake_pic &b, irq_source &) noexcept {
+  static result<void> post_ithread(fake_pic &b, const irq_source &) noexcept {
     b.post_ithread_called = true;
     return {};
   }
-  static result<void> post_filter(fake_pic &b, irq_source &) noexcept {
+  static result<void> post_filter(fake_pic &b, const irq_source &) noexcept {
     b.post_filter_called = true;
     return {};
   }
@@ -103,27 +103,27 @@ template <> struct structo::hw::irqc_traits<fake_pic> {
 };
 
 template <> struct structo::hw::irqc_traits<partial_pic> {
-  static result<void> enable_intr(partial_pic &, irq_source &src) noexcept {
+  static result<void> enable_intr(partial_pic &, const irq_source &src) noexcept {
     src.set_enabled(true);
     return {};
   }
-  static result<void> disable_intr(partial_pic &, irq_source &src) noexcept {
+  static result<void> disable_intr(partial_pic &, const irq_source &src) noexcept {
     src.set_enabled(false);
     return {};
   }
-  static result<void> setup_intr(partial_pic &, irq_source &src, irq_config cfg,
-                                 function_ref<void(irq_source &)> handler) noexcept {
+  static result<void> setup_intr(partial_pic &, const irq_source &src, irq_config cfg,
+                                 function_ref<void(const irq_source &)> handler) noexcept {
     src.set_config(cfg);
     src.set_handler(handler);
     src.set_enabled(true);
     return {};
   }
-  static result<void> teardown_intr(partial_pic &, irq_source &src) noexcept {
+  static result<void> teardown_intr(partial_pic &, const irq_source &src) noexcept {
     src.clear_handler();
     src.set_enabled(false);
     return {};
   }
-  static result<std::reference_wrapper<irq_source>> map_intr(partial_pic &b, const irq_map_data &data) noexcept {
+  static result<std::reference_wrapper<const irq_source>> map_intr(partial_pic &b, const irq_map_data &data) noexcept {
     if (data.kind == irq_map_kind::gsi && data.gsi == b.line.irq())
       return std::ref(b.line);
     return reloco::unexpected(error::not_found);
@@ -160,7 +160,7 @@ TEST_F(IrqcRefTest, SetupIntrArmsConfigAndHandlerThenDispatchInvokesIt) {
   // (and `function_ref`'s general contract) require the referenced
   // callable to outlive every `dispatch()` call, not merely the
   // `setup_intr` statement itself.
-  auto handler = [&fired](irq_source &) { ++fired; };
+  auto handler = [&fired](const irq_source &) { ++fired; };
   auto r = ref.setup_intr(backend.line, cfg, handler);
   ASSERT_TRUE(r);
   EXPECT_TRUE(backend.line.is_enabled());
@@ -179,7 +179,7 @@ TEST_F(IrqcRefTest, DispatchWithoutHandlerIsASpuriousNoOp) {
 
 TEST_F(IrqcRefTest, TeardownIntrClearsHandlerAndDisables) {
   int fired = 0;
-  auto handler = [&fired](irq_source &) { ++fired; };
+  auto handler = [&fired](const irq_source &) { ++fired; };
   ASSERT_TRUE(ref.setup_intr(backend.line, irq_config{}, handler));
   ASSERT_TRUE(ref.teardown_intr(backend.line));
   EXPECT_FALSE(backend.line.is_enabled());
@@ -312,7 +312,7 @@ TEST(IrqcRefPartialBackendTest, OptionalOperationsFailUnsupportedWhenNotImplemen
   // Named local: see the lifetime caveat noted in the earlier
   // `SetupIntrArmsConfigAndHandlerThenDispatchInvokesIt` test.
   int fired = 0;
-  auto handler = [&fired](irq_source &) { ++fired; };
+  auto handler = [&fired](const irq_source &) { ++fired; };
   ASSERT_TRUE(ref.setup_intr(backend.line, irq_config{}, handler));
   backend.line.dispatch();
   EXPECT_EQ(fired, 1);

@@ -263,7 +263,7 @@ public:
       owner.m_lock.lock(n);
     }
 
-    [[nodiscard]] T &value() const noexcept {
+    [[nodiscard]] T &value() const noexcept RELOCO_LIFETIMEBOUND {
       RELOCO_ASSERT(m_owner != nullptr, "guarded_spin_mutex guard used after unlock() or a move");
       RELOCO_UNSAFE("this guard holds the lock of m_owner (checked not null), so no other guard reaches the value") {
         return m_owner->m_value.get();

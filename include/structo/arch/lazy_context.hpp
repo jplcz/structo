@@ -16,7 +16,7 @@
  * `CACHED_SILICON` -> `EVICTED_SYNC`/`EVICTED_DIRTY`). `static_per_cpu_storage`
  * is the bundled zero-allocation `Traits::get_active_context()` /
  * `set_active_context()` / `clear_active_context()` implementation (a
- * flat `Context*[MaxCpus]` array) most `Traits` types can simply inherit
+ * flat array of `MaxCpus` atomic `context_identity` slots) most `Traits` types can simply inherit
  * from instead of reimplementing per-CPU residency tracking themselves.
  *
  * `Traits` must provide a `state_type` (the raw hardware register
@@ -35,7 +35,7 @@
  * no migration/init hooks -- see `lazy_context_switcher`'s own method
  * docs below for what each optional hook does):
  * @code
- * struct toy_fpu_traits : structo::arch::static_per_cpu_storage<8, void, std::size_t> {
+ * struct toy_fpu_traits : structo::arch::static_per_cpu_storage<8, std::size_t> {
  *   struct state_type {
  *     uint64_t fpcr = 0;
  *   };
@@ -52,6 +52,7 @@
  * @endcode
  */
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -60,6 +61,24 @@
 #include <reloco/allocator.hpp>
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
+#include <reloco/optional.hpp>
+
+namespace structo::arch {
+
+/**
+ * @brief What the per-CPU residency hooks record: the address of the context resident on a CPU, as a number (Rust:
+ * `ptr as usize`). It is only ever compared, never turned back into a pointer: the context it names may be gone
+ * by the time anyone looks. `no_context` (0) means none.
+ */
+using context_identity = std::uintptr_t;
+inline constexpr context_identity no_context = 0;
+
+/** @brief The identity of @p ctx, for the residency hooks. */
+template <typename Context> [[nodiscard]] context_identity identity_of(const Context &ctx) noexcept {
+  return reinterpret_cast<context_identity>(&ctx);
+}
+
+} // namespace structo::arch
 
 /*
                               [ Thread Creation ]
@@ -332,17 +351,11 @@ private:
  * (or `context_type*`) passed in, so one `lazy_context_switcher` instantiation
  * drives every thread's context for a given `Traits`.
  *
- * @note Invariant: every pointer this class reads back via
- * `Traits::get_active_context()` is used strictly for pointer-identity
- * comparison (`== &ctx`/`== ctx`) against the caller-supplied context, and
- * is never dereferenced -- the "active" context for a CPU may legitimately
+ * @note `Traits::get_active_context()` returns a `context_identity`, an address
+ * kept as a number: it is only compared against `identity_of(ctx)` for the
+ * caller-supplied context. The "active" context for a CPU may legitimately
  * be stale (already torn down, reused, or on another thread's stack) by the
- * time a given method runs, so only its identity, never its contents, may
- * be assumed valid. Keep this invariant in mind if extending any method
- * below: a method would need to become non-static and receive its context
- * by pointer (so a null/invalid context can be represented and checked)
- * only if it ever needed to dereference a `get_active_context()` result
- * directly; none currently do.
+ * time a given method runs, which is why the hooks keep no pointer to it.
  *
  * @tparam Traits Policy defining hardware operations and `state_type`; see
  * the file-level docs above for the full required/optional interface and an
@@ -445,12 +458,11 @@ public:
       return false;
     }
 
-    // Identity-only: never dereferenced, only compared against &ctx below.
-    context_type *active_on_cpu = static_cast<context_type *>(Traits::get_active_context(current_cpu));
+    const bool resident = Traits::get_active_context(current_cpu) == identity_of(ctx);
     const CpuId prev_cpu = ctx.last_cpu();
 
     // Fast Path: Context is already resident in this CPU's register file
-    if (active_on_cpu == &ctx && prev_cpu == current_cpu) {
+    if (resident && prev_cpu == current_cpu) {
       if (!Traits::is_enabled()) {
         Traits::enable();
       }
@@ -488,7 +500,7 @@ public:
     // Bind ownership to this core
     ctx.set_dirty(false);
     ctx.set_last_cpu(current_cpu);
-    Traits::set_active_context(current_cpu, static_cast<void *>(&ctx));
+    Traits::set_active_context(current_cpu, identity_of(ctx));
 
     return true;
   }
@@ -500,20 +512,17 @@ public:
    * @brief Flushes registers to memory if active on this CPU, updates indices,
    *        and disables hardware access.
    */
-  static void on_thread_leave(context_type *ctx, CpuId current_cpu) noexcept {
-    if (ctx == nullptr || !ctx->is_initialized()) {
+  static void on_thread_leave(reloco::optional<context_type &> ctx, CpuId current_cpu) noexcept {
+    if (!ctx || !ctx->is_initialized()) {
       return;
     }
 
-    // Identity-only: never dereferenced, only compared against ctx below.
-    context_type *active_on_cpu = static_cast<context_type *>(Traits::get_active_context(current_cpu));
-
     // Save only if this context actually held the hardware registers on this CPU
-    if (active_on_cpu == ctx && Traits::is_enabled()) {
+    if (Traits::get_active_context(current_cpu) == identity_of(*ctx) && Traits::is_enabled()) {
       Traits::save_context(ctx->state());
       ctx->set_last_cpu(current_cpu);
-      // Retain per-CPU pointer so on_thread_enter can verify residency
-      Traits::set_active_context(current_cpu, static_cast<void *>(ctx));
+      // Retain the per-CPU identity so on_thread_enter can verify residency
+      Traits::set_active_context(current_cpu, identity_of(*ctx));
     }
 
     if (Traits::is_enabled()) {
@@ -530,8 +539,8 @@ public:
    * @return true if hardware was resident and re-enabled without trap overhead;
    *         false if left disabled for lazy trapping.
    */
-  static bool on_thread_enter(context_type *ctx, CpuId current_cpu) noexcept {
-    if (ctx == nullptr || !ctx->is_initialized() || ctx->is_dirty()) {
+  static bool on_thread_enter(reloco::optional<const context_type &> ctx, CpuId current_cpu) noexcept {
+    if (!ctx || !ctx->is_initialized() || ctx->is_dirty()) {
       if (Traits::is_enabled()) {
         Traits::disable();
       }
@@ -542,8 +551,7 @@ public:
     // This context was last run on this CPU.
     // This CPU's last active user was this context.
     const bool was_last_on_cpu = (ctx->last_cpu() == current_cpu);
-    // Identity-only comparison; the returned pointer is never dereferenced.
-    const bool cpu_has_this_ctx = (static_cast<context_type *>(Traits::get_active_context(current_cpu)) == ctx);
+    const bool cpu_has_this_ctx = Traits::get_active_context(current_cpu) == identity_of(*ctx);
 
     if (was_last_on_cpu && cpu_has_this_ctx) {
       if (!Traits::is_enabled()) {
@@ -564,14 +572,13 @@ public:
   /**
    * @brief Discards hardware tracking, unbinds per-CPU pointers, and releases memory.
    */
-  static void on_thread_exit(context_type *ctx, CpuId current_cpu) noexcept {
-    if (ctx == nullptr) {
+  static void on_thread_exit(reloco::optional<context_type &> ctx, CpuId current_cpu) noexcept {
+    if (!ctx) {
       return;
     }
 
-    // Clear per-CPU pointer if this CPU recorded ctx as last resident
-    // (identity-only comparison; the returned pointer is never dereferenced).
-    if (static_cast<context_type *>(Traits::get_active_context(current_cpu)) == ctx) {
+    // Clear the per-CPU identity if this CPU recorded ctx as last resident
+    if (Traits::get_active_context(current_cpu) == identity_of(*ctx)) {
       Traits::clear_active_context(current_cpu);
       if (Traits::is_enabled()) {
         Traits::disable();
@@ -581,7 +588,7 @@ public:
     // Clear previous CPU's pointer if different and accessible
     const CpuId last = ctx->last_cpu();
     if (last != invalid_cpu && last != current_cpu) {
-      if (static_cast<context_type *>(Traits::get_active_context(last)) == ctx) {
+      if (Traits::get_active_context(last) == identity_of(*ctx)) {
         Traits::clear_active_context(last);
       }
     }
@@ -593,13 +600,13 @@ public:
     ctx->reset();
   }
 
-  static void on_thread_exit(context_type *ctx, CpuId current_cpu, reloco::allocator_ref alloc) noexcept {
-    if (ctx == nullptr) {
+  static void on_thread_exit(reloco::optional<context_type &> ctx, CpuId current_cpu,
+                             reloco::allocator_ref alloc) noexcept {
+    if (!ctx) {
       return;
     }
 
-    // Identity-only comparison; the returned pointer is never dereferenced.
-    if (static_cast<context_type *>(Traits::get_active_context(current_cpu)) == ctx) {
+    if (Traits::get_active_context(current_cpu) == identity_of(*ctx)) {
       Traits::clear_active_context(current_cpu);
       if (Traits::is_enabled()) {
         Traits::disable();
@@ -608,7 +615,7 @@ public:
 
     const CpuId last = ctx->last_cpu();
     if (last != invalid_cpu && last != current_cpu) {
-      if (static_cast<context_type *>(Traits::get_active_context(last)) == ctx) {
+      if (Traits::get_active_context(last) == identity_of(*ctx)) {
         Traits::clear_active_context(last);
       }
     }
@@ -633,10 +640,7 @@ public:
    * subsequent kernel inspection or in-memory mutation (e.g. signal delivery).
    */
   static void on_thread_local_sync(context_type &ctx, CpuId current_cpu) noexcept {
-    // Identity-only: never dereferenced, only compared against &ctx below.
-    context_type *active = static_cast<context_type *>(Traits::get_active_context(current_cpu));
-
-    if (active == &ctx && Traits::is_enabled()) {
+    if (Traits::get_active_context(current_cpu) == identity_of(ctx) && Traits::is_enabled()) {
       Traits::save_context(ctx.state());
       Traits::disable();
       Traits::clear_active_context(current_cpu);
@@ -666,40 +670,38 @@ public:
 /**
  * @brief Bundled zero-allocation implementation of the three
  * `*_active_context()` residency hooks `lazy_context_switcher` requires
- * from `Traits`: a flat `Context*[MaxCpus]` array, one slot per CPU.
- * Inherit from this (as in the `toy_fpu_traits` example in the
- * file-level docs above) instead of reimplementing per-CPU residency
- * tracking in every `Traits` type.
+ * from `Traits`: one atomic `context_identity` slot per CPU. Inherit from
+ * this (as in the `toy_fpu_traits` example in the file-level docs above)
+ * instead of reimplementing per-CPU residency tracking in every `Traits`
+ * type. The slots are atomic because a thread exiting on one CPU clears the
+ * slot of the CPU its context last ran on.
  *
  * @tparam MaxCpus Number of CPU slots to reserve (indices `[0, MaxCpus)`;
  * out-of-range `cpu` values passed to any method are silently ignored).
- * @tparam Context Context pointee type tracked per CPU (typically `void`,
- * type-erasing the actual `lazy_context<Traits, CpuId>` behind a `void*`
- * that `lazy_context_switcher` `static_cast`s back as needed).
  * @tparam CpuId Type representing the CPU core index.
  */
-template <std::size_t MaxCpus, typename Context = void, typename CpuId = std::size_t> struct static_per_cpu_storage {
-  static inline reloco::array<Context *, MaxCpus> active_contexts{};
+template <std::size_t MaxCpus, typename CpuId = std::size_t> struct static_per_cpu_storage {
+  static inline reloco::array<std::atomic<context_identity>, MaxCpus> active_contexts{};
 
-  /** @brief Returns the context currently resident on `cpu`, or `nullptr` if none/out-of-range. */
-  static inline Context *get_active_context(CpuId cpu) noexcept {
+  /** @brief The identity of the context resident on `cpu`, or `no_context` if none/out-of-range. */
+  static context_identity get_active_context(CpuId cpu) noexcept {
     const auto idx = static_cast<std::size_t>(cpu);
-    return (idx < MaxCpus) ? active_contexts[idx] : nullptr;
+    return (idx < MaxCpus) ? active_contexts[idx].load(std::memory_order_acquire) : no_context;
   }
 
   /** @brief Records `ctx` as resident on `cpu`; a no-op if `cpu` is out of range. */
-  static inline void set_active_context(CpuId cpu, Context *ctx) noexcept {
+  static void set_active_context(CpuId cpu, context_identity ctx) noexcept {
     const auto idx = static_cast<std::size_t>(cpu);
     if (idx < MaxCpus) {
-      active_contexts[idx] = ctx;
+      active_contexts[idx].store(ctx, std::memory_order_release);
     }
   }
 
-  /** @brief Clears `cpu`'s resident-context pointer (sets it back to `nullptr`); a no-op if `cpu` is out of range. */
-  static inline void clear_active_context(CpuId cpu) noexcept {
+  /** @brief Clears `cpu`'s slot (back to `no_context`); a no-op if `cpu` is out of range. */
+  static void clear_active_context(CpuId cpu) noexcept {
     const auto idx = static_cast<std::size_t>(cpu);
     if (idx < MaxCpus) {
-      active_contexts[idx] = nullptr;
+      active_contexts[idx].store(no_context, std::memory_order_release);
     }
   }
 };

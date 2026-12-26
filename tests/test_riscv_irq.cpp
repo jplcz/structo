@@ -64,7 +64,7 @@ struct no_sync {
 };
 
 int handled_id = -1;
-void on_irq(irq_source &s) noexcept { handled_id = static_cast<int>(s.irq()); }
+void on_irq(const irq_source &s) noexcept { handled_id = static_cast<int>(s.irq()); }
 
 // ============================================================================
 // A PLIC model: 40 sources, 3 priority bits, contexts 0/1 = hart 0 M/S, 2/3 = hart 1 M/S
@@ -201,7 +201,7 @@ public:
       return sel == 0x70 ? s_->eidelivery : sel == 0x72 ? s_->eithreshold : 0;
     return part(*r, sel);
   }
-  void write(std::uint32_t sel, std::uint64_t v) noexcept {
+  void write(std::uint32_t sel, std::uint64_t v) const noexcept {
     if (sel == 0x70) {
       s_->eidelivery = v & 1;
       return;
@@ -213,9 +213,9 @@ public:
     if (std::uint64_t *r = reg(sel))
       put(*r, sel, v);
   }
-  void set(std::uint32_t sel, std::uint64_t v) noexcept { write(sel, read(sel) | v); }
-  void clear(std::uint32_t sel, std::uint64_t v) noexcept { write(sel, read(sel) & ~v); }
-  std::uint32_t claim() noexcept {
+  void set(std::uint32_t sel, std::uint64_t v) const noexcept { write(sel, read(sel) | v); }
+  void clear(std::uint32_t sel, std::uint64_t v) const noexcept { write(sel, read(sel) & ~v); }
+  std::uint32_t claim() const noexcept {
     const std::uint32_t id = s_->claimable();
     s_->eip &= ~bit(id);
     return (id << 16) | id;
@@ -648,7 +648,7 @@ TEST_F(PlicTest, AnInterruptWithNoHandlerIsMaskedAndCompleted) {
 }
 
 plic_t *deferring_plic = nullptr;
-void defer_plic(irq_source &s) noexcept {
+void defer_plic(const irq_source &s) noexcept {
   on_irq(s);
   deferring_plic->defer_to_thread();
 }
@@ -753,7 +753,7 @@ TEST_F(AplicTest, ProbeFindsSourcesModesAndPriorityBits) {
 
 fake_aplic *quieted = nullptr;
 /** A handler that quiets its device, as a real one does. */
-void on_irq_quiet(irq_source &s) noexcept {
+void on_irq_quiet(const irq_source &s) noexcept {
   on_irq(s);
   quieted->lower(s.irq());
 }
@@ -832,7 +832,7 @@ TEST_F(AplicTest, DelegationHandsSourcesToTheChild) {
 }
 
 aplic_t *deferring_aplic = nullptr;
-void defer_aplic(irq_source &s) noexcept {
+void defer_aplic(const irq_source &s) noexcept {
   on_irq(s);
   deferring_aplic->defer_to_thread();
 }
@@ -1052,7 +1052,7 @@ TEST_F(ImsicTest, IpisAndMsiAddresses) {
 }
 
 imsic_t *deferring_imsic = nullptr;
-void defer_imsic(irq_source &s) noexcept {
+void defer_imsic(const irq_source &s) noexcept {
   on_irq(s);
   deferring_imsic->defer_to_thread();
 }

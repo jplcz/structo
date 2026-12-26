@@ -23,19 +23,19 @@ struct my_xhci_env {
 
   // 32-bit register access; `offset` is a byte offset from `mmio`, always 4-byte aligned.
   // 64-bit registers are accessed as two 32-bit writes, low half first.
-  std::uint32_t read32(std::size_t offset) noexcept { return mmio[offset / 4]; }
-  void write32(std::size_t offset, std::uint32_t v) noexcept { mmio[offset / 4] = v; }
+  std::uint32_t read32(std::size_t offset) const noexcept { return mmio[offset / 4]; }
+  void write32(std::size_t offset, std::uint32_t v) const noexcept { mmio[offset / 4] = v; }
 
   // Zeroed, physically contiguous, coherent memory aligned to `align` (<= 4096). `phys` is the
   // bus address the controller uses. Used for rings, contexts, DCBAA, scratchpads and bounce buffers.
-  structo::hw::usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) noexcept;
+  structo::hw::usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) const noexcept;
   void dma_free(const structo::hw::usb_dma_buffer &) noexcept;
 
   // Orders descriptor writes before doorbells / register writes.
-  void barrier() noexcept { std::atomic_thread_fence(std::memory_order_seq_cst); }
+  void barrier() const noexcept { std::atomic_thread_fence(std::memory_order_seq_cst); }
 
   // Non-blocking sleep, used by port reset and its recovery time.
-  reloco::local_task<void> delay_ms(unsigned ms) noexcept;
+  reloco::local_task<void> delay_ms(unsigned ms) const noexcept;
 };
 ```
 

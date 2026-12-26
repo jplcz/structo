@@ -353,7 +353,7 @@ private:
   }
 
   // Stores `nv`, breaking the old mapping first when the format requires it.
-  void write_entry(reloco::span<word> tbl, std::size_t i, word nv) noexcept {
+  void write_entry(reloco::span<word> tbl, std::size_t i, word nv) const noexcept {
     const word old = load(tbl, i);
     if (old == nv) {
       return;

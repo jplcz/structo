@@ -27,7 +27,7 @@
  *
  * @code
  * struct my_pac_traits : structo::arch::arm64::pac_regs,
- *                        structo::arch::static_per_cpu_storage<8, void, std::size_t> {};
+ *                        structo::arch::static_per_cpu_storage<8, std::size_t> {};
  * using pac_switcher = structo::arch::lazy_context_switcher<my_pac_traits>;
  * @endcode
  *

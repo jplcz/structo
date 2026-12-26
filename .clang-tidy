@@ -11,3 +11,6 @@
 Checks: '-*,reloco-*'
 WarningsAsErrors: '*'
 HeaderFilterRegex: '.*/structo/(include|src|examples)/.*'
+CheckOptions:
+  # Rust-shaped signatures of the third-party C APIs structo calls (reloco docs/reloco-tidy-facts.md).
+  reloco.FactFiles: 'facts/mbedtls.rfacts'

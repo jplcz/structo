@@ -24,31 +24,31 @@ struct my_usb_env {
   // Reads one 32-bit controller register. `offset` is the BYTE offset from the start of the register window
   // (HcRevision is at 0, HcControl at 4, HcRhPortStatus[0] at 0x54 ...). The driver calls it for every register
   // access, so do the volatile access here and any bus fix-up (byte swapping on big-endian SoCs) your board needs.
-  std::uint32_t read32(std::size_t offset) noexcept { return mmio[offset / 4]; }
+  std::uint32_t read32(std::size_t offset) const noexcept { return mmio[offset / 4]; }
 
   // Writes one 32-bit controller register; `offset` as above, `value` is what the controller must see.
-  void write32(std::size_t offset, std::uint32_t value) noexcept { mmio[offset / 4] = value; }
+  void write32(std::size_t offset, std::uint32_t value) const noexcept { mmio[offset / 4] = value; }
 
   // Gives the driver `size` bytes of ZEROED memory the controller can DMA to and from (the HCCA, endpoint and
   // transfer descriptors, and per-transfer bounce buffers). `align` is a power of two (up to 4096): the driver asks
   // for 256 for the schedule block. The memory must be physically contiguous, coherent (uncached, or the platform keeps
   // it coherent: the driver does no cache maintenance) and, since OHCI has 32-bit pointers, below 4 GiB.
   // `phys` in the result is the address the CONTROLLER uses (the bus address). Return an empty buffer on failure.
-  structo::hw::usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) noexcept {
+  structo::hw::usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) const noexcept {
     void *p = my_dma_pool.alloc(size, align);
     return {p, my_virt_to_bus(p), size};
   }
 
   // Gives memory obtained from dma_alloc() back; `buf` is exactly what dma_alloc returned.
-  void dma_free(const structo::hw::usb_dma_buffer &buf) noexcept { my_dma_pool.free(buf.virt); }
+  void dma_free(const structo::hw::usb_dma_buffer &buf) const noexcept { my_dma_pool.free(buf.virt); }
 
   // Full memory barrier. The driver calls it after writing descriptors and before telling the controller to look at
   // them, and after reading the done-queue head before reading the descriptors it covers.
-  void barrier() noexcept { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
+  void barrier() const noexcept { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
 
   // Waits `ms` milliseconds without burning the CPU. reset_port() uses it for the >= 50 ms USB reset and the 10 ms
   // recovery time. Return a task that completes when the time has passed, e.g. a sleep on the reactor.
-  reloco::local_task<void> delay_ms(unsigned ms) noexcept {
+  reloco::local_task<void> delay_ms(unsigned ms) const noexcept {
     (void)co_await reloco::io::sleep_for(my_reactor, reloco::duration::from_millis(ms));
   }
 };

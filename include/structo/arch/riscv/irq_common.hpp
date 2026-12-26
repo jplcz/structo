@@ -239,23 +239,23 @@ public:
                               : (highest_ < lines_.size() ? highest_ : static_cast<std::uint32_t>(lines_.size() - 1));
   }
 
-  [[nodiscard]] reloco::result<std::reference_wrapper<hw::irq_source>>
-  try_get(std::uint32_t id) & noexcept RELOCO_LIFETIMEBOUND {
-    const reloco::optional<hw::irq_source &> src = find(id);
+  [[nodiscard]] reloco::result<std::reference_wrapper<const hw::irq_source>>
+  try_get(std::uint32_t id) const & noexcept RELOCO_LIFETIMEBOUND {
+    const reloco::optional<const hw::irq_source &> src = find(id);
     if (!src)
       return reloco::unexpected(reloco::error::not_found);
     return std::ref(*src);
   }
-  reloco::result<std::reference_wrapper<hw::irq_source>> try_get(std::uint32_t) && = delete;
+  reloco::result<std::reference_wrapper<const hw::irq_source>> try_get(std::uint32_t) const && = delete;
 
   /** The source of @p id, if it has one. */
-  [[nodiscard]] reloco::optional<hw::irq_source &> get(std::uint32_t id) noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] reloco::optional<const hw::irq_source &> get(std::uint32_t id) const noexcept RELOCO_LIFETIMEBOUND {
     return find(id);
   }
 
   /** Calls the handler of @p id; false if it has none or no source. */
-  bool dispatch(std::uint32_t id) noexcept {
-    const reloco::optional<hw::irq_source &> src = find(id);
+  bool dispatch(std::uint32_t id) const noexcept {
+    const reloco::optional<const hw::irq_source &> src = find(id);
     if (!src || !src->has_handler())
       return false;
     src->dispatch();
@@ -263,7 +263,7 @@ public:
   }
 
 private:
-  [[nodiscard]] reloco::optional<hw::irq_source &> find(std::uint32_t id) noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] reloco::optional<const hw::irq_source &> find(std::uint32_t id) const noexcept RELOCO_LIFETIMEBOUND {
     if (id == 0 || id > highest() || !lines_[id])
       return {};
     return *lines_[id];
@@ -301,20 +301,21 @@ private:
  * `mask_for_thread`, `complete_deferred` and `capabilities`.
  */
 template <typename Driver> struct irqc_glue {
-  static reloco::result<void> enable_intr(Driver &d, hw::irq_source &src) noexcept {
+  static reloco::result<void> enable_intr(Driver &d, const hw::irq_source &src) noexcept {
     RELOCO_RETURN_IF_ERROR(d.set_enabled(src.irq(), true));
     src.set_enabled(true);
     return {};
   }
-  static reloco::result<void> disable_intr(Driver &d, hw::irq_source &src) noexcept {
+  static reloco::result<void> disable_intr(Driver &d, const hw::irq_source &src) noexcept {
     RELOCO_RETURN_IF_ERROR(d.set_enabled(src.irq(), false));
     src.set_enabled(false);
     return {};
   }
   /** Disables the source, sets its trigger, claims it for the driver (priority, delivery), routes it to the
    * calling hart, registers the handler and enables it. */
-  static reloco::result<void> setup_intr(Driver &d, hw::irq_source &src, hw::irq_config cfg,
-                                         reloco::function_ref<void(hw::irq_source &)> handler) noexcept {
+  static reloco::result<void>
+  setup_intr(Driver &d, const hw::irq_source &src, hw::irq_config cfg,
+             reloco::function_ref<void(const hw::irq_source &)> handler RELOCO_LIFETIME_CAPTURE_BY(src)) noexcept {
     const std::uint32_t id = src.irq();
     RELOCO_RETURN_IF_ERROR(disable_intr(d, src));
     RELOCO_RETURN_IF_ERROR(d.set_trigger(id, cfg));
@@ -324,20 +325,20 @@ template <typename Driver> struct irqc_glue {
     src.set_handler(handler);
     return enable_intr(d, src);
   }
-  static reloco::result<void> teardown_intr(Driver &d, hw::irq_source &src) noexcept {
+  static reloco::result<void> teardown_intr(Driver &d, const hw::irq_source &src) noexcept {
     RELOCO_RETURN_IF_ERROR(disable_intr(d, src));
     src.clear_handler();
     return {};
   }
   /** Resolves a devicetree specifier (recording its trigger), a flat identity (`gsi`), or an MSI vector (`msi`:
    * the driver's `msi_source`). */
-  static reloco::result<std::reference_wrapper<hw::irq_source>> map_intr(Driver &d,
-                                                                         const hw::irq_map_data &data) noexcept {
+  static reloco::result<std::reference_wrapper<const hw::irq_source>> map_intr(Driver &d,
+                                                                               const hw::irq_map_data &data) noexcept {
     switch (data.kind) {
     case hw::irq_map_kind::fdt: {
       RELOCO_ASSIGN_OR_RETURN(const fdt_interrupt fi, decode_fdt(reloco::span<const std::uint32_t>(
                                                           data.fdt_cells.data(), data.fdt_cell_count)));
-      RELOCO_ASSIGN_OR_RETURN(const std::reference_wrapper<hw::irq_source> src, d.source(fi.id));
+      RELOCO_ASSIGN_OR_RETURN(const std::reference_wrapper<const hw::irq_source> src, d.source(fi.id));
       if (fi.trigger.trigger != hw::irq_trigger::conform)
         src.get().set_config(fi.trigger);
       return src;
@@ -349,21 +350,21 @@ template <typename Driver> struct irqc_glue {
     }
     return reloco::unexpected(reloco::error::invalid_argument);
   }
-  static reloco::result<void> assign_cpu(Driver &d, hw::irq_source &src, std::size_t cpu) noexcept {
+  static reloco::result<void> assign_cpu(Driver &d, const hw::irq_source &src, std::size_t cpu) noexcept {
     if (cpu > 0xFFFF'FFFFu)
       return reloco::unexpected(reloco::error::out_of_range);
     return d.set_target(src.irq(), static_cast<std::uint32_t>(cpu));
   }
   /** Before the source's work is handed to a thread by a caller's own dispatch loop: masks it. */
-  static reloco::result<void> pre_ithread(Driver &d, hw::irq_source &src) noexcept {
+  static reloco::result<void> pre_ithread(Driver &d, const hw::irq_source &src) noexcept {
     return d.mask_for_thread(src.irq());
   }
   /** The thread is done: ends the interrupt and unmasks it, unless it was disabled meanwhile. */
-  static reloco::result<void> post_ithread(Driver &d, hw::irq_source &src) noexcept {
+  static reloco::result<void> post_ithread(Driver &d, const hw::irq_source &src) noexcept {
     return d.complete_deferred(src.irq(), src.is_enabled());
   }
   /** Nothing: `dispatch()` ends every interrupt it claims. */
-  static reloco::result<void> post_filter(Driver &, hw::irq_source &) noexcept { return {}; }
+  static reloco::result<void> post_filter(Driver &, const hw::irq_source &) noexcept { return {}; }
   static reloco::result<hw::irqc_capabilities> capabilities(Driver &d) noexcept { return d.capabilities(); }
 };
 

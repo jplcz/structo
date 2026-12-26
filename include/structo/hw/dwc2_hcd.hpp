@@ -232,7 +232,8 @@ public:
   /** @brief Largest data stage / bulk / interrupt transfer. */
   static constexpr std::size_t max_transfer_length = 1u << 18;
 
-  explicit dwc2_hcd(Env &env RELOCO_LIFETIMEBOUND, const dwc2_config &cfg = {}) noexcept : env_(env), cfg_(cfg) {}
+  explicit dwc2_hcd(const Env &env RELOCO_LIFETIMEBOUND, const dwc2_config &cfg = {}) noexcept
+      : env_(env), regs_(env), cfg_(cfg) {}
   dwc2_hcd(const dwc2_hcd &) = delete;
   dwc2_hcd &operator=(const dwc2_hcd &) = delete;
   ~dwc2_hcd() { stop(); }
@@ -248,24 +249,24 @@ public:
   [[nodiscard]] reloco::result<void> start() noexcept {
     if (started_)
       return {};
-    const std::uint32_t id = rd(dwc2::reg_gsnpsid);
+    const std::uint32_t id = regs_.rd(dwc2::reg_gsnpsid);
     const std::uint32_t id_hi = id >> 16;
     if (id_hi != 0x4F54u && id_hi != 0x5531u && id_hi != 0x5532u)
       return reloco::unexpected(reloco::error::unsupported_operation);
-    const std::uint32_t hw2 = rd(dwc2::reg_ghwcfg2);
+    const std::uint32_t hw2 = regs_.rd(dwc2::reg_ghwcfg2);
     if (((hw2 >> dwc2::hw2_arch_shift) & 3u) != dwc2::hw2_arch_internal_dma)
       return reloco::unexpected(reloco::error::unsupported_operation);
     const std::size_t hw_channels = ((hw2 >> dwc2::hw2_numhstchnl_shift) & 0xFu) + 1u;
     channels_ = hw_channels < MaxTransfers ? hw_channels : MaxTransfers;
     hw_channels_ = hw_channels;
 
-    const std::uint32_t depth = rd(dwc2::reg_ghwcfg3) >> dwc2::hw3_dfifo_depth_shift;
+    const std::uint32_t depth = regs_.rd(dwc2::reg_ghwcfg3) >> dwc2::hw3_dfifo_depth_shift;
     const std::uint32_t fifo_total = std::uint32_t{cfg_.rx_fifo_words} + cfg_.np_tx_fifo_words + cfg_.p_tx_fifo_words;
     if (cfg_.rx_fifo_words == 0 || cfg_.np_tx_fifo_words == 0 || cfg_.p_tx_fifo_words == 0 ||
         (depth != 0 && fifo_total > depth) || cfg_.ahb_burst > 0xFu)
       return reloco::unexpected(reloco::error::invalid_argument);
 
-    std::uint32_t usb = rd(dwc2::reg_gusbcfg);
+    std::uint32_t usb = regs_.rd(dwc2::reg_gusbcfg);
     usb &= ~(dwc2::usb_phyif16 | dwc2::usb_ulpi_utmi_sel | dwc2::usb_physel | dwc2::usb_trdtim_mask |
              dwc2::usb_srp_cap | dwc2::usb_hnp_cap | dwc2::usb_force_device);
     std::uint32_t trdtim = 9;
@@ -283,38 +284,38 @@ public:
       usb |= dwc2::usb_physel;
       break;
     }
-    wr(dwc2::reg_gusbcfg, usb | (trdtim << dwc2::usb_trdtim_shift));
+    regs_.wr(dwc2::reg_gusbcfg, usb | (trdtim << dwc2::usb_trdtim_shift));
     if (auto r = core_reset(); !r)
       return r;
 
-    wr(dwc2::reg_gusbcfg, (rd(dwc2::reg_gusbcfg) & ~dwc2::usb_force_device) | dwc2::usb_force_host);
+    regs_.wr(dwc2::reg_gusbcfg, (regs_.rd(dwc2::reg_gusbcfg) & ~dwc2::usb_force_device) | dwc2::usb_force_host);
     bool host = false;
     for (unsigned i = 0; i < mode_spin_limit && !host; ++i)
-      host = (rd(dwc2::reg_gintsts) & dwc2::int_curmod_host) != 0;
+      host = (regs_.rd(dwc2::reg_gintsts) & dwc2::int_curmod_host) != 0;
     if (!host)
       return reloco::unexpected(reloco::error::timed_out);
 
-    wr(dwc2::reg_gahbcfg, (std::uint32_t{cfg_.ahb_burst} << dwc2::ahb_hbstlen_shift) | dwc2::ahb_dma_en);
-    wr(dwc2::reg_grxfsiz, cfg_.rx_fifo_words);
-    wr(dwc2::reg_gnptxfsiz, (std::uint32_t{cfg_.np_tx_fifo_words} << 16) | cfg_.rx_fifo_words);
-    wr(dwc2::reg_hptxfsiz,
-       (std::uint32_t{cfg_.p_tx_fifo_words} << 16) | (std::uint32_t{cfg_.rx_fifo_words} + cfg_.np_tx_fifo_words));
+    regs_.wr(dwc2::reg_gahbcfg, (std::uint32_t{cfg_.ahb_burst} << dwc2::ahb_hbstlen_shift) | dwc2::ahb_dma_en);
+    regs_.wr(dwc2::reg_grxfsiz, cfg_.rx_fifo_words);
+    regs_.wr(dwc2::reg_gnptxfsiz, (std::uint32_t{cfg_.np_tx_fifo_words} << 16) | cfg_.rx_fifo_words);
+    regs_.wr(dwc2::reg_hptxfsiz,
+             (std::uint32_t{cfg_.p_tx_fifo_words} << 16) | (std::uint32_t{cfg_.rx_fifo_words} + cfg_.np_tx_fifo_words));
     if (!flush_fifos())
       return reloco::unexpected(reloco::error::timed_out);
 
     const bool fs_only = cfg_.phy == dwc2_phy::fs_serial;
-    wr(dwc2::reg_hcfg, fs_only ? (std::uint32_t{1} | dwc2::hcfg_fslssupp) : 0u);
+    regs_.wr(dwc2::reg_hcfg, fs_only ? (std::uint32_t{1} | dwc2::hcfg_fslssupp) : 0u);
     for (std::size_t c = 0; c < hw_channels_; ++c) {
-      (void)halt_channel(c);
-      wr(ch_reg(c, dwc2::hc_hcint), 0xFFFF'FFFFu);
-      wr(ch_reg(c, dwc2::hc_hcintmsk), 0);
+      (void)regs_.halt_channel(c);
+      regs_.wr(ch_reg(c, dwc2::hc_hcint), 0xFFFF'FFFFu);
+      regs_.wr(ch_reg(c, dwc2::hc_hcintmsk), 0);
     }
-    wr(dwc2::reg_haintmsk, (std::uint32_t{1} << channels_) - 1u);
-    wr(dwc2::reg_gintsts, 0xFFFF'FFFFu);
+    regs_.wr(dwc2::reg_haintmsk, (std::uint32_t{1} << channels_) - 1u);
+    regs_.wr(dwc2::reg_gintsts, 0xFFFF'FFFFu);
     gintmsk_ = dwc2::int_prtint | dwc2::int_hchint | dwc2::int_disconn;
-    wr(dwc2::reg_gintmsk, gintmsk_);
-    wr(dwc2::reg_gahbcfg, rd(dwc2::reg_gahbcfg) | dwc2::ahb_glbl_intr_msk);
-    wr(dwc2::reg_hprt, hprt_base() | dwc2::prt_pwr);
+    regs_.wr(dwc2::reg_gintmsk, gintmsk_);
+    regs_.wr(dwc2::reg_gahbcfg, regs_.rd(dwc2::reg_gahbcfg) | dwc2::ahb_glbl_intr_msk);
+    regs_.wr(dwc2::reg_hprt, regs_.hprt_base() | dwc2::prt_pwr);
 
     power_wait_pending_ = cfg_.power_good_ms != 0;
     changed_ = false;
@@ -331,17 +332,16 @@ public:
     if (!started_)
       return;
     gintmsk_ = 0;
-    wr(dwc2::reg_gintmsk, 0);
-    wr(dwc2::reg_gahbcfg, rd(dwc2::reg_gahbcfg) & ~dwc2::ahb_glbl_intr_msk);
+    regs_.wr(dwc2::reg_gintmsk, 0);
+    regs_.wr(dwc2::reg_gahbcfg, regs_.rd(dwc2::reg_gahbcfg) & ~dwc2::ahb_glbl_intr_msk);
     for (std::size_t c = 0; c < hw_channels_; ++c)
-      (void)halt_channel(c);
+      (void)regs_.halt_channel(c);
     (void)core_reset(); // stops any DMA a channel that refused to halt might still be doing
     started_ = false;
     for (std::size_t c = 0; c < channels_; ++c) {
       resource &r = res_[c];
       if (r.stage == chan_stage::active) {
-        usb_transfer &t = r.slot->transfer();
-        r.slot->release();
+        usb_transfer &t = table_[r.slot].take_transfer(); // out of the table: completed below
         r = resource{};
         t.complete(usb_status::cancelled, 0);
       } else {
@@ -354,16 +354,16 @@ public:
   void irq() noexcept {
     if (!started_)
       return;
-    const std::uint32_t st = rd(dwc2::reg_gintsts);
+    const std::uint32_t st = regs_.rd(dwc2::reg_gintsts);
     if ((st & dwc2::int_curmod_host) == 0) {
       dead_ = true;
       fail_active(usb_status::bus_error);
       return;
     }
-    wr(dwc2::reg_gintsts, st & ~dwc2::int_read_only);
+    regs_.wr(dwc2::reg_gintsts, st & ~dwc2::int_read_only);
     if ((st & (dwc2::int_prtint | dwc2::int_disconn)) != 0)
       scan_ports((st & dwc2::int_disconn) != 0);
-    const std::uint32_t haint = rd(dwc2::reg_haint);
+    const std::uint32_t haint = regs_.rd(dwc2::reg_haint);
     for (std::size_t c = 0; c < channels_; ++c) {
       if (res_[c].stage == chan_stage::halting)
         finish_zombie(c);
@@ -383,8 +383,8 @@ public:
   [[nodiscard]] reloco::result<usb_port_status> port_status(unsigned port) noexcept {
     if (!started_ || port != 0)
       return reloco::unexpected(reloco::error::invalid_argument);
-    observe_port(rd(dwc2::reg_hprt));
-    const std::uint32_t s = rd(dwc2::reg_hprt);
+    observe_port(regs_.rd(dwc2::reg_hprt));
+    const std::uint32_t s = regs_.rd(dwc2::reg_hprt);
     usb_port_status out;
     out.connected = (s & dwc2::prt_conn_sts) != 0;
     out.enabled = (s & dwc2::prt_ena) != 0;
@@ -406,25 +406,25 @@ public:
       power_wait_pending_ = false;
       (void)co_await env_.delay_ms(cfg_.power_good_ms);
     }
-    if ((rd(dwc2::reg_hprt) & dwc2::prt_conn_sts) == 0)
+    if ((regs_.rd(dwc2::reg_hprt) & dwc2::prt_conn_sts) == 0)
       co_await reloco::unexpected(reloco::error::not_found);
 
-    wr(dwc2::reg_hprt, hprt_base() | dwc2::prt_rst);
+    regs_.wr(dwc2::reg_hprt, regs_.hprt_base() | dwc2::prt_rst);
     (void)co_await env_.delay_ms(reset_ms);
-    wr(dwc2::reg_hprt, hprt_base() & ~dwc2::prt_rst);
+    regs_.wr(dwc2::reg_hprt, regs_.hprt_base() & ~dwc2::prt_rst);
 
     bool enabled = false;
     for (unsigned waited = 0; waited <= enable_wait_ms && !enabled; waited += 10) {
-      enabled = (rd(dwc2::reg_hprt) & dwc2::prt_ena) != 0;
+      enabled = (regs_.rd(dwc2::reg_hprt) & dwc2::prt_ena) != 0;
       if (!enabled)
         (void)co_await env_.delay_ms(10);
     }
-    std::uint32_t s = rd(dwc2::reg_hprt);
+    std::uint32_t s = regs_.rd(dwc2::reg_hprt);
     if ((s & dwc2::prt_conn_sts) == 0)
       co_await reloco::unexpected(reloco::error::not_found);
     if (!enabled)
       co_await reloco::unexpected(reloco::error::io_error);
-    wr(dwc2::reg_hprt, (s & ~dwc2::prt_w1c) | (s & dwc2::prt_en_chng)); // acknowledge the enable change
+    regs_.wr(dwc2::reg_hprt, (s & ~dwc2::prt_w1c) | (s & dwc2::prt_en_chng)); // acknowledge the enable change
     program_clocks(speed_of(s));
     device_port_up_ = true;
     (void)co_await env_.delay_ms(10);
@@ -457,11 +457,14 @@ public:
         c = i;
     if (c == channels_)
       return reloco::unexpected(reloco::error::try_again);
-    reloco::optional<table_slot &> slot = table_.acquire(t);
-    if (!slot)
+    const bool tog0 = ctl ? true : get_toggle(key);
+    const reloco::optional<std::size_t> acquired = table_.acquire_index(t);
+    if (!acquired)
       return reloco::unexpected(reloco::error::try_again);
+    const std::size_t si = *acquired;
+    table_[si].st.chan = static_cast<std::uint8_t>(c);
     // The table holds the transfer from here on (Rust's `&mut`): it is reached through its slot.
-    usb_transfer &tx = slot->transfer();
+    usb_transfer &tx = table_[si].reg.transfer();
 
     resource &r = res_[c];
     const std::size_t hdr = (mps + 63u) & ~std::size_t{63};
@@ -469,7 +472,7 @@ public:
     const std::size_t total = hdr + data_bytes;
     if (!r.bounce.allocate(env_, total, 64) || r.bounce.phys_at(total - 1) >= 0x1'0000'0000ull) {
       r.bounce.reset();
-      slot->release();
+      table_[si].release();
       return reloco::unexpected(reloco::error::allocation_failed);
     }
     if (ctl) {
@@ -479,9 +482,8 @@ public:
     if (!in && tx.buffer.size() != 0)
       r.bounce.copy_in(hdr, reloco::span<const std::uint8_t>(tx.buffer));
 
-    slot->st.chan = static_cast<std::uint8_t>(c);
     r.stage = chan_stage::active;
-    r.slot = slot;
+    r.slot = si;
     r.ctl = ctl;
     r.in = in;
     r.status_in = !(in && tx.buffer.size() != 0);
@@ -495,24 +497,24 @@ public:
     r.key = key;
     r.length = tx.buffer.size();
     r.moved = 0;
-    r.tog = ctl ? true : get_toggle(key);
+    r.tog = tog0;
     begin_phase(r, ctl ? phase::setup : phase::data);
-    arm(r, c);
+    arm(regs_, r, c);
     return {};
   }
 
   /** @brief Withdraws `t`; its channel and memory are recycled once the channel halted. Never touches `t` afterwards.
    */
   void cancel(usb_transfer &t) noexcept {
-    reloco::optional<table_slot &> slot = table_.find(t);
-    if (!slot)
+    const reloco::optional<std::size_t> si = table_.find_index(t);
+    if (!si)
       return;
-    const std::size_t c = slot->st.chan;
+    const std::size_t c = table_[*si].st.chan;
+    table_[*si].release();
     resource &r = res_[c];
-    r.slot.reset();
-    slot->release();
+    r.slot = no_slot;
     r.stage = chan_stage::halting;
-    if (halt_channel(c))
+    if (regs_.halt_channel(c))
       finish_zombie(c);
   }
 
@@ -546,7 +548,7 @@ private:
     std::uint8_t chan = 0;
   };
   using table_type = usb_transfer_table<xstate, MaxTransfers>;
-  using table_slot = typename table_type::slot;
+  static constexpr std::size_t no_slot = MaxTransfers;
 
   static constexpr unsigned spin_limit = 100000;
   static constexpr unsigned mode_spin_limit = 1000000;
@@ -583,19 +585,41 @@ private:
     std::size_t moved = 0;     ///< Data stage bytes moved so far.
     std::size_t prog_len = 0;  ///< XferSize of the run in flight.
     std::size_t prog_pkts = 0; ///< PktCnt of the run in flight.
-    reloco::optional<table_slot &> slot{};
+    std::size_t slot = no_slot; ///< The transfer's slot in table_ while active.
     usb_dma_block<Env> bounce;
   };
 
   // ---- register helpers ----
 
-  [[nodiscard]] std::uint32_t rd(std::size_t off) noexcept { return env_.read32(off); }
-  void wr(std::size_t off, std::uint32_t v) noexcept { env_.write32(off, v); }
   [[nodiscard]] static constexpr std::size_t ch_reg(std::size_t c, std::size_t reg) noexcept {
     return dwc2::reg_hc_base + c * dwc2::reg_hc_stride + reg;
   }
-  /** @brief HPRT value safe to write back: the write-1-to-clear bits (and the write-1-to-disable PrtEna) are 0. */
-  [[nodiscard]] std::uint32_t hprt_base() noexcept { return rd(dwc2::reg_hprt) & ~dwc2::prt_w1c; }
+
+  /// The core's registers, through the shared Env: a field of its own with `&self` accessors, so a channel's
+  /// resource held meanwhile is a disjoint borrow (Rust: methods of `self.regs`, not of `self`).
+  class RELOCO_POINTER registers {
+  public:
+    explicit registers(const Env &env RELOCO_LIFETIMEBOUND) noexcept : env_(env) {}
+    [[nodiscard]] std::uint32_t rd(std::size_t off) const noexcept { return env_.read32(off); }
+    void wr(std::size_t off, std::uint32_t v) const noexcept { env_.write32(off, v); }
+    void barrier() const noexcept { env_.barrier(); }
+    /** @brief HPRT value safe to write back: the write-1-to-clear bits (and the write-1-to-disable PrtEna) are 0. */
+    [[nodiscard]] std::uint32_t hprt_base() const noexcept { return rd(dwc2::reg_hprt) & ~dwc2::prt_w1c; }
+    [[nodiscard]] bool port_down() const noexcept {
+      return (rd(dwc2::reg_hprt) & (dwc2::prt_conn_sts | dwc2::prt_ena)) != (dwc2::prt_conn_sts | dwc2::prt_ena);
+    }
+    /** @brief Disables channel `c` and waits (bounded) for it to halt; true if it is idle afterwards. */
+    [[nodiscard]] bool halt_channel(std::size_t c) const noexcept {
+      const std::uint32_t ch = rd(ch_reg(c, dwc2::hc_hcchar));
+      if ((ch & dwc2::chr_chena) == 0)
+        return true;
+      wr(ch_reg(c, dwc2::hc_hcchar), ch | dwc2::chr_chena | dwc2::chr_chdis);
+      return spin_until([this, c] { return (rd(ch_reg(c, dwc2::hc_hcchar)) & dwc2::chr_chena) == 0; });
+    }
+
+  private:
+    const Env &env_;
+  };
   [[nodiscard]] static usb_speed speed_of(std::uint32_t hprt) noexcept {
     switch ((hprt >> dwc2::prt_spd_shift) & 3u) {
     case 0:
@@ -607,7 +631,7 @@ private:
     }
   }
 
-  template <typename Pred> [[nodiscard]] bool spin_until(Pred pred) noexcept {
+  template <typename Pred> [[nodiscard]] static bool spin_until(Pred pred) noexcept {
     for (unsigned i = 0; i < spin_limit; ++i)
       if (pred())
         return true;
@@ -615,32 +639,24 @@ private:
   }
 
   [[nodiscard]] reloco::result<void> core_reset() noexcept {
-    if (!spin_until([this] { return (rd(dwc2::reg_grstctl) & dwc2::rst_ahbidle) != 0; }))
+    if (!spin_until([this] { return (regs_.rd(dwc2::reg_grstctl) & dwc2::rst_ahbidle) != 0; }))
       return reloco::unexpected(reloco::error::timed_out);
-    wr(dwc2::reg_grstctl, dwc2::rst_csftrst);
-    if (!spin_until([this] { return (rd(dwc2::reg_grstctl) & dwc2::rst_csftrst) == 0; }))
+    regs_.wr(dwc2::reg_grstctl, dwc2::rst_csftrst);
+    if (!spin_until([this] { return (regs_.rd(dwc2::reg_grstctl) & dwc2::rst_csftrst) == 0; }))
       return reloco::unexpected(reloco::error::timed_out);
-    if (!spin_until([this] { return (rd(dwc2::reg_grstctl) & dwc2::rst_ahbidle) != 0; }))
+    if (!spin_until([this] { return (regs_.rd(dwc2::reg_grstctl) & dwc2::rst_ahbidle) != 0; }))
       return reloco::unexpected(reloco::error::timed_out);
     return {};
   }
 
   [[nodiscard]] bool flush_fifos() noexcept {
-    wr(dwc2::reg_grstctl, dwc2::rst_txfflsh | (0x10u << dwc2::rst_txfnum_shift));
-    if (!spin_until([this] { return (rd(dwc2::reg_grstctl) & dwc2::rst_txfflsh) == 0; }))
+    regs_.wr(dwc2::reg_grstctl, dwc2::rst_txfflsh | (0x10u << dwc2::rst_txfnum_shift));
+    if (!spin_until([this] { return (regs_.rd(dwc2::reg_grstctl) & dwc2::rst_txfflsh) == 0; }))
       return false;
-    wr(dwc2::reg_grstctl, dwc2::rst_rxfflsh);
-    return spin_until([this] { return (rd(dwc2::reg_grstctl) & dwc2::rst_rxfflsh) == 0; });
+    regs_.wr(dwc2::reg_grstctl, dwc2::rst_rxfflsh);
+    return spin_until([this] { return (regs_.rd(dwc2::reg_grstctl) & dwc2::rst_rxfflsh) == 0; });
   }
 
-  /** @brief Disables channel `c` and waits (bounded) for it to halt; true if it is idle afterwards. */
-  [[nodiscard]] bool halt_channel(std::size_t c) noexcept {
-    const std::uint32_t ch = rd(ch_reg(c, dwc2::hc_hcchar));
-    if ((ch & dwc2::chr_chena) == 0)
-      return true;
-    wr(ch_reg(c, dwc2::hc_hcchar), ch | dwc2::chr_chena | dwc2::chr_chdis);
-    return spin_until([this, c] { return (rd(ch_reg(c, dwc2::hc_hcchar)) & dwc2::chr_chena) == 0; });
-  }
 
   // ---- clocks ----
 
@@ -669,8 +685,8 @@ private:
     } else {
       frame_clocks = 125u * phy_clock_mhz();
     }
-    wr(dwc2::reg_hcfg, (rd(dwc2::reg_hcfg) & ~dwc2::hcfg_fslspclksel_mask) | sel);
-    wr(dwc2::reg_hfir, frame_clocks - 1u);
+    regs_.wr(dwc2::reg_hcfg, (regs_.rd(dwc2::reg_hcfg) & ~dwc2::hcfg_fslspclksel_mask) | sel);
+    regs_.wr(dwc2::reg_hfir, frame_clocks - 1u);
   }
 
   // ---- toggles ----
@@ -705,7 +721,7 @@ private:
 
   // ---- running channels ----
 
-  void begin_phase(resource &r, phase ph) noexcept {
+  static void begin_phase(resource &r, phase ph) noexcept {
     r.ph = ph;
     r.done = 0;
     r.errors = 0;
@@ -727,7 +743,7 @@ private:
     }
   }
 
-  [[nodiscard]] std::size_t chunk_limit(const resource &r) const noexcept {
+  [[nodiscard]] static std::size_t chunk_limit(const resource &r) noexcept {
     if (r.type == usb_transfer_type::interrupt)
       return r.mps;
     std::size_t pkts = dwc2::tsiz_xfersize_mask / r.mps;
@@ -736,7 +752,7 @@ private:
   }
 
   /** @brief Programs channel `c` for the next run of `r`'s current stage and enables it. */
-  void arm(resource &r, std::size_t c) noexcept {
+  static void arm(const registers &regs, resource &r, std::size_t c) noexcept {
     std::size_t len = 0;
     std::uint32_t pid = dwc2::pid_data0;
     std::uint64_t phys = r.bounce.phys();
@@ -772,33 +788,33 @@ private:
                         (r.ls ? dwc2::chr_lspddev : 0u) |
                         (static_cast<std::uint32_t>(r.type) << dwc2::chr_eptype_shift) | dwc2::chr_mc_one |
                         (std::uint32_t{r.addr} << dwc2::chr_devaddr_shift);
-    if (periodic && (((rd(dwc2::reg_hfnum) + 1u) & 1u) != 0))
+    if (periodic && (((regs.rd(dwc2::reg_hfnum) + 1u) & 1u) != 0))
       chr |= dwc2::chr_oddfrm;
 
-    wr(ch_reg(c, dwc2::hc_hcint), 0xFFFF'FFFFu);
-    wr(ch_reg(c, dwc2::hc_hcintmsk), dwc2::hci_chhltd | dwc2::hci_ahberr);
-    wr(ch_reg(c, dwc2::hc_hcsplt), 0);
-    wr(ch_reg(c, dwc2::hc_hctsiz), static_cast<std::uint32_t>(r.prog_len) |
-                                       (static_cast<std::uint32_t>(pkts) << dwc2::tsiz_pktcnt_shift) |
-                                       (pid << dwc2::tsiz_pid_shift) | (r.ping_run ? dwc2::tsiz_dopng : 0u));
-    wr(ch_reg(c, dwc2::hc_hcdma), static_cast<std::uint32_t>(phys));
-    env_.barrier();
+    regs.wr(ch_reg(c, dwc2::hc_hcint), 0xFFFF'FFFFu);
+    regs.wr(ch_reg(c, dwc2::hc_hcintmsk), dwc2::hci_chhltd | dwc2::hci_ahberr);
+    regs.wr(ch_reg(c, dwc2::hc_hcsplt), 0);
+    regs.wr(ch_reg(c, dwc2::hc_hctsiz), static_cast<std::uint32_t>(r.prog_len) |
+                                            (static_cast<std::uint32_t>(pkts) << dwc2::tsiz_pktcnt_shift) |
+                                            (pid << dwc2::tsiz_pid_shift) | (r.ping_run ? dwc2::tsiz_dopng : 0u));
+    regs.wr(ch_reg(c, dwc2::hc_hcdma), static_cast<std::uint32_t>(phys));
+    regs.barrier();
     r.running = true;
-    wr(ch_reg(c, dwc2::hc_hcchar), chr | dwc2::chr_chena);
+    regs.wr(ch_reg(c, dwc2::hc_hcchar), chr | dwc2::chr_chena);
   }
 
-  void defer(resource &r) noexcept {
+  static void defer(const registers &regs, resource &r) noexcept {
     r.deferred = true;
-    r.mark = static_cast<std::uint16_t>(rd(dwc2::reg_hfnum));
+    r.mark = static_cast<std::uint16_t>(regs.rd(dwc2::reg_hfnum));
   }
 
   /** @brief Re-arms the NAKed non-periodic channels once a new (micro)frame has started. */
   void service_deferred() noexcept {
-    const auto fn = static_cast<std::uint16_t>(rd(dwc2::reg_hfnum));
+    const auto fn = static_cast<std::uint16_t>(regs_.rd(dwc2::reg_hfnum));
     for (std::size_t c = 0; c < channels_; ++c) {
       resource &r = res_[c];
       if (r.stage == chan_stage::active && r.deferred && r.mark != fn)
-        arm(r, c);
+        arm(regs_, r, c);
     }
   }
 
@@ -810,25 +826,22 @@ private:
       return;
     sof_enabled_ = want;
     gintmsk_ = want ? (gintmsk_ | dwc2::int_sof) : (gintmsk_ & ~dwc2::int_sof);
-    wr(dwc2::reg_gintmsk, gintmsk_);
+    regs_.wr(dwc2::reg_gintmsk, gintmsk_);
   }
 
-  [[nodiscard]] bool port_down() noexcept {
-    return (rd(dwc2::reg_hprt) & (dwc2::prt_conn_sts | dwc2::prt_ena)) != (dwc2::prt_conn_sts | dwc2::prt_ena);
-  }
 
   /** @brief Evaluates a halted channel: updates progress and either re-arms, advances the stage or completes. */
   void service_channel(std::size_t c) noexcept {
     resource &r = res_[c];
     if (!r.running)
       return;
-    const std::uint32_t h = rd(ch_reg(c, dwc2::hc_hcint));
+    const std::uint32_t h = regs_.rd(ch_reg(c, dwc2::hc_hcint));
     if ((h & dwc2::hci_chhltd) == 0)
       return;
-    wr(ch_reg(c, dwc2::hc_hcint), h);
+    regs_.wr(ch_reg(c, dwc2::hc_hcint), h);
     r.running = false;
 
-    const std::uint32_t ts = rd(ch_reg(c, dwc2::hc_hctsiz));
+    const std::uint32_t ts = regs_.rd(ch_reg(c, dwc2::hc_hctsiz));
     const std::size_t left_bytes = ts & dwc2::tsiz_xfersize_mask;
     const std::size_t left_pkts = (ts >> dwc2::tsiz_pktcnt_shift) & dwc2::tsiz_pktcnt_mask;
     const std::size_t got_pkts = left_pkts <= r.prog_pkts ? r.prog_pkts - left_pkts : 0;
@@ -866,10 +879,10 @@ private:
       r.errors = 0;
     if (failed) {
       if (++r.errors >= max_errors) {
-        const bool gone = device_port_up_ && port_down();
+        const bool gone = device_port_up_ && regs_.port_down();
         retire(c, gone ? usb_status::disconnected : (xact ? usb_status::timeout : usb_status::bus_error));
       } else {
-        arm(r, c);
+        arm(regs_, r, c);
       }
       return;
     }
@@ -879,7 +892,7 @@ private:
     const bool short_in = compl_ && r.cur_in && got_bytes < r.prog_len;
     const bool stage_done = r.phase_len == 0 ? got_pkts != 0 : (short_in || r.done >= r.phase_len);
     if (stage_done) {
-      advance(r, c);
+      advance(c);
       return;
     }
 
@@ -890,12 +903,13 @@ private:
     else if (r.ping_run && (h & dwc2::hci_ack) != 0 && got_pkts == 0)
       r.ping = false;
     if (nak && r.type != usb_transfer_type::interrupt)
-      defer(r);
+      defer(regs_, r);
     else
-      arm(r, c);
+      arm(regs_, r, c);
   }
 
-  void advance(resource &r, std::size_t c) noexcept {
+  void advance(std::size_t c) noexcept {
+    resource &r = res_[c];
     if (!r.ctl || r.ph == phase::status) {
       retire(c, usb_status::ok);
       return;
@@ -904,41 +918,44 @@ private:
       begin_phase(r, phase::data);
     else
       begin_phase(r, phase::status);
-    arm(r, c);
+    arm(regs_, r, c);
   }
 
   /** @brief Finishes bookkeeping for the transfer on halted channel `c`, then (last) completes it. */
   void retire(std::size_t c, usb_status status) noexcept {
     resource &r = res_[c];
-    usb_transfer &t = r.slot->transfer();
+    usb_transfer &t = table_[r.slot].take_transfer(); // out of the table: completed last
     const std::size_t actual = r.moved;
     if (r.in && r.bounce && actual != 0)
       r.bounce.copy_out(r.hdr, t.buffer.subspan(0, actual));
-    if (!r.ctl)
-      set_toggle(r.key, r.tog);
+    const bool ctl = r.ctl;
+    const std::size_t key = r.key;
+    const bool tog = r.tog;
+    r = resource{};
+    if (!ctl)
+      set_toggle(key, tog);
     else if (status == usb_status::ok)
       observe_control(t.pipe.address, t.setup);
-    r.slot->release();
-    r = resource{};
     t.complete(status, actual);
   }
 
   /** @brief Recycles a cancelled/aborted channel once it is idle; keeps the toggle of the packets that got through. */
   void finish_zombie(std::size_t c) noexcept {
     resource &r = res_[c];
-    if ((rd(ch_reg(c, dwc2::hc_hcchar)) & dwc2::chr_chena) != 0)
+    if ((regs_.rd(ch_reg(c, dwc2::hc_hcchar)) & dwc2::chr_chena) != 0)
       return;
-    if (!r.ctl) {
-      bool tog = r.tog;
-      if (r.running) {
-        const std::uint32_t ts = rd(ch_reg(c, dwc2::hc_hctsiz));
-        const std::size_t left = (ts >> dwc2::tsiz_pktcnt_shift) & dwc2::tsiz_pktcnt_mask;
-        tog = tog != (((r.prog_pkts >= left ? r.prog_pkts - left : 0) & 1u) != 0);
-      }
-      set_toggle(r.key, tog);
+    const bool ctl = r.ctl;
+    const std::size_t key = r.key;
+    bool tog = r.tog;
+    if (!ctl && r.running) {
+      const std::uint32_t ts = regs_.rd(ch_reg(c, dwc2::hc_hctsiz));
+      const std::size_t left = (ts >> dwc2::tsiz_pktcnt_shift) & dwc2::tsiz_pktcnt_mask;
+      tog = tog != (((r.prog_pkts >= left ? r.prog_pkts - left : 0) & 1u) != 0);
     }
-    wr(ch_reg(c, dwc2::hc_hcint), 0xFFFF'FFFFu);
+    regs_.wr(ch_reg(c, dwc2::hc_hcint), 0xFFFF'FFFFu);
     r = resource{};
+    if (!ctl)
+      set_toggle(key, tog);
   }
 
   /** @brief Completes every transfer in flight with `status`; their channels are halted first. */
@@ -947,16 +964,15 @@ private:
       resource &r = res_[c];
       if (r.stage != chan_stage::active)
         continue;
-      if (halt_channel(c)) {
-        wr(ch_reg(c, dwc2::hc_hcint), 0xFFFF'FFFFu);
+      if (regs_.halt_channel(c)) {
+        regs_.wr(ch_reg(c, dwc2::hc_hcint), 0xFFFF'FFFFu);
         r.running = false;
         retire(c, status);
       } else {
         // The channel did not halt in time: the transfer ends, the channel and its memory become a zombie.
-        usb_transfer &t = r.slot->transfer();
+        usb_transfer &t = table_[r.slot].take_transfer(); // out of the table: completed below
         const std::size_t actual = r.moved;
-        r.slot->release();
-        r.slot.reset();
+        r.slot = no_slot;
         r.stage = chan_stage::halting;
         t.complete(status, actual);
       }
@@ -973,11 +989,11 @@ private:
     last_conn_ = conn;
     const std::uint32_t ack = s & (dwc2::prt_conn_det | dwc2::prt_en_chng | dwc2::prt_ovrcurr_chng);
     if (ack != 0)
-      wr(dwc2::reg_hprt, (s & ~dwc2::prt_w1c) | ack);
+      regs_.wr(dwc2::reg_hprt, (s & ~dwc2::prt_w1c) | ack);
   }
 
   void scan_ports(bool disconnect_irq) noexcept {
-    const std::uint32_t s = rd(dwc2::reg_hprt);
+    const std::uint32_t s = regs_.rd(dwc2::reg_hprt);
     observe_port(s);
     if (disconnect_irq)
       changed_ = true;
@@ -987,7 +1003,8 @@ private:
       (*hook_)();
   }
 
-  Env &env_;
+  const Env &env_; // shared (`&self`): DMA blocks keep it too
+  registers regs_;
   dwc2_config cfg_;
   table_type table_;
   reloco::array<resource, MaxTransfers> res_{};
@@ -1015,7 +1032,9 @@ template <typename Env, std::size_t N> struct usb_host_traits<dwc2_hcd<Env, N>> 
                                                                  unsigned port) noexcept {
     return h.reset_port(port);
   }
-  static reloco::result<void> submit(dwc2_hcd<Env, N> &h, usb_transfer &t) noexcept { return h.submit(t); }
+  static reloco::result<void> submit(dwc2_hcd<Env, N> &h, usb_transfer &t RELOCO_LIFETIME_CAPTURE_BY(h)) noexcept {
+    return h.submit(t);
+  }
   static void cancel(dwc2_hcd<Env, N> &h, usb_transfer &t) noexcept { h.cancel(t); }
   static void reset_data_toggle(dwc2_hcd<Env, N> &h, const usb_pipe &p) noexcept { h.reset_data_toggle(p); }
 };

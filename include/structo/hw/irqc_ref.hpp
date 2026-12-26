@@ -76,7 +76,7 @@
  * `irqc_traits<Backend>::map_intr` decodes an `irq_map_data` into
  * whichever `gic_irq_line` it names, and returns a reference to that
  * line's `.source` member -- every other `irqc_traits` operation then
- * takes/returns plain `irq_source &`, so the backend's own extra fields
+ * takes/returns plain `const irq_source &`, so the backend's own extra fields
  * never need to appear in `irqc_ref`'s type-erased surface at all.
  *
  * ## Security domains and domain-targeted IPIs (ARM TrustZone-inspired)
@@ -146,12 +146,12 @@
  *
  * @code
  * template <> struct structo::hw::irqc_traits<my_pic> {
- *   static reloco::result<void> enable_intr(my_pic &, structo::hw::irq_source &) noexcept;
- *   static reloco::result<void> disable_intr(my_pic &, structo::hw::irq_source &) noexcept;
- *   static reloco::result<void> setup_intr(my_pic &, structo::hw::irq_source &, structo::hw::irq_config,
- *                                          reloco::function_ref<void(structo::hw::irq_source &)>) noexcept;
- *   static reloco::result<void> teardown_intr(my_pic &, structo::hw::irq_source &) noexcept;
- *   static reloco::result<std::reference_wrapper<structo::hw::irq_source>>
+ *   static reloco::result<void> enable_intr(my_pic &, const structo::hw::irq_source &) noexcept;
+ *   static reloco::result<void> disable_intr(my_pic &, const structo::hw::irq_source &) noexcept;
+ *   static reloco::result<void> setup_intr(my_pic &, const structo::hw::irq_source &, structo::hw::irq_config,
+ *                                          reloco::function_ref<void(const structo::hw::irq_source &)>) noexcept;
+ *   static reloco::result<void> teardown_intr(my_pic &, const structo::hw::irq_source &) noexcept;
+ *   static reloco::result<std::reference_wrapper<const structo::hw::irq_source>>
  *   map_intr(my_pic &, const structo::hw::irq_map_data &) noexcept;
  * };
  * @endcode
@@ -163,14 +163,14 @@
  * `capabilities`:
  *
  * @code
- * static reloco::result<void> assign_cpu(my_pic &, structo::hw::irq_source &, std::size_t cpu) noexcept;
- * static reloco::result<void> assign_security_domain(my_pic &, structo::hw::irq_source &,
+ * static reloco::result<void> assign_cpu(my_pic &, const structo::hw::irq_source &, std::size_t cpu) noexcept;
+ * static reloco::result<void> assign_security_domain(my_pic &, const structo::hw::irq_source &,
  *                                                    structo::hw::irq_security_domain) noexcept;
  * static reloco::result<void> send_ipi(my_pic &, reloco::span<const std::uint64_t> target_mask,
  *                                      structo::hw::irq_security_domain, std::uint32_t ipi_id) noexcept;
- * static reloco::result<void> pre_ithread(my_pic &, structo::hw::irq_source &) noexcept;
- * static reloco::result<void> post_ithread(my_pic &, structo::hw::irq_source &) noexcept;
- * static reloco::result<void> post_filter(my_pic &, structo::hw::irq_source &) noexcept;
+ * static reloco::result<void> pre_ithread(my_pic &, const structo::hw::irq_source &) noexcept;
+ * static reloco::result<void> post_ithread(my_pic &, const structo::hw::irq_source &) noexcept;
+ * static reloco::result<void> post_filter(my_pic &, const structo::hw::irq_source &) noexcept;
  * static reloco::result<structo::hw::irqc_capabilities> capabilities(my_pic &) noexcept;
  * @endcode
  *
@@ -181,6 +181,7 @@
  */
 
 #include <reloco/array.hpp>
+#include <reloco/cell.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/detail/compat.hpp>
 #include <reloco/error.hpp>
@@ -414,7 +415,9 @@ private:
  */
 class irq_source {
 public:
-  /** @brief Constructs an unarmed, disabled source for controller-local IRQ number @p irq. */
+  /// What a handler is given: the source that fired, shared (Rust's `&IrqSource`, its state in cells).
+  using handler_type = function_ref<void(const irq_source &)>;
+
   constexpr explicit irq_source(std::uint32_t irq) noexcept : irq_(irq) {}
 
   irq_source(const irq_source &) = delete;
@@ -422,77 +425,36 @@ public:
   irq_source(irq_source &&) = delete;
   irq_source &operator=(irq_source &&) = delete;
 
-  /** @brief The controller-local IRQ number this source represents, fixed at construction. */
   [[nodiscard]] constexpr std::uint32_t irq() const noexcept { return irq_; }
-  /** @brief The trigger/polarity this source was last `set_config`ured with. */
-  [[nodiscard]] constexpr irq_config config() const noexcept { return config_; }
-  /** @brief Whether this source is currently unmasked at the controller. */
-  [[nodiscard]] constexpr bool is_enabled() const noexcept { return enabled_; }
-  /** @brief The logical CPU this source is currently affine to (meaningful only once a
-   * backend has actually implemented `irqc_traits::assign_cpu`; `0` otherwise). */
-  [[nodiscard]] constexpr std::size_t target_cpu() const noexcept { return target_cpu_; }
-  /** @brief The security domain (e.g. TrustZone secure/non-secure group) this source
-   * currently belongs to (meaningful only once a backend has actually implemented
-   * `irqc_traits::assign_security_domain`; the default domain `0` otherwise). */
-  [[nodiscard]] constexpr irq_security_domain security_domain() const noexcept { return security_domain_; }
-  /** @brief Whether a handler is currently registered (`set_handler`ed, not yet `clear_handler`ed). */
-  [[nodiscard]] bool has_handler() const noexcept { return handler_.has_value(); }
+  [[nodiscard]] constexpr irq_config config() const noexcept { return config_.get(); }
+  [[nodiscard]] constexpr bool is_enabled() const noexcept { return enabled_.get(); }
+  [[nodiscard]] constexpr std::size_t target_cpu() const noexcept { return target_cpu_.get(); }
+  [[nodiscard]] constexpr irq_security_domain security_domain() const noexcept { return security_domain_.get(); }
+  [[nodiscard]] bool has_handler() const noexcept { return handler_.get().has_value(); }
 
-  /** @brief Records the trigger/polarity this source has been armed with. Bookkeeping
-   * only -- does not itself touch hardware; a controller backend calls this from its own
-   * `irqc_traits::setup_intr` alongside whatever register writes that requires. */
-  void set_config(irq_config cfg) noexcept { config_ = cfg; }
-  /** @brief Records this source's enabled/masked state. Bookkeeping only, see `set_config`. */
-  void set_enabled(bool enabled) noexcept { enabled_ = enabled; }
-  /** @brief Records which logical CPU this source is affine to. Bookkeeping only, see `set_config`. */
-  void set_target_cpu(std::size_t cpu) noexcept { target_cpu_ = cpu; }
-  /** @brief Records which security domain this source belongs to. Bookkeeping only --
-   * does not itself touch hardware; a controller backend calls this from its own
-   * `irqc_traits::assign_security_domain` alongside whatever register writes that
-   * requires (e.g. a GIC's `GICD_IGROUPR`/`GICD_IGRPMODR`). */
-  void set_security_domain(irq_security_domain domain) noexcept { security_domain_ = domain; }
+  // Shared access (Rust's `&self`): a controller and the code that registered a handler both hold the source.
+  void set_config(irq_config cfg) const noexcept { config_.set(cfg); }
+  void set_enabled(bool enabled) const noexcept { enabled_.set(enabled); }
+  void set_target_cpu(std::size_t cpu) const noexcept { target_cpu_.set(cpu); }
+  void set_security_domain(irq_security_domain domain) const noexcept { security_domain_.set(domain); }
 
-  /**
-   * @brief Registers @p handler, replacing whatever was previously
-   * registered, to be invoked by `dispatch()`.
-   * `handler` is a non-owning `function_ref`: the callable it was
-   * constructed from must remain valid for as long as it stays
-   * registered (until `clear_handler()`/this source's own destruction),
-   * not merely until the end of the calling statement -- exactly
-   * `timer_ref::set_callback`'s own lifetime caveat.
-   */
-  void set_handler(function_ref<void(irq_source &)> handler RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-    handler_ = handler;
-  }
+  void set_handler(handler_type handler RELOCO_LIFETIME_CAPTURE_BY_THIS) const noexcept { handler_.set(handler); }
 
-  /** @brief Unregisters whatever handler is currently set, if any. Idempotent. */
-  void clear_handler() noexcept { handler_.reset(); }
+  void clear_handler() const noexcept { handler_.set(reloco::nullopt); }
 
-  /**
-   * @brief Invokes the currently-registered handler, passing this
-   * source by reference -- called by whatever actually decoded "this
-   * source fired" (a controller backend's own trap/exception entry
-   * after reading back e.g. a GIC `IAR`/PLIC claim register); a no-op
-   * (spurious interrupt) if no handler is currently registered.
-   * The invoked handler must be interrupt-safe: short, non-blocking,
-   * and performing no allocation, exactly the discipline any real ISR
-   * handler requires.
-   */
-  void dispatch() noexcept {
-    if (handler_.has_value()) {
-      // Call a copy: the handler may re-register or clear handler_ while it runs.
-      const function_ref<void(irq_source &)> handler = handler_.value();
-      handler(*this);
-    }
+  void dispatch() const noexcept {
+    // A copy: the handler may re-register or clear the slot while it runs.
+    if (const optional<handler_type> handler = handler_.get())
+      (*handler)(*this);
   }
 
 private:
   std::uint32_t irq_{};
-  irq_config config_{};
-  bool enabled_ = false;
-  std::size_t target_cpu_ = 0;
-  irq_security_domain security_domain_{};
-  optional<function_ref<void(irq_source &)>> handler_{};
+  reloco::cell<irq_config> config_{};
+  reloco::cell<bool> enabled_{false};
+  reloco::cell<std::size_t> target_cpu_{0};
+  reloco::cell<irq_security_domain> security_domain_{};
+  reloco::cell<optional<handler_type>> handler_{};
 };
 
 // ============================================================================
@@ -616,19 +578,20 @@ class RELOCO_POINTER irqc_ref {
 public:
   /** @brief Fixed, per-bound-backend-type dispatch table. */
   struct vtable {
-    result<void> (*enable_intr)(void *ctx, irq_source &src) noexcept {};
-    result<void> (*disable_intr)(void *ctx, irq_source &src) noexcept {};
-    result<void> (*setup_intr)(void *ctx, irq_source &src, irq_config cfg,
-                               function_ref<void(irq_source &)> handler) noexcept {};
-    result<void> (*teardown_intr)(void *ctx, irq_source &src) noexcept {};
-    result<std::reference_wrapper<irq_source>> (*map_intr)(void *ctx, irq_map_data data) noexcept {};
-    result<void> (*assign_cpu)(void *ctx, irq_source &src, std::size_t cpu) noexcept {};
-    result<void> (*assign_security_domain)(void *ctx, irq_source &src, irq_security_domain domain) noexcept {};
+    result<void> (*enable_intr)(void *ctx, const irq_source &src) noexcept {};
+    result<void> (*disable_intr)(void *ctx, const irq_source &src) noexcept {};
+    result<void> (*setup_intr)(void *ctx, const irq_source &src, irq_config cfg,
+                               function_ref<void(const irq_source &)> handler
+                                   RELOCO_LIFETIME_CAPTURE_BY(src)) noexcept {};
+    result<void> (*teardown_intr)(void *ctx, const irq_source &src) noexcept {};
+    result<std::reference_wrapper<const irq_source>> (*map_intr)(void *ctx, irq_map_data data) noexcept {};
+    result<void> (*assign_cpu)(void *ctx, const irq_source &src, std::size_t cpu) noexcept {};
+    result<void> (*assign_security_domain)(void *ctx, const irq_source &src, irq_security_domain domain) noexcept {};
     result<void> (*send_ipi)(void *ctx, span<const std::uint64_t> target_mask, irq_security_domain domain,
                              std::uint32_t ipi_id) noexcept {};
-    result<void> (*pre_ithread)(void *ctx, irq_source &src) noexcept {};
-    result<void> (*post_ithread)(void *ctx, irq_source &src) noexcept {};
-    result<void> (*post_filter)(void *ctx, irq_source &src) noexcept {};
+    result<void> (*pre_ithread)(void *ctx, const irq_source &src) noexcept {};
+    result<void> (*post_ithread)(void *ctx, const irq_source &src) noexcept {};
+    result<void> (*post_filter)(void *ctx, const irq_source &src) noexcept {};
     result<irqc_capabilities> (*capabilities)(void *ctx) noexcept {};
   };
 
@@ -659,14 +622,14 @@ public:
   // --------------------------------------------------------------------
 
   /** @brief Unmasks @p src at the controller, so it can fire; records `src.is_enabled() == true`. */
-  [[nodiscard]] result<void> enable_intr(irq_source &src) const noexcept {
+  [[nodiscard]] result<void> enable_intr(const irq_source &src) const noexcept {
     if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     return vtbl_->enable_intr(ctx_.get(), src);
   }
 
   /** @brief Masks @p src at the controller; records `src.is_enabled() == false`. Idempotent. */
-  [[nodiscard]] result<void> disable_intr(irq_source &src) const noexcept {
+  [[nodiscard]] result<void> disable_intr(const irq_source &src) const noexcept {
     if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     return vtbl_->disable_intr(ctx_.get(), src);
@@ -679,15 +642,16 @@ public:
    * `intr_irq_add_handler` combined into one call, since this header has
    * no separate MI handler-chain layer (see the @file-level docs above).
    */
-  [[nodiscard]] result<void> setup_intr(irq_source &src, irq_config cfg,
-                                        function_ref<void(irq_source &)> handler) const noexcept {
+  [[nodiscard]] result<void>
+  setup_intr(const irq_source &src, irq_config cfg,
+             function_ref<void(const irq_source &)> handler RELOCO_LIFETIME_CAPTURE_BY(src)) const noexcept {
     if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     return vtbl_->setup_intr(ctx_.get(), src, cfg, handler);
   }
 
   /** @brief Disables @p src and unregisters its handler -- FreeBSD's `PIC_TEARDOWN_INTR`. */
-  [[nodiscard]] result<void> teardown_intr(irq_source &src) const noexcept {
+  [[nodiscard]] result<void> teardown_intr(const irq_source &src) const noexcept {
     if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     return vtbl_->teardown_intr(ctx_.get(), src);
@@ -700,7 +664,7 @@ public:
    * Fails with `error::not_found` (or whatever the backend reports) if
    * @p data does not name any source this controller manages.
    */
-  [[nodiscard]] result<std::reference_wrapper<irq_source>>
+  [[nodiscard]] result<std::reference_wrapper<const irq_source>>
   map_intr(const irq_map_data &data) const noexcept RELOCO_LIFETIMEBOUND {
     if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
@@ -716,7 +680,7 @@ public:
   /** @brief Rebinds @p src's affinity to logical CPU @p cpu -- FreeBSD's `PIC_BIND`.
    * Fails with `error::unsupported_operation` if this ref is unbound, or if the bound
    * backend does not implement the optional `irqc_traits::assign_cpu`. */
-  [[nodiscard]] result<void> assign_cpu(irq_source &src, std::size_t cpu) const noexcept {
+  [[nodiscard]] result<void> assign_cpu(const irq_source &src, std::size_t cpu) const noexcept {
     if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     return vtbl_->assign_cpu(ctx_.get(), src, cpu);
@@ -726,7 +690,7 @@ public:
    * group) to @p domain -- not a FreeBSD `INTRNG` concept, this is `structo`-specific.
    * Fails with `error::unsupported_operation` if this ref is unbound, or if the bound
    * backend does not implement the optional `irqc_traits::assign_security_domain`. */
-  [[nodiscard]] result<void> assign_security_domain(irq_source &src, irq_security_domain domain) const noexcept {
+  [[nodiscard]] result<void> assign_security_domain(const irq_source &src, irq_security_domain domain) const noexcept {
     if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     return vtbl_->assign_security_domain(ctx_.get(), src, domain);
@@ -754,7 +718,7 @@ public:
   /** @brief Called before a level-triggered @p src's handler runs, typically to mask it
    * until acknowledged -- FreeBSD's `PIC_PRE_ITHREAD`. Fails with
    * `error::unsupported_operation` if unbound/unimplemented. */
-  [[nodiscard]] result<void> pre_ithread(irq_source &src) const noexcept {
+  [[nodiscard]] result<void> pre_ithread(const irq_source &src) const noexcept {
     if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     return vtbl_->pre_ithread(ctx_.get(), src);
@@ -763,7 +727,7 @@ public:
   /** @brief Called after a level-triggered @p src's handler has finished, typically to
    * unmask it and/or EOI -- FreeBSD's `PIC_POST_ITHREAD`. Fails with
    * `error::unsupported_operation` if unbound/unimplemented. */
-  [[nodiscard]] result<void> post_ithread(irq_source &src) const noexcept {
+  [[nodiscard]] result<void> post_ithread(const irq_source &src) const noexcept {
     if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     return vtbl_->post_ithread(ctx_.get(), src);
@@ -773,7 +737,7 @@ public:
    * has fully handled it without needing the `pre_ithread`/`post_ithread` mask dance,
    * typically just to EOI -- FreeBSD's `PIC_POST_FILTER`. Fails with
    * `error::unsupported_operation` if unbound/unimplemented. */
-  [[nodiscard]] result<void> post_filter(irq_source &src) const noexcept {
+  [[nodiscard]] result<void> post_filter(const irq_source &src) const noexcept {
     if (!vtbl_)
       return reloco::unexpected(error::unsupported_operation);
     return vtbl_->post_filter(ctx_.get(), src);
@@ -836,7 +800,7 @@ public:
     // since `irqc_ref` is still an incomplete type at this nested class's
     // own point of definition.
     scoped_mask(reloco::value_ptr<void> ctx RELOCO_LIFETIMEBOUND, reloco::static_ptr<const vtable> vtbl,
-                irq_source &src RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS, bool was_enabled) noexcept
+                const irq_source &src RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS, bool was_enabled) noexcept
         : ctx_(ctx), vtbl_(vtbl), src_(src), was_enabled_(was_enabled), armed_(true) {}
 
     void restore() noexcept {
@@ -849,7 +813,7 @@ public:
 
     reloco::value_ptr<void> ctx_{};
     reloco::static_ptr<const vtable> vtbl_{};
-    reloco::optional<irq_source &> src_{};
+    reloco::optional<const irq_source &> src_{};
     bool was_enabled_ = false;
     bool armed_ = false;
   };
@@ -860,39 +824,40 @@ public:
    * destroyed/`unlock()`ed -- see `scoped_mask`/the @file-level
    * "Rust-inspired API shape" docs above.
    */
-  [[nodiscard]] scoped_mask mask_scoped(irq_source &src RELOCO_LIFETIMEBOUND) const noexcept {
+  [[nodiscard]] scoped_mask mask_scoped(const irq_source &src RELOCO_LIFETIMEBOUND) const noexcept {
     const bool was_enabled = src.is_enabled();
     (void)disable_intr(src);
     return scoped_mask(ctx_, vtbl_, src, was_enabled);
   }
 
 private:
-  template <typename Backend> static result<void> enable_intr_entry(void *ctx, irq_source &src) noexcept {
+  template <typename Backend> static result<void> enable_intr_entry(void *ctx, const irq_source &src) noexcept {
     return irqc_traits<Backend>::enable_intr(::structo::detail::erased_as<Backend>(ctx), src);
   }
 
-  template <typename Backend> static result<void> disable_intr_entry(void *ctx, irq_source &src) noexcept {
+  template <typename Backend> static result<void> disable_intr_entry(void *ctx, const irq_source &src) noexcept {
     return irqc_traits<Backend>::disable_intr(::structo::detail::erased_as<Backend>(ctx), src);
   }
 
   template <typename Backend>
-  static result<void> setup_intr_entry(void *ctx, irq_source &src, irq_config cfg,
-                                       function_ref<void(irq_source &)> handler) noexcept {
+  static result<void>
+  setup_intr_entry(void *ctx, const irq_source &src, irq_config cfg,
+                   function_ref<void(const irq_source &)> handler RELOCO_LIFETIME_CAPTURE_BY(src)) noexcept {
     return irqc_traits<Backend>::setup_intr(::structo::detail::erased_as<Backend>(ctx), src, cfg, handler);
   }
 
-  template <typename Backend> static result<void> teardown_intr_entry(void *ctx, irq_source &src) noexcept {
+  template <typename Backend> static result<void> teardown_intr_entry(void *ctx, const irq_source &src) noexcept {
     return irqc_traits<Backend>::teardown_intr(::structo::detail::erased_as<Backend>(ctx), src);
   }
 
   template <typename Backend>
   RELOCO_UNSAFE("callers pass the context bound with s_vtbl<Backend>: a live Backend")
-  static result<std::reference_wrapper<irq_source>> map_intr_entry(void *ctx, irq_map_data data) noexcept {
+  static result<std::reference_wrapper<const irq_source>> map_intr_entry(void *ctx, irq_map_data data) noexcept {
     return irqc_traits<Backend>::map_intr(::structo::detail::erased_as<Backend>(ctx), data);
   }
 
   template <typename Backend>
-  static result<void> assign_cpu_entry(void *ctx, irq_source &src, std::size_t cpu) noexcept {
+  static result<void> assign_cpu_entry(void *ctx, const irq_source &src, std::size_t cpu) noexcept {
     using traits = irqc_traits<Backend>;
     if constexpr (detail::irqc_has_assign_cpu<traits>::value) {
       return traits::assign_cpu(::structo::detail::erased_as<Backend>(ctx), src, cpu);
@@ -905,7 +870,8 @@ private:
   }
 
   template <typename Backend>
-  static result<void> assign_security_domain_entry(void *ctx, irq_source &src, irq_security_domain domain) noexcept {
+  static result<void> assign_security_domain_entry(void *ctx, const irq_source &src,
+                                                   irq_security_domain domain) noexcept {
     using traits = irqc_traits<Backend>;
     if constexpr (detail::irqc_has_assign_security_domain<traits>::value) {
       return traits::assign_security_domain(::structo::detail::erased_as<Backend>(ctx), src, domain);
@@ -932,7 +898,7 @@ private:
     }
   }
 
-  template <typename Backend> static result<void> pre_ithread_entry(void *ctx, irq_source &src) noexcept {
+  template <typename Backend> static result<void> pre_ithread_entry(void *ctx, const irq_source &src) noexcept {
     using traits = irqc_traits<Backend>;
     if constexpr (detail::irqc_has_pre_ithread<traits>::value) {
       return traits::pre_ithread(::structo::detail::erased_as<Backend>(ctx), src);
@@ -943,7 +909,7 @@ private:
     }
   }
 
-  template <typename Backend> static result<void> post_ithread_entry(void *ctx, irq_source &src) noexcept {
+  template <typename Backend> static result<void> post_ithread_entry(void *ctx, const irq_source &src) noexcept {
     using traits = irqc_traits<Backend>;
     if constexpr (detail::irqc_has_post_ithread<traits>::value) {
       return traits::post_ithread(::structo::detail::erased_as<Backend>(ctx), src);
@@ -954,7 +920,7 @@ private:
     }
   }
 
-  template <typename Backend> static result<void> post_filter_entry(void *ctx, irq_source &src) noexcept {
+  template <typename Backend> static result<void> post_filter_entry(void *ctx, const irq_source &src) noexcept {
     using traits = irqc_traits<Backend>;
     if constexpr (detail::irqc_has_post_filter<traits>::value) {
       return traits::post_filter(::structo::detail::erased_as<Backend>(ctx), src);

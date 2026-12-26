@@ -51,6 +51,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/span.hpp>
+#include <reloco/volatile_cell.hpp>
 
 #include "usb_hcd_env.hpp"
 #include "usb_host_controller_ref.hpp"
@@ -138,21 +139,22 @@ inline constexpr std::uint32_t cc_data_underrun = 9;
 inline constexpr std::uint32_t cc_buffer_overrun = 12;
 inline constexpr std::uint32_t cc_not_accessed = 14; ///< 14 and 15: not yet processed by the controller.
 
-/** @brief A little-endian 32-bit word in DMA memory (hardware descriptors are little-endian on every host). */
+/** @brief A little-endian 32-bit word in DMA memory (hardware descriptors are little-endian on every host). The
+ * controller reads and writes it too: each access is one volatile load or store, through shared access. */
 struct le32 {
-  std::uint32_t raw = 0;
+  reloco::volatile_cell<std::uint32_t> raw{};
 
-  [[nodiscard]] constexpr std::uint32_t get() const noexcept {
+  [[nodiscard]] std::uint32_t get() const noexcept {
     if constexpr (std::endian::native == std::endian::little)
-      return raw;
+      return raw.get();
     else
-      return swap(raw);
+      return swap(raw.get());
   }
-  constexpr void set(std::uint32_t v) noexcept {
+  void set(std::uint32_t v) const noexcept {
     if constexpr (std::endian::native == std::endian::little)
-      raw = v;
+      raw.set(v);
     else
-      raw = swap(v);
+      raw.set(swap(v));
   }
 
 private:
@@ -225,7 +227,7 @@ public:
   /** @brief TDs available to the data stage of one bulk/interrupt transfer (each at most 4 KiB). */
   static constexpr std::size_t max_data_tds = 32;
 
-  explicit ohci_hcd(Env &env RELOCO_LIFETIMEBOUND) noexcept : env_(env) {}
+  explicit ohci_hcd(const Env &env RELOCO_LIFETIMEBOUND) noexcept : env_(env) {}
   ohci_hcd(const ohci_hcd &) = delete;
   ohci_hcd &operator=(const ohci_hcd &) = delete;
   ~ohci_hcd() { stop(); }
@@ -241,7 +243,7 @@ public:
   [[nodiscard]] reloco::result<void> start() noexcept {
     if (started_)
       return {};
-    if ((rd(ohci::reg_revision) & 0xFFu) != 0x10u)
+    if ((env_.read32(ohci::reg_revision) & 0xFFu) != 0x10u)
       return reloco::unexpected(reloco::error::unsupported_operation);
     if (!sched_.allocate(env_, total_size, 256))
       return reloco::unexpected(reloco::error::allocation_failed);
@@ -255,49 +257,49 @@ public:
     }
 
     // The frame interval survives the reset only if we restore it; FIT must toggle for the HC to latch it.
-    std::uint32_t fi = rd(ohci::reg_fm_interval) & 0x3FFFu;
+    std::uint32_t fi = env_.read32(ohci::reg_fm_interval) & 0x3FFFu;
     if (fi == 0)
       fi = 0x2EDFu;
-    wr(ohci::reg_command_status, ohci::cmd_hcr);
+    env_.write32(ohci::reg_command_status, ohci::cmd_hcr);
     bool reset_done = false;
     for (unsigned i = 0; i < spin_limit && !reset_done; ++i)
-      reset_done = (rd(ohci::reg_command_status) & ohci::cmd_hcr) == 0;
+      reset_done = (env_.read32(ohci::reg_command_status) & ohci::cmd_hcr) == 0;
     if (!reset_done) {
       sched_.reset();
       return reloco::unexpected(reloco::error::timed_out);
     }
 
     build_schedule();
-    wr(ohci::reg_interrupt_disable, ohci::int_all);
-    wr(ohci::reg_interrupt_status, ohci::int_all);
-    wr(ohci::reg_hcca, static_cast<std::uint32_t>(sched_.phys()));
-    wr(ohci::reg_control_head_ed, ed_phys(ctl_head));
-    wr(ohci::reg_control_current_ed, 0);
-    wr(ohci::reg_bulk_head_ed, ed_phys(bulk_head));
-    wr(ohci::reg_bulk_current_ed, 0);
-    const std::uint32_t fit = (rd(ohci::reg_fm_interval) & 0x8000'0000u) ^ 0x8000'0000u;
+    env_.write32(ohci::reg_interrupt_disable, ohci::int_all);
+    env_.write32(ohci::reg_interrupt_status, ohci::int_all);
+    env_.write32(ohci::reg_hcca, static_cast<std::uint32_t>(sched_.phys()));
+    env_.write32(ohci::reg_control_head_ed, ed_phys(sched_, ctl_head));
+    env_.write32(ohci::reg_control_current_ed, 0);
+    env_.write32(ohci::reg_bulk_head_ed, ed_phys(sched_, bulk_head));
+    env_.write32(ohci::reg_bulk_current_ed, 0);
+    const std::uint32_t fit = (env_.read32(ohci::reg_fm_interval) & 0x8000'0000u) ^ 0x8000'0000u;
     const std::uint32_t fsmps = ((fi - 210u) * 6u) / 7u;
-    wr(ohci::reg_fm_interval, fit | (fsmps << 16) | fi);
-    wr(ohci::reg_periodic_start, (fi * 9u) / 10u);
-    wr(ohci::reg_ls_threshold, 0x628u);
+    env_.write32(ohci::reg_fm_interval, fit | (fsmps << 16) | fi);
+    env_.write32(ohci::reg_periodic_start, (fi * 9u) / 10u);
+    env_.write32(ohci::reg_ls_threshold, 0x628u);
     env_.barrier();
-    wr(ohci::reg_control, ohci::ctl_cle | ohci::ctl_ble | ohci::ctl_ple | ohci::ctl_cbsr_3_1 |
-                              (ohci::hcfs_operational << ohci::ctl_hcfs_shift));
-    if (((rd(ohci::reg_control) & ohci::ctl_hcfs_mask) >> ohci::ctl_hcfs_shift) != ohci::hcfs_operational) {
-      wr(ohci::reg_control, 0);
+    env_.write32(ohci::reg_control, ohci::ctl_cle | ohci::ctl_ble | ohci::ctl_ple | ohci::ctl_cbsr_3_1 |
+                                        (ohci::hcfs_operational << ohci::ctl_hcfs_shift));
+    if (((env_.read32(ohci::reg_control) & ohci::ctl_hcfs_mask) >> ohci::ctl_hcfs_shift) != ohci::hcfs_operational) {
+      env_.write32(ohci::reg_control, 0);
       sched_.reset();
       return reloco::unexpected(reloco::error::io_error);
     }
-    wr(ohci::reg_interrupt_enable, ohci::int_mie | ohci::int_wdh | ohci::int_rhsc | ohci::int_ue);
+    env_.write32(ohci::reg_interrupt_enable, ohci::int_mie | ohci::int_wdh | ohci::int_rhsc | ohci::int_ue);
 
-    const std::uint32_t rha = rd(ohci::reg_rh_descriptor_a);
+    const std::uint32_t rha = env_.read32(ohci::reg_rh_descriptor_a);
     ports_ = rha & ohci::rha_ndp_mask;
     if (ports_ > max_ports)
       ports_ = max_ports;
     if ((rha & ohci::rha_nps) == 0) {
-      wr(ohci::reg_rh_status, ohci::rhs_lpsc);
+      env_.write32(ohci::reg_rh_status, ohci::rhs_lpsc);
       for (unsigned p = 0; p < ports_; ++p)
-        wr(port_reg(p), ohci::ps_pps);
+        env_.write32(port_reg(p), ohci::ps_pps);
     }
     power_good_ms_ = ((rha >> 24) & 0xFFu) * 2u;
     power_wait_pending_ = power_good_ms_ != 0;
@@ -313,8 +315,8 @@ public:
   void stop() noexcept {
     if (!started_)
       return;
-    wr(ohci::reg_interrupt_disable, ohci::int_all);
-    wr(ohci::reg_control, 0);
+    env_.write32(ohci::reg_interrupt_disable, ohci::int_all);
+    env_.write32(ohci::reg_control, 0);
     env_.barrier();
     started_ = false;
     fail_all(usb_status::cancelled);
@@ -327,9 +329,9 @@ public:
   void irq() noexcept {
     if (!started_)
       return;
-    const std::uint32_t st = rd(ohci::reg_interrupt_status);
+    const std::uint32_t st = env_.read32(ohci::reg_interrupt_status);
     if (st != 0) {
-      wr(ohci::reg_interrupt_status, st & ~ohci::int_wdh);
+      env_.write32(ohci::reg_interrupt_status, st & ~ohci::int_wdh);
       if ((st & ohci::int_ue) != 0)
         dead_ = true;
       if ((st & ohci::int_rhsc) != 0)
@@ -337,12 +339,12 @@ public:
       if ((st & ohci::int_wdh) != 0) {
         collect_done();
         env_.barrier();
-        wr(ohci::reg_interrupt_status, ohci::int_wdh);
+        env_.write32(ohci::reg_interrupt_status, ohci::int_wdh);
       }
     }
     sweep_removals();
     if (dead_) {
-      wr(ohci::reg_control, 0);
+      env_.write32(ohci::reg_control, 0);
       fail_all(usb_status::bus_error);
       return;
     }
@@ -358,9 +360,9 @@ public:
   [[nodiscard]] reloco::result<usb_port_status> port_status(unsigned port) noexcept {
     if (!started_ || port >= ports_)
       return reloco::unexpected(reloco::error::invalid_argument);
-    const std::uint32_t s = rd(port_reg(port));
+    const std::uint32_t s = env_.read32(port_reg(port));
     if ((s & ohci::ps_csc) != 0) {
-      wr(port_reg(port), ohci::ps_csc);
+      env_.write32(port_reg(port), ohci::ps_csc);
       changed_ |= 1u << port;
     }
     usb_port_status out;
@@ -380,28 +382,28 @@ public:
       power_wait_pending_ = false;
       (void)co_await env_.delay_ms(power_good_ms_);
     }
-    if ((rd(port_reg(port)) & ohci::ps_ccs) == 0)
+    if ((env_.read32(port_reg(port)) & ohci::ps_ccs) == 0)
       co_await reloco::unexpected(reloco::error::not_found);
 
-    wr(port_reg(port), ohci::ps_prs);
+    env_.write32(port_reg(port), ohci::ps_prs);
     unsigned waited = 0;
     bool reset_seen = false;
     // The root hub times the reset itself (~10 ms); keep the port in reset for at least 50 ms overall.
     while (waited < reset_timeout_ms && !(reset_seen && waited >= reset_min_ms)) {
       (void)co_await env_.delay_ms(10);
       waited += 10;
-      reset_seen = reset_seen || (rd(port_reg(port)) & ohci::ps_prsc) != 0;
+      reset_seen = reset_seen || (env_.read32(port_reg(port)) & ohci::ps_prsc) != 0;
     }
     if (!reset_seen)
       co_await reloco::unexpected(reloco::error::timed_out);
-    wr(port_reg(port), ohci::ps_prsc);
+    env_.write32(port_reg(port), ohci::ps_prsc);
 
-    std::uint32_t s = rd(port_reg(port));
+    std::uint32_t s = env_.read32(port_reg(port));
     if ((s & ohci::ps_ccs) == 0)
       co_await reloco::unexpected(reloco::error::not_found);
     if ((s & ohci::ps_pes) == 0) {
-      wr(port_reg(port), ohci::ps_pes);
-      s = rd(port_reg(port));
+      env_.write32(port_reg(port), ohci::ps_pes);
+      s = env_.read32(port_reg(port));
       if ((s & ohci::ps_pes) == 0)
         co_await reloco::unexpected(reloco::error::io_error);
     }
@@ -444,11 +446,14 @@ public:
         ri = i;
     if (ri == res_count)
       return reloco::unexpected(reloco::error::try_again);
-    reloco::optional<table_slot &> slot = table_.acquire(t);
-    if (!slot)
+    const bool toggle0 = ctl ? false : get_toggle(key);
+    const reloco::optional<std::size_t> acquired = table_.acquire_index(t);
+    if (!acquired)
       return reloco::unexpected(reloco::error::try_again);
+    const std::size_t si = *acquired;
+    table_[si].st.res = static_cast<std::uint8_t>(ri);
     // The table holds the transfer from here on (Rust's `&mut`): it is reached through its slot.
-    usb_transfer &tx = slot->transfer();
+    usb_transfer &tx = table_[si].reg.transfer();
 
     resource &r = res_[ri];
     if (tx.buffer.size() != 0) {
@@ -457,7 +462,7 @@ public:
       if (!r.bounce.allocate(env_, tx.buffer.size(), align) ||
           r.bounce.phys_at(tx.buffer.size() - 1) >= 0x1'0000'0000ull) {
         r.bounce.reset();
-        slot->release();
+        table_[si].release();
         return reloco::unexpected(reloco::error::allocation_failed);
       }
       if (!in)
@@ -465,25 +470,24 @@ public:
     }
 
     r.stage = removal::active;
-    slot->st.res = static_cast<std::uint8_t>(ri);
     r.touched = false;
     r.ctl = ctl;
     r.in = in;
     r.key = key;
     r.mps = static_cast<std::uint16_t>(mps);
-    r.toggle0 = ctl ? false : get_toggle(key);
-    build_tds(r, ri, tx, chunk, n_data);
-    r.slot = std::move(slot); // last: from here the resource reaches the transfer through its slot
+    r.toggle0 = toggle0;
+    build_tds(sched_, r, ri, tx, chunk, n_data);
+    r.slot = si;
 
     const std::size_t edi = res_ed_base + ri;
-    ohci::ed &e = ed_at(edi);
+    const ohci::ed &e = ed_at(sched_, edi);
     std::uint32_t flags =
         p.address | (static_cast<std::uint32_t>(p.endpoint) << 7) | (static_cast<std::uint32_t>(p.max_packet) << 16);
     if (p.speed == usb_speed::low)
       flags |= ohci::ed::low_speed;
     e.flags.set(flags);
-    e.tail_p.set(td_phys(ri, r.n_tds));
-    e.head_p.set(td_phys(ri, 0));
+    e.tail_p.set(td_phys(sched_, ri, r.n_tds));
+    e.head_p.set(td_phys(sched_, ri, 0));
 
     if (p.type == usb_transfer_type::interrupt) {
       unsigned period = p.interval == 0 ? 1u : p.interval;
@@ -492,28 +496,27 @@ public:
     } else {
       r.list_head = static_cast<std::uint8_t>(ctl ? ctl_head : bulk_head);
     }
-    ohci::ed &head = ed_at(r.list_head);
+    const ohci::ed &head = ed_at(sched_, r.list_head);
     e.next_ed.set(head.next_ed.get());
     env_.barrier();
-    head.next_ed.set(ed_phys(edi));
+    head.next_ed.set(ed_phys(sched_, edi));
     env_.barrier();
     if (ctl)
-      wr(ohci::reg_command_status, ohci::cmd_clf);
+      env_.write32(ohci::reg_command_status, ohci::cmd_clf);
     else if (p.type == usb_transfer_type::bulk)
-      wr(ohci::reg_command_status, ohci::cmd_blf);
+      env_.write32(ohci::reg_command_status, ohci::cmd_blf);
     return {};
   }
 
   /** @brief Withdraws `t`; its memory is recycled a couple of frames later. Never touches `t` afterwards. */
   void cancel(usb_transfer &t) noexcept {
-    reloco::optional<table_slot &> slot = table_.find(t);
-    if (!slot)
+    const reloco::optional<std::size_t> si = table_.find_index(t);
+    if (!si)
       return;
-    const std::size_t ri = slot->st.res;
-    resource &r = res_[ri];
-    r.slot.reset();
-    slot->release();
-    begin_removal(r, ri);
+    const std::size_t ri = table_[*si].st.res;
+    res_[ri].slot = no_slot;
+    table_[*si].release();
+    begin_removal(ri);
   }
 
   /** @brief Restarts the endpoint's data toggle at DATA0 (after CLEAR_FEATURE(HALT) / SET_INTERFACE). */
@@ -544,7 +547,7 @@ private:
     std::uint8_t res = 0;
   };
   using table_type = usb_transfer_table<xstate, MaxTransfers>;
-  using table_slot = typename table_type::slot;
+  static constexpr std::size_t no_slot = MaxTransfers;
 
   static constexpr std::size_t res_count = 2 * MaxTransfers; ///< Finished EDs linger for two frames.
   static constexpr std::size_t tds_per_res = 36;             // setup + 32 data + status + tail dummy, with slack
@@ -576,7 +579,7 @@ private:
     std::uint16_t mps = 0;
     std::uint16_t mark = 0; ///< HcFmNumber when the current removal stage began.
     std::size_t key = 0;
-    reloco::optional<table_slot &> slot{};
+    std::size_t slot = no_slot; ///< The transfer's slot in table_ while active.
     reloco::array<std::uint16_t, tds_per_res> td_len{};
     usb_dma_block<Env> bounce;
   };
@@ -589,35 +592,37 @@ private:
 
   // ---- register / memory helpers ----
 
-  [[nodiscard]] std::uint32_t rd(std::size_t off) noexcept { return env_.read32(off); }
-  void wr(std::size_t off, std::uint32_t v) noexcept { env_.write32(off, v); }
   [[nodiscard]] static constexpr std::size_t port_reg(unsigned port) noexcept {
     return ohci::reg_rh_port_status + 4u * port;
   }
 
-  [[nodiscard]] ohci::hcca &hcca_at() & noexcept RELOCO_LIFETIMEBOUND {
-    return sched_.template at<ohci::hcca>(hcca_off);
+  // The schedule's structures, by index: functions of the DMA block alone, so a resource held meanwhile is a
+  // disjoint borrow (Rust: methods of the field, not of `self`).
+  [[nodiscard]] static const ohci::hcca &hcca_at(const usb_dma_block<Env> &mem RELOCO_LIFETIMEBOUND) noexcept {
+    return mem.template at<ohci::hcca>(hcca_off);
   }
-  [[nodiscard]] ohci::ed &ed_at(std::size_t i) & noexcept RELOCO_LIFETIMEBOUND {
-    return sched_.template at<ohci::ed>(ed_off + i * sizeof(ohci::ed));
+  [[nodiscard]] static const ohci::ed &ed_at(const usb_dma_block<Env> &mem RELOCO_LIFETIMEBOUND,
+                                             std::size_t i) noexcept {
+    return mem.template at<ohci::ed>(ed_off + i * sizeof(ohci::ed));
   }
-  [[nodiscard]] std::uint32_t ed_phys(std::size_t i) const noexcept {
-    return static_cast<std::uint32_t>(sched_.phys_at(ed_off + i * sizeof(ohci::ed)));
+  [[nodiscard]] static std::uint32_t ed_phys(const usb_dma_block<Env> &mem, std::size_t i) noexcept {
+    return static_cast<std::uint32_t>(mem.phys_at(ed_off + i * sizeof(ohci::ed)));
   }
   [[nodiscard]] static constexpr std::size_t td_index(std::size_t r, std::size_t i) noexcept {
     return r * tds_per_res + i;
   }
-  [[nodiscard]] ohci::td &td_at(std::size_t r, std::size_t i) & noexcept RELOCO_LIFETIMEBOUND {
-    return sched_.template at<ohci::td>(td_off + td_index(r, i) * sizeof(ohci::td));
+  [[nodiscard]] static const ohci::td &td_at(const usb_dma_block<Env> &mem RELOCO_LIFETIMEBOUND, std::size_t r,
+                                             std::size_t i) noexcept {
+    return mem.template at<ohci::td>(td_off + td_index(r, i) * sizeof(ohci::td));
   }
-  [[nodiscard]] std::uint32_t td_phys(std::size_t r, std::size_t i) const noexcept {
-    return static_cast<std::uint32_t>(sched_.phys_at(td_off + td_index(r, i) * sizeof(ohci::td)));
+  [[nodiscard]] static std::uint32_t td_phys(const usb_dma_block<Env> &mem, std::size_t r, std::size_t i) noexcept {
+    return static_cast<std::uint32_t>(mem.phys_at(td_off + td_index(r, i) * sizeof(ohci::td)));
   }
   [[nodiscard]] static constexpr std::size_t node_ed(std::size_t node) noexcept { return node + 1; }
 
   /** @brief ED index of a bus address within the ED area, or `ed_count` if it is not one of ours. */
-  [[nodiscard]] std::size_t ed_index_of(std::uint32_t phys) const noexcept {
-    const std::uint64_t base = sched_.phys_at(ed_off);
+  [[nodiscard]] static std::size_t ed_index_of(const usb_dma_block<Env> &mem, std::uint32_t phys) noexcept {
+    const std::uint64_t base = mem.phys_at(ed_off);
     if (phys < base || (phys - base) % sizeof(ohci::ed) != 0)
       return ed_count;
     const std::uint64_t i = (phys - base) / sizeof(ohci::ed);
@@ -627,18 +632,18 @@ private:
   // ---- start-up ----
 
   [[nodiscard]] reloco::result<void> take_ownership() noexcept {
-    if ((rd(ohci::reg_control) & ohci::ctl_ir) == 0)
+    if ((env_.read32(ohci::reg_control) & ohci::ctl_ir) == 0)
       return {};
-    wr(ohci::reg_command_status, ohci::cmd_ocr);
+    env_.write32(ohci::reg_command_status, ohci::cmd_ocr);
     for (unsigned i = 0; i < spin_limit; ++i)
-      if ((rd(ohci::reg_control) & ohci::ctl_ir) == 0)
+      if ((env_.read32(ohci::reg_control) & ohci::ctl_ir) == 0)
         return {};
     return reloco::unexpected(reloco::error::timed_out);
   }
 
   void build_schedule() noexcept {
     for (std::size_t i = 0; i < ed_count; ++i) {
-      ohci::ed &e = ed_at(i);
+      const ohci::ed &e = ed_at(sched_, i);
       e.flags.set(i < res_ed_base ? ohci::ed::skip : 0u);
       e.tail_p.set(0);
       e.head_p.set(0);
@@ -646,13 +651,13 @@ private:
     }
     // Node k's successor is node k/2: frame f visits the nodes of period 32, 16, ... 1 on its way to the root.
     for (std::size_t k = 2; k < 64; ++k)
-      ed_at(node_ed(k)).next_ed.set(ed_phys(node_ed(k / 2)));
-    ohci::hcca &h = hcca_at();
+      ed_at(sched_, node_ed(k)).next_ed.set(ed_phys(sched_, node_ed(k / 2)));
+    const ohci::hcca &h = hcca_at(sched_);
     for (std::size_t f = 0; f < 32; ++f) {
       std::size_t rev = 0;
       for (unsigned b = 0; b < 5; ++b)
         rev |= ((f >> b) & 1u) << (4 - b);
-      h.interrupt_table[f].set(ed_phys(node_ed(32 + rev)));
+      h.interrupt_table[f].set(ed_phys(sched_, node_ed(32 + rev)));
     }
   }
 
@@ -678,7 +683,7 @@ private:
 
   // ---- building and evaluating transfers ----
 
-  [[nodiscard]] role role_of(const resource &r, std::size_t i) const noexcept {
+  [[nodiscard]] static role role_of(const resource &r, std::size_t i) noexcept {
     if (r.ctl && i == 0)
       return role::setup;
     if (r.ctl && i + 1 == r.n_tds)
@@ -686,38 +691,40 @@ private:
     return role::data;
   }
 
-  void put_td(std::size_t ri, std::size_t i, std::uint32_t dp, bool rounding, bool toggle, std::uint64_t buf,
-              std::size_t len) noexcept {
-    ohci::td &d = td_at(ri, i);
+  static void put_td(const usb_dma_block<Env> &mem, resource &r, std::size_t ri, std::size_t i, std::uint32_t dp,
+                     bool rounding, bool toggle, std::uint64_t buf, std::size_t len) noexcept {
+    const ohci::td &d = td_at(mem, ri, i);
     d.flags.set((rounding ? 1u << 18 : 0u) | (dp << 19) | ((2u | (toggle ? 1u : 0u)) << 24) | (0xFu << 28));
     d.cbp.set(len != 0 ? static_cast<std::uint32_t>(buf) : 0u);
-    d.next_td.set(td_phys(ri, i + 1));
+    d.next_td.set(td_phys(mem, ri, i + 1));
     d.be.set(len != 0 ? static_cast<std::uint32_t>(buf + len - 1) : 0u);
-    res_[ri].td_len[i] = static_cast<std::uint16_t>(len);
+    r.td_len[i] = static_cast<std::uint16_t>(len);
   }
 
-  void build_tds(resource &r, std::size_t ri, const usb_transfer &t, std::size_t chunk, std::size_t n_data) noexcept {
+  static void build_tds(const usb_dma_block<Env> &mem, resource &r, std::size_t ri, const usb_transfer &t,
+                        std::size_t chunk, std::size_t n_data) noexcept {
     std::size_t n = 0;
     if (r.ctl) {
       const auto setup_bytes = t.setup.to_bytes();
-      sched_.copy_in(setup_off + ri * 8, setup_bytes.as_span());
-      put_td(ri, n++, ohci::td::dp_setup, false, false, sched_.phys_at(setup_off + ri * 8), 8);
+      mem.copy_in(setup_off + ri * 8, setup_bytes.as_span());
+      put_td(mem, r, ri, n++, ohci::td::dp_setup, false, false, mem.phys_at(setup_off + ri * 8), 8);
       if (n_data != 0)
-        put_td(ri, n++, r.in ? ohci::td::dp_in : ohci::td::dp_out, r.in, true, r.bounce.phys(), t.buffer.size());
-      put_td(ri, n++, r.in && t.buffer.size() != 0 ? ohci::td::dp_out : ohci::td::dp_in, false, true, 0, 0);
+        put_td(mem, r, ri, n++, r.in ? ohci::td::dp_in : ohci::td::dp_out, r.in, true, r.bounce.phys(),
+               t.buffer.size());
+      put_td(mem, r, ri, n++, r.in && t.buffer.size() != 0 ? ohci::td::dp_out : ohci::td::dp_in, false, true, 0, 0);
     } else {
       bool tog = r.toggle0;
       std::size_t off = 0;
       for (std::size_t k = 0; k < n_data; ++k) {
         const std::size_t len = t.buffer.size() - off < chunk ? t.buffer.size() - off : chunk;
-        put_td(ri, n++, r.in ? ohci::td::dp_in : ohci::td::dp_out, r.in, tog, len != 0 ? r.bounce.phys_at(off) : 0,
-               len);
+        put_td(mem, r, ri, n++, r.in ? ohci::td::dp_in : ohci::td::dp_out, r.in, tog,
+               len != 0 ? r.bounce.phys_at(off) : 0, len);
         tog = tog != ((packets(len, len, r.in, r.mps) & 1u) != 0);
         off += len;
       }
     }
     r.n_tds = static_cast<std::uint8_t>(n);
-    ohci::td &tail = td_at(ri, n);
+    const ohci::td &tail = td_at(mem, ri, n);
     tail.flags.set(0);
     tail.cbp.set(0);
     tail.next_td.set(0);
@@ -735,15 +742,15 @@ private:
   }
 
   /** @brief True if a port we enabled for a device (see `reset_port`) is no longer connected and enabled. */
-  [[nodiscard]] bool device_port_down() noexcept {
+  [[nodiscard]] bool device_port_down() const noexcept {
     for (unsigned p = 0; p < ports_; ++p)
       if ((device_ports_ & (1u << p)) != 0 &&
-          (rd(port_reg(p)) & (ohci::ps_ccs | ohci::ps_pes)) != (ohci::ps_ccs | ohci::ps_pes))
+          (env_.read32(port_reg(p)) & (ohci::ps_ccs | ohci::ps_pes)) != (ohci::ps_ccs | ohci::ps_pes))
         return true;
     return false;
   }
 
-  [[nodiscard]] usb_status map_cc(std::uint32_t cc) noexcept {
+  [[nodiscard]] usb_status map_cc(std::uint32_t cc) const noexcept {
     switch (cc) {
     case ohci::cc_no_error:
     case ohci::cc_data_underrun:
@@ -761,9 +768,10 @@ private:
   }
 
   /** @brief Inspects the retired TDs of `r`; false while the transfer is still in progress. */
-  [[nodiscard]] bool evaluate(resource &r, std::size_t ri, outcome &o) noexcept {
+  [[nodiscard]] bool evaluate(std::size_t ri, outcome &o) const noexcept {
+    const resource &r = res_[ri];
     for (std::size_t i = 0; i < r.n_tds; ++i) {
-      ohci::td &d = td_at(ri, i);
+      const ohci::td &d = td_at(sched_, ri, i);
       const std::uint32_t cc = d.flags.get() >> 28;
       if (cc >= ohci::cc_not_accessed)
         return false;
@@ -786,11 +794,11 @@ private:
       o.flips += packets(len, got, r.in, r.mps);
       if (r.ctl) {
         // A short control data stage must still run its status stage: resume an ED the HC halted on underrun.
-        ohci::ed &e = ed_at(res_ed_base + ri);
+        const ohci::ed &e = ed_at(sched_, res_ed_base + ri);
         if ((e.head_p.get() & ohci::ed::head_halted) != 0 && cc == ohci::cc_data_underrun) {
           e.head_p.set(e.head_p.get() & ~ohci::ed::head_halted);
           env_.barrier();
-          wr(ohci::reg_command_status, ohci::cmd_clf);
+          env_.write32(ohci::reg_command_status, ohci::cmd_clf);
         }
       } else if (r.in && remaining > 0) {
         return true; // short packet ends a bulk/interrupt transfer
@@ -802,7 +810,7 @@ private:
   // ---- completion ----
 
   void collect_done() noexcept {
-    ohci::hcca &h = hcca_at();
+    const ohci::hcca &h = hcca_at(sched_);
     std::uint32_t p = h.done_head.get() & ~1u;
     h.done_head.set(0);
     const std::uint64_t base = sched_.phys_at(td_off);
@@ -827,27 +835,30 @@ private:
           ri = i;
       if (ri == res_count)
         return;
-      resource &r = res_[ri];
-      r.touched = false;
+      res_[ri].touched = false;
       outcome o;
-      if (evaluate(r, ri, o))
-        retire(r, ri, o);
+      if (evaluate(ri, o))
+        retire(ri, o);
     }
   }
 
   /** @brief Finishes bookkeeping for `r`, then (last) completes its transfer. */
-  void retire(resource &r, std::size_t ri, const outcome &o) noexcept {
-    usb_transfer &t = r.slot->transfer();
+  void retire(std::size_t ri, const outcome &o) noexcept {
+    // The transfer leaves the table: from here it is reached through no slot, so the driver may change itself.
+    usb_transfer &t = table_[res_[ri].slot].take_transfer();
+    res_[ri].slot = no_slot;
+    const resource &r = res_[ri];
     if (r.in && r.bounce && o.actual != 0)
       r.bounce.copy_out(0, t.buffer.subspan(0, o.actual));
-    if (!r.ctl) {
-      set_toggle(r.key, r.toggle0 != ((o.flips & 1u) != 0));
+    const bool ctl = r.ctl;
+    const std::size_t key = r.key;
+    const bool toggle = r.toggle0 != ((o.flips & 1u) != 0);
+    if (!ctl) {
+      set_toggle(key, toggle);
     } else if (o.status == usb_status::ok) {
       observe_control(t.pipe.address, t.setup);
     }
-    r.slot->release();
-    r.slot.reset();
-    begin_removal(r, ri);
+    begin_removal(ri);
     t.complete(o.status, o.actual);
   }
 
@@ -861,32 +872,33 @@ private:
       set_toggle(toggle_key(addr, s.index & 0xFu, (s.index & 0x80u) != 0), false);
   }
 
-  void begin_removal(resource &r, std::size_t ri) noexcept {
-    ohci::ed &e = ed_at(res_ed_base + ri);
+  void begin_removal(std::size_t ri) noexcept {
+    const ohci::ed &e = ed_at(sched_, res_ed_base + ri);
     e.flags.set(e.flags.get() | ohci::ed::skip);
     env_.barrier();
-    r.stage = removal::skipped;
-    r.mark = static_cast<std::uint16_t>(rd(ohci::reg_fm_number));
+    res_[ri].stage = removal::skipped;
+    res_[ri].mark = static_cast<std::uint16_t>(env_.read32(ohci::reg_fm_number));
     if (!sf_enabled_) {
       sf_enabled_ = true;
-      wr(ohci::reg_interrupt_enable, ohci::int_sf);
+      env_.write32(ohci::reg_interrupt_enable, ohci::int_sf);
     }
   }
 
-  void unlink(resource &r, std::size_t ri) noexcept {
-    const std::uint32_t target = ed_phys(res_ed_base + ri);
-    ohci::ed &pred = ed_at(r.list_head);
+  static void unlink(const usb_dma_block<Env> &mem, const Env &env, std::size_t list_head, std::size_t ri) noexcept {
+    const std::uint32_t target = ed_phys(mem, res_ed_base + ri);
+    std::size_t pred = list_head; // a cursor over the list's EDs, by index
     for (std::size_t n = 0; n <= ed_count; ++n) {
-      const std::uint32_t next = pred.next_ed.get();
+      const std::uint32_t next = ed_at(mem, pred).next_ed.get();
       if (next == target) {
-        pred.next_ed.set(ed_at(res_ed_base + ri).next_ed.get());
-        env_.barrier();
+        const std::uint32_t after = ed_at(mem, res_ed_base + ri).next_ed.get();
+        ed_at(mem, pred).next_ed.set(after);
+        env.barrier();
         return;
       }
-      const std::size_t ni = ed_index_of(next);
+      const std::size_t ni = ed_index_of(mem, next);
       if (ni == ed_count)
         return;
-      pred = ed_at(ni);
+      pred = ni;
     }
   }
 
@@ -894,15 +906,15 @@ private:
   void sweep_removals() noexcept {
     if (!sf_enabled_)
       return;
-    const auto fm = static_cast<std::uint16_t>(rd(ohci::reg_fm_number));
+    const auto fm = static_cast<std::uint16_t>(env_.read32(ohci::reg_fm_number));
     bool pending = false;
     for (std::size_t i = 0; i < res_count; ++i) {
       resource &r = res_[i];
       if (r.stage == removal::skipped && fm != r.mark) {
-        unlink(r, i);
+        unlink(sched_, env_, r.list_head, i);
         r.stage = removal::unlinked;
         r.mark = fm;
-      } else if (r.stage == removal::unlinked && fm != r.mark && rd(ohci::reg_done_head) == 0) {
+      } else if (r.stage == removal::unlinked && fm != r.mark && env_.read32(ohci::reg_done_head) == 0) {
         r.bounce.reset();
         r.stage = removal::free;
       }
@@ -910,18 +922,18 @@ private:
     }
     if (!pending) {
       sf_enabled_ = false;
-      wr(ohci::reg_interrupt_disable, ohci::int_sf);
+      env_.write32(ohci::reg_interrupt_disable, ohci::int_sf);
     }
   }
 
   void scan_ports() noexcept {
     for (unsigned p = 0; p < ports_; ++p) {
-      const std::uint32_t s = rd(port_reg(p));
+      const std::uint32_t s = env_.read32(port_reg(p));
       const std::uint32_t ack = s & (ohci::ps_csc | ohci::ps_pesc | ohci::ps_pssc | ohci::ps_ocic);
       if ((s & ohci::ps_csc) != 0)
         changed_ |= 1u << p;
       if (ack != 0)
-        wr(port_reg(p), ack);
+        env_.write32(port_reg(p), ack);
     }
     if (hook_)
       (*hook_)();
@@ -936,17 +948,16 @@ private:
           ri = i;
       if (ri == res_count)
         return;
+      usb_transfer &t = table_[res_[ri].slot].take_transfer();
       resource &r = res_[ri];
-      usb_transfer &t = r.slot->transfer();
-      r.slot->release();
-      r.slot.reset();
+      r.slot = no_slot;
       r.bounce.reset();
       r.stage = removal::free;
       t.complete(status, 0);
     }
   }
 
-  Env &env_;
+  const Env &env_; // shared (`&self`): DMA blocks keep it too
   usb_dma_block<Env> sched_;
   table_type table_;
   reloco::array<resource, res_count> res_{};
@@ -972,7 +983,9 @@ template <typename Env, std::size_t N> struct usb_host_traits<ohci_hcd<Env, N>> 
                                                                  unsigned port) noexcept {
     return h.reset_port(port);
   }
-  static reloco::result<void> submit(ohci_hcd<Env, N> &h, usb_transfer &t) noexcept { return h.submit(t); }
+  static reloco::result<void> submit(ohci_hcd<Env, N> &h, usb_transfer &t RELOCO_LIFETIME_CAPTURE_BY(h)) noexcept {
+    return h.submit(t);
+  }
   static void cancel(ohci_hcd<Env, N> &h, usb_transfer &t) noexcept { h.cancel(t); }
   static void reset_data_toggle(ohci_hcd<Env, N> &h, const usb_pipe &p) noexcept { h.reset_data_toggle(p); }
 };

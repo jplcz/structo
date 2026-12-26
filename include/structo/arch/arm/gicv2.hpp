@@ -459,13 +459,13 @@ public:
   // ------------------------------------------------------------------
 
   /** @brief The `irq_source` of @p intid (`error::not_found` for an INTID without one). */
-  [[nodiscard]] reloco::result<std::reference_wrapper<hw::irq_source>>
+  [[nodiscard]] reloco::result<std::reference_wrapper<const hw::irq_source>>
   source(std::uint32_t intid) & noexcept RELOCO_LIFETIMEBOUND {
     return table_.try_get(intid);
   }
-  reloco::result<std::reference_wrapper<hw::irq_source>> source(std::uint32_t) && = delete;
+  reloco::result<std::reference_wrapper<const hw::irq_source>> source(std::uint32_t) && = delete;
   /** @brief GICv2 has no MSIs of its own: `error::unsupported_operation`. */
-  [[nodiscard]] reloco::result<std::reference_wrapper<hw::irq_source>> msi_source(std::uint32_t) noexcept {
+  [[nodiscard]] reloco::result<std::reference_wrapper<const hw::irq_source>> msi_source(std::uint32_t) noexcept {
     return reloco::unexpected(reloco::error::unsupported_operation);
   }
 

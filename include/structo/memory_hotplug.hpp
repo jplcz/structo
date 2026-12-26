@@ -68,10 +68,10 @@ public:
   explicit memory_hotplug(Map initial) noexcept : domain_(std::move(initial)) {}
 
   /** Pins the current map (see `snapshot_domain::read`). */
-  [[nodiscard]] read_guard read() noexcept RELOCO_LIFETIMEBOUND { return domain_.read(); }
+  [[nodiscard]] read_guard read() const noexcept RELOCO_LIFETIMEBOUND { return domain_.read(); }
 
   /** Publishes `seg`. Descriptors must already be initialized. Does not wait for readers. */
-  [[nodiscard]] reloco::result<void> add(const segment &seg) noexcept {
+  [[nodiscard]] reloco::result<void> add(const segment &seg) const noexcept {
     return domain_.update_async([&seg](const Map &cur) -> reloco::result<Map> {
       auto c = cur.check_insert(seg);
       if (!c) {
@@ -86,7 +86,7 @@ public:
    * `on_quiesced(const segment &)`. If the segment does not exist, nothing is changed and `not_found` is
    * returned without calling `on_quiesced`.
    */
-  template <typename F> [[nodiscard]] reloco::result<void> remove(pfn_type first, F &&on_quiesced) noexcept {
+  template <typename F> [[nodiscard]] reloco::result<void> remove(pfn_type first, F &&on_quiesced) const noexcept {
     reloco::optional<segment> removed;
     auto r = domain_.update([first, &removed](const Map &cur) -> reloco::result<Map> {
       auto c = cur.check_remove(first);
@@ -110,7 +110,7 @@ public:
   }
 
   /** Waits until no reader holds anything older than the current map (after `add`). */
-  void synchronize() noexcept { domain_.synchronize(); }
+  void synchronize() const noexcept { domain_.synchronize(); }
 
 private:
   domain_type domain_;

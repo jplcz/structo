@@ -54,7 +54,7 @@ public:
   static constexpr std::uint32_t queue_count = 1;
   static constexpr std::uint32_t queue_max_size = 128;
 
-  explicit virtio_rng_function(Source &source RELOCO_LIFETIMEBOUND) noexcept : source_(&source) {}
+  explicit virtio_rng_function(Source &source RELOCO_LIFETIMEBOUND) noexcept : fill_(source) {}
 
   [[nodiscard]] std::uint64_t device_features() const noexcept { return 0; }
   [[nodiscard]] std::size_t config_size() const noexcept { return 0; }
@@ -78,7 +78,7 @@ public:
       if (!popped->has_value())
         return {};
       const auto &c = **popped;
-      const std::uint32_t written = fill(mem, c);
+      const std::uint32_t written = fill_.fill(mem, c);
       served_ += written;
       if (auto r = q.try_push_used(c, written); !r)
         return r;
@@ -86,25 +86,33 @@ public:
   }
 
 private:
-  template <typename Mem, typename Chain> std::uint32_t fill(const Mem &mem, const Chain &c) noexcept {
-    const std::uint64_t want = std::min<std::uint64_t>(c.writable_bytes, rng::max_request_bytes);
-    std::uint64_t done = 0;
-    while (done < want) {
-      const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(want - done, buf_.size()));
-      const reloco::span<std::byte> chunk(buf_.data(), n);
-      if (!source_->try_fill(chunk))
-        break;
-      if (!try_write_chain(mem, c.writable, done, reloco::span<const std::byte>(buf_.data(), n)))
-        break;
-      done += n;
-    }
-    return static_cast<std::uint32_t>(done);
-  }
+  /// The entropy source and its staging buffer: a field of their own, so a popped chain (borrowing segs_) and
+  /// filling are disjoint borrows.
+  struct RELOCO_POINTER filler {
+    explicit filler(Source &s RELOCO_LIFETIMEBOUND) noexcept : source(s) {}
 
-  Source *source_;
+    template <typename Mem, typename Chain> std::uint32_t fill(const Mem &mem, const Chain &c) noexcept {
+      const std::uint64_t want = std::min<std::uint64_t>(c.writable_bytes, rng::max_request_bytes);
+      std::uint64_t done = 0;
+      while (done < want) {
+        const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(want - done, buf.size()));
+        const reloco::span<std::byte> chunk(buf.data(), n);
+        if (!source.try_fill(chunk))
+          break;
+        if (!try_write_chain(mem, c.writable, done, reloco::span<const std::byte>(buf.data(), n)))
+          break;
+        done += n;
+      }
+      return static_cast<std::uint32_t>(done);
+    }
+
+    Source &source;
+    reloco::array<std::byte, 256> buf{};
+  };
+
+  filler fill_;
   std::uint64_t served_ = 0;
   reloco::array<chain_segment<GuestSpace>, queue_max_size> segs_{};
-  reloco::array<std::byte, 256> buf_{};
 };
 
 } // namespace structo::virtio

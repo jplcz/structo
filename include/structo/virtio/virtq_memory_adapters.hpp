@@ -55,6 +55,7 @@
 #include <reloco/error.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
+#include <reloco/static_ref.hpp>
 #include <structo/detail/erased_context.hpp>
 #include <structo/phys_addr.hpp>
 #include <structo/phys_translator.hpp>
@@ -91,12 +92,12 @@ public:
   template <typename Backend, std::enable_if_t<!std::is_same_v<std::remove_cv_t<Backend>, virtq_memory_ref>, int> = 0>
   constexpr explicit virtq_memory_ref(
       const Backend &backend RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(backend)), vtbl_(&s_vtbl<Backend>) {}
+      : ctx_(std::addressof(backend)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
   virtq_memory_ref(Backend &&) = delete;
 
-  [[nodiscard]] constexpr explicit operator bool() const noexcept { return vtbl_ != nullptr; }
+  [[nodiscard]] constexpr explicit operator bool() const noexcept { return static_cast<bool>(vtbl_); }
 
   [[nodiscard]] reloco::result<void> try_read(addr_type a, reloco::span<std::byte> dst) const noexcept {
     if (!vtbl_)
@@ -137,7 +138,7 @@ private:
   };
 
   const void *ctx_ = nullptr;
-  const vtable *vtbl_ = nullptr;
+  reloco::static_ptr<const vtable> vtbl_{};
 };
 
 /** @brief `virtq_memory_traits` for the type-erased handle (forwards to the bound backend). */

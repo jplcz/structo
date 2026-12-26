@@ -22,7 +22,7 @@ struct trap_frame {
 // (restore_context() doubling as the first-touch initializer,
 // is_dynamically_constructed() == false so the context starts already
 // "constructed", and the plain/no-alloc on_thread_exit() overload).
-struct minimal_traits : structo::arch::static_per_cpu_storage<4, void, std::size_t> {
+struct minimal_traits : structo::arch::static_per_cpu_storage<4, std::size_t> {
   struct state_type {
     int value = 0;
   };
@@ -66,7 +66,7 @@ struct minimal_traits : structo::arch::static_per_cpu_storage<4, void, std::size
 // distinct from restore_context, migration notification, and the
 // allocator-aware destroy_context() overload -- exercises every optional
 // SFINAE-detected hook lazy_context_switcher supports.
-struct full_traits : structo::arch::static_per_cpu_storage<8, void, std::size_t> {
+struct full_traits : structo::arch::static_per_cpu_storage<8, std::size_t> {
   struct state_type {
     int value = 0;
   };
@@ -217,7 +217,7 @@ TEST_F(LazyContextMinimalTraitsTest, OnThreadLeaveSavesWhenResidentAndDisablesHa
   switcher::context_type ctx;
   ASSERT_TRUE(switcher::on_trap(ctx, trap_frame{0}, std::size_t{0}));
 
-  switcher::on_thread_leave(&ctx, 0);
+  switcher::on_thread_leave(ctx, 0);
 
   EXPECT_EQ(minimal_traits::save_calls, 1);
   EXPECT_FALSE(minimal_traits::enabled);
@@ -227,8 +227,8 @@ TEST_F(LazyContextMinimalTraitsTest, OnThreadLeaveIsANoOpForAContextThatWasNever
   using switcher = structo::arch::lazy_context_switcher<minimal_traits>;
   switcher::context_type ctx;
 
-  switcher::on_thread_leave(&ctx, 0);
-  switcher::on_thread_leave(nullptr, 0);
+  switcher::on_thread_leave(ctx, 0);
+  switcher::on_thread_leave(reloco::nullopt, 0);
 
   EXPECT_EQ(minimal_traits::save_calls, 0);
   EXPECT_EQ(minimal_traits::disable_calls, 0);
@@ -238,10 +238,10 @@ TEST_F(LazyContextMinimalTraitsTest, OnThreadEnterReEnablesWithoutTrapWhenStillR
   using switcher = structo::arch::lazy_context_switcher<minimal_traits>;
   switcher::context_type ctx;
   ASSERT_TRUE(switcher::on_trap(ctx, trap_frame{0}, std::size_t{0}));
-  switcher::on_thread_leave(&ctx, 0);
+  switcher::on_thread_leave(ctx, 0);
   ASSERT_FALSE(minimal_traits::enabled);
 
-  const bool resumed = switcher::on_thread_enter(&ctx, 0);
+  const bool resumed = switcher::on_thread_enter(ctx, 0);
 
   EXPECT_TRUE(resumed);
   EXPECT_TRUE(minimal_traits::enabled);
@@ -251,12 +251,12 @@ TEST_F(LazyContextMinimalTraitsTest, OnThreadEnterLeavesDisabledWhenContextIsDir
   using switcher = structo::arch::lazy_context_switcher<minimal_traits>;
   switcher::context_type ctx;
 
-  EXPECT_FALSE(switcher::on_thread_enter(&ctx, 0)); // never initialized yet
+  EXPECT_FALSE(switcher::on_thread_enter(ctx, 0)); // never initialized yet
 
   ASSERT_TRUE(switcher::on_trap(ctx, trap_frame{0}, std::size_t{0}));
   switcher::on_thread_remote_sync(ctx); // marks dirty, severs residency
 
-  EXPECT_FALSE(switcher::on_thread_enter(&ctx, 0));
+  EXPECT_FALSE(switcher::on_thread_enter(ctx, 0));
   EXPECT_FALSE(minimal_traits::enabled);
 }
 
@@ -299,11 +299,11 @@ TEST_F(LazyContextMinimalTraitsTest, OnThreadExitClearsActiveContextAndResetsSta
   switcher::context_type ctx;
   ASSERT_TRUE(switcher::on_trap(ctx, trap_frame{0}, std::size_t{0}));
 
-  switcher::on_thread_exit(&ctx, 0);
+  switcher::on_thread_exit(ctx, 0);
 
   EXPECT_FALSE(ctx.is_initialized());
   EXPECT_EQ(ctx.last_cpu(), minimal_traits::invalid_cpu);
-  EXPECT_EQ(minimal_traits::get_active_context(0), nullptr);
+  EXPECT_EQ(minimal_traits::get_active_context(0), structo::arch::no_context);
 }
 
 // ---------------------------------------------------------------------------
@@ -380,7 +380,7 @@ TEST_F(LazyContextFullTraitsTest, OnTrapNotifiesMigrationWhenContextMovesToADiff
   reloco::allocator_ref alloc;
   ASSERT_TRUE(switcher::on_thread_construct(ctx, alloc));
   ASSERT_TRUE(switcher::on_trap(ctx, trap_frame{0}, std::size_t{0}));
-  switcher::on_thread_leave(&ctx, 0);
+  switcher::on_thread_leave(ctx, 0);
 
   auto res = switcher::on_trap(ctx, trap_frame{1}, std::size_t{1});
 
@@ -398,11 +398,11 @@ TEST_F(LazyContextFullTraitsTest, OnThreadExitWithAllocatorPrefersTheAllocAwareD
   ASSERT_TRUE(switcher::on_thread_construct(ctx, alloc));
   ASSERT_TRUE(switcher::on_trap(ctx, trap_frame{0}, std::size_t{0}));
 
-  switcher::on_thread_exit(&ctx, 0, alloc);
+  switcher::on_thread_exit(ctx, 0, alloc);
 
   EXPECT_EQ(full_traits::destroy_alloc_calls, 1);
   EXPECT_FALSE(ctx.is_initialized());
-  EXPECT_EQ(full_traits::get_active_context(0), nullptr);
+  EXPECT_EQ(full_traits::get_active_context(0), structo::arch::no_context);
 }
 
 // ---------------------------------------------------------------------------
@@ -410,18 +410,19 @@ TEST_F(LazyContextFullTraitsTest, OnThreadExitWithAllocatorPrefersTheAllocAwareD
 // ---------------------------------------------------------------------------
 
 TEST_F(StaticPerCpuStorageTest, OutOfRangeCpuIndicesAreIgnoredRatherThanCorrupingMemory) {
-  structo::arch::static_per_cpu_storage<2, int> storage;
-  int value = 7;
+  using storage = structo::arch::static_per_cpu_storage<2>;
+  const int value = 7;
+  const structo::arch::context_identity id = structo::arch::identity_of(value);
 
-  storage.set_active_context(5, &value); // out of range: silently ignored
-  EXPECT_EQ(storage.get_active_context(5), nullptr);
+  storage::set_active_context(5, id); // out of range: silently ignored
+  EXPECT_EQ(storage::get_active_context(5), structo::arch::no_context);
 
-  storage.set_active_context(1, &value);
-  EXPECT_EQ(storage.get_active_context(1), &value);
+  storage::set_active_context(1, id);
+  EXPECT_EQ(storage::get_active_context(1), id);
 
-  storage.clear_active_context(5); // out of range: silently ignored
-  EXPECT_EQ(storage.get_active_context(1), &value);
+  storage::clear_active_context(5); // out of range: silently ignored
+  EXPECT_EQ(storage::get_active_context(1), id);
 
-  storage.clear_active_context(1);
-  EXPECT_EQ(storage.get_active_context(1), nullptr);
+  storage::clear_active_context(1);
+  EXPECT_EQ(storage::get_active_context(1), structo::arch::no_context);
 }

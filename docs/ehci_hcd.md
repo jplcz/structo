@@ -23,10 +23,10 @@ public:
   // What: 32-bit MMIO read at `off` bytes from the start of the EHCI capability registers (CAPLENGTH).
   // Why: the driver finds the operational registers itself (CAPLENGTH), so the Env never needs to know them.
   // off: byte offset from the MMIO window base, 4-byte aligned.
-  std::uint32_t read32(std::size_t off) noexcept { return mmio_[off / 4]; }
+  std::uint32_t read32(std::size_t off) const noexcept { return mmio_[off / 4]; }
 
   // What: 32-bit MMIO write. Same offset convention as read32.
-  void write32(std::size_t off, std::uint32_t v) noexcept { mmio_[off / 4] = v; }
+  void write32(std::size_t off, std::uint32_t v) const noexcept { mmio_[off / 4] = v; }
 
   // What: allocates ZEROED, physically contiguous, cache-coherent memory for QH/qTD/frame list/bounce buffers.
   // Why: the controller reads and writes these structures behind the CPU's back.
@@ -34,17 +34,17 @@ public:
   // Result: `virt` is the CPU pointer, `phys` the address the controller must use. The driver requires
   // `phys + size <= 4 GiB` (it never programs the high dwords / CTRLDSSEGMENT other than 0) and fails
   // start() / submit() otherwise.
-  structo::hw::usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) noexcept;
+  structo::hw::usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) const noexcept;
 
   // What: releases a block returned by dma_alloc.
-  void dma_free(const structo::hw::usb_dma_buffer &b) noexcept;
+  void dma_free(const structo::hw::usb_dma_buffer &b) const noexcept;
 
   // What: orders CPU writes to DMA memory before the following MMIO write (e.g. a dmb/sfence).
-  void barrier() noexcept;
+  void barrier() const noexcept;
 
   // What: suspends the calling coroutine for `ms` milliseconds (port reset timing: 50 ms reset, 10 ms recovery).
   // ms: delay in milliseconds; an Env without a timer may complete immediately only in simulation.
-  reloco::local_task<void> delay_ms(unsigned ms) noexcept;
+  reloco::local_task<void> delay_ms(unsigned ms) const noexcept;
 };
 ```
 

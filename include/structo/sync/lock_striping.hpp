@@ -131,8 +131,11 @@ public:
     /** @brief Early explicit unlock before scope exit. Idempotent. */
     void reset() noexcept {
       if (stripe_ != nullptr) {
-        stripe_->seq.fetch_add(1, std::memory_order_release); // Signal readers: back to EVEN.
-        stripe_->lock.unlock();
+        RELOCO_UNSAFE("stripe_ is the stripe this guard locked, in a table the guard borrows; unlocked once, as "
+                      "stripe_ is cleared") {
+          stripe_->seq.fetch_add(1, std::memory_order_release); // Signal readers: back to EVEN.
+          stripe_->lock.unlock();
+        }
         stripe_ = nullptr;
       }
     }
@@ -171,7 +174,10 @@ public:
     /** @brief Early explicit unlock before scope exit. Idempotent. */
     void reset() noexcept {
       if (stripe_ != nullptr) {
-        stripe_->lock.unlock_shared();
+        RELOCO_UNSAFE("stripe_ is the stripe this guard locked shared, in a table the guard borrows; unlocked once, as "
+                      "stripe_ is cleared") {
+          stripe_->lock.unlock_shared();
+        }
         stripe_ = nullptr;
       }
     }

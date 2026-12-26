@@ -210,9 +210,12 @@ template <> struct target_ptr_element_size<void> {
 // constness). Single checked boundary, matching phys_addr.hpp's own
 // reinterpret_cast call sites.
 template <typename T> [[nodiscard]] span<std::byte> as_writable_byte_span(span<T> s RELOCO_LIFETIMEBOUND) noexcept {
-  // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-  // the surrounding contract.
-  return span<std::byte>(reinterpret_cast<std::byte *>(s.data()), s.size() * sizeof(T));
+  // Rust's zerocopy `as_mut_bytes` needs `T: FromBytes`: whatever bytes are written, the elements stay values of T.
+  static_assert(reloco::is_from_bytes_v<T>, "bytes written into a T must make a value of T");
+  RELOCO_UNSAFE("T is from bytes (asserted): any bytes are T values; the byte span covers exactly s's elements, and "
+                "borrows them as s does") {
+    return span<std::byte>(reinterpret_cast<std::byte *>(s.data()), s.size() * sizeof(T));
+  }
 }
 
 } // namespace detail
@@ -478,9 +481,13 @@ public:
     auto box = unique_ptr<U>::try_allocate(alloc);
     if (!box)
       return reloco::unexpected(box.error());
-    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-    // the surrounding contract.
-    auto res = materialize_bytes<false>(span<std::byte>(reinterpret_cast<std::byte *>(box.value().get()), sizeof(U)));
+    static_assert(reloco::is_from_bytes_v<U>, "every bit pattern read from the target must be a value of U");
+    span<std::byte> bytes{};
+    RELOCO_UNSAFE(
+        "U is from bytes (asserted): any bytes read are a U; the span covers the boxed U, which outlives it") {
+      bytes = span<std::byte>(reinterpret_cast<std::byte *>(box.value().get()), sizeof(U));
+    }
+    auto res = materialize_bytes<false>(bytes);
     if (!res)
       return reloco::unexpected(res.error());
     return std::move(box.value());
@@ -493,9 +500,13 @@ public:
     auto box = unique_ptr<U>::try_allocate(alloc);
     if (!box)
       return reloco::unexpected(box.error());
-    // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-    // the surrounding contract.
-    auto res = materialize_bytes<true>(span<std::byte>(reinterpret_cast<std::byte *>(box.value().get()), sizeof(U)));
+    static_assert(reloco::is_from_bytes_v<U>, "every bit pattern read from the target must be a value of U");
+    span<std::byte> bytes{};
+    RELOCO_UNSAFE(
+        "U is from bytes (asserted): any bytes read are a U; the span covers the boxed U, which outlives it") {
+      bytes = span<std::byte>(reinterpret_cast<std::byte *>(box.value().get()), sizeof(U));
+    }
+    auto res = materialize_bytes<true>(bytes);
     if (!res)
       return reloco::unexpected(res.error());
     return std::move(box.value());

@@ -82,7 +82,7 @@ public:
 
   /** @param guest_pages Guest RAM size in 4 KiB pages; frame numbers at or beyond it are refused. */
   virtio_balloon_function(Host &host RELOCO_LIFETIMEBOUND, std::uint64_t guest_pages) noexcept
-      : host_(&host), guest_pages_(guest_pages) {}
+      : acct_(host, guest_pages) {}
 
   [[nodiscard]] std::uint64_t device_features() const noexcept { return 0; }
   [[nodiscard]] std::size_t config_size() const noexcept { return balloon::config_size; }
@@ -93,7 +93,7 @@ public:
     reloco::array<std::byte, balloon::config_size> raw{};
     auto rs = raw.as_span();
     store_le<std::uint32_t>(rs, target_);
-    store_le<std::uint32_t>(rs.subspan(4), static_cast<std::uint32_t>(inflated_));
+    store_le<std::uint32_t>(rs.subspan(4), static_cast<std::uint32_t>(acct_.inflated));
     for (std::size_t i = 0; i < dst.size(); ++i)
       dst[i] = raw[static_cast<std::size_t>(offset) + i];
     return {};
@@ -105,9 +105,9 @@ public:
   [[nodiscard]] std::uint32_t target() const noexcept { return target_; }
 
   /** @brief Pages currently in the balloon (inflated minus deflated). */
-  [[nodiscard]] std::uint64_t inflated() const noexcept { return inflated_; }
+  [[nodiscard]] std::uint64_t inflated() const noexcept { return acct_.inflated; }
 
-  [[nodiscard]] const balloon::stats &stats() const & noexcept RELOCO_LIFETIMEBOUND { return stats_; }
+  [[nodiscard]] const balloon::stats &stats() const & noexcept RELOCO_LIFETIMEBOUND { return acct_.stats; }
 
   [[nodiscard]] const balloon::stats &stats() const && = delete;
 
@@ -122,76 +122,84 @@ public:
       if (!popped->has_value())
         return {};
       const auto &c = **popped;
-      handle(mem, c, inflate);
+      acct_.handle(mem, c, inflate);
       if (auto r = q.try_push_used(c, 0); !r)
         return r;
     }
   }
 
 private:
-  template <typename Mem, typename Chain> void handle(const Mem &mem, const Chain &c, bool inflate) noexcept {
-    if (c.readable_bytes % 4 != 0 || c.readable_bytes > balloon::max_pfns_per_message * 4) {
-      ++stats_.bad_messages;
-      return;
-    }
-    const std::size_t total = static_cast<std::size_t>(c.readable_bytes / 4);
-    std::size_t run_start = 0; // first frame of the current contiguous run (valid while run_len != 0)
-    std::uint32_t run_len = 0;
-    std::uint64_t prev = 0;
-    for (std::size_t i = 0; i < total; ++i) {
-      reloco::array<std::byte, 4> raw{};
-      if (!try_read_chain(mem, c.readable, i * 4, reloco::span<std::byte>(raw.data(), 4))) {
-        ++stats_.bad_messages;
-        break;
-      }
-      const std::uint64_t pfn = load_le<std::uint32_t>(reloco::span<const std::byte>(raw.data(), 4));
-      if (pfn >= guest_pages_) {
-        ++stats_.bad_messages;
-        flush_run(run_start, run_len, inflate);
-        run_len = 0;
-        continue;
-      }
-      if (run_len != 0 && pfn == prev + 1) {
-        ++run_len;
-      } else {
-        flush_run(run_start, run_len, inflate);
-        run_start = static_cast<std::size_t>(pfn);
-        run_len = 1;
-      }
-      prev = pfn;
-    }
-    flush_run(run_start, run_len, inflate);
-  }
+  /// What servicing a queue changes: a field of its own, so a popped chain (borrowing segs_) and the accounting are
+  /// disjoint borrows (Rust: methods of `self.acct`, not of `self`).
+  struct RELOCO_POINTER accounting {
+    accounting(Host &h RELOCO_LIFETIMEBOUND, std::uint64_t pages) noexcept : host(h), guest_pages(pages) {}
 
-  void flush_run(std::size_t first_pfn, std::uint32_t count, bool inflate) noexcept {
-    if (count == 0)
-      return;
-    const phys_addr<void, GuestSpace> at{static_cast<std::uint64_t>(first_pfn) << balloon::page_shift};
-    if (inflate) {
-      if (host_->try_reclaim(at, count)) {
-        inflated_ += count;
-        stats_.inflate_pages += count;
-      } else {
-        ++stats_.host_errors;
+    template <typename Mem, typename Chain> void handle(const Mem &mem, const Chain &c, bool inflate) noexcept {
+      if (c.readable_bytes % 4 != 0 || c.readable_bytes > balloon::max_pfns_per_message * 4) {
+        ++stats.bad_messages;
+        return;
       }
-    } else {
-      const std::uint32_t n = static_cast<std::uint32_t>(std::min<std::uint64_t>(count, inflated_));
-      if (n != count)
-        ++stats_.bad_messages; // deflating more than was inflated
-      if (n != 0 && host_->try_restore(at, n)) {
-        inflated_ -= n;
-        stats_.deflate_pages += n;
-      } else if (n != 0) {
-        ++stats_.host_errors;
+      const std::size_t total = static_cast<std::size_t>(c.readable_bytes / 4);
+      std::size_t run_start = 0; // first frame of the current contiguous run (valid while run_len != 0)
+      std::uint32_t run_len = 0;
+      std::uint64_t prev = 0;
+      for (std::size_t i = 0; i < total; ++i) {
+        reloco::array<std::byte, 4> raw{};
+        if (!try_read_chain(mem, c.readable, i * 4, reloco::span<std::byte>(raw.data(), 4))) {
+          ++stats.bad_messages;
+          break;
+        }
+        const std::uint64_t pfn = load_le<std::uint32_t>(reloco::span<const std::byte>(raw.data(), 4));
+        if (pfn >= guest_pages) {
+          ++stats.bad_messages;
+          flush_run(run_start, run_len, inflate);
+          run_len = 0;
+          continue;
+        }
+        if (run_len != 0 && pfn == prev + 1) {
+          ++run_len;
+        } else {
+          flush_run(run_start, run_len, inflate);
+          run_start = static_cast<std::size_t>(pfn);
+          run_len = 1;
+        }
+        prev = pfn;
+      }
+      flush_run(run_start, run_len, inflate);
+    }
+
+    void flush_run(std::size_t first_pfn, std::uint32_t count, bool inflate) noexcept {
+      if (count == 0)
+        return;
+      const phys_addr<void, GuestSpace> at{static_cast<std::uint64_t>(first_pfn) << balloon::page_shift};
+      if (inflate) {
+        if (host.try_reclaim(at, count)) {
+          inflated += count;
+          stats.inflate_pages += count;
+        } else {
+          ++stats.host_errors;
+        }
+      } else {
+        const std::uint32_t n = static_cast<std::uint32_t>(std::min<std::uint64_t>(count, inflated));
+        if (n != count)
+          ++stats.bad_messages; // deflating more than was inflated
+        if (n != 0 && host.try_restore(at, n)) {
+          inflated -= n;
+          stats.deflate_pages += n;
+        } else if (n != 0) {
+          ++stats.host_errors;
+        }
       }
     }
-  }
 
-  Host *host_;
-  std::uint64_t guest_pages_;
+    Host &host;
+    std::uint64_t guest_pages;
+    std::uint64_t inflated = 0;
+    balloon::stats stats{};
+  };
+
+  accounting acct_;
   std::uint32_t target_ = 0;
-  std::uint64_t inflated_ = 0;
-  balloon::stats stats_{};
   reloco::array<chain_segment<GuestSpace>, queue_max_size> segs_{};
 };
 

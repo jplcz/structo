@@ -54,19 +54,19 @@ struct test_env {
   reloco::array<u8, 4096> junk{};
   reloco::span<u8> mem{arena.as_span()};
   reloco::span<u8> junk_mem{junk.as_span()};
-  reloco::array<block, 128> blocks{};
+  reloco::ref_cell<reloco::array<block, 128>> blocks{}; // shared (`&self` env): the HCD and its DMA blocks
   sim_dwc2 *hc = nullptr;
-  unsigned violations = 0;
-  unsigned delay_total_ms = 0;
-  bool fail_alloc = false;
+  reloco::cell<unsigned> violations{0};
+  reloco::cell<unsigned> delay_total_ms{0};
+  reloco::cell<bool> fail_alloc{false};
 
-  u32 read32(std::size_t offset) noexcept;
-  void write32(std::size_t offset, u32 value) noexcept;
-  void barrier() noexcept {}
-  reloco::local_task<void> delay_ms(unsigned ms) noexcept;
+  u32 read32(std::size_t offset) const noexcept;
+  void write32(std::size_t offset, u32 value) const noexcept;
+  void barrier() const noexcept {}
+  reloco::local_task<void> delay_ms(unsigned ms) const noexcept;
 
-  usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) noexcept {
-    if (size == 0 || fail_alloc)
+  usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) const noexcept {
+    if (size == 0 || fail_alloc.get())
       return {};
     std::size_t cand = 0;
     for (;;) {
@@ -75,7 +75,8 @@ struct test_env {
         return {};
       std::size_t bump = 0;
       bool clash = false;
-      for (const block &b : blocks) {
+      const auto held = blocks.borrow();
+      for (const block &b : *held) {
         if (b.live && cand < b.off + b.len && b.off < cand + size) {
           clash = true;
           bump = b.off + b.len > bump ? b.off + b.len : bump;
@@ -85,7 +86,8 @@ struct test_env {
         break;
       cand = bump;
     }
-    for (block &b : blocks) {
+    const auto held = blocks.borrow_mut();
+    for (block &b : *held) {
       if (!b.live) {
         b = block{cand, size, true};
         reloco::span<u8> s = mem.subspan(cand, size);
@@ -97,9 +99,10 @@ struct test_env {
     return {};
   }
 
-  void dma_free(const usb_dma_buffer &buf) noexcept {
+  void dma_free(const usb_dma_buffer &buf) const noexcept {
     const std::size_t off = static_cast<std::size_t>(buf.phys - base_phys);
-    for (block &b : blocks) {
+    const auto held = blocks.borrow_mut();
+    for (block &b : *held) {
       if (b.live && b.off == off) {
         b.live = false;
         reloco::span<u8> s = mem.subspan(b.off, b.len);
@@ -108,25 +111,27 @@ struct test_env {
         return;
       }
     }
-    ++violations;
+    violations.set(violations.get() + 1);
   }
 
   [[nodiscard]] std::size_t live_blocks() const noexcept {
     std::size_t n = 0;
-    for (const block &b : blocks)
+    const auto held = blocks.borrow();
+    for (const block &b : *held)
       n += b.live ? 1u : 0u;
     return n;
   }
 
   // Bytes [phys, phys + len) as the controller sees them.
-  reloco::span<u8> window(u32 phys, std::size_t len) noexcept {
+  reloco::span<u8> window(u32 phys, std::size_t len) const noexcept {
     if (phys >= base_phys) {
       const std::size_t off = phys - base_phys;
-      for (const block &b : blocks)
+      const auto held = blocks.borrow();
+      for (const block &b : *held)
         if (b.live && off >= b.off && off + len <= b.off + b.len)
           return mem.subspan(off, len);
     }
-    ++violations;
+    violations.set(violations.get() + 1);
     return junk_mem.subspan(0, len < junk_mem.size() ? len : junk_mem.size());
   }
 };
@@ -761,10 +766,10 @@ struct sim_dwc2 {
   }
 };
 
-u32 test_env::read32(std::size_t offset) noexcept { return hc->read32(offset); }
-void test_env::write32(std::size_t offset, u32 value) noexcept { hc->write32(offset, value); }
-reloco::local_task<void> test_env::delay_ms(unsigned ms) noexcept {
-  delay_total_ms += ms;
+u32 test_env::read32(std::size_t offset) const noexcept { return hc->read32(offset); }
+void test_env::write32(std::size_t offset, u32 value) const noexcept { hc->write32(offset, value); }
+reloco::local_task<void> test_env::delay_ms(unsigned ms) const noexcept {
+  delay_total_ms.set(delay_total_ms.get() + ms);
   hc->time_passed(ms);
   co_return;
 }
@@ -849,7 +854,7 @@ protected:
   Dwc2Test() { env.hc = &hc; }
 
   void TearDown() override {
-    EXPECT_EQ(env.violations, 0u);
+    EXPECT_EQ(env.violations.get(), 0u);
     EXPECT_EQ(hc.bad_programming, 0u);
     EXPECT_EQ(hc.bad_access, 0u);
     EXPECT_EQ(hc.sw_disables, 0u);
@@ -1205,7 +1210,7 @@ TEST_F(Dwc2Test, ResetPortWaitsAndEnablesPort) {
   ASSERT_TRUE(run(ref.reset_port(0)).has_value());
   EXPECT_EQ(hc.port_resets, 1u);
   EXPECT_GE(hc.last_reset_ms, 50u);
-  EXPECT_GE(env.delay_total_ms, 20u + 60u); // power-good wait + reset
+  EXPECT_GE(env.delay_total_ms.get(), 20u + 60u); // power-good wait + reset
   auto s = hcd.port_status(0);
   ASSERT_TRUE(s.has_value());
   EXPECT_TRUE(s->connected);
@@ -1213,9 +1218,9 @@ TEST_F(Dwc2Test, ResetPortWaitsAndEnablesPort) {
   EXPECT_EQ(s->speed, usb_speed::full);
   EXPECT_TRUE(hc.pwr);
 
-  const unsigned before = env.delay_total_ms;
+  const unsigned before = env.delay_total_ms.get();
   ASSERT_TRUE(run(ref.reset_port(0)).has_value());
-  EXPECT_LT(env.delay_total_ms - before, 100u); // the power-good wait happens only once
+  EXPECT_LT(env.delay_total_ms.get() - before, 100u); // the power-good wait happens only once
   EXPECT_EQ(hc.port_resets, 2u);
 }
 
@@ -1410,11 +1415,11 @@ TEST_F(Dwc2Test, ControlTransfersAtHighSpeed) {
 
 TEST_F(Dwc2Test, TransfersNeverSleep) {
   enumerate();
-  const unsigned before = env.delay_total_ms;
+  const unsigned before = env.delay_total_ms.get();
   ASSERT_TRUE(do_ctl(ctl_pipe(), usb_setup_packet{0x80, 6, 0x0301, 0, 64}, rx.as_span().subspan(0, 64)).ok());
   ASSERT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx.as_span().subspan(0, 100)).ok());
   ASSERT_TRUE(do_in(bulk_pipe(1, usb_direction::in), rx.as_span().subspan(0, 100)).ok());
-  EXPECT_EQ(env.delay_total_ms, before);
+  EXPECT_EQ(env.delay_total_ms.get(), before);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1980,14 +1985,14 @@ TEST_F(Dwc2Test, SinglePacketTransferWithOddMaxPacketSizeWorks) {
 
 TEST_F(Dwc2Test, AllocationFailureFailsSubmitWithoutLeaks) {
   enumerate();
-  env.fail_alloc = true;
+  env.fail_alloc.set(true);
   xfer t;
   t.pipe = bulk_pipe(1, usb_direction::out);
   t.buffer = reloco::span<std::uint8_t>(txv.data(), 8);
   auto r = ref.submit(t);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::allocation_failed);
-  env.fail_alloc = false;
+  env.fail_alloc.set(false);
   EXPECT_EQ(hcd.resources_in_use(), 0u);
   EXPECT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx.as_span().subspan(0, 8)).ok());
 }

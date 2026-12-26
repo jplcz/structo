@@ -98,7 +98,7 @@ public:
       res_ = dev_.be_.try_receive(buf_);
       return !(!res_ && res_.error() == error::try_again);
     }
-    bool await_suspend(std::coroutine_handle<> h) noexcept {
+    bool await_suspend(std::coroutine_handle<> h RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
       if (dev_.rx_ != nullptr) {
         res_ = reloco::unexpected(error::busy);
         return false;
@@ -140,7 +140,7 @@ public:
       res_ = dev_.be_.try_send(frame_);
       return !(!res_ && res_.error() == error::try_again);
     }
-    bool await_suspend(std::coroutine_handle<> h) noexcept {
+    bool await_suspend(std::coroutine_handle<> h RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
       if (dev_.tx_ != nullptr) {
         res_ = reloco::unexpected(error::busy);
         return false;

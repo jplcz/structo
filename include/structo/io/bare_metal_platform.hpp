@@ -67,6 +67,7 @@
 
 #include <reloco/io/reactor.hpp>
 
+#include <reloco/cell.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/instant.hpp>
 #include <reloco/lifetime.hpp>
@@ -107,7 +108,7 @@ private:
 
 /** @brief The `reloco::io` platform for a system with no OS; see the file's documentation. */
 template <typename OsTraits> struct bare_metal_platform {
-  using source_type = reloco::value_ptr<irq_source<OsTraits>>;
+  using source_type = reloco::value_ptr<const irq_source<OsTraits>>;
   static constexpr bool delivers_in_wait = false; // sources call notify(); wait() only sleeps
   static constexpr bool concurrent_control = true;
   /** @brief Whether the traits give a wakeup timer (else a periodic interrupt must wake the loop for timers). */
@@ -122,7 +123,7 @@ template <typename OsTraits> struct bare_metal_platform {
     // NOLINTNEXTLINE(reloco-pointer-annotation): an intrusive list entry, linked with interrupts masked.
     watch_data *next{nullptr};
     reloco::value_ptr<reloco::io::watch_base> watch{};
-    reloco::value_ptr<irq_source<OsTraits>> source{};
+    reloco::value_ptr<const irq_source<OsTraits>> source{};
     reloco::io::interest wanted{};
   };
 
@@ -165,8 +166,8 @@ template <typename OsTraits> struct bare_metal_platform {
   static void interrupt(backend_type &b) noexcept { b.pending.store(true, std::memory_order_release); }
 
   template <typename Watch>
-  static reloco::result<void> attach(backend_type &, Watch &w, source_type source, reloco::io::interest what,
-                                     reloco::io::trigger) noexcept;
+  static reloco::result<void> attach(backend_type &, Watch &w, source_type source RELOCO_LIFETIME_CAPTURE_BY(w),
+                                     reloco::io::interest what, reloco::io::trigger) noexcept;
   template <typename Watch>
   static reloco::result<void> modify(backend_type &, Watch &w, reloco::io::interest what, reloco::io::trigger) noexcept;
   template <typename Watch> static void detach(backend_type &, Watch &w) noexcept;
@@ -175,9 +176,12 @@ template <typename OsTraits> struct bare_metal_platform {
 
 /**
  * @brief A wait object for `bare_metal_platform`: level-triggered readiness that wakes the watches hooked onto it.
- * `set`, `clear` and `pulse` may be called from interrupt handlers and from the loop.
+ * `set`, `clear` and `pulse` may be called from interrupt handlers and from the loop, through shared access (Rust:
+ * `&self` over `critical_section::Mutex<Cell<_>>`): its state changes only with interrupts masked.
  */
-template <typename OsTraits> class irq_source {
+template <typename OsTraits>
+class RELOCO_SYNC RELOCO_UNSAFE("the platform runs on one CPU, and the state changes only with interrupts masked: a "
+                                "critical section, which handlers cannot enter meanwhile") irq_source {
   using platform = bare_metal_platform<OsTraits>;
   using entry = typename platform::watch_data;
 
@@ -187,51 +191,58 @@ public:
   irq_source &operator=(const irq_source &) = delete;
   irq_source(irq_source &&) = delete;
   irq_source &operator=(irq_source &&) = delete;
-  ~irq_source() { RELOCO_ASSERT(first_ == nullptr, "io: irq_source destroyed with watches attached"); }
+  ~irq_source() { RELOCO_ASSERT(first_.get() == nullptr, "io: irq_source destroyed with watches attached"); }
 
   /** @brief Adds @p events to the readiness and wakes the hooked watches that asked for one of them. */
-  void set(reloco::io::io_events events) noexcept {
+  void set(reloco::io::io_events events) const noexcept {
     const detail::irq_mask<OsTraits> masked;
-    state_ |= events;
+    reloco::io::io_events now = state_.get();
+    now |= events;
+    state_.set(now);
     wake(events);
   }
   /** @brief Removes @p events from the readiness (no wakeup: it went away). */
-  void clear(reloco::io::io_events events) noexcept {
+  void clear(reloco::io::io_events events) const noexcept {
     const detail::irq_mask<OsTraits> masked;
-    state_ = state_.without(events);
+    state_.set(state_.get().without(events));
   }
   /** @brief Wakes the hooked watches with @p events without changing the readiness (an edge, a one-off event). */
-  void pulse(reloco::io::io_events events) noexcept {
+  void pulse(reloco::io::io_events events) const noexcept {
     const detail::irq_mask<OsTraits> masked;
     wake(events);
   }
 
   [[nodiscard]] reloco::io::io_events state() const noexcept {
     const detail::irq_mask<OsTraits> masked;
-    return state_;
+    return state_.get();
   }
 
 private:
   friend struct bare_metal_platform<OsTraits>;
 
   // With interrupts masked.
-  void wake(reloco::io::io_events events) noexcept {
-    for (entry *e = first_; e != nullptr; e = e->next) {
-      if (reloco::io::io_events::filter(events, e->wanted).any_of(events)) {
-        e->watch->notify(events);
+  void wake(reloco::io::io_events events) const noexcept {
+    RELOCO_UNSAFE("every hooked entry is a pinned node that unhooks itself before it goes away, with interrupts "
+                  "masked as now, and its watch is the live watch it belongs to") {
+      for (entry *e = first_.get(); e != nullptr; e = e->next) {
+        if (reloco::io::io_events::filter(events, e->wanted).any_of(events)) {
+          e->watch->notify(events);
+        }
       }
     }
   }
 
   // Both with interrupts masked.
-  void hook(entry &e RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
-    e.next = first_;
-    first_ = &e;
+  void hook(entry &e RELOCO_LIFETIME_CAPTURE_BY_THIS) const noexcept {
+    RELOCO_UNSAFE("e is a pinned node, linked nowhere yet, that unhooks itself before it goes away") {
+      e.next = first_.get();
+      first_.set(&e);
+    }
   }
-  void unhook(entry &e) noexcept {
+  void unhook(entry &e) const noexcept {
     RELOCO_UNSAFE("every hooked entry is a pinned node that unhooks itself before it goes away, and the list is only "
                   "walked with interrupts masked: each link points at first_ or a live entry's next") {
-      for (entry **link = &first_; *link != nullptr; link = &(*link)->next) {
+      for (entry **link = first_.as_ptr(); *link != nullptr; link = &(*link)->next) {
         if (*link == &e) {
           *link = e.next;
           e.next = nullptr;
@@ -240,26 +251,32 @@ private:
       }
     }
   }
-  // NOLINTNEXTLINE(reloco-pointer-annotation): the head of an intrusive list, linked with interrupts masked.
-  entry *first_{nullptr};
-  reloco::io::io_events state_{};
+  // The head of an intrusive list of pinned entries, linked with interrupts masked.
+  reloco::cell<entry *> first_{nullptr};
+  reloco::cell<reloco::io::io_events> state_{};
 };
 
 template <typename OsTraits>
 template <typename Watch>
-reloco::result<void> bare_metal_platform<OsTraits>::attach(backend_type &, Watch &w, source_type source,
+reloco::result<void> bare_metal_platform<OsTraits>::attach(backend_type &, Watch &w,
+                                                           source_type source RELOCO_LIFETIME_CAPTURE_BY(w),
                                                            reloco::io::interest what, reloco::io::trigger) noexcept {
   if (!source) {
     return reloco::unexpected(reloco::error::invalid_argument);
   }
-  reloco::io::watch_base *const self = std::addressof(static_cast<reloco::io::watch_base &>(w)); // before d borrows w
+  RELOCO_UNSAFE("the watch's data is part of w, which does not move: the link back to it dies with it") {
+    reloco::io::watch_base *const self = std::addressof(static_cast<reloco::io::watch_base &>(w));
+    w.platform_data().watch = self;
+  }
   watch_data &d = w.platform_data();
   const detail::irq_mask<OsTraits> masked;
-  d.watch = self;
   d.source = source;
   d.wanted = what;
-  source->hook(d);
-  const reloco::io::io_events ready = reloco::io::io_events::filter(source->state_, what);
+  reloco::io::io_events ready{};
+  RELOCO_UNSAFE("the source outlives the watches hooked onto it (it asserts none is left when it goes)") {
+    source->hook(d);
+    ready = reloco::io::io_events::filter(source->state_.get(), what);
+  }
   if (!ready.empty()) {
     w.notify(ready); // already ready: level semantics
   }
@@ -273,7 +290,10 @@ reloco::result<void> bare_metal_platform<OsTraits>::modify(backend_type &, Watch
   watch_data &d = w.platform_data();
   const detail::irq_mask<OsTraits> masked;
   d.wanted = what;
-  const reloco::io::io_events ready = reloco::io::io_events::filter(d.source->state_, what);
+  reloco::io::io_events ready{};
+  RELOCO_UNSAFE("the source outlives the watches hooked onto it (it asserts none is left when it goes)") {
+    ready = reloco::io::io_events::filter(d.source->state_.get(), what);
+  }
   if (!ready.empty()) {
     w.notify(ready);
   }
@@ -285,9 +305,11 @@ template <typename Watch>
 void bare_metal_platform<OsTraits>::detach(backend_type &, Watch &w) noexcept {
   watch_data &d = w.platform_data();
   const detail::irq_mask<OsTraits> masked; // a handler cannot be walking the list: detach is synchronous
-  const reloco::value_ptr<irq_source<OsTraits>> source = std::exchange(d.source, nullptr);
+  const reloco::value_ptr<const irq_source<OsTraits>> source = std::exchange(d.source, nullptr);
   if (source) {
-    source->unhook(d);
+    RELOCO_UNSAFE("the source outlives the watches hooked onto it (it asserts none is left when it goes)") {
+      source->unhook(d);
+    }
   }
   d.watch = nullptr;
 }
@@ -299,7 +321,9 @@ void bare_metal_platform<OsTraits>::repoll(backend_type &, Watch &w) noexcept {
   reloco::io::io_events ready{};
   {
     const detail::irq_mask<OsTraits> masked;
-    ready = reloco::io::io_events::filter(d.source->state_, d.wanted);
+    RELOCO_UNSAFE("the source outlives the watches hooked onto it (it asserts none is left when it goes)") {
+      ready = reloco::io::io_events::filter(d.source->state_.get(), d.wanted);
+    }
   }
   if (!ready.empty()) {
     w.deliver(ready);

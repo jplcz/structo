@@ -76,7 +76,7 @@ public:
   /** @param columns,rows Terminal size to advertise; both non-zero to offer `SIZE`. */
   explicit virtio_console_function(Sink &sink RELOCO_LIFETIMEBOUND, std::uint16_t columns = 0,
                                    std::uint16_t rows = 0) noexcept
-      : sink_(&sink), cols_(columns), rows_(rows) {}
+      : sink_(sink), cols_(columns), rows_(rows) {}
 
   [[nodiscard]] std::uint64_t device_features() const noexcept {
     return has_size() ? std::uint64_t{1} << console::feature_size : 0;
@@ -175,7 +175,7 @@ private:
         const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(c.readable_bytes - done, buf_.size()));
         if (!try_read_chain(mem, c.readable, done, reloco::span<std::byte>(buf_.data(), n)))
           break;
-        if (sink_->try_write(reloco::span<const std::byte>(buf_.data(), n)))
+        if (sink_.try_write(reloco::span<const std::byte>(buf_.data(), n)))
           stats_.output_bytes += n;
         else
           stats_.output_dropped += n;
@@ -186,7 +186,7 @@ private:
     }
   }
 
-  Sink *sink_;
+  Sink &sink_;
   std::uint16_t cols_;
   std::uint16_t rows_;
   reloco::array<std::byte, InputCapacity> fifo_{};

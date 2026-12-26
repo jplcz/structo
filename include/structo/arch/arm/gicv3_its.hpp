@@ -42,6 +42,7 @@
 #include "../../io_space_ref.hpp"
 
 #include <reloco/array.hpp>
+#include <reloco/cell.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/lifetime.hpp>
@@ -70,6 +71,9 @@ struct RELOCO_POINTER gicv3_its_memory {
   gic::dma_buffer commands{};    ///< 4 KiB .. 1 MiB.
   gic::dma_buffer devices{};     ///< `device_entry_size` bytes per DeviceID, from 0.
   gic::dma_buffer collections{}; ///< `collection_entry_size` bytes per collection.
+  /// CPU memory, not the ITS's: one word per logical CPU of the `gicv3` (`cpu_count()`), where the driver keeps the
+  /// redistributor each CPU's collection maps to.
+  reloco::span<std::uint64_t> targets{};
 };
 
 /** @brief The ITS registers a power-down erases, saved by `gicv3_its::save` (its tables stay in memory). */
@@ -81,19 +85,23 @@ struct gicv3_its_context {
 
 /**
  * @brief GICv3 ITS driver. @tparam Gic the `gicv3` it delivers LPIs through. @tparam Sync barrier policy.
- * Neither copyable nor movable: the `gicv3` holds its address (the LPI invalidator).
+ * Pinned (neither copyable nor movable): `try_init` links it into the `gicv3` as its LPI invalidator, and it unlinks
+ * itself when it goes. Every operation after `try_init` is shared (Rust's `&self`): the GIC calls `invalidate_all`
+ * through its link, so the driver keeps what it needs from the GIC (the collections' targets) and never reads it.
  */
-template <typename Gic, typename Sync = gic::native_sync> class RELOCO_POINTER gicv3_its {
+template <typename Gic, typename Sync = gic::native_sync>
+class RELOCO_POINTER gicv3_its final : public gic::lpi_invalidator {
 public:
   static constexpr std::uint32_t poll_limit = 1'000'000;
   static constexpr std::uint64_t itt_alignment = 256;
 
-  /** @param regs The register space. @param gits_base Offset of the ITS's control frame in it. @param gic The GIC
-   * whose LPIs it raises. @param regs_bus_base The bus address of offset 0 of @p regs: what `doorbell()` and, when
-   * `GITS_TYPER.PTA` is set, collection targets are computed from. */
+  /** @param regs The register space. @param gits_base Offset of the ITS's control frame in it. @param regs_bus_base
+   * The bus address of offset 0 of @p regs: what `doorbell()` and, when `GITS_TYPER.PTA` is set, collection targets
+   * are computed from. */
   gicv3_its(io_space_ref<device_io_space> regs RELOCO_LIFETIMEBOUND, std::uint64_t gits_base,
-            Gic &gic RELOCO_LIFETIMEBOUND, std::uint64_t regs_bus_base = 0) noexcept
-      : regs_(regs, gits_base), gits_base_(gits_base), gic_(&gic), bus_base_(regs_bus_base) {}
+            std::uint64_t regs_bus_base = 0) noexcept
+      : regs_(regs, gits_base), gits_base_(gits_base), bus_base_(regs_bus_base) {}
+  ~gicv3_its() { unlink(); }
 
   gicv3_its(const gicv3_its &) = delete;
   gicv3_its &operator=(const gicv3_its &) = delete;
@@ -142,14 +150,16 @@ public:
   }
 
   /**
-   * @brief Points the ITS at its tables and command queue, enables it, installs the `gicv3`'s LPI invalidator and
-   * maps one collection per initialized CPU. The `gicv3` must have LPIs (`error::invalid_argument` otherwise).
+   * @brief Points the ITS at its tables and command queue, enables it, links itself into @p gic as its LPI invalidator
+   * and maps one collection per initialized CPU. @p gic must have LPIs, and `memory.targets` a word per CPU of it
+   * (`error::invalid_argument` otherwise).
    * Fails with `error::invalid_argument` for memory too small or misaligned, `error::timed_out` if the ITS never
    * goes quiescent, `error::io_error` if it rejects a command.
    */
-  [[nodiscard]] reloco::result<void> try_init(gicv3_its_memory memory RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
+  [[nodiscard]] reloco::result<void> try_init(const Gic &gic,
+                                              gicv3_its_memory memory RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
     namespace s = gic::gits;
-    if (!gic_->lpis_enabled())
+    if (!gic.lpis_enabled() || memory.targets.size() < gic.cpu_count())
       return reloco::unexpected(reloco::error::invalid_argument);
     RELOCO_ASSIGN_OR_RETURN(const gicv3_its_info info, probe());
     info_ = info;
@@ -184,27 +194,34 @@ public:
 
     RELOCO_RETURN_IF_ERROR(regs_.write32(s::ctlr, (ctlr & ~s::ctlr_enabled) | s::ctlr_enabled));
     enabled_ = true;
-    gic_->set_lpi_invalidator(gic::lpi_invalidator(*this));
-    for (std::size_t cpu = 0; cpu < gic_->cpu_count(); ++cpu)
-      if (gic_->cpu(cpu).has_value())
-        RELOCO_RETURN_IF_ERROR(map_collection(cpu));
+    for (std::uint64_t &t : memory.targets)
+      t = no_target;
+    targets_ = reloco::cells_of(memory.targets);
+    gic.link_lpi_invalidator(*this);
+    for (std::size_t cpu = 0; cpu < gic.cpu_count(); ++cpu)
+      if (gic.cpu(cpu).has_value())
+        RELOCO_RETURN_IF_ERROR(map_collection(gic, cpu));
     return {};
   }
 
-  /** @brief Maps logical CPU @p cpu's collection (number @p cpu) to its redistributor: call for a CPU that ran
-   * `gicv3::try_init_cpu` after `try_init`. */
-  [[nodiscard]] reloco::result<void> map_collection(std::size_t cpu) noexcept {
-    RELOCO_ASSIGN_OR_RETURN(const std::uint64_t target, target_of(cpu));
-    if (cpu >= collections_)
+  /** @brief Maps logical CPU @p cpu's collection (number @p cpu) to its redistributor in @p gic (the one `try_init`
+   * was given): call for a CPU that ran `gicv3::try_init_cpu` after `try_init`. */
+  [[nodiscard]] reloco::result<void> map_collection(const Gic &gic, std::size_t cpu) const noexcept {
+    if (!enabled_)
+      return reloco::unexpected(reloco::error::invalid_argument);
+    RELOCO_ASSIGN_OR_RETURN(const gicv3_cpu c, gic.cpu(cpu));
+    if (cpu >= collections_ || cpu >= targets_.size())
       return reloco::unexpected(reloco::error::out_of_range);
-    RELOCO_RETURN_IF_ERROR(issue(command(gic::gits::cmd::mapc, 0, 0, cpu | target | valid_bit)));
-    return issue(command(gic::gits::cmd::sync, 0, 0, target));
+    const std::uint64_t target = info_.physical_targets ? (bus_base_ + c.rd) & 0x000F'FFFF'FFFF'0000ull
+                                                        : std::uint64_t{c.processor_number} << 16;
+    targets_[cpu].set(target);
+    return map_target(cpu, target);
   }
 
   /** @brief Maps device @p device_id with EventIDs 0 .. @p events - 1, translated through @p itt
    * (`itt_bytes(events, itt_entry_size)` bytes, 256-byte aligned, zeroed here). */
   [[nodiscard]] reloco::result<void> map_device(std::uint32_t device_id, std::uint32_t events,
-                                                gic::dma_buffer itt) noexcept {
+                                                gic::dma_buffer itt) const noexcept {
     RELOCO_RETURN_IF_ERROR(check_device(device_id));
     const std::uint32_t bits = event_bits_for(events);
     if (bits > info_.event_bits || itt.size() < itt_bytes(events, info_.itt_entry_size) ||
@@ -218,14 +235,14 @@ public:
     return issue(command(gic::gits::cmd::mapd, device_id, bits - 1, itt_field | valid_bit));
   }
   /** @brief Unmaps device @p device_id (its events stop being translated; their LPIs are not touched). */
-  [[nodiscard]] reloco::result<void> unmap_device(std::uint32_t device_id) noexcept {
+  [[nodiscard]] reloco::result<void> unmap_device(std::uint32_t device_id) const noexcept {
     RELOCO_RETURN_IF_ERROR(check_device(device_id));
     return issue(command(gic::gits::cmd::mapd, device_id, 0, 0));
   }
 
   /** @brief Maps event @p event_id of device @p device_id to LPI @p intid (8192 and up) on logical CPU @p cpu. */
   [[nodiscard]] reloco::result<void> map_event(std::uint32_t device_id, std::uint32_t event_id, std::uint32_t intid,
-                                               std::size_t cpu) noexcept {
+                                               std::size_t cpu) const noexcept {
     RELOCO_RETURN_IF_ERROR(check_device(device_id));
     if (!gic::is_lpi(intid))
       return reloco::unexpected(reloco::error::invalid_argument);
@@ -236,43 +253,45 @@ public:
   }
   /** @brief Retargets event @p event_id of device @p device_id to logical CPU @p cpu. */
   [[nodiscard]] reloco::result<void> move_event(std::uint32_t device_id, std::uint32_t event_id,
-                                                std::size_t cpu) noexcept {
+                                                std::size_t cpu) const noexcept {
     RELOCO_RETURN_IF_ERROR(check_device(device_id));
     RELOCO_ASSIGN_OR_RETURN(const std::uint64_t target, target_of(cpu));
     RELOCO_RETURN_IF_ERROR(issue(command(gic::gits::cmd::movi, device_id, event_id, std::uint64_t{cpu})));
     return issue(command(gic::gits::cmd::sync, 0, 0, target));
   }
   /** @brief Unmaps event @p event_id of device @p device_id, dropping a pending LPI it raised. */
-  [[nodiscard]] reloco::result<void> unmap_event(std::uint32_t device_id, std::uint32_t event_id) noexcept {
+  [[nodiscard]] reloco::result<void> unmap_event(std::uint32_t device_id, std::uint32_t event_id) const noexcept {
     RELOCO_RETURN_IF_ERROR(check_device(device_id));
     RELOCO_RETURN_IF_ERROR(issue(command(gic::gits::cmd::discard, device_id, event_id, 0)));
     return sync_all();
   }
   /** @brief Raises event @p event_id of device @p device_id by software, as if the device had written it. */
-  [[nodiscard]] reloco::result<void> trigger(std::uint32_t device_id, std::uint32_t event_id) noexcept {
+  [[nodiscard]] reloco::result<void> trigger(std::uint32_t device_id, std::uint32_t event_id) const noexcept {
     RELOCO_RETURN_IF_ERROR(check_device(device_id));
     RELOCO_RETURN_IF_ERROR(issue(command(gic::gits::cmd::int_, device_id, event_id, 0)));
     return sync_all();
   }
   /** @brief Clears the pending state of the LPI event @p event_id of device @p device_id maps to. */
-  [[nodiscard]] reloco::result<void> clear(std::uint32_t device_id, std::uint32_t event_id) noexcept {
+  [[nodiscard]] reloco::result<void> clear(std::uint32_t device_id, std::uint32_t event_id) const noexcept {
     RELOCO_RETURN_IF_ERROR(check_device(device_id));
     RELOCO_RETURN_IF_ERROR(issue(command(gic::gits::cmd::clear, device_id, event_id, 0)));
     return sync_all();
   }
   /** @brief Has the GIC reread the configuration of the LPI event @p event_id of device @p device_id maps to. */
-  [[nodiscard]] reloco::result<void> invalidate(std::uint32_t device_id, std::uint32_t event_id) noexcept {
+  [[nodiscard]] reloco::result<void> invalidate(std::uint32_t device_id, std::uint32_t event_id) const noexcept {
     RELOCO_RETURN_IF_ERROR(check_device(device_id));
     RELOCO_RETURN_IF_ERROR(issue(command(gic::gits::cmd::inv, device_id, event_id, 0)));
     return sync_all();
   }
   /** @brief Has the GIC reread every LPI's configuration, for every mapped collection. */
-  [[nodiscard]] reloco::result<void> invalidate_all() noexcept {
-    for (std::size_t cpu = 0; cpu < gic_->cpu_count() && cpu < collections_; ++cpu)
-      if (gic_->cpu(cpu).has_value())
+  [[nodiscard]] reloco::result<void> invalidate_all() const noexcept {
+    for (std::size_t cpu = 0; cpu < targets_.size(); ++cpu)
+      if (targets_[cpu].get() != no_target)
         RELOCO_RETURN_IF_ERROR(issue(command(gic::gits::cmd::invall, 0, 0, std::uint64_t{cpu})));
     return sync_all();
   }
+  /** @brief The GIC's link: `invalidate_all`. */
+  [[nodiscard]] reloco::result<void> invalidate_lpis() const noexcept override { return invalidate_all(); }
 
   /** @brief Suspend: saves the ITS's registers into @p ctx (with no command outstanding: every command the driver
    * issues is waited for). The tables, the queue and the ITTs must be kept in memory. */
@@ -289,7 +308,7 @@ public:
   /** @brief Resume (after the `gicv3`'s `restore_cpu` on every CPU with collections): points the ITS at the same
    * tables and queue, restarts the queue, enables it as it was, and maps the collections again (collections held
    * in the ITS itself are lost with power). */
-  [[nodiscard]] reloco::result<void> restore(const gicv3_its_context &ctx) noexcept {
+  [[nodiscard]] reloco::result<void> restore(const gicv3_its_context &ctx) const noexcept {
     namespace s = gic::gits;
     if (!enabled_)
       return reloco::unexpected(reloco::error::invalid_argument);
@@ -301,12 +320,12 @@ public:
     for (std::uint32_t n = 0; n < s::baser_count; ++n)
       RELOCO_RETURN_IF_ERROR(regs_.write64(s::baser + n * 8, ctx.baser[n]));
     RELOCO_RETURN_IF_ERROR(regs_.write64(s::cbaser, ctx.cbaser)); // Resets GITS_CREADR to 0.
-    write_offset_ = 0;
+    write_offset_.set(0);
     RELOCO_RETURN_IF_ERROR(regs_.write64(s::cwriter, 0));
     RELOCO_RETURN_IF_ERROR(regs_.write32(s::ctlr, ctx.ctlr & ~s::ctlr_quiescent));
-    for (std::size_t cpu = 0; cpu < gic_->cpu_count(); ++cpu)
-      if (gic_->cpu(cpu).has_value())
-        RELOCO_RETURN_IF_ERROR(map_collection(cpu));
+    for (std::size_t cpu = 0; cpu < targets_.size(); ++cpu)
+      if (const std::uint64_t target = targets_[cpu].get(); target != no_target)
+        RELOCO_RETURN_IF_ERROR(map_target(cpu, target));
     return {};
   }
 
@@ -319,6 +338,8 @@ public:
 
 private:
   static constexpr std::uint64_t valid_bit = std::uint64_t{1} << 63;
+  /// A CPU without a mapped collection (no `RDbase` field has bit 63).
+  static constexpr std::uint64_t no_target = ~std::uint64_t{0};
   using command_words = reloco::array<std::uint64_t, 4>;
 
   [[nodiscard]] static constexpr std::uint32_t event_bits_for(std::uint32_t events) noexcept {
@@ -340,21 +361,24 @@ private:
     return {};
   }
 
-  /** The `RDbase` field of commands targeting logical CPU @p cpu: its redistributor's address (`PTA`) or number. */
+  /** The `RDbase` field of commands targeting logical CPU @p cpu: its redistributor's address (`PTA`) or number,
+   * as `map_collection` found it (`error::not_found` for a CPU without a collection). */
   [[nodiscard]] reloco::result<std::uint64_t> target_of(std::size_t cpu) const noexcept {
-    RELOCO_ASSIGN_OR_RETURN(const gicv3_cpu c, gic_->cpu(cpu));
-    if (info_.physical_targets)
-      return (bus_base_ + c.rd) & 0x000F'FFFF'FFFF'0000ull;
-    return std::uint64_t{c.processor_number} << 16;
+    const std::uint64_t target = cpu < targets_.size() ? targets_[cpu].get() : no_target;
+    if (target == no_target)
+      return reloco::unexpected(reloco::error::not_found);
+    return target;
+  }
+  /** Maps collection @p cpu to @p target. */
+  [[nodiscard]] reloco::result<void> map_target(std::size_t cpu, std::uint64_t target) const noexcept {
+    RELOCO_RETURN_IF_ERROR(issue(command(gic::gits::cmd::mapc, 0, 0, cpu | target | valid_bit)));
+    return issue(command(gic::gits::cmd::sync, 0, 0, target));
   }
 
-  [[nodiscard]] reloco::result<void> sync_all() noexcept {
-    for (std::size_t cpu = 0; cpu < gic_->cpu_count(); ++cpu) {
-      if (!gic_->cpu(cpu).has_value())
-        continue;
-      RELOCO_ASSIGN_OR_RETURN(const std::uint64_t target, target_of(cpu));
-      RELOCO_RETURN_IF_ERROR(issue(command(gic::gits::cmd::sync, 0, 0, target)));
-    }
+  [[nodiscard]] reloco::result<void> sync_all() const noexcept {
+    for (std::size_t cpu = 0; cpu < targets_.size(); ++cpu)
+      if (const std::uint64_t target = targets_[cpu].get(); target != no_target)
+        RELOCO_RETURN_IF_ERROR(issue(command(gic::gits::cmd::sync, 0, 0, target)));
     return {};
   }
 
@@ -373,9 +397,10 @@ private:
     const std::uint64_t pages = std::uint64_t{q.size()} >> 12;
     if (pages == 0 || pages > 256 || !q.aligned_to(0x1000))
       return reloco::unexpected(reloco::error::invalid_argument);
-    queue_ = q.cpu.first(static_cast<std::size_t>(pages * 0x1000));
-    for (std::uint8_t &b : queue_)
+    const reloco::span<std::uint8_t> queue = q.cpu.first(static_cast<std::size_t>(pages * 0x1000));
+    for (std::uint8_t &b : queue)
       b = 0;
+    queue_ = reloco::cells_of(queue);
     const std::uint64_t value = s::cbaser_valid | (r::cache_write_back << s::cbaser_inner_cache_shift) |
                                 (q.bus.value & r::baser_address_mask) |
                                 (r::inner_shareable << r::baser_shareability_shift) | (pages - 1);
@@ -389,7 +414,7 @@ private:
     }
     if (noncoherent_)
       Sync::clean(queue_.data(), queue_.size());
-    write_offset_ = 0;
+    write_offset_.set(0);
     return regs_.write64(s::cwriter, 0);
   }
 
@@ -434,10 +459,11 @@ private:
   }
 
   /** Writes one command at `GITS_CWRITER`, advances it and waits for the ITS to have read it. */
-  [[nodiscard]] reloco::result<void> issue(const command_words &cmd) noexcept {
+  [[nodiscard]] reloco::result<void> issue(const command_words &cmd) const noexcept {
     namespace s = gic::gits;
     const std::uint64_t size = queue_.size();
-    const std::uint64_t next = write_offset_ + s::command_size == size ? 0 : write_offset_ + s::command_size;
+    const std::uint64_t at = write_offset_.get();
+    const std::uint64_t next = at + s::command_size == size ? 0 : at + s::command_size;
     // A full queue: wait until the ITS has read past the slot about to be written.
     RELOCO_RETURN_IF_ERROR(wait([&]() -> reloco::result<bool> {
       RELOCO_ASSIGN_OR_RETURN(const std::uint64_t rd, read_creadr());
@@ -445,18 +471,17 @@ private:
     }));
     for (std::size_t w = 0; w < cmd.size(); ++w)
       for (std::size_t byte = 0; byte < 8; ++byte)
-        queue_[static_cast<std::size_t>(write_offset_) + w * 8 + byte] =
-            static_cast<std::uint8_t>(cmd[w] >> (byte * 8));
+        queue_[static_cast<std::size_t>(at) + w * 8 + byte].set(static_cast<std::uint8_t>(cmd[w] >> (byte * 8)));
     if (noncoherent_)
-      Sync::clean(&queue_[static_cast<std::size_t>(write_offset_)], s::command_size);
+      Sync::clean(&queue_[static_cast<std::size_t>(at)], s::command_size);
     Sync::publish();
-    write_offset_ = next;
-    RELOCO_RETURN_IF_ERROR(regs_.write64(s::cwriter, write_offset_));
+    write_offset_.set(next);
+    RELOCO_RETURN_IF_ERROR(regs_.write64(s::cwriter, next));
     return wait([&]() -> reloco::result<bool> {
       RELOCO_ASSIGN_OR_RETURN(const std::uint64_t raw, regs_.read64(s::creadr));
       if ((raw & s::creadr_stalled) != 0)
         return reloco::unexpected(reloco::error::io_error);
-      return (raw & s::queue_offset_mask) == write_offset_;
+      return (raw & s::queue_offset_mask) == next;
     });
   }
   [[nodiscard]] reloco::result<std::uint64_t> read_creadr() const noexcept {
@@ -468,15 +493,17 @@ private:
 
   gic::detail::intid_regs regs_;
   std::uint64_t gits_base_;
-  Gic *gic_;
   std::uint64_t bus_base_;
   gicv3_its_info info_{};
   bool enabled_ = false;
   bool noncoherent_ = false;
   std::uint64_t devices_ = 0;
   std::uint64_t collections_ = 0;
-  reloco::span<std::uint8_t> queue_{};
-  std::uint64_t write_offset_ = 0;
+  // Written through shared access once the GIC holds the driver: the command queue, its write offset, and the
+  // collections' targets (`no_target` for a CPU without one).
+  reloco::span<const reloco::cell<std::uint8_t>> queue_{};
+  reloco::cell<std::uint64_t> write_offset_{0};
+  reloco::span<const reloco::cell<std::uint64_t>> targets_{};
 };
 
 } // namespace structo::arch::arm

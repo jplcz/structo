@@ -33,15 +33,15 @@
  *
  * `slot_map_ptr<T, Mapper, PhysInt>` requires `Mapper` to provide:
  * - `using space_tag = /``*`` a `phys_addr` SpaceTag ``*``/;`
- * - `struct mapped_slot { std::size_t index; void *vaddr; };`
+ * - `mapped_slot`, constructible as `mapped_slot(std::size_t index, void *vaddr)` with `index()` and `vaddr()`
+ *   accessors (`structo::mapped_slot` is the one both ready-made mappers use);
  * - `template <typename T> static bool validate_phys(phys_addr<T, space_tag, PhysInt> p) noexcept;`
  * - `static result<mapped_slot> acquire(phys_addr<void, space_tag, PhysInt> phys, std::size_t size) noexcept;`
  * - `static void release(std::size_t slot) noexcept;`
  *
  * `structo::slot_map_mapper<SlotCount, ArchHooks, ExpectedSpace, PhysInt>` is
- * a ready-made `Mapper`: it implements the slot bookkeeping (plain,
- * non-atomic acquire/release over a fixed-size pool of `SlotCount` slots --
- * sound only for strictly per-CPU use with IRQs disabled, see its own docs)
+ * a ready-made `Mapper`: it implements the slot bookkeeping (lock-free
+ * acquire/release over a fixed-size pool of `SlotCount` atomic slot flags)
  * on top of an architecture-supplied `ArchHooks` policy, which must provide:
  * - `static constexpr std::size_t slot_size;` (bytes per slot)
  * - `static void *slot_base(std::size_t slot) noexcept;` (fixed VA of a slot)
@@ -92,11 +92,14 @@
 #include "fixed_bitmap.hpp"
 #include "phys_addr.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <reloco/array.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/error.hpp>
 #include <reloco/flat_hash_map.hpp>
+#include <reloco/guarded_mutex.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/ptr.hpp>
 #include <reloco/spin_lock.hpp>
@@ -106,6 +109,20 @@
 namespace structo {
 
 using namespace reloco;
+
+/** @brief A slot borrowed from a mapper's pool, mapped to the requested physical range (Rust: a struct with a
+ * `*mut c_void` field, which only unsafe code dereferences). */
+class RELOCO_POINTER mapped_slot {
+public:
+  constexpr mapped_slot(std::size_t index, void *vaddr RELOCO_LIFETIMEBOUND) noexcept : index_(index), vaddr_(vaddr) {}
+  [[nodiscard]] constexpr std::size_t index() const noexcept { return index_; }
+  /** @brief Where the requested physical address is mapped (offset within the slot applied). */
+  [[nodiscard]] constexpr void *vaddr() const noexcept { return vaddr_; }
+
+private:
+  std::size_t index_;
+  void *vaddr_;
+};
 
 // ============================================================================
 // slot_map_mapper: architecture-agnostic slot-pool bookkeeping over ArchHooks
@@ -117,13 +134,10 @@ using namespace reloco;
  * the actual page-table programming delegated to `ArchHooks`. See the
  * @file-level docs for `ArchHooks`'s contract.
  *
- * @note Not thread-safe, and deliberately so: the pool's `busy` tracking
- * is a plain (non-atomic) `fixed_bitmap<SlotCount>`. The only sound way to
- * use this `Mapper` is per-CPU, with IRQs disabled around `acquire()`/
- * `release()` -- mirroring Linux's `kmap_atomic()` (strictly CPU-local,
- * preempt/IRQ-off) rather than a globally shared pool. If a slot pool
- * needs to be shared across cores/contexts, use `shared_slot_map_mapper`
- * instead, which is explicitly `Lock`-protected.
+ * @note Each slot is claimed with one atomic exchange, so `acquire()`/
+ * `release()` may run on any CPU and from interrupt handlers. Every
+ * request claims its own slot; to let requests for the same physical page
+ * share one, use `shared_slot_map_mapper`.
  */
 template <std::size_t SlotCount, typename ArchHooks, typename ExpectedSpace = default_phys_space,
           typename PhysInt = std::uint64_t>
@@ -132,11 +146,7 @@ struct slot_map_mapper {
 
   using space_tag = ExpectedSpace;
 
-  /** @brief A slot borrowed from the pool, mapped to the requested physical range. */
-  struct RELOCO_POINTER mapped_slot {
-    std::size_t index;
-    void *vaddr;
-  };
+  using mapped_slot = ::structo::mapped_slot;
 
   /** @brief No fixed window to bound-check against; `ArchHooks::program()` is authoritative. */
   template <typename T> [[nodiscard]] static bool validate_phys(phys_addr<T, ExpectedSpace, PhysInt> /*p*/) noexcept {
@@ -162,34 +172,30 @@ struct slot_map_mapper {
     if (page_offset + size > ArchHooks::slot_size)
       return reloco::unexpected(error::out_of_range); // Crosses a slot-sized boundary.
 
-    auto free_slot = busy_table().lowest_clear();
-    if (!free_slot.has_value())
+    std::size_t i = 0;
+    while (i < SlotCount && busy_[i].exchange(true, std::memory_order_acquire))
+      ++i;
+    if (i == SlotCount)
       return reloco::unexpected(error::busy);
-    const std::size_t i = *free_slot;
     auto res = ArchHooks::program(i, phys_aligned);
-    if (!res)
+    if (!res) {
+      busy_[i].store(false, std::memory_order_release);
       return reloco::unexpected(res.error());
-    busy_table().set(i);
+    }
     void *vaddr = reloco::ptr::wrapping_byte_add(ArchHooks::slot_base(i), page_offset);
-    return mapped_slot{i, vaddr};
+    return mapped_slot(i, vaddr);
   }
 
   /** @brief Tears down and returns slot `slot` to the free pool. */
   static void release(std::size_t slot) noexcept {
+    RELOCO_ASSERT(slot < SlotCount, "slot_map_mapper::release: no such slot");
     ArchHooks::unprogram(slot);
-    busy_table().clear(slot);
+    busy_[slot].store(false, std::memory_order_release);
   }
 
 private:
-  // Function-local static: avoids a separate out-of-line definition for the
-  // pool's storage while still giving every instantiation of this template
-  // its own pool (one per distinct <SlotCount, ArchHooks, ExpectedSpace, PhysInt>).
-  // Plain (non-atomic) tracking: see the @class-level note above -- this
-  // `Mapper` is only sound for per-CPU use with IRQs disabled.
-  [[nodiscard]] static fixed_bitmap<SlotCount> &busy_table() noexcept {
-    static fixed_bitmap<SlotCount> table{};
-    return table;
-  }
+  // One flag per slot, set by the acquire() that claimed it (each instantiation has its own pool).
+  static inline reloco::array<std::atomic<bool>, SlotCount> busy_{};
 };
 
 // ============================================================================
@@ -204,8 +210,9 @@ private:
  * for the full `WaitPolicy` contract.
  */
 struct slot_map_no_wait_policy {
-  template <typename LockT> [[nodiscard]] static result<void> wait(LockT & /*lock*/) noexcept {
-    return reloco::unexpected(error::busy);
+  template <typename Mutex, typename Guard>
+  [[nodiscard]] static result<Guard> wait(const Mutex & /*mutex*/, Guard /*held*/) noexcept {
+    return reloco::unexpected(error::busy); // the guard goes out of scope, unlocking the table
   }
   static void notify_all() noexcept {}
 };
@@ -252,7 +259,8 @@ struct slot_map_no_wait_policy {
  * `program()`, `unprogram()`); `slot_map_mapper` itself has no need for
  * `phys_of()` and does not call it.
  *
- * `Lock` must provide `lock()`/`unlock()`; it defaults to
+ * The table sits in a `reloco::guarded_mutex<..., Lock>` (Rust's
+ * `Mutex<State>`). `Lock` must provide `lock()`/`unlock()`; it defaults to
  * `reloco::spin_lock`, but any type with that minimal surface -- a
  * kernel's own native spinlock/mutex type included -- works equally well.
  *
@@ -265,26 +273,25 @@ struct slot_map_no_wait_policy {
  * `rw(9)`, `lockmgr(9)`) because each one's `lock_class` supplies the
  * same small set of lock/unlock operations, not because those primitives
  * share a common base type. `WaitPolicy` plays exactly that role here:
- * it is handed the same, already-locked `Lock &` guarding this mapper's
- * table, and must know how to unlock/relock *that specific type*
- * appropriately -- `shared_slot_map_mapper` itself never needs to.
+ * like Rust's `Condvar::wait(guard)`, it is handed the guard over this
+ * mapper's table (and the mutex, to lock it again), and decides how to
+ * wait -- `shared_slot_map_mapper` itself never needs to.
  *
  * `WaitPolicy` must provide:
- * - `template <typename LockT> static result<void> wait(LockT &lock) noexcept;`
- *   Called by `acquire()`, with `lock` already held, exactly when no free
- *   row was found. Two valid shapes:
- *   1. Return an error (e.g. `error::busy`) without touching `lock` at
- *      all -- `acquire()` propagates it immediately, unlocking `lock`
- *      itself. This is what the default `slot_map_no_wait_policy` does.
- *   2. Atomically release `lock`, block until some `release()` elsewhere
- *      calls `notify_all()` (or a spurious wake occurs), then reacquire
- *      `lock` before returning -- and, having done so, *always* return
- *      success (`{}`): `acquire()` simply re-scans for a free row
+ * - `template <typename Mutex, typename Guard> static result<Guard> wait(const Mutex &mutex, Guard held) noexcept;`
+ *   Called by `acquire()`, holding the table through `held`, exactly when
+ *   no free row was found. Two valid shapes:
+ *   1. Return an error (e.g. `error::busy`), dropping `held` --
+ *      `acquire()` propagates it immediately. This is what the default
+ *      `slot_map_no_wait_policy` does.
+ *   2. Drop `held`, block until some `release()` elsewhere calls
+ *      `notify_all()` (or a spurious wake occurs), then return
+ *      `mutex.lock()`: `acquire()` simply re-scans for a free row
  *      afterward regardless of why this particular wake happened, like
  *      any `while (!pred()) cv_wait(...)`-style loop already must
  *      tolerate.
  * - `static void notify_all() noexcept;` Called by `release()`, while
- *   still holding `lock`, immediately after freeing a row -- wakes any
+ *   still holding the table, immediately after freeing a row -- wakes any
  *   context currently parked in `wait()`.
  *
  * Satisfying this contract correctly (choosing the right wait channel,
@@ -326,11 +333,7 @@ struct shared_slot_map_mapper {
 
   using space_tag = ExpectedSpace;
 
-  /** @brief A slot borrowed from the pool, mapped to the requested physical range. */
-  struct RELOCO_POINTER mapped_slot {
-    std::size_t index;
-    void *vaddr;
-  };
+  using mapped_slot = ::structo::mapped_slot;
 
   /** @brief No fixed window to bound-check against; `ArchHooks::program()` is authoritative. */
   template <typename T> [[nodiscard]] static bool validate_phys(phys_addr<T, ExpectedSpace, PhysInt> /*p*/) noexcept {
@@ -344,21 +347,14 @@ struct shared_slot_map_mapper {
    * as the first call succeeded.
    */
   [[nodiscard]] static result<void> try_init(allocator_ref alloc = default_allocator()) noexcept {
-    locked_state &ls = shared();
-    ls.lock.lock();
-    if (ls.data.by_phys.capacity() > 0) {
-      ls.lock.unlock();
+    const auto table = shared().lock();
+    if (table->by_phys.capacity() > 0)
       return {};
-    }
     auto created = flat_hash_map<PhysInt, entry>::try_allocate(alloc);
-    if (!created) {
-      ls.lock.unlock();
+    if (!created)
       return reloco::unexpected(created.error());
-    }
-    ls.data.by_phys = std::move(*created);
-    auto reserve_res = ls.data.by_phys.try_reserve(EntryCount);
-    ls.lock.unlock();
-    return reserve_res;
+    table->by_phys = std::move(*created);
+    return table->by_phys.try_reserve(EntryCount);
   }
 
   /**
@@ -382,57 +378,42 @@ struct shared_slot_map_mapper {
     if (page_offset + size > ArchHooks::slot_size)
       return reloco::unexpected(error::out_of_range); // Crosses a slot-sized boundary.
 
-    locked_state &ls = shared();
-    ls.lock.lock();
-    RELOCO_ASSERT(ls.data.by_phys.capacity() > 0,
+    auto table = shared().lock();
+    RELOCO_ASSERT(table->by_phys.capacity() > 0,
                   "shared_slot_map_mapper::acquire() called before try_init() succeeded");
 
     for (;;) {
-      auto found = ls.data.by_phys.try_at(phys_aligned);
-      if (found) {
+      if (auto found = table->by_phys.try_at(phys_aligned)) {
         entry &e = *found;
         ++e.refcount;
-        void *vaddr = reloco::ptr::wrapping_byte_add(ArchHooks::slot_base(e.slot), page_offset);
-        ls.lock.unlock();
-        return mapped_slot{e.slot, vaddr};
+        return mapped_slot(e.slot, reloco::ptr::wrapping_byte_add(ArchHooks::slot_base(e.slot), page_offset));
       }
 
-      auto free_slot_opt = ls.data.busy.lowest_clear_from(ls.data.free_hint);
+      auto free_slot_opt = table->busy.lowest_clear_from(table->free_hint);
       if (!free_slot_opt.has_value())
-        free_slot_opt = ls.data.busy.lowest_clear(); // hint overshot the end; wrap around and rescan from 0.
+        free_slot_opt = table->busy.lowest_clear(); // hint overshot the end; wrap around and rescan from 0.
 
       if (!free_slot_opt.has_value()) {
-        // WaitPolicy::wait() either fails without touching ls.lock (the
-        // default policy) -- in which case it is still held here and must
-        // be unlocked before returning -- or unlocks/blocks/relocks it
-        // around a successful wait, leaving it held either way.
-        auto wait_res = WaitPolicy::wait(ls.lock);
-        if (!wait_res) {
-          ls.lock.unlock();
-          return reloco::unexpected(wait_res.error());
-        }
+        // Rust's `table = cv.wait(table)`: the policy fails (dropping the guard) or hands the table back locked.
+        auto waited = WaitPolicy::wait(shared(), std::move(table));
+        if (!waited)
+          return reloco::unexpected(waited.error());
+        table = std::move(*waited);
         continue; // Re-scan: the set of free rows may have changed.
       }
       const std::size_t free_slot = *free_slot_opt;
 
-      auto prog_res = ArchHooks::program(free_slot, phys_aligned);
-      if (!prog_res) {
-        ls.lock.unlock();
+      if (auto prog_res = ArchHooks::program(free_slot, phys_aligned); !prog_res)
         return reloco::unexpected(prog_res.error());
-      }
 
-      auto ins_res = ls.data.by_phys.try_insert(phys_aligned, entry{free_slot, 1});
-      if (!ins_res) {
+      if (auto ins_res = table->by_phys.try_insert(phys_aligned, entry{free_slot, 1}); !ins_res) {
         ArchHooks::unprogram(free_slot);
-        ls.lock.unlock();
         return reloco::unexpected(ins_res.error());
       }
-      ls.data.busy.set(free_slot);
-      ls.data.free_hint = free_slot + 1; // Next acquire() resumes just past this one.
+      table->busy.set(free_slot);
+      table->free_hint = free_slot + 1; // Next acquire() resumes just past this one.
 
-      void *vaddr = reloco::ptr::wrapping_byte_add(ArchHooks::slot_base(free_slot), page_offset);
-      ls.lock.unlock();
-      return mapped_slot{free_slot, vaddr};
+      return mapped_slot(free_slot, reloco::ptr::wrapping_byte_add(ArchHooks::slot_base(free_slot), page_offset));
     }
   }
 
@@ -442,27 +423,26 @@ struct shared_slot_map_mapper {
    * sharer has released it, then wakes any `WaitPolicy::wait()` waiter.
    */
   static void release(std::size_t slot) noexcept {
-    locked_state &ls = shared();
-    ls.lock.lock();
+    const auto table = shared().lock();
     // Must be read before unprogram() below, which may tear down whatever
     // page-table state ArchHooks::phys_of() relies on.
     const PhysInt phys_aligned = ArchHooks::phys_of(slot);
-    auto found = ls.data.by_phys.try_at(phys_aligned);
-    RELOCO_ASSERT(found.has_value(), "shared_slot_map_mapper::release: slot not currently mapped");
-    entry &e = *found;
-    RELOCO_ASSERT(e.refcount > 0, "shared_slot_map_mapper::release: refcount underflow");
     bool freed = false;
-    if (--e.refcount == 0) {
-      static_cast<void>(ls.data.by_phys.try_remove(phys_aligned));
-      ArchHooks::unprogram(slot);
-      ls.data.busy.clear(slot);
-      if (slot < ls.data.free_hint)
-        ls.data.free_hint = slot; // Prefer reusing the lowest now-free slot next.
-      freed = true;
+    {
+      auto found = table->by_phys.try_at(phys_aligned);
+      RELOCO_ASSERT(found.has_value(), "shared_slot_map_mapper::release: slot not currently mapped");
+      entry &e = *found;
+      RELOCO_ASSERT(e.refcount > 0, "shared_slot_map_mapper::release: refcount underflow");
+      freed = --e.refcount == 0;
     }
-    if (freed)
+    if (freed) {
+      static_cast<void>(table->by_phys.try_remove(phys_aligned));
+      ArchHooks::unprogram(slot);
+      table->busy.clear(slot);
+      if (slot < table->free_hint)
+        table->free_hint = slot; // Prefer reusing the lowest now-free slot next.
       WaitPolicy::notify_all();
-    ls.lock.unlock();
+    }
   }
 
 private:
@@ -483,18 +463,9 @@ private:
     std::size_t free_hint = 0;
   };
 
-  /** @brief `Lock` paired directly with the data it guards, so `WaitPolicy::wait()` can unlock/relock it by reference.
-   */
-  struct locked_state {
-    Lock lock;
-    state data;
-  };
-
-  // Function-local static: avoids a separate out-of-line definition while
-  // still giving every instantiation of this template its own state (one
-  // per distinct <EntryCount, ArchHooks, Lock, WaitPolicy, ExpectedSpace, PhysInt>).
-  [[nodiscard]] static locked_state &shared() noexcept {
-    static locked_state instance;
+  // Rust's `static TABLE: Mutex<State>`: every instantiation of this template has its own.
+  [[nodiscard]] static const reloco::guarded_mutex<state, Lock> &shared() noexcept {
+    static const reloco::guarded_mutex<state, Lock> instance;
     return instance;
   }
 };
@@ -613,7 +584,9 @@ public:
     auto res = Mapper::acquire(paddr_.template cast_type<void>(), size);
     if (!res.has_value())
       return reloco::unexpected(res.error());
-    return guard(res.value().index, static_cast<T *>(res.value().vaddr));
+    RELOCO_UNSAFE("the slot maps the T this pointer names, as its unsafe from_paddr vouched for") {
+      return guard(res.value().index(), static_cast<T *>(res.value().vaddr()));
+    }
   }
 
   /** @brief `try_map(std::size_t)` overload defaulting `size` to `sizeof(T)`. */

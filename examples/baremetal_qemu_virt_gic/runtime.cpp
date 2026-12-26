@@ -79,6 +79,9 @@ void run_init_array() {
 // The C++ runtime pieces a -nostdlib link still references.
 void __cxa_pure_virtual() { baremetal_panic("pure virtual", __FILE__, __LINE__, "pure virtual call"); }
 int __cxa_atexit(void (*)(void *), void *, void *) { return 0; } // Nothing is ever torn down.
+#if defined(__arm__)
+int __aeabi_atexit(void *, void (*)(void *), void *) { return 0; } // The ARM EABI's __cxa_atexit.
+#endif
 void *__dso_handle = nullptr;
 
 } // extern "C"

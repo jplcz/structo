@@ -135,23 +135,23 @@ void (*volatile defer_current)() noexcept = nullptr;
 template <auto &D> void dispatch_with() noexcept { stray = stray + D.dispatch().unhandled; }
 template <auto &D> void defer_with() noexcept { D.defer_to_thread(); }
 
-void on_uart(irq_source &) noexcept {
+void on_uart(const irq_source &) noexcept {
   if (uart_defers)
     defer_current(); // Left asserted: the thread quiets the device.
   else
     platform::uart_reg(platform::uart_ier) = 0;
   uart_hits = uart_hits + 1;
 }
-void on_rtc(irq_source &) noexcept {
+void on_rtc(const irq_source &) noexcept {
   platform::rtc_clear();
   rtc_hits = rtc_hits + 1;
 }
-void on_soft(irq_source &) noexcept { soft_hits = soft_hits + 1; }
-void on_deferred(irq_source &) noexcept {
+void on_soft(const irq_source &) noexcept { soft_hits = soft_hits + 1; }
+void on_deferred(const irq_source &) noexcept {
   defer_current();
   deferred_hits = deferred_hits + 1;
 }
-void on_ipi(irq_source &) noexcept { ipi_hits = ipi_hits + 1; }
+void on_ipi(const irq_source &) noexcept { ipi_hits = ipi_hits + 1; }
 
 void uart_kick() noexcept { platform::uart_reg(platform::uart_ier) = platform::ier_thre; }
 
@@ -186,7 +186,7 @@ template <typename R> bool ok_or_report(const R &r, const char *phase, const cha
   return static_cast<bool>(r);
 }
 
-template <typename D> irq_source *source_of(D &d, std::uint32_t id) noexcept {
+template <typename D> const irq_source *source_of(D &d, std::uint32_t id) noexcept {
   auto s = irqc_ref(d).map_intr(irq_map_data::from_gsi(id));
   return s ? &s->get() : nullptr;
 }
@@ -200,7 +200,7 @@ template <typename D> void device_checks(D &d, const char *phase, std::uint32_t 
   irqc_ref pic(d);
   auto caps = pic.capabilities();
   check(caps && caps->max_sources == sources, phase, "capabilities report the sources probed");
-  irq_source *uart = source_of(d, uart_source);
+  const irq_source *uart = source_of(d, uart_source);
   check(uart != nullptr && static_cast<bool>(pic.setup_intr(*uart, level, on_uart)), phase,
         "16550 source 10 set up (level)");
   if (uart == nullptr)
@@ -211,7 +211,7 @@ template <typename D> void device_checks(D &d, const char *phase, std::uint32_t 
   (void)pic.teardown_intr(*uart);
   if (!machine)
     return;
-  irq_source *rtc = source_of(d, rtc_source);
+  const irq_source *rtc = source_of(d, rtc_source);
   check(rtc != nullptr && static_cast<bool>(pic.setup_intr(*rtc, level, on_rtc)), phase,
         "Goldfish RTC source 11 set up");
   if (rtc == nullptr)
@@ -280,7 +280,7 @@ template <auto &D, privilege Level> void run_plic(const char *phase) noexcept {
 
   // Deferral: the handler leaves the UART asserted; claimed and not completed, it is not forwarded again.
   irqc_ref pic(D);
-  irq_source *uart = source_of(D, uart_source);
+  const irq_source *uart = source_of(D, uart_source);
   if (uart == nullptr)
     return;
   defer_current = defer_with<D>;
@@ -425,7 +425,7 @@ void delegate_rest(aplic_t &d) noexcept {
   irqc_ref pic(d);
   bool ok = true;
   for (const std::uint32_t s : {uart_source, soft_source}) {
-    irq_source *src = source_of(d, s);
+    const irq_source *src = source_of(d, s);
     ok = ok && src != nullptr &&
          static_cast<bool>(pic.assign_security_domain(*src, structo::hw::irq_security_domain{1}));
   }
@@ -439,7 +439,7 @@ void delegate_rest(aplic_t &d) noexcept {
 /** Machine level keeps the RTC (armed, taken by M-mode while S-mode runs) and gives the rest to supervisor level. */
 template <typename D> void hand_over(D &d) noexcept {
   irqc_ref pic(d);
-  irq_source *rtc = source_of(d, rtc_source);
+  const irq_source *rtc = source_of(d, rtc_source);
   check(rtc != nullptr && static_cast<bool>(pic.setup_intr(*rtc, level, on_rtc)), "machine",
         "RTC kept at machine level");
   delegate_rest(d);
@@ -581,7 +581,7 @@ dispatch_fn volatile m_swi = nullptr;
 dispatch_fn volatile s_swi = nullptr;
 
 void on_tick() noexcept { ticks = ticks + 1; }
-void on_swi(irq_source &) noexcept { swi_hits = swi_hits + 1; }
+void on_swi(const irq_source &) noexcept { swi_hits = swi_hits + 1; }
 template <auto &O> void swi_dispatch_with() noexcept { stray = stray + (*O).dispatch().unhandled; }
 template <auto &O> void defer_on() noexcept { (*O).defer_to_thread(); }
 
@@ -679,7 +679,7 @@ void swi_checks(const char *phase, reloco::span<irq::line> lines, reloco::span<r
   irqc_ref pic(d);
   const auto caps = pic.capabilities();
   check(caps && caps->supports_ipi && caps->max_sources == 4, phase, "4 IPI identities");
-  irq_source *ids[5] = {};
+  const irq_source *ids[5] = {};
   bool ok = true;
   for (std::uint32_t id = 1; id <= 4; ++id) {
     ids[id] = source_of(d, id);

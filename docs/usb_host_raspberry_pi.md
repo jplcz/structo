@@ -61,28 +61,28 @@ struct rpi_usb_env {
   // The reactor provides the sleeping; the controller driver only sleeps in reset_port() (>= 50 ms USB reset).
   const structo::bootldr::reactor *io = nullptr;
 
-  std::uint32_t read32(std::size_t offset) noexcept { return mmio[offset / 4]; }
-  void write32(std::size_t offset, std::uint32_t value) noexcept { mmio[offset / 4] = value; }
+  std::uint32_t read32(std::size_t offset) const noexcept { return mmio[offset / 4]; }
+  void write32(std::size_t offset, std::uint32_t value) const noexcept { mmio[offset / 4] = value; }
 
   // DMA memory: zeroed, physically contiguous, uncached (the drivers do no cache maintenance) and below 4 GiB.
   // The simplest way on a Pi is a static buffer in a region you mapped non-cacheable in the MMU, handed out by a
   // bump allocator (`dma_pool` here, your code; structo's buddy_allocator also works). `phys` is the address the USB
   // core's AHB master uses, NOT the ARM address: on the Pi that is the ARM physical address ORed with the VideoCore
   // "uncached" alias, 0xC0000000 (BCM2835/6/7). On BCM2711 the DWC2 sees ARM physical addresses directly (no alias).
-  structo::hw::usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) noexcept {
+  structo::hw::usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) const noexcept {
     void *p = dma_pool.alloc(size, align);
     if (!p)
       return {};
     return {p, static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(p)) | 0xC0000000u, size};
   }
-  void dma_free(const structo::hw::usb_dma_buffer &buf) noexcept { dma_pool.free(buf.virt); }
+  void dma_free(const structo::hw::usb_dma_buffer &buf) const noexcept { dma_pool.free(buf.virt); }
 
   // Orders the CPU's writes to DMA memory before the register write that starts the transfer. On ARMv6 (Pi 1/Zero)
   // use a data synchronisation barrier (mcr p15, 0, r0, c7, c10, 4); on ARMv7/ARMv8 `dsb sy` (or the builtin below).
-  void barrier() noexcept { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
+  void barrier() const noexcept { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
 
   // Reuse the reactor: the delay lets other tasks run (e.g. a UART shell) during the USB reset.
-  reloco::local_task<void> delay_ms(unsigned ms) noexcept {
+  reloco::local_task<void> delay_ms(unsigned ms) const noexcept {
     (void)co_await reloco::io::sleep_for(*io, reloco::duration::from_millis(ms));
   }
 };

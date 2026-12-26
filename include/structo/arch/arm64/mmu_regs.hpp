@@ -355,7 +355,7 @@ template <bool IsTtbr1> struct ttbr_el1 {
   [[nodiscard]] static constexpr ttbr_el1 from_raw(std::uint64_t value) noexcept { return ttbr_el1{value}; }
 
   [[nodiscard]] constexpr bool common_not_private() const noexcept { return ttbr_el1_bits::cnp::test(raw); }
-  constexpr ttbr_el1 &set_common_not_private(bool value) & noexcept {
+  constexpr ttbr_el1 &set_common_not_private(bool value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = ttbr_el1_bits::cnp::set_bit(raw, value);
     return *this;
   }
@@ -363,7 +363,7 @@ template <bool IsTtbr1> struct ttbr_el1 {
   /** @brief The translation table base address, already shifted into place (low bit is `CnP`, bit 0). */
   [[nodiscard]] constexpr std::uint64_t base_addr() const noexcept { return ttbr_el1_bits::baddr::get(raw) << 1; }
   /** @brief Sets the translation table base address. `addr`'s bit 0 must be `0` (it is masked off regardless). */
-  constexpr ttbr_el1 &set_base_addr(std::uint64_t addr) & noexcept {
+  constexpr ttbr_el1 &set_base_addr(std::uint64_t addr) & noexcept RELOCO_LIFETIMEBOUND {
     raw = ttbr_el1_bits::baddr::set(raw, addr >> 1);
     return *this;
   }
@@ -371,7 +371,7 @@ template <bool IsTtbr1> struct ttbr_el1 {
   [[nodiscard]] constexpr std::uint16_t asid() const noexcept {
     return static_cast<std::uint16_t>(ttbr_el1_bits::asid::get(raw));
   }
-  constexpr ttbr_el1 &set_asid(std::uint16_t value) & noexcept {
+  constexpr ttbr_el1 &set_asid(std::uint16_t value) & noexcept RELOCO_LIFETIMEBOUND {
     raw = ttbr_el1_bits::asid::set(raw, value);
     return *this;
   }

@@ -94,6 +94,7 @@
 #include <reloco/expected.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
+#include <reloco/ptr.hpp>
 #include <reloco/span.hpp>
 
 #include <cstddef>
@@ -208,7 +209,10 @@ public:
 
   // Pointer comparison between descriptor arrays; see unsafe_index_in.
   /** Reverse lookup: which segment/page index holds this descriptor (O(segments), address comparison). */
-  [[nodiscard]] reloco::optional<hit> find_page(const Page &page) const noexcept {
+  [[nodiscard]] reloco::optional<hit> find_page(const Page &page) const noexcept { return find_address(&page); }
+
+  /** Reverse lookup by address alone: @p page is compared, never read (Rust's `ptr as usize`). */
+  [[nodiscard]] reloco::optional<hit> find_address(const Page *page) const noexcept {
     for (std::size_t i = 0; i < segments_.size(); ++i) {
       if (const auto idx = unsafe_index_in(segments_[i].pages, page)) {
         return hit{i, *idx};
@@ -308,14 +312,16 @@ private:
   // Descriptors of different segments are unrelated objects, so the containment test uses std::less (a total
   // order on pointers) and the index is the element distance inside the one array that contains `page`.
   [[nodiscard]] static reloco::optional<std::size_t> unsafe_index_in(const reloco::span<Page> &arr,
-                                                                     const Page &page) noexcept {
+                                                                     const Page *page) noexcept {
     const std::less<const Page *> before;
     const Page *const first = arr.data();
     const Page *const last = first + arr.size();
-    if (before(&page, first) || !before(&page, last)) {
+    if (before(page, first) || !before(page, last)) {
       return reloco::nullopt;
     }
-    return static_cast<std::size_t>(&page - first);
+    // Integer distance of the addresses (Rust's `(page.addr() - first.addr()) / size_of::<Page>()`): nothing read.
+    return static_cast<std::size_t>((reloco::ptr::expose_provenance(page) - reloco::ptr::expose_provenance(first)) /
+                                    sizeof(Page));
   }
 
   reloco::span<const segment> segments_;
@@ -361,6 +367,9 @@ public:
   }
   [[nodiscard]] const Tag &tag_at(const hit &h) const && = delete;
   [[nodiscard]] reloco::optional<hit> find_page(const Page &page) const noexcept { return view().find_page(page); }
+  [[nodiscard]] reloco::optional<hit> find_address(const Page *page) const noexcept {
+    return view().find_address(page);
+  }
   [[nodiscard]] pfn_type pfn_of(const hit &h) const noexcept { return view().pfn_of(h); }
 
   [[nodiscard]] reloco::result<change> check_insert(const segment &seg) const noexcept {

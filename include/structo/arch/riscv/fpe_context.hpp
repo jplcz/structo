@@ -18,7 +18,7 @@
  * Compose with residency tracking for `lazy_context_switcher`; the number of cores is the system's choice:
  * @code
  * struct my_fpe_traits : structo::arch::riscv::fpe_regs,
- *                        structo::arch::static_per_cpu_storage<8, void, std::size_t> {};
+ *                        structo::arch::static_per_cpu_storage<8, std::size_t> {};
  * using fpe_switcher = structo::arch::lazy_context_switcher<my_fpe_traits>;
  * @endcode
  *

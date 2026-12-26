@@ -342,14 +342,16 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void enqueue(Entry &entry, instant now = instant{}) noexcept {
-    (void)now;
-    auto *st = PerCpu::get();
-    // A stale `force_next` pin on @p entry must be released first: a pinned entry is deliberately unlinked
-    // from the queue, so enqueuing it without clearing the pin would both double-link it and leave the pin
-    // dangling toward an entry `pick_next` would also hand out separately.
-    if (st->pinned == &entry)
-      st->pinned = nullptr;
-    st->queue.enqueue(entry);
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      (void)now;
+      auto *st = PerCpu::get();
+      // A stale `force_next` pin on @p entry must be released first: a pinned entry is deliberately unlinked
+      // from the queue, so enqueuing it without clearing the pin would both double-link it and leave the pin
+      // dangling toward an entry `pick_next` would also hand out separately.
+      if (st->pinned == &entry)
+        st->pinned = nullptr;
+      st->queue.enqueue(entry);
+    }
   }
 
   /** @brief Selects and removes the next task to run, or `nullptr` if none is runnable -- a pending
@@ -359,13 +361,15 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off)")
   static Entry *pick_next(instant now = instant{}) noexcept {
-    (void)now;
-    auto *st = PerCpu::get();
-    if (Entry *pinned = st->pinned) {
-      st->pinned = nullptr;
-      return pinned;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      (void)now;
+      auto *st = PerCpu::get();
+      if (Entry *pinned = st->pinned) {
+        st->pinned = nullptr;
+        return pinned;
+      }
+      return st->queue.dequeue();
     }
-    return st->queue.dequeue();
   }
 
   /** @brief A dispatched @p entry voluntarily gives up the CPU but stays runnable; re-enqueues it at the tail,
@@ -392,10 +396,12 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void on_block(Entry &entry, instant now = instant{}) noexcept {
-    (void)now;
-    auto *st = PerCpu::get();
-    if (st->pinned == &entry)
-      st->pinned = nullptr;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      (void)now;
+      auto *st = PerCpu::get();
+      if (st->pinned == &entry)
+        st->pinned = nullptr;
+    }
   }
 
   /** @brief A previously-`on_block`ed @p entry becomes runnable again; re-enqueues it at the tail, same as
@@ -435,12 +441,14 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void remove(Entry &entry) noexcept {
-    auto *st = PerCpu::get();
-    if (st->pinned == &entry) {
-      st->pinned = nullptr;
-      return;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *st = PerCpu::get();
+      if (st->pinned == &entry) {
+        st->pinned = nullptr;
+        return;
+      }
+      st->queue.remove(entry);
     }
-    st->queue.remove(entry);
   }
 
   /**
@@ -456,12 +464,14 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void force_next(Entry &entry) noexcept {
-    auto *st = PerCpu::get();
-    if (queue_type::is_linked(entry))
-      st->queue.remove(entry);
-    if (st->pinned != nullptr)
-      st->queue.enqueue(*st->pinned);
-    st->pinned = &entry;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *st = PerCpu::get();
+      if (queue_type::is_linked(entry))
+        st->queue.remove(entry);
+      if (st->pinned != nullptr)
+        st->queue.enqueue(*st->pinned);
+      st->pinned = &entry;
+    }
   }
 
   /** @brief Whether @p entry is currently enqueued (on any CPU). O(1). */
@@ -471,15 +481,19 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off)")
   [[nodiscard]] static bool empty() noexcept {
-    auto *st = PerCpu::get();
-    return st->pinned == nullptr && st->queue.empty();
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *st = PerCpu::get();
+      return st->pinned == nullptr && st->queue.empty();
+    }
   }
   RELOCO_UNSAFE(
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off)")
   [[nodiscard]] static std::size_t size() noexcept {
-    auto *st = PerCpu::get();
-    return st->queue.size() + (st->pinned != nullptr ? 1 : 0);
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *st = PerCpu::get();
+      return st->queue.size() + (st->pinned != nullptr ? 1 : 0);
+    }
   }
 };
 
@@ -527,14 +541,16 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void enqueue(Entry &entry, instant now = instant{}) noexcept {
-    (void)now;
-    auto *st = PerCpu::get();
-    // A stale `force_next` pin on @p entry must be released first: a pinned entry is deliberately unlinked
-    // from the queue, so enqueuing it without clearing the pin would both double-link it and leave the pin
-    // dangling toward an entry `pick_next` would also hand out separately.
-    if (st->pinned == &entry)
-      st->pinned = nullptr;
-    st->queue.enqueue(entry);
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      (void)now;
+      auto *st = PerCpu::get();
+      // A stale `force_next` pin on @p entry must be released first: a pinned entry is deliberately unlinked
+      // from the queue, so enqueuing it without clearing the pin would both double-link it and leave the pin
+      // dangling toward an entry `pick_next` would also hand out separately.
+      if (st->pinned == &entry)
+        st->pinned = nullptr;
+      st->queue.enqueue(entry);
+    }
   }
 
   /** @brief Selects and removes the highest-priority runnable task, or `nullptr` -- a pending `force_next` pin
@@ -544,13 +560,15 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off)")
   static Entry *pick_next(instant now = instant{}) noexcept {
-    (void)now;
-    auto *st = PerCpu::get();
-    if (Entry *pinned = st->pinned) {
-      st->pinned = nullptr;
-      return pinned;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      (void)now;
+      auto *st = PerCpu::get();
+      if (Entry *pinned = st->pinned) {
+        st->pinned = nullptr;
+        return pinned;
+      }
+      return st->queue.dequeue();
     }
-    return st->queue.dequeue();
   }
 
   /**
@@ -596,10 +614,12 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void on_block(Entry &entry, instant now = instant{}) noexcept {
-    (void)now;
-    auto *st = PerCpu::get();
-    if (st->pinned == &entry)
-      st->pinned = nullptr;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      (void)now;
+      auto *st = PerCpu::get();
+      if (st->pinned == &entry)
+        st->pinned = nullptr;
+    }
   }
 
   /** @brief A previously-`on_block`ed @p entry becomes runnable again; same as `enqueue`. O(1). */
@@ -623,12 +643,14 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void remove(Entry &entry) noexcept {
-    auto *st = PerCpu::get();
-    if (st->pinned == &entry) {
-      st->pinned = nullptr;
-      return;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *st = PerCpu::get();
+      if (st->pinned == &entry) {
+        st->pinned = nullptr;
+        return;
+      }
+      st->queue.remove(entry);
     }
-    st->queue.remove(entry);
   }
 
   /**
@@ -643,12 +665,14 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void force_next(Entry &entry) noexcept {
-    auto *st = PerCpu::get();
-    if (queue_type::is_linked(entry))
-      st->queue.remove(entry);
-    if (st->pinned != nullptr)
-      st->queue.enqueue(*st->pinned);
-    st->pinned = &entry;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *st = PerCpu::get();
+      if (queue_type::is_linked(entry))
+        st->queue.remove(entry);
+      if (st->pinned != nullptr)
+        st->queue.enqueue(*st->pinned);
+      st->pinned = &entry;
+    }
   }
 
   /** @brief Whether @p entry is currently enqueued (on any CPU). O(1). */
@@ -658,15 +682,19 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off)")
   [[nodiscard]] static bool empty() noexcept {
-    auto *st = PerCpu::get();
-    return st->pinned == nullptr && st->queue.empty();
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *st = PerCpu::get();
+      return st->pinned == nullptr && st->queue.empty();
+    }
   }
   RELOCO_UNSAFE(
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off)")
   [[nodiscard]] static std::size_t size() noexcept {
-    auto *st = PerCpu::get();
-    return st->queue.size() + (st->pinned != nullptr ? 1 : 0);
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *st = PerCpu::get();
+      return st->queue.size() + (st->pinned != nullptr ? 1 : 0);
+    }
   }
 };
 
@@ -715,14 +743,16 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void enqueue(Entry &entry, instant now = instant{}) noexcept {
-    (void)now;
-    auto *st = PerCpu::get();
-    // A stale `force_next` pin on @p entry must be released first: a pinned entry is deliberately unlinked
-    // from the queue, so enqueuing it without clearing the pin would both double-link it and leave the pin
-    // dangling toward an entry `pick_next` would also hand out separately.
-    if (st->pinned == &entry)
-      st->pinned = nullptr;
-    st->queue.enqueue(entry);
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      (void)now;
+      auto *st = PerCpu::get();
+      // A stale `force_next` pin on @p entry must be released first: a pinned entry is deliberately unlinked
+      // from the queue, so enqueuing it without clearing the pin would both double-link it and leave the pin
+      // dangling toward an entry `pick_next` would also hand out separately.
+      if (st->pinned == &entry)
+        st->pinned = nullptr;
+      st->queue.enqueue(entry);
+    }
   }
 
   /** @brief Selects and removes the task with the soonest deadline, or `nullptr` if none is runnable -- a
@@ -732,13 +762,15 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off)")
   static Entry *pick_next(instant now = instant{}) noexcept {
-    (void)now;
-    auto *st = PerCpu::get();
-    if (Entry *pinned = st->pinned) {
-      st->pinned = nullptr;
-      return pinned;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      (void)now;
+      auto *st = PerCpu::get();
+      if (Entry *pinned = st->pinned) {
+        st->pinned = nullptr;
+        return pinned;
+      }
+      return st->queue.dequeue();
     }
-    return st->queue.dequeue();
   }
 
   /** @brief Re-inserts a just-dispatched @p entry in `Entry.*Deadline` order -- call this (instead of leaving it
@@ -779,10 +811,12 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void on_block(Entry &entry, instant now = instant{}) noexcept {
-    (void)now;
-    auto *st = PerCpu::get();
-    if (st->pinned == &entry)
-      st->pinned = nullptr;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      (void)now;
+      auto *st = PerCpu::get();
+      if (st->pinned == &entry)
+        st->pinned = nullptr;
+    }
   }
 
   /** @brief A previously-`on_block`ed @p entry becomes runnable again; same as `enqueue`. O(n). */
@@ -806,12 +840,14 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void remove(Entry &entry) noexcept {
-    auto *st = PerCpu::get();
-    if (st->pinned == &entry) {
-      st->pinned = nullptr;
-      return;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *st = PerCpu::get();
+      if (st->pinned == &entry) {
+        st->pinned = nullptr;
+        return;
+      }
+      st->queue.remove(entry);
     }
-    st->queue.remove(entry);
   }
 
   /**
@@ -827,12 +863,14 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void force_next(Entry &entry) noexcept {
-    auto *st = PerCpu::get();
-    if (queue_type::is_linked(entry))
-      st->queue.remove(entry);
-    if (st->pinned != nullptr)
-      st->queue.enqueue(*st->pinned);
-    st->pinned = &entry;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *st = PerCpu::get();
+      if (queue_type::is_linked(entry))
+        st->queue.remove(entry);
+      if (st->pinned != nullptr)
+        st->queue.enqueue(*st->pinned);
+      st->pinned = &entry;
+    }
   }
 
   /** @brief Whether @p entry is currently enqueued (on any CPU). O(1). */
@@ -842,15 +880,19 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off)")
   [[nodiscard]] static bool empty() noexcept {
-    auto *st = PerCpu::get();
-    return st->pinned == nullptr && st->queue.empty();
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *st = PerCpu::get();
+      return st->pinned == nullptr && st->queue.empty();
+    }
   }
   RELOCO_UNSAFE(
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off)")
   [[nodiscard]] static std::size_t size() noexcept {
-    auto *st = PerCpu::get();
-    return st->queue.size() + (st->pinned != nullptr ? 1 : 0);
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *st = PerCpu::get();
+      return st->queue.size() + (st->pinned != nullptr ? 1 : 0);
+    }
   }
 };
 
@@ -936,16 +978,18 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void enqueue(Entry &entry, instant now) noexcept {
-    auto &st = entry.*State;
-    st.sleep_started = now;
-    st.run_micros = 0;
-    st.sleep_micros = 0;
-    st.in_next_queue = true;
-    assign_priority(entry, interact_max);
-    auto *blob = PerCpu::get();
-    if (blob->pinned == &entry)
-      blob->pinned = nullptr;
-    blob->next.enqueue(entry);
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto &st = entry.*State;
+      st.sleep_started = now;
+      st.run_micros = 0;
+      st.sleep_micros = 0;
+      st.in_next_queue = true;
+      assign_priority(entry, interact_max);
+      auto *blob = PerCpu::get();
+      if (blob->pinned == &entry)
+        blob->pinned = nullptr;
+      blob->next.enqueue(entry);
+    }
   }
 
   /**
@@ -957,18 +1001,20 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off)")
   static Entry *pick_next(instant now) noexcept {
-    auto *blob = PerCpu::get();
-    if (Entry *pinned = blob->pinned) {
-      blob->pinned = nullptr;
-      (pinned->*State).run_started = now;
-      return pinned;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *blob = PerCpu::get();
+      if (Entry *pinned = blob->pinned) {
+        blob->pinned = nullptr;
+        (pinned->*State).run_started = now;
+        return pinned;
+      }
+      if (blob->curr.empty())
+        std::swap(blob->curr, blob->next);
+      Entry *entry = blob->curr.dequeue();
+      if (entry != nullptr)
+        (entry->*State).run_started = now;
+      return entry;
     }
-    if (blob->curr.empty())
-      std::swap(blob->curr, blob->next);
-    Entry *entry = blob->curr.dequeue();
-    if (entry != nullptr)
-      (entry->*State).run_started = now;
-    return entry;
   }
 
   /** @brief A dispatched @p entry voluntarily gives up the CPU but stays runnable; re-scores and requeues it. O(1). */
@@ -1007,11 +1053,13 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void on_block(Entry &entry, instant now) noexcept {
-    accumulate_run(entry, now);
-    (entry.*State).sleep_started = now;
-    auto *blob = PerCpu::get();
-    if (blob->pinned == &entry)
-      blob->pinned = nullptr;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      accumulate_run(entry, now);
+      (entry.*State).sleep_started = now;
+      auto *blob = PerCpu::get();
+      if (blob->pinned == &entry)
+        blob->pinned = nullptr;
+    }
   }
 
   /** @brief A previously-`on_block`ed @p entry becomes runnable again; re-scores and requeues it. O(1). */
@@ -1036,15 +1084,17 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void remove(Entry &entry) noexcept {
-    auto *blob = PerCpu::get();
-    if (blob->pinned == &entry) {
-      blob->pinned = nullptr;
-      return;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *blob = PerCpu::get();
+      if (blob->pinned == &entry) {
+        blob->pinned = nullptr;
+        return;
+      }
+      if ((entry.*State).in_next_queue)
+        blob->next.remove(entry);
+      else
+        blob->curr.remove(entry);
     }
-    if ((entry.*State).in_next_queue)
-      blob->next.remove(entry);
-    else
-      blob->curr.remove(entry);
   }
 
   /** @brief Whether @p entry is currently enqueued in `curr` or `next` (on any CPU). O(1). */
@@ -1065,32 +1115,38 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void force_next(Entry &entry) noexcept {
-    auto *blob = PerCpu::get();
-    if (bucket_type::is_linked(entry)) {
-      if ((entry.*State).in_next_queue)
-        blob->next.remove(entry);
-      else
-        blob->curr.remove(entry);
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *blob = PerCpu::get();
+      if (bucket_type::is_linked(entry)) {
+        if ((entry.*State).in_next_queue)
+          blob->next.remove(entry);
+        else
+          blob->curr.remove(entry);
+      }
+      if (blob->pinned != nullptr)
+        blob->next.enqueue(*blob->pinned);
+      blob->pinned = &entry;
     }
-    if (blob->pinned != nullptr)
-      blob->next.enqueue(*blob->pinned);
-    blob->pinned = &entry;
   }
 
   RELOCO_UNSAFE(
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off)")
   [[nodiscard]] static bool empty() noexcept {
-    auto *blob = PerCpu::get();
-    return blob->pinned == nullptr && blob->curr.empty() && blob->next.empty();
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *blob = PerCpu::get();
+      return blob->pinned == nullptr && blob->curr.empty() && blob->next.empty();
+    }
   }
 
   RELOCO_UNSAFE(
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off)")
   [[nodiscard]] static std::size_t size() noexcept {
-    auto *blob = PerCpu::get();
-    return blob->curr.size() + blob->next.size() + (blob->pinned != nullptr ? 1 : 0);
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *blob = PerCpu::get();
+      return blob->curr.size() + blob->next.size() + (blob->pinned != nullptr ? 1 : 0);
+    }
   }
 
 private:
@@ -1120,15 +1176,17 @@ private:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void requeue_after_run(Entry &entry) noexcept {
-    auto &st = entry.*State;
-    const std::uint64_t total = st.run_micros + st.sleep_micros;
-    const std::uint64_t score = total == 0 ? interact_max : (st.sleep_micros * interact_max) / total;
-    assign_priority(entry, score);
-    st.in_next_queue = true;
-    auto *blob = PerCpu::get();
-    if (blob->pinned == &entry)
-      blob->pinned = nullptr;
-    blob->next.enqueue(entry);
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto &st = entry.*State;
+      const std::uint64_t total = st.run_micros + st.sleep_micros;
+      const std::uint64_t score = total == 0 ? interact_max : (st.sleep_micros * interact_max) / total;
+      assign_priority(entry, score);
+      st.in_next_queue = true;
+      auto *blob = PerCpu::get();
+      if (blob->pinned == &entry)
+        blob->pinned = nullptr;
+      blob->next.enqueue(entry);
+    }
   }
 
   static void assign_priority(Entry &entry, std::uint64_t score) noexcept {
@@ -1220,15 +1278,17 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void enqueue(Entry &entry, instant now) noexcept {
-    auto &st = entry.*State;
-    if (st.last_decay == instant{})
-      st.last_decay = now; // first use: nothing to decay yet
-    decay(entry, now);
-    recompute_priority(entry);
-    auto *cpu = PerCpu::get();
-    if (cpu->pinned == &entry)
-      cpu->pinned = nullptr;
-    cpu->queue.enqueue(entry);
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto &st = entry.*State;
+      if (st.last_decay == instant{})
+        st.last_decay = now; // first use: nothing to decay yet
+      decay(entry, now);
+      recompute_priority(entry);
+      auto *cpu = PerCpu::get();
+      if (cpu->pinned == &entry)
+        cpu->pinned = nullptr;
+      cpu->queue.enqueue(entry);
+    }
   }
 
   /** @brief Selects and removes the highest-priority runnable task, or `nullptr` -- a pending `force_next` pin
@@ -1237,16 +1297,18 @@ public:
       "callers run on the CPU whose state PerCpu::get() names, and nothing else uses that state during the call "
       "(its scheduler lock is held, or preemption is off)")
   static Entry *pick_next(instant now) noexcept {
-    auto *st = PerCpu::get();
-    if (Entry *pinned = st->pinned) {
-      st->pinned = nullptr;
-      (pinned->*State).dispatched_at = now;
-      return pinned;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *st = PerCpu::get();
+      if (Entry *pinned = st->pinned) {
+        st->pinned = nullptr;
+        (pinned->*State).dispatched_at = now;
+        return pinned;
+      }
+      Entry *entry = st->queue.dequeue();
+      if (entry != nullptr)
+        (entry->*State).dispatched_at = now;
+      return entry;
     }
-    Entry *entry = st->queue.dequeue();
-    if (entry != nullptr)
-      (entry->*State).dispatched_at = now;
-    return entry;
   }
 
   /** @brief A dispatched @p entry voluntarily gives up the CPU but stays runnable; re-scores and requeues it.
@@ -1256,13 +1318,15 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void on_yield(Entry &entry, instant now) noexcept {
-    accumulate_runtime(entry, now);
-    decay(entry, now);
-    recompute_priority(entry);
-    auto *cpu = PerCpu::get();
-    if (cpu->pinned == &entry)
-      cpu->pinned = nullptr;
-    cpu->queue.enqueue(entry);
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      accumulate_runtime(entry, now);
+      decay(entry, now);
+      recompute_priority(entry);
+      auto *cpu = PerCpu::get();
+      if (cpu->pinned == &entry)
+        cpu->pinned = nullptr;
+      cpu->queue.enqueue(entry);
+    }
   }
 
   /** @brief Re-scores and requeues a just-dispatched @p entry that's still runnable -- call this (instead of
@@ -1287,10 +1351,12 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void on_block(Entry &entry, instant now) noexcept {
-    accumulate_runtime(entry, now);
-    auto *st = PerCpu::get();
-    if (st->pinned == &entry)
-      st->pinned = nullptr;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      accumulate_runtime(entry, now);
+      auto *st = PerCpu::get();
+      if (st->pinned == &entry)
+        st->pinned = nullptr;
+    }
   }
 
   /** @brief A previously-`on_block`ed @p entry becomes runnable again; catches up decay, re-scores, and requeues it.
@@ -1316,12 +1382,14 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void remove(Entry &entry) noexcept {
-    auto *st = PerCpu::get();
-    if (st->pinned == &entry) {
-      st->pinned = nullptr;
-      return;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *st = PerCpu::get();
+      if (st->pinned == &entry) {
+        st->pinned = nullptr;
+        return;
+      }
+      st->queue.remove(entry);
     }
-    st->queue.remove(entry);
   }
 
   /**
@@ -1337,12 +1405,14 @@ public:
       "(its scheduler lock is held, or preemption is off); entry stays alive and in place while it is queued or "
       "pinned")
   static void force_next(Entry &entry) noexcept {
-    auto *st = PerCpu::get();
-    if (queue_type::is_linked(entry))
-      st->queue.remove(entry);
-    if (st->pinned != nullptr)
-      st->queue.enqueue(*st->pinned);
-    st->pinned = &entry;
+    RELOCO_UNSAFE("the caller upholds this function's contract, stated on it") {
+      auto *st = PerCpu::get();
+      if (queue_type::is_linked(entry))
+        st->queue.remove(entry);
+      if (st->pinned != nullptr)
+        st->queue.enqueue(*st->pinned);
+      st->pinned = &entry;
+    }
   }
 
   /** @brief Sets @p entry's `nice` value (like `setpriority(2)`); takes effect at the next recompute. */

@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 #include <structo/runtime/kasan.hpp>
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -32,7 +33,7 @@ bool enabled_flag = true;
 std::uintptr_t arena_base() { return reinterpret_cast<std::uintptr_t>(arena.data()); }
 
 template <bool MultiShot> struct arena_traits {
-  static inline std::uintptr_t shadow_offset = 0;
+  static inline std::atomic<std::uintptr_t> shadow_offset{0}; // set per test: an atomic, not a `static mut`
   static constexpr bool multi_shot = MultiShot;
   static bool enabled() noexcept { return enabled_flag; }
   static bool has_shadow(std::uintptr_t address, std::size_t size) noexcept {
@@ -392,7 +393,7 @@ void *fixed(std::uintptr_t at, int prot) {
 }
 
 struct traits {
-  static inline std::uintptr_t shadow_offset = 0;
+  static inline std::atomic<std::uintptr_t> shadow_offset{0}; // set per test: an atomic, not a `static mut`
   static constexpr bool multi_shot = true;
   static bool has_shadow(std::uintptr_t address, std::size_t size) noexcept {
     return address >= memory && size <= memory_size && address - memory <= memory_size - size;

@@ -151,7 +151,10 @@ public:
 
     node *prev = tail_.exchange(&n, std::memory_order_acq_rel);
     if (prev != nullptr) {
-      prev->next_.store(&n, std::memory_order_release);
+      RELOCO_UNSAFE("prev was the queue's tail: its owner holds or waits for the lock and does not leave unlock() "
+                    "before it hands over to the node it links, n") {
+        prev->next_.store(&n, std::memory_order_release);
+      }
 
       backoff bo;
       softlock_detector lockup(detail::softlock_limit_for<Traits>::value());
@@ -217,7 +220,9 @@ public:
     }
 
     n.next_.store(nullptr, std::memory_order_relaxed);
-    successor->waiting_.store(false, std::memory_order_release);
+    RELOCO_UNSAFE("successor linked itself behind n and spins on its waiting_ flag: alive until this store frees it") {
+      successor->waiting_.store(false, std::memory_order_release);
+    }
   }
 
   /** @brief RAII guard of the exclusive lock; `n` must outlive the returned guard. */
