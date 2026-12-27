@@ -24,3 +24,4 @@ Needs `aarch64-linux-gnu-g++`, `qemu-system-aarch64`, and a `reloco` checkout ne
   MSI delivered through the ITS, DMA in both directions.
 - **virtio-net** ([docs/virtio_drivers.md](../../docs/virtio_drivers.md)) over PCI: ARP answered by QEMU's user-mode network, polled and
   with an MSI-X interrupt per answer.
+- **NVMe** ([docs/nvme.md](../../docs/nvme.md)): a disk image read, written and read back, polled and with interrupts.

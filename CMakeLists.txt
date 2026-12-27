@@ -526,6 +526,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_virtio_gpu.cpp
         tests/test_pci.cpp
         tests/test_virtio_net.cpp
+        tests/test_nvme.cpp
     )
     target_link_libraries(jplcz_structo_tests PRIVATE
         jplcz_structo jplcz_structo_warnings GTest::gtest_main)

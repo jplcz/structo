@@ -20,6 +20,7 @@
 
 void test_pci() noexcept;
 void test_virtio_net() noexcept;
+void test_nvme() noexcept;
 
 namespace {
 
@@ -178,5 +179,6 @@ extern "C" void test_main() {
     finish();
   test_pci();
   test_virtio_net();
+  test_nvme();
   finish();
 }

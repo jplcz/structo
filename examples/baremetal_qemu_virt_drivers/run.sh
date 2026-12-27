@@ -22,5 +22,10 @@ set -- "$@" -device pcie-root-port,id=rp0,chassis=1 -device edu,bus=rp0,dma_mask
 # Network: QEMU's user-mode network behind virtio-net.
 set -- "$@" -netdev user,id=net0,restrict=on -device pcie-root-port,id=rp1,chassis=2 \
     -device virtio-net-pci,bus=rp1,netdev=net0,mac=52:54:00:12:34:99,romfile=
+# NVMe: a 4 MiB disk that starts with "nvme".
+truncate -s 0 "$build/nvme.img" && truncate -s 4M "$build/nvme.img"
+printf nvme | dd of="$build/nvme.img" conv=notrunc status=none
+set -- "$@" -drive if=none,id=disk0,format=raw,file="$build/nvme.img" -device pcie-root-port,id=rp2,chassis=3 \
+    -device nvme,bus=rp2,drive=disk0,serial=structo
 
 exec timeout 60 qemu-system-aarch64 "$@"

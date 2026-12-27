@@ -11,6 +11,7 @@
 - virtio-net, both ends: `virtio_net_driver` for kernels and `virtio_net_function` for hypervisors. Drivers reach their
   device over PCI or MMIO (`pci_transport`, `mmio_transport`); `virtio_pci_device` gives guests any virtio device as a
   PCI function (`docs/virtio_drivers.md`).
+- NVMe driver whose namespaces are `block_device_ref` disks (`hw/nvme.hpp`).
 - `dma_region.hpp`: memory shared with a device.
 - `examples/baremetal_qemu_virt_drivers` runs the device drivers on QEMU's `virt` board.
 
