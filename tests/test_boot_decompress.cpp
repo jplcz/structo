@@ -57,6 +57,15 @@ const std::string lz4_text = "Hello, hello, hello, hello! LZ4 LZ4 LZ4 LZ4 LZ4.";
 const bytes lz4_block = {0x8E, 0x48, 0x65, 0x6C, 0x6C, 0x6F, 0x2C, 0x20, 0x68, 0x07, 0x00, 0x58, 0x21,
                          0x20, 0x4C, 0x5A, 0x34, 0x04, 0x00, 0x50, 0x20, 0x4C, 0x5A, 0x34, 0x2E};
 
+// By the zstd tool: with the size of the content, and as it writes it when it reads from a pipe, as Linux's build does.
+const std::string zstd_text = "Hello, hello, hello, hello! zstd zstd zstd zstd zstd.";
+const bytes zstd_frame = {0x28, 0xB5, 0x2F, 0xFD, 0x24, 0x35, 0xBD, 0x00, 0x00, 0x78, 0x48, 0x65,
+                          0x6C, 0x6C, 0x6F, 0x2C, 0x20, 0x68, 0x21, 0x20, 0x7A, 0x73, 0x74, 0x64,
+                          0x2E, 0x02, 0x00, 0x28, 0x74, 0x91, 0x57, 0xB8, 0x38, 0x89, 0x83, 0xF2};
+const bytes zstd_piped = {0x28, 0xB5, 0x2F, 0xFD, 0x04, 0x68, 0xBD, 0x00, 0x00, 0x78, 0x48, 0x65,
+                          0x6C, 0x6C, 0x6F, 0x2C, 0x20, 0x68, 0x21, 0x20, 0x7A, 0x73, 0x74, 0x64,
+                          0x2E, 0x02, 0x00, 0x28, 0x74, 0x91, 0x57, 0xB8, 0x38, 0x89, 0x83, 0xF2};
+
 /** @brief A legacy LZ4 stream as Linux builds it: magic, one block, then the appended uncompressed size. */
 bytes lz4_legacy() {
   RELOCO_UNSAFE("only this thread uses the static workspace") {
@@ -83,7 +92,8 @@ bytes lz4_frame(const std::string &content) {
 
 class RELOCO_OWNER BootDecompressTest : public ::testing::Test {
 protected:
-  static inline const test_global<reloco::inflate_workspace> work;
+  static inline const test_global<boot::payload_workspace> work;
+  static inline const test_global<reloco::inflate_workspace> small_work;
   std::vector<std::byte> out = std::vector<std::byte>(1024);
   reloco::span<std::byte> sink() RELOCO_LIFETIMEBOUND { return {out.data(), out.size()}; }
 };
@@ -105,6 +115,7 @@ TEST_F(BootDecompressTest, DetectsFormatsByMagic) {
   EXPECT_EQ(boot::detect_payload_format(view(bytes{})), boot::payload_format::unknown);
   EXPECT_EQ(boot::payload_format_name(boot::payload_format::lz4_legacy), "lz4-legacy");
   EXPECT_TRUE(boot::payload_format_supported(boot::payload_format::gzip));
+  EXPECT_TRUE(boot::payload_format_supported(boot::payload_format::zstd));
   EXPECT_FALSE(boot::payload_format_supported(boot::payload_format::xz));
 }
 
@@ -126,6 +137,35 @@ TEST_F(BootDecompressTest, DecompressesEachSupportedFormat) {
     auto f = boot::decompress_payload(view(frame), sink(), work.get());
     ASSERT_TRUE(f);
     EXPECT_EQ(text(out, f->produced), lz4_text);
+  }
+}
+
+TEST_F(BootDecompressTest, Zstd) {
+  RELOCO_UNSAFE("only this thread uses the static workspace") {
+    // A kernel: Linux appends the size. An initramfs: several, with padding, and one with a frame that is skipped.
+    const bytes kernel = cat({zstd_piped, bytes{53, 0, 0, 0}});
+    auto k = boot::decompress_payload(view(kernel), sink(), work.get());
+    ASSERT_TRUE(k);
+    EXPECT_EQ(text(out, k->produced), zstd_text);
+    EXPECT_EQ(k->consumed, zstd_piped.size());
+    const bytes skipped = {0x5E, 0x2A, 0x4D, 0x18, 2, 0, 0, 0, 0xAA, 0xBB};
+    const bytes many = cat({zstd_frame, bytes(4, 0), skipped, zstd_piped, bytes(3, 0)});
+    auto m = boot::decompress_payload(view(many), sink(), work.get());
+    ASSERT_TRUE(m);
+    EXPECT_EQ(text(out, m->produced), zstd_text + zstd_text);
+    EXPECT_EQ(m->consumed, many.size());
+
+    bytes corrupt = zstd_frame;
+    corrupt.back() ^= 1U;
+    EXPECT_EQ(boot::decompress_payload(view(corrupt), sink(), work.get()).error(), error::bad_message);
+    EXPECT_EQ(boot::decompress_payload(view(zstd_frame), sink().first(52), work.get()).error(),
+              error::capacity_exceeded);
+    // With the small workspace: everything but zstd.
+    EXPECT_EQ(boot::decompress_payload(view(zstd_frame), sink(), small_work.get()).error(),
+              error::unsupported_operation);
+    auto g = boot::decompress_payload(view(gzip_member), sink(), small_work.get());
+    ASSERT_TRUE(g);
+    EXPECT_EQ(text(out, g->produced), deflate_text);
   }
 }
 
@@ -181,6 +221,9 @@ TEST_F(BootDecompressTest, SizeHints) {
             lz4_text.size());
   EXPECT_EQ(boot::uncompressed_size_hint(view(lz4_frame(lz4_text)), boot::payload_format::lz4_frame).value(),
             lz4_text.size());
+  EXPECT_EQ(boot::uncompressed_size_hint(view(zstd_frame), boot::payload_format::zstd).value(), zstd_text.size());
+  EXPECT_FALSE(boot::uncompressed_size_hint(view(zstd_piped), boot::payload_format::zstd));
+  EXPECT_FALSE(boot::uncompressed_size_hint(view(bytes{0x28, 0xB5, 0x2F, 0xFD}), boot::payload_format::zstd));
   EXPECT_FALSE(boot::uncompressed_size_hint(view(zlib_stream), boot::payload_format::zlib));
 }
 
@@ -211,6 +254,14 @@ TEST_F(BootDecompressTest, UbootImages) {
     auto lr = uboot::decompress_image(*lz, sink(), work.get());
     ASSERT_TRUE(lr);
     EXPECT_EQ(text(out, lr->produced), lz4_text);
+
+    const bytes zs_image = make(zstd_frame, uboot::compression::zstd);
+    auto zs = uboot::try_parse_image(view(zs_image));
+    ASSERT_TRUE(zs);
+    auto zr = uboot::decompress_image(*zs, sink(), work.get());
+    ASSERT_TRUE(zr);
+    EXPECT_EQ(text(out, zr->produced), zstd_text);
+    EXPECT_EQ(uboot::decompress_image(*zs, sink(), small_work.get()).error(), error::unsupported_operation);
 
     const bytes raw_image = make(bytes{'r', 'a', 'w'}, uboot::compression::none);
     auto raw = uboot::try_parse_image(view(raw_image));

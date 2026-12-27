@@ -370,6 +370,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_multiboot2.cpp
         tests/test_boot_protocols.cpp
         tests/test_crypto.cpp
+        tests/test_crypto_reloco.cpp
         tests/test_block_cache_ref.cpp
         tests/test_partition_table.cpp
         tests/test_filesystem_ref.cpp
@@ -665,6 +666,16 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
             endif()
             gtest_discover_tests(jplcz_structo_kasan_runtime_tests TEST_PREFIX "KasanRuntime.")
         endif()
+    endif()
+
+    # crypto/backends/reloco.hpp again, with a crypto library, if this machine has one.
+    find_package(OpenSSL 1.1.1 QUIET COMPONENTS Crypto)
+    if(TARGET OpenSSL::Crypto)
+        add_executable(jplcz_structo_reloco_crypto_tests tests/test_crypto_reloco.cpp)
+        target_compile_definitions(jplcz_structo_reloco_crypto_tests PRIVATE RELOCO_CRYPTO_OPENSSL=1)
+        target_link_libraries(jplcz_structo_reloco_crypto_tests PRIVATE
+            jplcz_structo GTest::gtest_main OpenSSL::Crypto)
+        gtest_discover_tests(jplcz_structo_reloco_crypto_tests TEST_PREFIX "OpenSSL.")
     endif()
 
     # Optional: exercises crypto/backends/mbedtls.hpp against a real mbedTLS 3.x. Point the two cache

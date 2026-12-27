@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `boot/decompress.hpp` decompresses zstd, with the new `payload_workspace`; a `reloco::inflate_workspace` still does for
+  the other formats.
+- `crypto/backends/reloco.hpp`: hashes and ECDSA P-256 over reloco's `digest.hpp` and `signature.hpp`, so with any crypto
+  library those support.
+
 ## v0.8.0
 
 structo now follows reloco's Rust-style memory safety, checked by reloco-tidy. Needs reloco 0.11.0 and microfmt 0.9.0

@@ -8,11 +8,11 @@ SPDX-License-Identifier: BSD-2-Clause
 
 Kernels, initramfs images and U-Boot/FIT payloads usually arrive compressed.
 `structo/boot/decompress.hpp` recognises the format from the magic bytes,
-and decompresses gzip, zlib and LZ4 into a buffer you provide. The decoders
-are reloco's `inflate.hpp` and `lz4.hpp`.
+and decompresses gzip, zlib, LZ4 and zstd into a buffer you provide. The
+decoders are reloco's `inflate.hpp`, `lz4.hpp` and `zstd.hpp`.
 
 ```cpp
-static reloco::inflate_workspace work; // about 3.3 KiB, for gzip and zlib
+static structo::boot::payload_workspace work; // about 14 KiB
 
 const auto format = structo::boot::detect_payload_format(initrd);
 if (!structo::boot::payload_format_supported(format))
@@ -33,7 +33,8 @@ unpack_cpio(out.first(r->produced));
 | `zlib` | valid CMF/FLG, method 8 | yes: Adler-32 checked |
 | `lz4_frame` | `04 22 4d 18` (`lz4`, U-Boot) | yes: XXH32 checksums when present |
 | `lz4_legacy` | `02 21 4c 18` (`lz4 -l`, Linux) | yes |
-| `xz`, `lzma`, `bzip2`, `lzo`, `zstd` | their usual magics | recognised only: `error::unsupported_operation` |
+| `zstd` | `28 b5 2f fd` (Linux) | yes: XXH64 checksum when present |
+| `xz`, `lzma`, `bzip2`, `lzo` | their usual magics | recognised only: `error::unsupported_operation` |
 | `unknown` | anything else | `error::bad_message` |
 
 ## Concatenated members
@@ -58,6 +59,9 @@ declares, when it declares one:
 - **gzip:** the trailer's length field, modulo 4 GiB, which is exact for a
   single member.
 - **LZ4 frame:** the content size, if the frame records it.
+- **zstd:** the content size of the first frame, if it records it. Linux's
+  build does not record it for a kernel, and appends the 32-bit size instead:
+  read it from the last four bytes, if you know that the payload is a kernel.
 - **LZ4 legacy:** the 32-bit size Linux appends to a compressed kernel.
 
 It is only a hint for sizing the buffer; decompression still checks
@@ -81,4 +85,6 @@ bounds. zlib records no size.
 - **Output buffer:** must hold the whole result, because the decoders copy
   back-references from it.
 - **Memory:** nothing allocates, and the stack use is small. The only large
-  working memory is the caller's `reloco::inflate_workspace`.
+  working memory is the caller's `payload_workspace`. Without zstd payloads, a
+  `reloco::inflate_workspace` (about 3.3 KiB) does instead, and zstd is
+  `error::unsupported_operation`.

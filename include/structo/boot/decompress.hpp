@@ -6,26 +6,27 @@
 
 /** @file decompress.hpp
  * @brief Compressed boot payloads: recognise the format of a kernel, initramfs or U-Boot/FIT image payload by its
- * magic bytes, and decompress gzip, zlib and LZ4 (frame or legacy) into a caller-provided buffer.
+ * magic bytes, and decompress gzip, zlib, LZ4 (frame or legacy) and zstd into a caller-provided buffer.
  *
  * - `detect_payload_format(blob)`: gzip, zlib, LZ4 frame, LZ4 legacy (what Linux's `CONFIG_*_LZ4` writes), xz, lzma,
- *   bzip2, lzop, zstd, or `unknown`. Only gzip, zlib and the LZ4 formats can be decompressed here
+ *   bzip2, lzop, zstd, or `unknown`. Only gzip, zlib, zstd and the LZ4 formats can be decompressed here
  *   (`payload_format_supported`); the others are recognised so callers can report them.
  * - `decompress_payload(blob, out, work)`: decompresses every concatenated member of the detected format, skipping
  *   zero padding between members, as Linux does for an initramfs built from several archives. Decoding stops before
  *   anything that is not another member (padding at the end is consumed); `consumed` says where.
- * - `uncompressed_size_hint(blob, format)`: the size the payload declares, if it does (gzip's trailer, an LZ4
- *   frame's content size, the size Linux appends to a compressed kernel), to size the output buffer.
+ * - `uncompressed_size_hint(blob, format)`: the size the payload declares, if it does (gzip's trailer, the
+ *   content size of an LZ4 or zstd frame, the size Linux appends to a compressed kernel), to size the output buffer.
  * - `uboot::decompress_image(image, out, work)` and `fit_payload_format(name)`: the same for a verified legacy
  *   uImage (by its `ih_comp`) and for a FIT image node's `compression` property.
  *
- * Decompression itself is reloco's `inflate.hpp` and `lz4.hpp`: the output must hold the whole result, the
- * `reloco::inflate_workspace` (about 3.3 KiB, needed for gzip and zlib) comes from the caller, and nothing allocates.
+ * Decompression itself is reloco's `inflate.hpp`, `lz4.hpp` and `zstd.hpp`: the output must hold the whole result, the
+ * `payload_workspace` (about 14 KiB) comes from the caller, and nothing allocates. Who has no zstd payloads can give a
+ * `reloco::inflate_workspace` instead (about 3.3 KiB): zstd is then an unsupported format.
  * Corrupt data and checksum mismatches are `error::bad_message`, a too-small output is `error::capacity_exceeded`,
  * a recognised but unsupported format is `error::unsupported_operation`.
  *
  * @code
- * static reloco::inflate_workspace work;
+ * static structo::boot::payload_workspace work;
  * const auto format = structo::boot::detect_payload_format(initrd);
  * auto size = structo::boot::uncompressed_size_hint(initrd, format); // optional
  * // ... reserve *size bytes (or a configured maximum) for out ...
@@ -46,6 +47,7 @@
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
 #include <reloco/string_view.hpp>
+#include <reloco/zstd.hpp>
 #include <structo/boot/uboot.hpp>
 
 namespace structo::boot {
@@ -61,7 +63,7 @@ enum class payload_format : std::uint8_t {
   lzma,       ///< Recognised only (`lzma_alone`, as Linux writes it).
   bzip2,      ///< Recognised only.
   lzo,        ///< Recognised only (lzop).
-  zstd,       ///< Recognised only.
+  zstd,       ///< RFC 8878 (`28 b5 2f fd`; Linux kernels and initramfs); needs a `payload_workspace`.
 };
 
 /** @brief A short lowercase name ("gzip", "lz4-legacy", ...). */
@@ -91,11 +93,17 @@ enum class payload_format : std::uint8_t {
   return "unknown";
 }
 
-/** @brief Whether `decompress_payload` can decode @p f. */
+/** @brief Whether `decompress_payload` can decode @p f, with a `payload_workspace`. */
 [[nodiscard]] constexpr bool payload_format_supported(payload_format f) noexcept {
   return f == payload_format::gzip || f == payload_format::zlib || f == payload_format::lz4_frame ||
-         f == payload_format::lz4_legacy;
+         f == payload_format::lz4_legacy || f == payload_format::zstd;
 }
+
+/** @brief Working memory for `decompress_payload`, of every format. About 14 KiB: make it a static or a member. */
+struct payload_workspace {
+  reloco::inflate_workspace inflate{};
+  reloco::zstd_decoder zstd{};
+};
 
 namespace detail {
 
@@ -163,8 +171,10 @@ inline std::uint32_t payload_le32(reloco::span<const std::byte> blob, std::size_
 
 /**
  * @brief The uncompressed size @p blob declares, if its format records one: gzip's trailer (modulo 4 GiB; exact for
- * a single member), an LZ4 frame's content size, or for LZ4 legacy the 32-bit size Linux appends to a compressed
- * kernel. A hint for sizing the output: `decompress_payload` still checks bounds.
+ * a single member), the content size of an LZ4 frame or of the first zstd frame, or for LZ4 legacy the 32-bit size
+ * Linux appends to a compressed kernel. Linux appends that to a zstd kernel too, whose frame then has no content size:
+ * the caller, who knows whether the blob is a kernel, can read it from there. A hint for sizing the output:
+ * `decompress_payload` still checks bounds.
  */
 [[nodiscard]] inline reloco::optional<std::uint64_t> uncompressed_size_hint(reloco::span<const std::byte> blob,
                                                                             payload_format format) noexcept {
@@ -180,6 +190,11 @@ inline std::uint32_t payload_le32(reloco::span<const std::byte> blob, std::size_
       return std::uint64_t{detail::payload_le32(blob, 6)} | (std::uint64_t{detail::payload_le32(blob, 10)} << 32U);
     }
     break;
+  case payload_format::zstd:
+    if (const auto frame = reloco::zstd_read_header(blob); frame && frame->has_value()) {
+      return (*frame)->content_size;
+    }
+    break;
   default:
     break;
   }
@@ -192,15 +207,15 @@ struct decompress_result {
   std::size_t consumed{0};
   /** @brief Bytes written to the output. */
   std::size_t produced{0};
-  /** @brief Members decoded (concatenated gzip/zlib streams, LZ4 frames; a legacy LZ4 run counts once). */
+  /** @brief Members decoded (concatenated gzip/zlib streams, LZ4 and zstd frames; a legacy LZ4 run counts once). */
   std::size_t members{0};
 };
 
 namespace detail {
 
-inline reloco::result<reloco::inflate_result> decompress_member(payload_format format, reloco::span<const std::byte> in,
-                                                                reloco::span<std::byte> out,
-                                                                reloco::inflate_workspace &work) noexcept {
+inline reloco::result<reloco::inflate_result>
+decompress_member(payload_format format, reloco::span<const std::byte> in, reloco::span<std::byte> out,
+                  reloco::inflate_workspace &work, reloco::optional<reloco::zstd_decoder &> zstd) noexcept {
   switch (format) {
   case payload_format::gzip:
     return reloco::gzip_decompress(in, out, work);
@@ -214,6 +229,16 @@ inline reloco::result<reloco::inflate_result> decompress_member(payload_format f
     }
     return reloco::inflate_result{r->consumed, r->produced};
   }
+  case payload_format::zstd: {
+    if (!zstd.has_value()) {
+      return reloco::unexpected(reloco::error::unsupported_operation);
+    }
+    auto r = zstd->decompress(in, out);
+    if (!r) {
+      return reloco::unexpected(r.error());
+    }
+    return reloco::inflate_result{r->consumed, r->produced};
+  }
   case payload_format::unknown:
     return reloco::unexpected(reloco::error::bad_message);
   default:
@@ -221,20 +246,20 @@ inline reloco::result<reloco::inflate_result> decompress_member(payload_format f
   }
 }
 
-} // namespace detail
+/** @brief Whether @p blob goes on with a member of @p format. Compressors that use several threads put frames that a
+ * decoder skips between those of zstd. */
+[[nodiscard]] inline bool payload_goes_on(reloco::span<const std::byte> blob, payload_format format) noexcept {
+  return detect_payload_format(blob) == format ||
+         (format == payload_format::zstd && blob.size() >= 4 && (payload_le32(blob, 0) & 0xFFFFFFF0U) == 0x184D2A50U);
+}
 
-/**
- * @brief Decompresses @p blob, in format @p format, into @p out: every concatenated member of that format, with any
- * zero padding between them.
- */
-[[nodiscard]] inline reloco::result<decompress_result> decompress_payload(reloco::span<const std::byte> blob,
-                                                                          reloco::span<std::byte> out,
-                                                                          reloco::inflate_workspace &work,
-                                                                          payload_format format) noexcept {
+[[nodiscard]] inline reloco::result<decompress_result>
+decompress_members(reloco::span<const std::byte> blob, reloco::span<std::byte> out, reloco::inflate_workspace &work,
+                   reloco::optional<reloco::zstd_decoder &> zstd, payload_format format) noexcept {
   decompress_result total;
   std::size_t pos = 0;
   for (;;) {
-    auto member = detail::decompress_member(format, blob.subspan(pos), out.subspan(total.produced), work);
+    auto member = decompress_member(format, blob.subspan(pos), out.subspan(total.produced), work, zstd);
     if (!member) {
       return reloco::unexpected(member.error());
     }
@@ -252,7 +277,7 @@ inline reloco::result<reloco::inflate_result> decompress_member(payload_format f
       pos = next; // trailing padding belongs to the payload
       break;
     }
-    if (detect_payload_format(blob.subspan(next)) != format) {
+    if (!payload_goes_on(blob.subspan(next), format)) {
       break; // not another member: leave it to the caller
     }
     pos = next;
@@ -261,7 +286,32 @@ inline reloco::result<reloco::inflate_result> decompress_member(payload_format f
   return total;
 }
 
+} // namespace detail
+
+/**
+ * @brief Decompresses @p blob, in format @p format, into @p out: every concatenated member of that format, with any
+ * zero padding between them.
+ */
+[[nodiscard]] inline reloco::result<decompress_result> decompress_payload(reloco::span<const std::byte> blob,
+                                                                          reloco::span<std::byte> out,
+                                                                          payload_workspace &work,
+                                                                          payload_format format) noexcept {
+  return detail::decompress_members(blob, out, work.inflate, work.zstd, format);
+}
+/** @brief The same, but zstd is `error::unsupported_operation`. */
+[[nodiscard]] inline reloco::result<decompress_result> decompress_payload(reloco::span<const std::byte> blob,
+                                                                          reloco::span<std::byte> out,
+                                                                          reloco::inflate_workspace &work,
+                                                                          payload_format format) noexcept {
+  return detail::decompress_members(blob, out, work, reloco::nullopt, format);
+}
+
 /** @brief `decompress_payload` with the format detected from @p blob's magic. */
+[[nodiscard]] inline reloco::result<decompress_result>
+decompress_payload(reloco::span<const std::byte> blob, reloco::span<std::byte> out, payload_workspace &work) noexcept {
+  return decompress_payload(blob, out, work, detect_payload_format(blob));
+}
+/** @brief The same, but zstd is `error::unsupported_operation`. */
 [[nodiscard]] inline reloco::result<decompress_result> decompress_payload(reloco::span<const std::byte> blob,
                                                                           reloco::span<std::byte> out,
                                                                           reloco::inflate_workspace &work) noexcept {
@@ -320,12 +370,10 @@ namespace uboot {
   return payload_format::unknown;
 }
 
-/**
- * @brief Decompresses a verified uImage's payload into @p out according to its header. An uncompressed image is
- * copied. The payload must be one stream of the named format (`error::bad_message` otherwise).
- */
-[[nodiscard]] inline reloco::result<decompress_result>
-decompress_image(const image_view &image, reloco::span<std::byte> out, reloco::inflate_workspace &work) noexcept {
+namespace detail {
+template <typename Workspace>
+[[nodiscard]] reloco::result<decompress_result> decompress_image(const image_view &image, reloco::span<std::byte> out,
+                                                                 Workspace &work) noexcept {
   if (image.header.comp == compression::none) {
     if (out.size() < image.payload.size()) {
       return reloco::unexpected(reloco::error::capacity_exceeded);
@@ -341,6 +389,21 @@ decompress_image(const image_view &image, reloco::span<std::byte> out, reloco::i
     return reloco::unexpected(reloco::error::bad_message); // the header and the payload disagree
   }
   return decompress_payload(image.payload, out, work, format);
+}
+} // namespace detail
+
+/**
+ * @brief Decompresses a verified uImage's payload into @p out according to its header. An uncompressed image is
+ * copied. The payload must be one stream of the named format (`error::bad_message` otherwise).
+ */
+[[nodiscard]] inline reloco::result<decompress_result>
+decompress_image(const image_view &image, reloco::span<std::byte> out, payload_workspace &work) noexcept {
+  return detail::decompress_image(image, out, work);
+}
+/** @brief The same, but zstd is `error::unsupported_operation`. */
+[[nodiscard]] inline reloco::result<decompress_result>
+decompress_image(const image_view &image, reloco::span<std::byte> out, reloco::inflate_workspace &work) noexcept {
+  return detail::decompress_image(image, out, work);
 }
 
 } // namespace uboot
