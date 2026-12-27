@@ -19,6 +19,7 @@
 #include <cstdint>
 
 void test_pci() noexcept;
+void test_virtio_net() noexcept;
 
 namespace {
 
@@ -176,5 +177,6 @@ extern "C" void test_main() {
                     "board: PCI devices numbered and placed"))
     finish();
   test_pci();
+  test_virtio_net();
   finish();
 }

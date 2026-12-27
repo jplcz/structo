@@ -19,5 +19,8 @@ set -- -M virt,gic-version=3 -cpu cortex-a53 -m 128 -display none -serial stdio 
     -semihosting-config enable=on,target=native -kernel "$build/drivers_test.elf"
 # PCI: a device with an MSI and a DMA engine, behind a root port.
 set -- "$@" -device pcie-root-port,id=rp0,chassis=1 -device edu,bus=rp0,dma_mask=0xffffffffff
+# Network: QEMU's user-mode network behind virtio-net.
+set -- "$@" -netdev user,id=net0,restrict=on -device pcie-root-port,id=rp1,chassis=2 \
+    -device virtio-net-pci,bus=rp1,netdev=net0,mac=52:54:00:12:34:99,romfile=
 
 exec timeout 60 qemu-system-aarch64 "$@"
