@@ -12,6 +12,8 @@
   device over PCI or MMIO (`pci_transport`, `mmio_transport`); `virtio_pci_device` gives guests any virtio device as a
   PCI function (`docs/virtio_drivers.md`).
 - NVMe driver whose namespaces are `block_device_ref` disks (`hw/nvme.hpp`).
+- IOMMUs: Arm SMMUv3, the RISC-V IOMMU and Intel VT-d with interrupt remapping (`iommu/`, `docs/iommu.md`), and PCI
+  passthrough to guests (`hypervisor/pci_passthrough.hpp`).
 - USB hubs: `bootldr::usb_stack` manages them by itself, `usb/hub.hpp` does it without the stack (`docs/usb_host.md`).
 - USB keyboards, mice, tablets and gamepads (`usb/hid.hpp`), over a HID report decoder for any transport
   (`hw/hid_report.hpp`, `docs/hid.md`).

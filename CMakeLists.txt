@@ -529,6 +529,8 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_pci.cpp
         tests/test_virtio_net.cpp
         tests/test_nvme.cpp
+        tests/test_iommu.cpp
+        tests/test_pci_passthrough.cpp
         tests/test_hid_report.cpp
     )
     target_link_libraries(jplcz_structo_tests PRIVATE

@@ -64,6 +64,8 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/lifetime.hpp>
+#include <reloco/optional.hpp>
 #include <reloco/span.hpp>
 
 #include <cstddef>
@@ -84,17 +86,18 @@ public:
   constexpr table_arena() noexcept = default;
 
   /** @brief `storage` is the table pool; `base` is the physical address of `storage[0]`. */
-  constexpr table_arena(reloco::span<std::uint64_t> storage, Phys base) noexcept : storage_(storage), base_(base) {}
+  constexpr table_arena(reloco::span<std::uint64_t> storage RELOCO_LIFETIMEBOUND, Phys base) noexcept
+      : storage_(storage), base_(base) {}
 
   /** @brief Allocates a zeroed, naturally aligned table. `allocation_failed` when the pool is exhausted. */
   [[nodiscard]] reloco::result<Phys> try_allocate_table(std::size_t entry_count) noexcept {
     if (!is_pow2(entry_count)) {
       return reloco::unexpected(reloco::error::invalid_argument);
     }
-    if (size_class *cls = find_class(entry_count); cls != nullptr && cls->head != 0) {
-      const std::size_t word = (cls->head >> 12) - 1;
+    if (const reloco::optional<std::size_t> cls = find_class(entry_count); cls && classes_[*cls].head != 0) {
+      const auto word = static_cast<std::size_t>((classes_[*cls].head >> 12) - 1);
       auto words = storage_.subspan(word, entry_count);
-      cls->head = words[0]; // link left behind by free_table()
+      classes_[*cls].head = words[0]; // link left behind by free_table()
       zero(words);
       ++in_use_;
       return Phys{base_.value + word * 8};
@@ -119,17 +122,17 @@ public:
     if (words.empty()) {
       return;
     }
-    size_class *cls = find_class(entry_count);
-    if (cls == nullptr) {
+    reloco::optional<std::size_t> cls = find_class(entry_count);
+    if (!cls) {
       cls = add_class(entry_count);
     }
-    if (cls == nullptr) {
+    if (!cls) {
       return; // no class slot left: the table is simply not recycled
     }
     const std::size_t word = static_cast<std::size_t>((table.value - base_.value) / 8);
     zero(words);
-    words[0] = cls->head;
-    cls->head = (static_cast<std::uint64_t>(word) + 1) << 12;
+    words[0] = classes_[*cls].head;
+    classes_[*cls].head = (static_cast<std::uint64_t>(word) + 1) << 12;
     if (in_use_ != 0) {
       --in_use_;
     }
@@ -165,23 +168,23 @@ private:
     words.fill(0);
   }
 
-  [[nodiscard]] size_class *find_class(std::size_t entries) & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] reloco::optional<std::size_t> find_class(std::size_t entries) const noexcept {
     for (std::size_t i = 0; i < classes_.size(); ++i) {
       if (classes_[i].entries == entries) {
-        return &classes_[i];
+        return i;
       }
     }
-    return nullptr;
+    return reloco::nullopt;
   }
 
-  [[nodiscard]] size_class *add_class(std::size_t entries) & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] reloco::optional<std::size_t> add_class(std::size_t entries) noexcept {
     for (std::size_t i = 0; i < classes_.size(); ++i) {
       if (classes_[i].entries == 0) {
         classes_[i].entries = entries;
-        return &classes_[i];
+        return i;
       }
     }
-    return nullptr;
+    return reloco::nullopt;
   }
 
   reloco::span<std::uint64_t> storage_{};

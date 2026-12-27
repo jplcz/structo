@@ -63,6 +63,9 @@ demonstrated in [examples/](examples):
 - **[`docs/tcp.md`](docs/tcp.md)** -- C++20-only TCP for the network stack:
   `bootldr::tcp_connect` and `tcp_listener`, whose streams carry reloco's TLS,
   HTTP and MQTT.
+- **[`docs/iommu.md`](docs/iommu.md)** -- `iommu::smmuv3`,
+  `iommu::riscv_iommu` and `iommu::vtd`: devices reach only the memory they
+  are given; with [PCI passthrough](docs/pci_passthrough.md) to guests.
 - **[`docs/gdb_stub.md`](docs/gdb_stub.md)** -- `debug::gdb_stub`: GDB on a
   running kernel over a serial port or UDP, for Arm, RISC-V and x86.
 - **[`docs/crash_dump.md`](docs/crash_dump.md)** -- `debug::crash_writer` and
