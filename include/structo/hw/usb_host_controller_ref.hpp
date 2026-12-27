@@ -34,6 +34,10 @@
  *   static void cancel(my_hcd &, structo::hw::usb_transfer &t) noexcept;
  *   // Optional: reset the data toggle of an endpoint (after CLEAR_FEATURE(ENDPOINT_HALT) or SET_INTERFACE).
  *   static void reset_data_toggle(my_hcd &, const structo::hw::usb_pipe &) noexcept;
+ *   // Optional, both or none; a controller that must know about hubs (xHCI) has them:
+ *   static reloco::result<void> configure_hub(my_hcd &, const structo::hw::usb_pipe &,
+ *                                             const structo::hw::usb_hub_info &) noexcept;
+ *   static void forget_device(my_hcd &, const structo::hw::usb_route &) noexcept;
  * };
  * @endcode
  *
@@ -94,6 +98,37 @@ struct usb_setup_packet {
   }
 };
 
+/** @brief How a device is reached: its root port and the hubs in between. A default route is a root port's device. */
+struct usb_route {
+  static constexpr unsigned max_depth = 5; ///< Hubs in a row that USB allows.
+
+  std::uint32_t path = 0;      ///< Hub ports from the root on, 1-based, 4 bits each, the first hub's lowest.
+  std::uint8_t root_port = 0;  ///< 0-based.
+  std::uint8_t tt_address = 0; ///< The high-speed hub that translates for this full/low-speed device; 0 if none does.
+  std::uint8_t tt_port = 0;    ///< The port of that hub the device is reached through, 1-based.
+  bool tt_multi = false;       ///< That hub has a translator per port, and they are on.
+
+  /** @brief The number of hubs in between. */
+  [[nodiscard]] constexpr unsigned depth() const noexcept {
+    unsigned n = 0;
+    for (std::uint32_t p = path; p != 0; p >>= 4)
+      ++n;
+    return n;
+  }
+  /** @brief Whether @p o is this device or behind it. */
+  [[nodiscard]] constexpr bool contains(const usb_route &o) const noexcept {
+    const std::uint32_t mask = (std::uint32_t{1} << (4 * depth())) - 1;
+    return root_port == o.root_port && (o.path & mask) == path;
+  }
+};
+
+/** @brief What a controller needs to know about a hub before it talks to devices behind it. */
+struct usb_hub_info {
+  std::uint8_t ports = 0;
+  std::uint8_t think_time = 0; ///< Of the transaction translator: 0 to 3 (wHubCharacteristics bits 6:5).
+  bool multi_tt = false;       ///< One transaction translator per port, and they are on.
+};
+
 /** @brief Where a transfer goes: device address + endpoint + how it behaves. */
 struct usb_pipe {
   std::uint8_t address = 0;                     ///< 0 = not yet addressed (default control pipe during enumeration).
@@ -103,6 +138,7 @@ struct usb_pipe {
   std::uint16_t max_packet = 8;
   usb_speed speed = usb_speed::full;
   std::uint8_t interval = 0; ///< Interrupt/isochronous polling interval as in the endpoint descriptor.
+  usb_route route{};
 };
 
 struct usb_port_status {
@@ -213,6 +249,15 @@ struct usb_has_reset_toggle<
     std::void_t<decltype(Traits::reset_data_toggle(std::declval<Backend &>(), std::declval<const usb_pipe &>()))>>
     : std::true_type {};
 
+template <typename Traits, typename Backend, typename = void> struct usb_has_hub_support : std::false_type {};
+template <typename Traits, typename Backend>
+struct usb_has_hub_support<
+    Traits, Backend,
+    std::void_t<decltype(Traits::configure_hub(std::declval<Backend &>(), std::declval<const usb_pipe &>(),
+                                               std::declval<const usb_hub_info &>())),
+                decltype(Traits::forget_device(std::declval<Backend &>(), std::declval<const usb_route &>()))>>
+    : std::true_type {};
+
 } // namespace detail
 
 /**
@@ -228,6 +273,8 @@ public:
     reloco::result<void> (*submit)(void *ctx, usb_transfer &t) noexcept {};
     void (*cancel)(void *ctx, usb_transfer &t) noexcept {};
     void (*reset_data_toggle)(void *ctx, const usb_pipe &p) noexcept {};
+    reloco::result<void> (*configure_hub)(void *ctx, const usb_pipe &p, const usb_hub_info &hub) noexcept {};
+    void (*forget_device)(void *ctx, const usb_route &r) noexcept {};
   };
 
   /** @brief Awaitable transfer: `usb_completion c = co_await ref.in(pipe, buf);`. */
@@ -333,6 +380,20 @@ public:
       vtbl_->reset_data_toggle(ctx_.get(), pipe);
   }
 
+  /** @brief Tells the controller that the device @p control_pipe leads to is a hub, before anything behind it is
+   * used. */
+  [[nodiscard]] reloco::result<void> configure_hub(const usb_pipe &control_pipe,
+                                                   const usb_hub_info &hub) const noexcept {
+    if (!vtbl_)
+      return reloco::unexpected(reloco::error::unsupported_operation);
+    return vtbl_->configure_hub(ctx_.get(), control_pipe, hub);
+  }
+  /** @brief Tells the controller that the device at @p route, and all behind it, is gone or about to be reset. */
+  void forget_device(const usb_route &route) const noexcept {
+    if (static_cast<bool>(vtbl_))
+      vtbl_->forget_device(ctx_.get(), route);
+  }
+
   /** @brief Raw submit/cancel for code that wraps a controller (e.g. `bootldr::usb_stack`); awaiters use these too. */
   reloco::result<void> submit(usb_transfer &t) const noexcept {
     if (!vtbl_)
@@ -393,8 +454,32 @@ private:
   }
 
   template <typename Backend>
-  static constexpr vtable s_vtbl{&port_count_entry<Backend>, &port_status_entry<Backend>, &reset_port_entry<Backend>,
-                                 &submit_entry<Backend>,     &cancel_entry<Backend>,      &reset_toggle_entry<Backend>};
+  static reloco::result<void> configure_hub_entry(void *c, const usb_pipe &p, const usb_hub_info &hub) noexcept {
+    using traits = usb_host_traits<Backend>;
+    if constexpr (detail::usb_has_hub_support<traits, Backend>::value) {
+      return traits::configure_hub(::structo::detail::erased_as<Backend>(c), p, hub);
+    } else {
+      (void)c;
+      (void)p;
+      (void)hub;
+      return {};
+    }
+  }
+  template <typename Backend> static void forget_device_entry(void *c, const usb_route &r) noexcept {
+    using traits = usb_host_traits<Backend>;
+    if constexpr (detail::usb_has_hub_support<traits, Backend>::value) {
+      traits::forget_device(::structo::detail::erased_as<Backend>(c), r);
+    } else {
+      (void)c;
+      (void)r;
+    }
+  }
+
+  template <typename Backend>
+  static constexpr vtable s_vtbl{&port_count_entry<Backend>,    &port_status_entry<Backend>,
+                                 &reset_port_entry<Backend>,    &submit_entry<Backend>,
+                                 &cancel_entry<Backend>,        &reset_toggle_entry<Backend>,
+                                 &configure_hub_entry<Backend>, &forget_device_entry<Backend>};
 
   reloco::value_ptr<void> ctx_{};
   reloco::static_ptr<const vtable> vtbl_{};

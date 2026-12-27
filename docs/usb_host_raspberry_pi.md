@@ -20,7 +20,7 @@ poll, **(5)** hand the controller to `bootldr::usb_stack` and register class dri
 | Board | USB controller | Driver | Reachable devices |
 | --- | --- | --- | --- |
 | Pi Zero, Zero W, Zero 2 W (micro-USB OTG port) | DWC2 | [`dwc2_hcd`](dwc2_hcd.md) | Directly attached device (use an OTG cable) |
-| Pi 1/2/3 (B models), 3B+ | DWC2, but the port feeds an **onboard hub** (LAN9514/LAN7515) holding Ethernet and the type-A sockets | [`dwc2_hcd`](dwc2_hcd.md) | **Nothing**: the stack has no hub support, so devices behind the hub are not reachable |
+| Pi 1/2/3 (B models), 3B+ | DWC2, but the port feeds an **onboard hub** (LAN9514/LAN7515) holding Ethernet and the type-A sockets | [`dwc2_hcd`](dwc2_hcd.md) | High-speed devices behind the hub; **not** full/low-speed ones (keyboards, mice): the driver has no split transactions |
 | Pi 4 / CM4 USB-C port | DWC2 (OTG, usually used as a gadget) | [`dwc2_hcd`](dwc2_hcd.md) | Directly attached device |
 | Pi 4 type-A ports | VIA VL805 xHCI behind PCIe | [`xhci_hcd`](xhci_hcd.md) | Needs PCIe bring-up and VL805 firmware load first (see the end of this guide) |
 | Pi 5 | RP1 southbridge xHCI behind PCIe | [`xhci_hcd`](xhci_hcd.md) | Needs PCIe/RP1 bring-up first |
@@ -166,7 +166,8 @@ Swap `cdc_acm` for `cdc_ecm` to get an Ethernet adapter as a `net_device_ref` (f
 - Port never reports connected: VBUS is off, or you used a plain cable instead of an OTG cable (ID pin must be grounded).
 - Enumeration works but transfers time out: `phys` in `dma_alloc` is wrong (the ARM address without the bus alias) or the
   DMA memory is cacheable.
-- Device behind a hub (all type-A sockets on Pi 1/2/3 B models) is never seen: hubs are not supported.
+- A full/low-speed device behind a hub (all type-A sockets on Pi 1/2/3 B models) fails to enumerate with
+  `unsupported_operation`: `dwc2_hcd` has no split transactions.
 
 ## Pi 4 type-A ports and Pi 5 (xHCI)
 

@@ -27,5 +27,15 @@ truncate -s 0 "$build/nvme.img" && truncate -s 4M "$build/nvme.img"
 printf nvme | dd of="$build/nvme.img" conv=notrunc status=none
 set -- "$@" -drive if=none,id=disk0,format=raw,file="$build/nvme.img" -device pcie-root-port,id=rp2,chassis=3 \
     -device nvme,bus=rp2,drive=disk0,serial=structo
+# USB: the same tree on an xHCI and on an OHCI: a hub on the hub on a root port, and a disk on that.
+usb_disk() { # controller, image
+    truncate -s 0 "$build/$2.img" && truncate -s 1M "$build/$2.img"
+    printf usb | dd of="$build/$2.img" conv=notrunc status=none
+    set -- "$1" "$2" "-device usb-hub,bus=$1.0,port=1 -device usb-hub,bus=$1.0,port=1.2"
+    echo "$3 -drive if=none,id=$2,format=raw,file=$build/$2.img -device usb-storage,bus=$1.0,port=1.2.3,drive=$2"
+}
+# shellcheck disable=SC2046  # the options are words
+set -- "$@" -device pcie-root-port,id=rp3,chassis=4 -device qemu-xhci,id=xhci,bus=rp3 $(usb_disk xhci usb0) \
+    -device pci-ohci,id=ohci $(usb_disk ohci usb1)
 
 exec timeout 60 qemu-system-aarch64 "$@"

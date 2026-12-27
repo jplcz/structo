@@ -6,12 +6,12 @@
 
 /** @file usb_stack.hpp
  * @brief `structo::bootldr::usb_stack`: USB host hot-plug management running on the boot loader's reactor, in the
- * spirit of `netstack`. C++20 only. It watches the root ports, enumerates what is plugged in, finds a registered
- * *driver* for it by calling its `match` callback, and **spawns the driver's coroutine** to manage the device.
- * The stack owns the coroutines it spawned: destroying the stack ends those still running.
- * When the device is unplugged the coroutine is not killed: all its transfers fail with
- * `error::operation_canceled`, `usb_attached_device::gone()` turns true and `gone_event()` is set, so the
- * coroutine can clean up by itself and return.
+ * spirit of `netstack`. C++20 only. It watches the root ports and those of every hub, enumerates what is plugged in,
+ * finds a registered *driver* for it by calling its `match` callback, and **spawns the driver's coroutine** to manage
+ * the device. The stack owns the coroutines it spawned: destroying the stack ends those still running. When the device
+ * is unplugged the coroutine is not killed: all its transfers fail with `error::operation_canceled`,
+ * `usb_attached_device::gone()` turns true and `gone_event()` is set, so the coroutine can clean up by itself and
+ * return.
  *
  * Memory comes from a heap allocator (`reloco::allocator_ref`, default: `reloco::default_allocator()`): every attached
  * device is a `reloco::shared_ptr<usb_attached_device>`. The stack holds one reference while the device is plugged in
@@ -54,6 +54,7 @@
 #include "reactor.hpp"
 
 #include "../hw/usb_hcd_env.hpp"
+#include "../usb/hub.hpp"
 #include "../usb/usb_host.hpp"
 
 #if RELOCO_HAS_COROUTINES
@@ -97,6 +98,10 @@ public:
     return real_.reset_port(port);
   }
   void reset_data_toggle(const hw::usb_pipe &p) const noexcept { real_.reset_data_toggle(p); }
+  [[nodiscard]] reloco::result<void> configure_hub(const hw::usb_pipe &p, const hw::usb_hub_info &hub) const noexcept {
+    return gone_.get() ? reloco::unexpected(reloco::error::not_found) : real_.configure_hub(p, hub);
+  }
+  void forget_device(const hw::usb_route &r) const noexcept { real_.forget_device(r); }
 
   // t keeps a hook back to the gate (done_hook) while it is in flight.
   reloco::result<void> submit(hw::usb_transfer &t) const noexcept RELOCO_LIFETIME_CAPTURE_BY(t) {
@@ -182,6 +187,10 @@ template <> struct structo::hw::usb_host_traits<const structo::bootldr::usb_devi
   static reloco::result<void> submit(const gate &g, usb_transfer &t) noexcept { return g.submit(t); }
   static void cancel(const gate &g, usb_transfer &t) noexcept { g.cancel(t); }
   static void reset_data_toggle(const gate &g, const usb_pipe &p) noexcept { g.reset_data_toggle(p); }
+  static reloco::result<void> configure_hub(const gate &g, const usb_pipe &p, const usb_hub_info &hub) noexcept {
+    return g.configure_hub(p, hub);
+  }
+  static void forget_device(const gate &g, const usb_route &r) noexcept { g.forget_device(r); }
 };
 template <>
 struct structo::hw::usb_host_traits<structo::bootldr::usb_device_gate>
@@ -204,6 +213,7 @@ public:
   /** @brief The enumerated device: descriptors, `control()`, pipes, string reads. Transfers fail once it is gone. */
   [[nodiscard]] const usb::usb_device &device() const & noexcept RELOCO_LIFETIMEBOUND { return dev_; }
   [[nodiscard]] const usb::usb_device &device() const && = delete;
+  /** @brief The root port the device is on, or behind: `device().route()` tells more. */
   [[nodiscard]] unsigned port() const noexcept { return port_; }
   /** @brief True after the device was unplugged. */
   [[nodiscard]] bool gone() const noexcept { return gate_.gone(); }
@@ -311,7 +321,8 @@ struct usb_stack_config {
 
 class RELOCO_OWNER usb_stack {
 public:
-  /** @brief Observer of plug/unplug events. `dev` is empty for `enumeration_failed`; `status` is the error then. */
+  /** @brief Observer of plug/unplug events. `port` is the root port, also of a device behind a hub. `dev` is empty for
+   * `enumeration_failed`; `status` is the error then. */
   using event_fn =
       reloco::function_ref<void(usb_event_kind kind, unsigned port, reloco::optional<const usb_attached_device &> dev,
                                 const reloco::result<void> &status)>;
@@ -364,6 +375,7 @@ public:
     const unsigned n = hcd_.port_count();
     if (const auto r = ports_.try_resize(n); !r)
       return r;
+    root_ports_ = n;
     for (unsigned p = 0; p < n; ++p) {
       auto h = reloco::unique_ptr<task_handle<>>::try_allocate(alloc_, io());
       reloco::result<void> st = h ? (*h)->spawn(port_loop(*this, p)) : reloco::unexpected(h.error());
@@ -383,8 +395,9 @@ public:
   void stop() noexcept {
     while (tasks_.size() != 0) // destroying a handle destroys its watcher
       tasks_.pop_back();
-    for (unsigned p = 0; p < ports_.size(); ++p)
-      detach_port(p);
+    for (std::size_t i = 0; i < ports_.size(); ++i)
+      detach_port(i);
+    enumerating_ = false; // The watcher that was at it is gone.
     running_ = false;
   }
 
@@ -393,11 +406,23 @@ public:
 
   /** @brief The device currently attached to `port` (null if none). */
   [[nodiscard]] usb_device_ptr attached(unsigned port) const noexcept {
-    return port < ports_.size() ? usb_device_ptr(ports_[port].dev) : usb_device_ptr{};
+    return port < root_ports_ ? usb_device_ptr(ports_[port].dev) : usb_device_ptr{};
+  }
+
+  /** @brief The device on port @p port (0-based) of the hub @p hub (null if none). */
+  [[nodiscard]] usb_device_ptr attached(const usb_attached_device &hub, unsigned port) const noexcept {
+    for (std::size_t i = root_ports_; i < ports_.size(); ++i)
+      if (ports_[i].hub && &*ports_[i].hub == &hub && ports_[i].port == port)
+        return usb_device_ptr(ports_[i].dev);
+    return usb_device_ptr{};
   }
 
 private:
+  /** A port of the root (the first `root_ports_` entries) or of a hub. A hub's entries are free again, for the next
+   * hub, once it is gone: entries never move, so a port is known by its index. */
   struct port_state {
+    usb_device_ptr hub; ///< Null for a root port.
+    unsigned port = 0;
     usb_device_ptr dev;
     reloco::optional<std::size_t> driver{}; ///< Index into drivers_ (which may grow), not a pointer into it.
     bool failed = false;
@@ -414,8 +439,23 @@ private:
       (*event_)(k, port, d, st);
   }
 
-  void detach_port(unsigned port) noexcept {
-    port_state &ps = ports_[port];
+  void detach_port(std::size_t index) noexcept {
+    detach_one(index);
+    // What is behind a hub goes with it. Devices are looked up again each time: detaching one runs its driver.
+    for (bool found = true; found;) {
+      found = false;
+      for (std::size_t i = root_ports_; i < ports_.size() && !found; ++i) {
+        if (!ports_[i].hub || !ports_[i].hub->gone())
+          continue;
+        found = true;
+        detach_one(i);
+        ports_[i] = port_state{};
+      }
+    }
+  }
+
+  void detach_one(std::size_t index) noexcept {
+    port_state &ps = ports_[index];
     if (!ps.dev)
       return;
     const usb_device_ptr dev = std::exchange(ps.dev, usb_device_ptr{});
@@ -425,7 +465,7 @@ private:
       const usb_driver &d = drivers_[*drv];
       d.detached(*dev);
     }
-    emit(usb_event_kind::detached, port, *dev, {});
+    emit(usb_event_kind::detached, dev->port(), *dev, {});
     dev->gate_.disconnect(); // fails transfers in flight: driver coroutines resume with errors
     dev->gone_event_.set();
   }
@@ -444,15 +484,20 @@ private:
     return driver_tasks_.try_push_back(std::move(*h)); // on failure the handle ends the task it just got
   }
 
-  // reloco-borrow-check: `ps`/`d` are slots of the fixed ports_/drivers_ arrays; emit() never resizes them.
-  reloco::local_task<void> attach_port(unsigned port) noexcept {
+  /** @p hub: the hub the port belongs to; none for a root port. */
+  reloco::local_task<void> attach_port(std::size_t index, reloco::optional<const usb::usb_hub &> hub) noexcept {
+    const usb_device_ptr parent = ports_[index].hub;
+    const unsigned port = ports_[index].port;
+    const unsigned root = parent ? parent->port() : port;
     while (enumerating_) // enumeration uses address 0: one device at a time
       co_await reloco::io::schedule(io());
+    if (parent && parent->gone())
+      co_return;
     enumerating_ = true;
     reloco::result<void> st{};
     usb_device_ptr dev;
     do {
-      auto p = reloco::try_allocate_shared<usb_attached_device>(alloc_, io(), hcd_, alloc_, port);
+      auto p = reloco::try_allocate_shared<usb_attached_device>(alloc_, io(), hcd_, alloc_, root);
       if (!p) {
         st = reloco::unexpected(p.error());
         break;
@@ -460,19 +505,27 @@ private:
       dev = std::move(*p);
       if (st = dev.try_get_mut().value().init(cfg_.max_config_bytes); !st) // just made: nothing else holds it
         break;
-      st = co_await host_.enumerate(port, dev->device());
+      if (hub)
+        st = co_await hub->enumerate(host_, port, dev->device());
+      else
+        st = co_await host_.enumerate(port, dev->device());
       if (!st)
         host_.release(dev->device());
     } while (false);
     enumerating_ = false;
+    if (parent && parent->gone()) { // the hub went meanwhile, and its ports with it
+      if (st)
+        host_.release(dev->device());
+      co_return;
+    }
     // The port is re-read at each use: emit(), spawn_driver() and detach_port() take the whole stack.
     if (!st) {
-      ports_[port].failed = true; // do not retry until the device is unplugged
-      emit(usb_event_kind::enumeration_failed, port, reloco::nullopt, st);
+      ports_[index].failed = true; // do not retry until the device is unplugged
+      emit(usb_event_kind::enumeration_failed, root, reloco::nullopt, st);
       co_return;
     }
 
-    ports_[port].dev = usb_device_ptr(dev); // shared ownership: the port and the drivers each hold a reference
+    ports_[index].dev = usb_device_ptr(dev); // shared ownership: the port and the drivers each hold a reference
     // The driver tasks share the stack, which owns them (driver_tasks_): they borrow it unchecked.
     reloco::optional<const usb_stack &> self;
     RELOCO_UNSAFE("a pinned owner of its driver tasks: it ends them (stop() in its destructor) before its members go, "
@@ -484,21 +537,99 @@ private:
       const usb_driver d = drivers_[i];
       if (!d.matches(dev->device()))
         continue;
-      auto id = spawn_driver(d.attach(*self, usb_device_ptr(dev)));
-      if (!id) {
-        detach_port(port);
-        ports_[port].failed = true;
-        emit(usb_event_kind::enumeration_failed, port, reloco::nullopt, reloco::unexpected(id.error()));
-        co_return;
+      const auto started = spawn_driver(d.attach(*self, usb_device_ptr(dev)));
+      if (spawned(index, root, started)) {
+        ports_[index].driver = i;
+        emit(usb_event_kind::attached, root, *dev, {});
       }
-      ports_[port].driver = i;
-      emit(usb_event_kind::attached, port, *dev, {});
       co_return;
     }
-    emit(usb_event_kind::unclaimed, port, *dev, {});
+    if (usb::usb_hub::matches(dev->device())) {
+      reloco::optional<usb_stack &> stack;
+      RELOCO_UNSAFE("a hub's task is one of driver_tasks_, as above; tasks run one at a time on the reactor") {
+        stack = reloco::unsafe_unbound(reloco::optional<usb_stack &>(*this));
+      }
+      const auto started = spawn_driver(hub_loop(*stack, usb_device_ptr(dev)));
+      if (spawned(index, root, started))
+        emit(usb_event_kind::attached, root, *dev, {});
+      co_return;
+    }
+    emit(usb_event_kind::unclaimed, root, *dev, {});
+  }
+
+  /** Gives the device up if its task did not start. */
+  [[nodiscard]] bool spawned(std::size_t index, unsigned root, const reloco::result<void> &st) noexcept {
+    if (st)
+      return true;
+    detach_port(index);
+    ports_[index].failed = true;
+    emit(usb_event_kind::enumeration_failed, root, reloco::nullopt, st);
+    return false;
+  }
+
+  /** The entry for port @p port of @p hub. */
+  [[nodiscard]] reloco::result<std::size_t> add_port(const usb_device_ptr &hub, unsigned port) noexcept {
+    std::size_t i = root_ports_;
+    while (i < ports_.size() && ports_[i].hub)
+      ++i;
+    if (i == ports_.size())
+      if (const auto r = ports_.try_push_back(port_state{}); !r)
+        return reloco::unexpected(r.error());
+    ports_[i].hub = usb_device_ptr(hub);
+    ports_[i].port = port;
+    return i;
+  }
+
+  // Manages a hub until it is gone; detach_port then detaches what was behind it.
+  static reloco::local_task<void> hub_loop(usb_stack &s, usb_device_ptr dev RELOCO_LIFETIME_CAPTURE_BY(s)) noexcept {
+    const usb::usb_hub hub(dev->device());
+    co_await co_await hub.start(s.host_);
+    reloco::array<std::size_t, usb::usb_hub::max_ports> index{};
+    for (unsigned p = 0; p < hub.port_count(); ++p) {
+      if (dev->gone())
+        co_return;
+      const auto i = s.add_port(dev, p);
+      if (!i)
+        co_await reloco::unexpected(i.error());
+      index[p] = *i;
+    }
+    for (std::uint32_t look = ~std::uint32_t{0};;) {
+      for (unsigned p = 0; p < hub.port_count(); ++p) {
+        if ((look & (1u << p)) == 0)
+          continue;
+        const auto st = co_await hub.port_status(p);
+        if (dev->gone())
+          co_return;
+        if (!st)
+          continue;
+        if (s.ports_[index[p]].dev && (!st->connected || st->changed))
+          s.detach_port(index[p]);
+        if (!st->connected)
+          s.ports_[index[p]].failed = false;
+        if (!st->connected || s.ports_[index[p]].dev || s.ports_[index[p]].failed)
+          continue;
+        (void)co_await sleep_ms(s, s.cfg_.debounce_ms);
+        const auto again = co_await hub.port_status(p);
+        if (dev->gone())
+          co_return;
+        if (again && again->connected)
+          (void)co_await s.attach_port(index[p], hub);
+        if (dev->gone())
+          co_return;
+      }
+      const auto changed = co_await hub.wait_change();
+      if (dev->gone())
+        co_return;
+      look = ~std::uint32_t{0};
+      if (changed)
+        look = *changed;
+      else
+        (void)co_await sleep_ms(s, s.cfg_.poll_ms); // The status endpoint fails: look at every port now and then.
+    }
   }
 
   static reloco::local_task<void> port_loop(usb_stack &s, unsigned port) noexcept {
+    s.ports_[port].port = port;
     for (;;) {
       auto st = s.hcd_.port_status(port);
       if (st) {
@@ -513,7 +644,7 @@ private:
           (void)co_await reloco::io::sleep_for(s.io(), reloco::duration::from_millis(s.cfg_.debounce_ms));
           auto again = s.hcd_.port_status(port);
           if (again && again->connected)
-            (void)co_await s.attach_port(port);
+            (void)co_await s.attach_port(port, reloco::nullopt);
         }
       }
       (void)co_await reloco::io::with_timeout(
@@ -530,6 +661,7 @@ private:
   usb::usb_host host_;
   reloco::vector<usb_driver> drivers_;
   reloco::vector<port_state> ports_;
+  unsigned root_ports_ = 0;
   reactor::event change_;
   reloco::optional<event_fn> event_{};
 

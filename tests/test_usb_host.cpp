@@ -45,7 +45,7 @@ struct reply {
 };
 
 // A simulated USB device: standard control requests are handled here, classes override bulk/class requests.
-struct sim_device {
+struct RELOCO_OWNER sim_device {
   bytes dev_desc;
   bytes cfg_desc;
   reloco::array<bytes, 8> strings; // string descriptors by index (UTF-16, header included)
@@ -126,6 +126,13 @@ struct sim_device {
     return class_request(t);
   }
 
+  /** The device that answers to @p a: this one, or one behind it. */
+  virtual reloco::optional<sim_device &> find(std::uint8_t a) & RELOCO_LIFETIMEBOUND {
+    if (a == address)
+      return *this;
+    return reloco::nullopt;
+  }
+
   virtual reply class_request(usb_transfer &) { return {false, usb_status::stall, 0}; }
   virtual reply bulk(usb_transfer &) { return {false, usb_status::stall, 0}; }
 };
@@ -140,6 +147,9 @@ struct fake_hcd {
   unsigned resets = 0;
   unsigned cancels = 0;
   unsigned toggle_resets = 0;
+  usb_hub_info last_hub{};
+  unsigned hubs = 0;
+  usb_route last_forgotten{};
   static constexpr std::size_t slots = 8;
   reloco::array<reloco::optional<usb_transfer &>, slots> pending{};
   reloco::array<reply, slots> stored{};
@@ -154,9 +164,10 @@ struct fake_hcd {
   reply process(usb_transfer &t) {
     if (!dev) // unplugged: transfers hang until the stack cancels them
       return {true, usb_status::ok, 0};
-    if (t.pipe.address != dev->address)
+    const auto to = dev->find(t.pipe.address);
+    if (!to)
       return {false, usb_status::timeout, 0};
-    return t.pipe.type == usb_transfer_type::control ? dev->control(t) : dev->bulk(t);
+    return t.pipe.type == usb_transfer_type::control ? to->control(t) : to->bulk(t);
   }
 
   void pump() {
@@ -229,6 +240,12 @@ template <> struct structo::hw::usb_host_traits<fake_hcd> {
       }
   }
   static void reset_data_toggle(fake_hcd &h, const usb_pipe &) noexcept { ++h.toggle_resets; }
+  static reloco::result<void> configure_hub(fake_hcd &h, const usb_pipe &, const usb_hub_info &hub) noexcept {
+    h.last_hub = hub;
+    ++h.hubs;
+    return {};
+  }
+  static void forget_device(fake_hcd &h, const usb_route &r) noexcept { h.last_forgotten = r; }
 };
 
 namespace {
@@ -1258,4 +1275,241 @@ TEST(UsbByteRing, WrapsAndReportsFullness) {
   EXPECT_EQ(r.pop(reloco::span<std::uint8_t>(all)), 7u);
   EXPECT_EQ(all[3], 8);
   EXPECT_EQ(all[4], 1);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hubs
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+// A high-speed hub with four ports.
+struct RELOCO_OWNER sim_hub : sim_device {
+  struct port {
+    reloco::optional<sim_device &> dev{};
+    std::uint16_t status = 0;
+    std::uint16_t change = 0;
+    unsigned resets = 0;
+  };
+  reloco::array<port, 4> ports{};
+  bool status_endpoint_fails = false;
+
+  explicit sim_hub(bool multi_tt = false) {
+    make_device_descriptor();
+    dev_desc[4] = 9;
+    dev_desc[6] = multi_tt ? 2 : 1;
+    put_config_header(cfg_desc, 1);
+    append(cfg_desc,
+           net_test::as_span(make_bytes({9, 4, 0, 0, 1, 9, 0, static_cast<std::uint8_t>(multi_tt ? 1 : 0), 0})));
+    append(cfg_desc, net_test::as_span(make_bytes({7, 5, 0x81, 3, 1, 0, 12})));
+    if (multi_tt) {
+      append(cfg_desc, net_test::as_span(make_bytes({9, 4, 0, 1, 1, 9, 0, 2, 0})));
+      append(cfg_desc, net_test::as_span(make_bytes({7, 5, 0x81, 3, 1, 0, 12})));
+    }
+    finish_config();
+  }
+
+  // Connects @p d; speed: status bit 9 for low, 10 for high, 0 for full.
+  void plug(std::size_t p, sim_device &d, std::uint16_t speed) {
+    RELOCO_UNSAFE("the tests stop driving the controller before the device goes") { ports[p].dev = test_pin(d); }
+    ports[p].status = static_cast<std::uint16_t>(ports[p].status | 1 | speed);
+    ports[p].change |= 1;
+  }
+  void unplug(std::size_t p) {
+    ports[p].dev.reset();
+    ports[p].status &= 0x100;
+    ports[p].change |= 1;
+  }
+
+  reloco::optional<sim_device &> find(std::uint8_t a) & RELOCO_LIFETIMEBOUND override {
+    if (a == address)
+      return *this;
+    for (port &p : ports)
+      if (p.dev && (p.status & 2) != 0)
+        if (auto d = p.dev->find(a))
+          return d;
+    return reloco::nullopt;
+  }
+
+  reply class_request(usb_transfer &t) override {
+    const usb_setup_packet &s = t.setup;
+    const auto buf = xfer_buf(t);
+    if (s.request_type == 0xA0 && s.request == 6 && s.value == 0x2900) {
+      const reloco::array<std::uint8_t, 9> d{9, 0x29, 4, 0x29, 0, 10, 0, 0, 0xFF}; // think time 1, 20 ms power-on
+      for (std::size_t i = 0; i < d.size(); ++i)
+        buf[i] = d[i];
+      return {false, usb_status::ok, d.size()};
+    }
+    if (s.index == 0 || s.index > ports.size())
+      return {false, usb_status::stall, 0};
+    port &p = ports[s.index - 1u];
+    if (s.request_type == 0xA3 && s.request == 0) {
+      buf[0] = static_cast<std::uint8_t>(p.status);
+      buf[1] = static_cast<std::uint8_t>(p.status >> 8);
+      buf[2] = static_cast<std::uint8_t>(p.change);
+      buf[3] = static_cast<std::uint8_t>(p.change >> 8);
+      return {false, usb_status::ok, 4};
+    }
+    if (s.request_type != 0x23)
+      return {false, usb_status::stall, 0};
+    if (s.request == 3 && s.value == 8)
+      p.status |= 0x100;
+    if (s.request == 3 && s.value == 4 && p.dev) {
+      ++p.resets;
+      p.status |= 2;
+      p.change |= 0x10;
+      p.dev->address = 0;
+      p.dev->config = 0;
+    }
+    if (s.request == 1 && s.value >= 16 && s.value <= 20)
+      p.change = static_cast<std::uint16_t>(p.change & ~(1u << (s.value - 16)));
+    return {};
+  }
+
+  reply bulk(usb_transfer &t) override { // the status change endpoint
+    if (status_endpoint_fails)
+      return {false, usb_status::bus_error, 0};
+    std::uint8_t map = 0;
+    for (std::size_t i = 0; i < ports.size(); ++i)
+      if (ports[i].change != 0)
+        map = static_cast<std::uint8_t>(map | (2u << i));
+    if (map == 0)
+      return {true, usb_status::ok, 0};
+    xfer_buf(t)[0] = map;
+    return {false, usb_status::ok, 1};
+  }
+};
+
+} // namespace
+
+TEST(UsbHub, StartsPowersPortsAndEnumeratesChildren) {
+  const fixture f;
+  sim_hub hub_dev(true);
+  ASSERT_TRUE(f.enumerate(hub_dev));
+  ASSERT_TRUE(usb::usb_hub::matches(*f.dev));
+  const usb::usb_hub hub(*f.dev);
+  EXPECT_EQ(run(f.hcd, hub.wait_change()).error(), reloco::error::not_initialized);
+  ASSERT_TRUE(run(f.hcd, hub.start(*f.host)));
+  EXPECT_EQ(hub.port_count(), 4u);
+  EXPECT_EQ(f.hcd->last_hub.ports, 4);
+  EXPECT_EQ(f.hcd->last_hub.think_time, 1);
+  EXPECT_TRUE(f.hcd->last_hub.multi_tt);
+  EXPECT_EQ(hub_dev.last_alt, 1);
+  for (const auto &p : hub_dev.ports)
+    EXPECT_EQ(p.status, 0x100);
+
+  acm_device low;
+  hub_dev.plug(2, low, 0x200);
+  EXPECT_EQ(run(f.hcd, hub.wait_change()).value_or(0), 4u);
+  const auto st = run(f.hcd, hub.port_status(2));
+  ASSERT_TRUE(st);
+  EXPECT_TRUE(st->connected && st->changed && !st->enabled);
+  EXPECT_EQ(hub_dev.ports[2].change, 0);
+
+  const test_cell<reloco::array<std::uint8_t, 512>> cfg{};
+  const usb::usb_device child{f.ref, reloco::span<std::uint8_t>(*cfg)};
+  ASSERT_TRUE(run(f.hcd, hub.enumerate(*f.host, 2, child)));
+  EXPECT_EQ(low.address, 2);
+  EXPECT_EQ(low.config, 1);
+  EXPECT_EQ(child.speed(), usb_speed::low);
+  const usb_route r = child.route();
+  EXPECT_EQ(r.path, 3u);
+  EXPECT_EQ(r.depth(), 1u);
+  EXPECT_EQ(r.tt_address, 1);
+  EXPECT_EQ(r.tt_port, 3);
+  EXPECT_TRUE(r.tt_multi);
+  EXPECT_EQ(child.control_pipe().route.path, 3u);
+  EXPECT_EQ(f.hcd->last_forgotten.path, 3u);
+  EXPECT_EQ(run(f.hcd, hub.enumerate(*f.host, 0, child)).error(), reloco::error::not_found);
+
+  hub_dev.unplug(2);
+  const auto gone = run(f.hcd, hub.port_status(2));
+  ASSERT_TRUE(gone);
+  EXPECT_FALSE(gone->connected);
+}
+
+TEST(UsbHub, RoutesNest) {
+  usb_route a;
+  a.root_port = 1;
+  a.path = 0x3;
+  usb_route b = a;
+  b.path = 0x23;
+  EXPECT_TRUE(a.contains(a));
+  EXPECT_TRUE(a.contains(b));
+  EXPECT_FALSE(b.contains(a));
+  EXPECT_EQ(b.depth(), 2u);
+  usb_route other = b;
+  other.root_port = 0;
+  EXPECT_FALSE(a.contains(other));
+  other = a;
+  other.path = 0x4;
+  EXPECT_FALSE(a.contains(other));
+  usb_route root;
+  root.root_port = 1;
+  EXPECT_TRUE(root.contains(b));
+}
+
+TEST(UsbStack, DevicesBehindNestedHubs) {
+  const stack_env e;
+  ASSERT_TRUE(e.stack->add_driver(bootldr::usb_driver::bind<&match_acm, &acm_driver>(e)).has_value());
+  ASSERT_TRUE(e.stack->start().has_value());
+  sim_hub outer, inner;
+  acm_device first, second;
+  outer.plug(0, first, 0);
+  outer.plug(3, inner, 0x400);
+  inner.plug(1, second, 0x200);
+  e.hcd->plug(outer);
+  e.rounds(200);
+  const bootldr::usb_device_ptr top = e.stack->attached(0);
+  ASSERT_TRUE(static_cast<bool>(top));
+  ASSERT_TRUE(static_cast<bool>(e.stack->attached(*top, 0)));
+  const bootldr::usb_device_ptr mid = e.stack->attached(*top, 3);
+  ASSERT_TRUE(static_cast<bool>(mid));
+  const bootldr::usb_device_ptr leaf = e.stack->attached(*mid, 1);
+  ASSERT_TRUE(static_cast<bool>(leaf));
+  EXPECT_EQ(leaf->device().route().path, 0x24u);
+  EXPECT_EQ(leaf->device().route().tt_address, mid->device().address());
+  EXPECT_EQ(e.attached.get(), 4u);
+  EXPECT_EQ(e.started.get(), 2u);
+
+  // One device goes and comes back: only it is affected.
+  outer.unplug(0);
+  e.rounds(100);
+  EXPECT_FALSE(static_cast<bool>(e.stack->attached(*top, 0)));
+  EXPECT_EQ(e.detached.get(), 1u);
+  EXPECT_FALSE(leaf->gone());
+  outer.plug(0, first, 0);
+  e.rounds(100);
+  EXPECT_TRUE(static_cast<bool>(e.stack->attached(*top, 0)));
+
+  // The outer hub takes everything with it.
+  e.hcd->unplug();
+  e.rounds(100);
+  EXPECT_TRUE(top->gone() && mid->gone() && leaf->gone());
+  EXPECT_EQ(e.detached.get(), 5u);
+  EXPECT_EQ(e.cleaned.get(), 3u);
+
+  // And all of it works again.
+  e.hcd->plug(outer);
+  outer.address = 0;
+  for (auto &p : outer.ports)
+    p.status &= 0x701;
+  e.rounds(200);
+  EXPECT_EQ(e.attached.get(), 9u);
+  e.stack->stop();
+  EXPECT_EQ(e.detached.get(), 9u);
+}
+
+TEST(UsbStack, HubWithABrokenStatusEndpointIsPolled) {
+  const stack_env e;
+  ASSERT_TRUE(e.stack->add_driver(bootldr::usb_driver::bind<&match_acm, &acm_driver>(e)).has_value());
+  ASSERT_TRUE(e.stack->start().has_value());
+  sim_hub hub;
+  hub.status_endpoint_fails = true;
+  e.hcd->plug(hub);
+  e.rounds(100);
+  acm_device dev;
+  hub.plug(1, dev, 0);
+  e.rounds(200);
+  EXPECT_EQ(e.started.get(), 1u);
 }

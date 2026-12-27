@@ -29,8 +29,8 @@ ends the coroutine and tears the whole network down; plugging it again builds it
 
 CDC-ECM class devices: Linux gadget Ethernet (`g_ether`, `ecm`), many USB-Ethernet dongles that offer an ECM
 configuration, phones in "USB tethering (ECM)" mode, and other boards acting as a USB gadget. **Not supported:** RNDIS
-(Windows-style tethering) and NCM, and vendor-specific chips (ASIX, Realtek ... in their native mode). Devices behind
-a hub are not reachable (the stack has no hub support).
+(Windows-style tethering) and NCM, and vendor-specific chips (ASIX, Realtek ... in their native mode). An adapter may be
+behind a [hub](usb_host.md#hubs).
 
 ## Step 1: match the adapter
 

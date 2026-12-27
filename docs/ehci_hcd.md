@@ -107,8 +107,9 @@ companion controller (pair with `ohci_hcd` / a UHCI driver, whose ports are the 
 
 ## Limits
 
-* Root-port devices only: no transaction translator support (no split transactions), so full/low-speed devices behind
-  a hub need the companion controller or a hub TT driver (out of scope).
+* Full/low-speed devices behind a high-speed hub are reached by split transactions (at most one interrupt transaction
+  per frame). A transaction translator's buffer is not cleared after an error or a cancelled transfer, so the endpoint
+  may fail until its device is reset. Tested against a simulated controller only.
 * No isochronous transfers; `bInterval` ignored for interrupt endpoints; no frame-list resizing.
 * BIOS/OS ownership handoff via the legacy support capability lives in PCI config space (the `Env` only has MMIO),
   so it is **not** handled; do it before `start()` (`eecp()` returns the capability offset).

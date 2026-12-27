@@ -53,7 +53,7 @@ structo::hw::usb_host_controller_ref ref{hcd};  // what usb_host / usb_stack tak
 hcd.irq();   // hcd.poll() is an alias
 ```
 
-`stop()` (also run by the destructor) halts the controller and completes outstanding transfers with
+`stop()` (also run by the destructor) halts and resets the controller and completes outstanding transfers with
 `usb_status::cancelled`.
 
 With `bootldr::usb_stack`, hand it `ref`; it polls `port_status()`, calls `reset_port()` and cancels
@@ -66,7 +66,9 @@ transfers on unplug. Keep `irq()`/`poll()` running (e.g. via `usb_stack::poll_wi
   and the USB address from the setup packet is mapped to the slot for later pipes.
 * **Address-0 rule**: a pipe carries no port, yet xHCI needs a slot even for the first
   GET_DESCRIPTOR. Every `pipe.address == 0` transfer is bound to the root port most recently passed to
-  `reset_port()` (`usb_host` enumerates one port at a time, resetting first). It uses Address Device with BSR=1.
+  `reset_port()` (`usb_host` enumerates one port at a time, resetting first), or to the hub port in the pipe's route.
+  It uses Address Device with BSR=1.
+* **Hubs**: slots know their route string and transaction translator; `configure_hub()` marks a slot as a hub's.
 * **EP0 max packet** differing from the context triggers Evaluate Context (forced to 512 on SuperSpeed).
 * **Endpoints** are configured lazily (Configure Endpoint) on the first transfer to each
   (address, endpoint, direction), with one 16-TRB ring each.
@@ -91,6 +93,6 @@ too large), `invalid_argument`.
 
 ## Limits
 
-Root ports only (no hubs / transaction translators), no isochronous, no streams, no SuperSpeed companion
-burst tuning (max burst 0), at most 8 slots and 8 endpoints per slot, about 850 KB per transfer, 16 root ports,
+No isochronous, no streams, no SuperSpeed companion
+burst tuning (max burst 0), at most `MaxSlots` (8) slots, one per device including hubs, and 8 endpoints per slot, about 850 KB per transfer, 16 root ports,
 one command in flight with no command timeout, little-endian host.

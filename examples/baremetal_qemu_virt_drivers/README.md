@@ -25,3 +25,5 @@ Needs `aarch64-linux-gnu-g++`, `qemu-system-aarch64`, and a `reloco` checkout ne
 - **virtio-net** ([docs/virtio_drivers.md](../../docs/virtio_drivers.md)) over PCI: ARP answered by QEMU's user-mode network, polled and
   with an MSI-X interrupt per answer.
 - **NVMe** ([docs/nvme.md](../../docs/nvme.md)): a disk image read, written and read back, polled and with interrupts.
+- **USB** ([docs/usb_host.md](../../docs/usb_host.md)): `bootldr::usb_stack` on xHCI (with MSI-X) and on OHCI, each
+  with a disk behind two hubs, read and written.

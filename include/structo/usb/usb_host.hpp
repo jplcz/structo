@@ -8,7 +8,8 @@
  * @brief USB host core: `usb_device` (an enumerated device with control-transfer helpers) and `usb_host`
  * (root-port enumeration: reset, address assignment, descriptor fetch, SET_CONFIGURATION). C++20 only.
  *
- * Root ports only (no hubs). Config descriptors are stored in caller-provided storage.
+ * Devices behind hubs are enumerated through `usb_hub` (hub.hpp). Config descriptors are stored in caller-provided
+ * storage.
  *
  * @code
  * structo::hw::usb_host_controller_ref hcd{my_hcd};         // the controller driver
@@ -55,7 +56,10 @@ public:
   [[nodiscard]] const hw::usb_host_controller_ref &controller() const && = delete;
   [[nodiscard]] std::uint8_t address() const noexcept { return address_.get(); }
   [[nodiscard]] hw::usb_speed speed() const noexcept { return speed_.get(); }
-  [[nodiscard]] unsigned port() const noexcept { return port_.get(); }
+  /** @brief The root port the device is on, or behind. */
+  [[nodiscard]] unsigned port() const noexcept { return route_.get().root_port; }
+  /** @brief The way to the device through hubs. */
+  [[nodiscard]] hw::usb_route route() const noexcept { return route_.get(); }
   /** @brief The device descriptor, copied out (enumeration may replace it). */
   [[nodiscard]] device_descriptor descriptor() const noexcept { return desc_.get(); }
   [[nodiscard]] config_view config() const noexcept {
@@ -71,6 +75,7 @@ public:
     p.type = hw::usb_transfer_type::control;
     p.max_packet = max_packet0_.get();
     p.speed = speed_.get();
+    p.route = route_.get();
     return p;
   }
 
@@ -84,6 +89,7 @@ public:
     p.max_packet = ep.max_packet;
     p.speed = speed_.get();
     p.interval = ep.interval;
+    p.route = route_.get();
     return p;
   }
 
@@ -147,12 +153,13 @@ private:
   reloco::cell<std::uint8_t> address_{0};
   reloco::cell<std::uint8_t> max_packet0_{8};
   reloco::cell<hw::usb_speed> speed_{hw::usb_speed::full};
-  reloco::cell<unsigned> port_{0};
+  reloco::cell<hw::usb_route> route_{};
   reloco::cell<device_descriptor> desc_{};
   reloco::cell<bool> configured_{false};
 };
 
-/** @brief Root-port enumerator and USB address allocator (addresses 1..127). */
+/** @brief Root-port enumerator and USB address allocator (addresses 1..127). Shared by the hubs on the bus: its
+ * operations take it shared. Enumerate one device at a time: each answers to address 0 at first. */
 class usb_host {
 public:
   /** @brief A host without a delay: the controller does the 2 ms SET_ADDRESS recovery itself. */
@@ -177,7 +184,7 @@ public:
    * Errors: `invalid_argument` (bad port), `not_found` (nothing connected), `capacity_exceeded` (config does not
    * fit `dev`'s storage), `invalid_argument` (malformed descriptors), plus transfer errors.
    */
-  [[nodiscard]] reloco::local_task<void> enumerate(unsigned port, const usb_device &dev) noexcept {
+  [[nodiscard]] reloco::local_task<void> enumerate(unsigned port, const usb_device &dev) const noexcept {
     if (port >= ctrl_.port_count())
       co_await reloco::unexpected(reloco::error::invalid_argument);
     auto st = ctrl_.port_status(port);
@@ -195,15 +202,23 @@ public:
     if (!st->connected || !st->enabled)
       co_await reloco::unexpected(reloco::error::io_error);
 
-    dev.port_.set(port);
-    dev.speed_.set(st->speed);
+    hw::usb_route route;
+    route.root_port = static_cast<std::uint8_t>(port);
+    co_await co_await configure(route, st->speed, dev);
+  }
+
+  /**
+   * @brief The part of `enumerate()` after the reset: for a device at @p route that was just reset and answers to
+   * address 0. `usb_hub` uses it.
+   */
+  [[nodiscard]] reloco::local_task<void> configure(hw::usb_route route, hw::usb_speed speed,
+                                                   const usb_device &dev) const noexcept {
+    dev.route_.set(route);
+    dev.speed_.set(speed);
     dev.address_.set(0);
     dev.configured_.set(false);
     dev.cfg_len_.set(0);
-    dev.max_packet0_.set(st->speed == hw::usb_speed::high || st->speed == hw::usb_speed::super ||
-                                 st->speed == hw::usb_speed::super_plus
-                             ? std::uint8_t{64}
-                             : std::uint8_t{8});
+    dev.max_packet0_.set(speed >= hw::usb_speed::high ? std::uint8_t{64} : std::uint8_t{8});
 
     // First 8 bytes of the device descriptor tell us the real EP0 packet size.
     reloco::array<std::uint8_t, 18> dd{};
@@ -229,8 +244,7 @@ public:
       }
     }
     dev.address_.set(addr);
-    if (delay_ != nullptr)
-      (void)co_await delay_(delay_ctx_, 2);
+    (void)co_await delay(2);
 
     {
       auto rn = co_await dev.control(get_desc(descriptor_type::device, 0, 18),
@@ -280,8 +294,16 @@ public:
     dev.configured_.set(true);
   }
 
+  /** @brief Waits @p ms milliseconds, if the host was given a delay; else it is done at once. */
+  [[nodiscard]] reloco::local_task<void> delay(unsigned ms) const noexcept {
+    if (delay_ != nullptr)
+      (void)co_await delay_(delay_ctx_, ms);
+  }
+
   /** @brief Returns the device's address to the pool (call after disconnect). */
-  void release(const usb_device &dev) noexcept {
+  void release(const usb_device &dev) const noexcept {
+    if (dev.route().path != 0)
+      ctrl_.forget_device(dev.route()); // The controller cannot see a hub's ports.
     free_address(dev.address_.get());
     dev.address_.set(0);
     dev.configured_.set(false);
@@ -293,17 +315,22 @@ private:
             0, len};
   }
 
-  std::uint8_t alloc_address() noexcept {
+  std::uint8_t alloc_address() const noexcept {
+    reloco::array<std::uint32_t, 4> used = used_.get();
     for (unsigned a = 1; a < 128; ++a)
-      if ((used_[a / 32] & (1u << (a % 32))) == 0) {
-        used_[a / 32] |= 1u << (a % 32);
+      if ((used[a / 32] & (1u << (a % 32))) == 0) {
+        used[a / 32] |= 1u << (a % 32);
+        used_.set(used);
         return static_cast<std::uint8_t>(a);
       }
     return 0;
   }
-  void free_address(std::uint8_t a) noexcept {
-    if (a != 0 && a < 128)
-      used_[static_cast<unsigned long>(a / 32)] &= ~(1u << (a % 32));
+  void free_address(std::uint8_t a) const noexcept {
+    if (a == 0 || a > 127)
+      return;
+    reloco::array<std::uint32_t, 4> used = used_.get();
+    used[a / 32u] &= ~(1u << (a % 32));
+    used_.set(used);
   }
 
   hw::usb_host_controller_ref ctrl_;
@@ -318,7 +345,8 @@ private:
 
   delay_fn delay_{};
   void *delay_ctx_{};
-  reloco::array<std::uint32_t, 4> used_ = {1, 0, 0, 0}; // address 0 is reserved
+  // address 0 is reserved
+  reloco::cell<reloco::array<std::uint32_t, 4>> used_{reloco::array<std::uint32_t, 4>{1, 0, 0, 0}};
 };
 
 } // namespace structo::usb

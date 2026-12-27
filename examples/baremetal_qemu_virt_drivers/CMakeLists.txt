@@ -35,6 +35,7 @@ add_executable(drivers_test
     test_pci.cpp
     test_virtio_net.cpp
     test_nvme.cpp
+    test_usb.cpp
     ${libc_dir}/memcmp.c
     ${libc_dir}/memcpy.c
     ${libc_dir}/memmove.c
@@ -42,10 +43,11 @@ add_executable(drivers_test
     ${libc_dir}/strlen.c
 )
 set_target_properties(drivers_test PROPERTIES SUFFIX ".elf" LINK_DEPENDS "${common}/linker.ld")
-target_include_directories(drivers_test PRIVATE "${common}" "${STRUCTO_INCLUDE_DIR}" "${RELOCO_INCLUDE_DIR}")
-target_compile_definitions(drivers_test PRIVATE RELOCO_KERNEL=1)
+target_include_directories(drivers_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${common}" "${STRUCTO_INCLUDE_DIR}" "${RELOCO_INCLUDE_DIR}")
+target_compile_definitions(drivers_test PRIVATE RELOCO_KERNEL=1 RELOCO_DEFAULT_ALLOCATOR_CUSTOM=1
+    RELOCO_IO_PLATFORM=structo::io::bare_metal_platform<board_os> "RELOCO_IO_PLATFORM_HEADER=<io_platform.hpp>")
 # The MMU stays off: every access is Device memory, which faults when unaligned.
-set(arch_flags -mgeneral-regs-only -mstrict-align)
+set(arch_flags -mgeneral-regs-only -mstrict-align -mno-outline-atomics)
 target_compile_options(drivers_test PRIVATE
     ${arch_flags}
     -O2

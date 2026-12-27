@@ -96,8 +96,7 @@ connected and enabled).
 
 ## How it works, and the limits
 
-- Root hub ports only (`HcRhDescriptorA.NDP`, at most 15); no external-hub transaction translator work is needed for
-  USB 1.1 hubs. Control, bulk and interrupt transfers; **no isochronous** (`unsupported_operation`).
+- At most 15 root ports (`HcRhDescriptorA.NDP`); devices behind hubs need nothing special at full speed. Control, bulk and interrupt transfers; **no isochronous** (`unsupported_operation`).
 - One endpoint descriptor per in-flight transfer. Interrupt transfers go on a 63-node periodic tree, polled every
   `interval` ms (rounded down to a power of two, at most 32); they are one-shot like bulk transfers.
 - Data goes through a per-transfer DMA bounce buffer in TDs of at most 4 KiB (a multiple of the max packet size).
@@ -117,6 +116,8 @@ connected and enabled).
   transfers with `bus_error`.
 - `reset_port()` waits for the root hub power-good time before the first reset, then resets (≥ 50 ms in 10 ms steps),
   makes sure the port is enabled and waits the 10 ms recovery time.
+- QEMU's `pci-ohci` stops with an unrecoverable error when an endpoint moves more than 34 packets in one pass over the
+  list: keep OUT transfers to 2 KiB there. Real controllers stop at the end of the frame.
 - No NAK timeout: a NAKed transfer stays pending until data arrives or it is cancelled.
 
 The simulator test (`tests/test_ohci_hcd.cpp`) contains a register-level OHCI model that walks the driver's HCCA/ED/TD

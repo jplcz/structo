@@ -26,8 +26,8 @@
  * @endcode
  *
  * Design:
- * - One root port; control, bulk and interrupt transfers (no isochronous), no hubs / split transactions:
- *   full/low-speed devices sit directly on the port, high speed is supported. Host mode only; slave (FIFO) mode
+ * - One root port; control, bulk and interrupt transfers (no isochronous), no split
+ *   transactions: behind a high-speed hub only high-speed devices work. Host mode only; slave (FIFO) mode
  *   is not supported, the core must be built with Internal DMA (`start()` fails with `unsupported_operation`).
  * - One host channel per in-flight transfer (so at most `min(NumHstChnl + 1, MaxTransfers)` transfers). A
  *   transfer is a sequence of channel runs: control = SETUP (PID SETUP/MDATA, 8 bytes), data stage (starts at
@@ -435,7 +435,7 @@ public:
     if (!started_ || dead_)
       return reloco::unexpected(reloco::error::invalid_state);
     const usb_pipe p = t.pipe; // a copy: t is handed to the transfer table below
-    if (p.type == usb_transfer_type::isochronous)
+    if (p.type == usb_transfer_type::isochronous || p.route.tt_address != 0)
       return reloco::unexpected(reloco::error::unsupported_operation);
     if (p.address > 127 || p.endpoint > 15 || p.max_packet == 0 || p.max_packet > 1024 ||
         (t.buffer.size() > p.max_packet && (p.max_packet & 3u) != 0))

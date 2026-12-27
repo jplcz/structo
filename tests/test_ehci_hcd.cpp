@@ -153,6 +153,7 @@ public:
   unsigned freed_qh_walks = 0;
   unsigned freed_buffer_accesses = 0;
   unsigned bad_links = 0;
+  reloco::array<std::uint32_t, 2> last_split{}; // queue head of the last split transaction: dwords 1 and 2
   unsigned bad_dma = 0;
   unsigned naks = 0;
   unsigned toggle_mismatches = 0;
@@ -587,9 +588,14 @@ private:
     const unsigned addr = ch & 0x7F;
     const unsigned ep = (ch >> 8) & 0xF;
     const std::size_t mps = (ch >> 16) & 0x7FF;
-    // The driver must describe a high-speed endpoint with the data toggle taken from the qTD.
-    if (((ch >> 12) & 3) != 2 || !(ch & (1u << 14)))
+    // The data toggle comes from the qTD. Below high speed the hub that translates must be named, and the control
+    // endpoint flag set for endpoint 0 only.
+    const bool split = ((ch >> 12) & 3) != 2;
+    if (!(ch & (1u << 14)) || ((ch >> 27) & 1) != (split && ep == 0 ? 1u : 0u) ||
+        (((q.d[2] >> 16) & 0x3FFF) != 0) != split)
       ++bad_dma;
+    if (split)
+      last_split = {ch, q.d[2]};
     const std::uint32_t tok = q.d[6];
     const std::uint32_t pid = (tok >> 8) & 3;
     const bool dt = (tok >> 31) != 0;
@@ -1421,6 +1427,45 @@ TEST_F(EhciSmallTest, SubmitBeyondMaxTransfersFailsCleanly) {
   r.hcd->cancel(c);
   r.ticks(4);
   EXPECT_EQ(r.hcd->zombie_count(), 0u);
+}
+
+TEST_F(EhciTest, SplitTransactionsReachDevicesBehindAHub) {
+  r.bring_up();
+  usb_route route;
+  route.path = 2;
+  route.tt_address = 5;
+  route.tt_port = 2;
+  const auto behind = [&route](usb_pipe p, usb_speed speed) {
+    p.speed = speed;
+    p.route = route;
+    return p;
+  };
+  test_xfer c;
+  fill(c, behind(ctl(), usb_speed::full), rx_->as_span().first(18));
+  c.setup = {0x80, 6, 0x0100, 0, 18};
+  ASSERT_TRUE(r.submit(c));
+  ASSERT_TRUE(r.wait(c));
+  EXPECT_EQ(c.result().actual, 18u);
+  EXPECT_EQ((r.model->last_split[0] >> 12) & 3, 0u); // full speed
+  EXPECT_EQ(r.model->last_split[1], (1u << 30) | (2u << 23) | (5u << 16));
+
+  pattern(200);
+  test_xfer out;
+  fill(out, behind(make_pipe(0, 1, usb_direction::out, usb_transfer_type::bulk, 64), usb_speed::full),
+       tx_->as_span().first(200));
+  ASSERT_TRUE(r.submit(out));
+  ASSERT_TRUE(r.wait(out));
+  EXPECT_TRUE(out.result().ok());
+  EXPECT_EQ(r.dev->bulk_out_packets, 4u);
+
+  r.dev->arm_interrupt();
+  test_xfer in;
+  fill(in, behind(int_in(), usb_speed::low), rx_->as_span().first(8));
+  ASSERT_TRUE(r.submit(in));
+  ASSERT_TRUE(r.wait(in));
+  EXPECT_EQ(in.result().actual, 8u);
+  EXPECT_EQ((r.model->last_split[0] >> 12) & 3, 1u);   // low speed
+  EXPECT_EQ(r.model->last_split[1] & 0xFFFF, 0x1C01u); // start-split mask, complete-split mask
 }
 
 TEST_F(EhciTest, SubmitRejectsUnsupportedRequests) {

@@ -21,9 +21,9 @@
  * @endcode
  *
  * Design (all of it is also summarised in docs/ehci_hcd.md):
- * - **Scope**: high-speed devices on the root ports; control, bulk and interrupt transfers. There are no
- *   split transactions and no hubs, so full/low-speed devices cannot be driven here: they are handed to
- *   the companion controller (OHCI/UHCI) by setting `PORT_OWNER`. Isochronous transfers are not supported.
+ * - **Scope**: high-speed devices, and through split transactions full/low-speed devices behind a high-speed hub;
+ *   control, bulk and interrupt transfers. A full/low-speed device on a root port cannot be driven here: it is
+ *   handed to the companion controller (OHCI/UHCI) by setting `PORT_OWNER`. Isochronous transfers are not supported.
  * - **BIOS handoff** (the EHCI legacy-support extended capability, `HCCPARAMS.EECP`) lives in PCI config
  *   space, which `Env` cannot reach: the platform must do it before `start()` (`eecp()` returns the offset).
  * - **Memory**: one 4 KiB aligned DMA block holds the 1024-entry periodic frame list (the default size,
@@ -150,7 +150,13 @@ inline constexpr std::uint32_t tok_dt = 1u << 31;
 
 inline constexpr std::uint32_t qh_h = 1u << 15;   ///< Head of reclamation list.
 inline constexpr std::uint32_t qh_dtc = 1u << 14; ///< Data toggle comes from the qTD.
+inline constexpr std::uint32_t qh_eps_full = 0u << 12;
+inline constexpr std::uint32_t qh_eps_low = 1u << 12;
 inline constexpr std::uint32_t qh_eps_high = 2u << 12;
+inline constexpr std::uint32_t qh_control = 1u << 27; ///< Control endpoint that is not high-speed.
+inline constexpr std::uint32_t qh_c_mask_shift = 8;   ///< Micro-frames for complete-splits.
+inline constexpr std::uint32_t qh_hub_shift = 16;     ///< Address of the hub that translates.
+inline constexpr std::uint32_t qh_port_shift = 23;    ///< Its port.
 inline constexpr std::uint32_t qh_rl_shift = 28; ///< NAK count reload.
 inline constexpr std::uint32_t qh_mult_1 = 1u << 30;
 
@@ -434,8 +440,8 @@ public:
 
   /**
    * @brief Queues a control, bulk or interrupt transfer. Errors: `invalid_state`, `io_error` (controller
-   * failed), `unsupported_operation` (not high-speed / isochronous / memory above 4 GiB), `invalid_argument`,
-   * `capacity_exceeded` (needs more than `max_qtds` qTDs), `try_again` (MaxTransfers in flight),
+   * failed), `unsupported_operation` (full/low speed without a hub that translates / isochronous / memory above 4 GiB),
+   * `invalid_argument`, `capacity_exceeded` (needs more than `max_qtds` qTDs), `try_again` (MaxTransfers in flight),
    * `busy` (another bulk/interrupt transfer is in flight on the same endpoint), `allocation_failed`.
    */
   [[nodiscard]] reloco::result<void> submit(usb_transfer &t RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
@@ -444,7 +450,9 @@ public:
     if (failed_)
       return reloco::unexpected(reloco::error::io_error);
     const usb_pipe &p = t.pipe;
-    if (p.type == usb_transfer_type::isochronous || p.speed != usb_speed::high)
+    // Below high speed only behind a high-speed hub, which translates.
+    const bool split = p.speed == usb_speed::full || p.speed == usb_speed::low;
+    if (p.type == usb_transfer_type::isochronous || p.speed > usb_speed::high || (split && p.route.tt_address == 0))
       return reloco::unexpected(reloco::error::unsupported_operation);
     const std::size_t mps = p.max_packet & 0x7FFu;
     if (p.address > 127 || p.endpoint > 15 || mps == 0)
@@ -493,6 +501,16 @@ public:
     j.address = p.address;
     j.endpoint = p.endpoint;
     j.max_packet = static_cast<std::uint16_t>(mps);
+    if (split) {
+      j.ep_char =
+          (p.speed == usb_speed::low ? ehci::qh_eps_low : ehci::qh_eps_full) | (control ? ehci::qh_control : 0u);
+      j.ep_caps = (static_cast<std::uint32_t>(p.route.tt_address) << ehci::qh_hub_shift) |
+                  (static_cast<std::uint32_t>(p.route.tt_port) << ehci::qh_port_shift) |
+                  // Start-split in micro-frame 0, complete-splits in 2 to 4.
+                  (j.periodic ? 0x1Cu << ehci::qh_c_mask_shift : 0u);
+    } else {
+      j.ep_char = ehci::qh_eps_high | (j.periodic ? 0u : (4u << ehci::qh_rl_shift));
+    }
     j.length = len;
     j.data_first = control ? 1 : 0;
     j.data_count = static_cast<std::uint8_t>(data_qtds);
@@ -547,6 +565,8 @@ private:
     std::uint8_t data_count = 0;
     std::uint16_t max_packet = 0;
     std::uint16_t frame_stamp = 0;
+    std::uint32_t ep_char = 0; ///< Queue head bits that depend on the speed, here and in `ep_caps`.
+    std::uint32_t ep_caps = 0;
     std::size_t length = 0;
     registered_transfer xfer{};
     usb_dma_block<Env> bounce;
@@ -790,10 +810,9 @@ private:
     job &j = jobs_[ji];
     const ehci::qh &h = qh_at(mem_, ji);
     ehci::detail::clear(h);
-    h.ep_char.set(static_cast<std::uint32_t>(j.address) | (static_cast<std::uint32_t>(j.endpoint) << 8) |
-                  ehci::qh_eps_high | ehci::qh_dtc | (static_cast<std::uint32_t>(j.max_packet) << 16) |
-                  (j.periodic ? 0u : (4u << ehci::qh_rl_shift)));
-    h.ep_caps.set(ehci::qh_mult_1 | (j.periodic ? 0x01u : 0u));
+    h.ep_char.set(static_cast<std::uint32_t>(j.address) | (static_cast<std::uint32_t>(j.endpoint) << 8) | j.ep_char |
+                  ehci::qh_dtc | (static_cast<std::uint32_t>(j.max_packet) << 16));
+    h.ep_caps.set(ehci::qh_mult_1 | j.ep_caps | (j.periodic ? 0x01u : 0u));
     h.ov_next.set(phys32(mem_, qtd_off(ji, 0)));
     h.ov_alt_next.set(ehci::link_terminate);
     h.ov_token.set(0);

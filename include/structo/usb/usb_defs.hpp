@@ -62,6 +62,7 @@ inline constexpr std::uint16_t feature_endpoint_halt = 0;
 namespace usb_class {
 inline constexpr std::uint8_t cdc = 0x02;
 inline constexpr std::uint8_t mass_storage = 0x08;
+inline constexpr std::uint8_t hub = 0x09;
 inline constexpr std::uint8_t cdc_data = 0x0A;
 } // namespace usb_class
 

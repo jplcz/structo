@@ -11,12 +11,13 @@ DWC2/DWC3, MUSB ... in host mode), the stack does enumeration and the class driv
 | `hw/usb_host_controller_ref.hpp` | `usb_host_controller_ref` + `usb_host_traits<Backend>`: the controller driver contract, transfer types, awaitable transfers |
 | `usb/usb_defs.hpp` | Constants, `device_descriptor`, bounds-checked `config_view` (interfaces, endpoints, class-specific descriptors) |
 | `usb/usb_host.hpp` | `usb_device` + `usb_host`: root-port enumeration, address allocation, control helpers |
+| `usb/hub.hpp` | `usb_hub`: ports of a hub, and enumeration of the devices behind it |
 | `usb/cdc_acm.hpp` | CDC-ACM virtual serial port -> `hw::uart_ref` backend |
 | `usb/cdc_ecm.hpp` | CDC-ECM Ethernet adapter -> raw-frame `hw::net_device_ref` backend |
 | `usb/mass_storage.hpp` | Bulk-Only Transport + SCSI -> coroutine API and a blocking `hw::block_device_ref` backend |
 | `usb/event.hpp` | `event` (single-waiter wake-up) and `byte_ring` (SPSC byte ring) used by the class drivers |
 
-**Scope:** root ports only (no hubs), one configuration (the first), high/full/low speed devices,
+**Scope:** root ports and up to five levels of hubs, one configuration (the first), high/full/low speed devices,
 bulk/control/interrupt pipes (no isochronous), ECM only (**no RNDIS**), BOT only (no UASP), LUN 0.
 
 ## Execution model
@@ -56,6 +57,12 @@ template <> struct structo::hw::usb_host_traits<my_hcd> {
 
   // Optional: reset an endpoint's data toggle (called after CLEAR_FEATURE(ENDPOINT_HALT) / SET_INTERFACE).
   static void reset_data_toggle(my_hcd &, const structo::hw::usb_pipe &) noexcept;
+
+  // Optional, for controllers that keep device state (xHCI): the device behind `pipe` is a hub, and the device at
+  // `route` is gone or being reset.
+  static reloco::result<void> configure_hub(my_hcd &, const structo::hw::usb_pipe &pipe,
+                                            const structo::hw::usb_hub_info &) noexcept;
+  static void forget_device(my_hcd &, const structo::hw::usb_route &route) noexcept;
 };
 ```
 
@@ -212,7 +219,7 @@ struct usb_port_manager {
 Notes:
 - **Do not trust `connected` alone at boot**: a device already plugged in raises no change event.
   Call `port_event.notify()` once at start-up to run the first check.
-- **One device per port task.** Hubs are not supported, so a root port hosts exactly one device. For
+- **One device per port task.** Devices behind a hub need [their own](#hubs). For
   several ports run one `usb_port_manager::run(port)` per port, each with its own `usb_device`.
 - **No IRQ-driven port-change support?** Poll instead: replace the `port_event.wait()` with
   `co_await delay_ms(100)` and rely on `port_status().connected` (compare with `present`).
@@ -257,7 +264,39 @@ stack.start();                                           // one watcher per root
 - A failed enumeration is not retried until the device is unplugged.
 - `usb_driver::detached` (optional) is a synchronous callback invoked just before transfers fail.
 - `notify_port_change()` from the port IRQ shortens the poll interval; `stop()` detaches all devices.
-- Limits: root ports only, no hubs, no RNDIS.
+- Hubs need no driver: the stack manages them, and devices behind them reach your drivers like any other. An event's
+  `port` is the root port; `attached(hub, port)` finds the device on a hub's port. A driver of yours that matches
+  a hub takes it over.
+- Limits: no RNDIS.
+
+## Hubs
+
+`usb_stack` handles hubs by itself. Without it, drive a hub with `usb_hub`:
+
+```cpp
+structo::usb::usb_hub hub{hub_dev};              // enumerated by `host`; usb_hub::matches(hub_dev) is true
+co_await co_await hub.start(host);               // powers the ports
+for (;;) {
+  for (unsigned p = 0; p < hub.port_count(); ++p) {
+    auto st = co_await hub.port_status(p);       // like usb_host_controller_ref::port_status
+    if (st && st->changed && st->connected)
+      (void)co_await hub.enumerate(host, p, dev[p]);
+  }
+  (void)co_await hub.wait_change();              // the hub's interrupt endpoint
+}
+```
+
+What a device behind a hub needs from the controller driver:
+
+| Driver | High-speed device | Full/low-speed device behind a high-speed hub | Behind a full-speed hub |
+|---|---|---|---|
+| [`xhci_hcd`](xhci_hcd.md) | yes (SuperSpeed too) | yes | yes |
+| [`ehci_hcd`](ehci_hcd.md) | yes | yes, by split transactions | yes, if that hub is behind a high-speed one |
+| [`ohci_hcd`](ohci_hcd.md) | runs at full speed | runs at full speed | yes |
+| [`dwc2_hcd`](dwc2_hcd.md) | yes | **no**: `unsupported_operation` | yes |
+
+`examples/baremetal_qemu_virt_drivers` reads and writes a disk behind two full-speed hubs through xHCI and OHCI. The
+split transactions of EHCI are tested against a simulated controller only.
 
 ## Linux demos
 

@@ -89,6 +89,7 @@ struct slot_model {
   unsigned port = 0;
   unsigned speed = 0;
   unsigned xaddr = 0;
+  reloco::array<std::uint32_t, 3> ctx{}; // the slot context, as last given by a command
   reloco::array<ep_model, 32> ep{};
 };
 
@@ -175,6 +176,10 @@ struct sim_env {
     }
   }
   void dma_free(const usb_dma_buffer &b) noexcept {
+    // A halted controller keeps its transfers, and QEMU still finishes them: only a reset lets go of the memory.
+    for (const auto &s : slots_)
+      if (!running_ && s.enabled)
+        ++violations;
     const std::size_t off = static_cast<std::size_t>(b.phys - phys_base);
     for (std::size_t i = 0; i < n_blocks_; ++i) {
       if (blocks_[i].off == off && blocks_[i].live) {
@@ -725,8 +730,9 @@ private:
     const std::uint32_t sdw0 = ld32(in + cs());
     const unsigned port = (ld32(in + cs() + 4) >> 16) & 0xFFu;
     if ((sdw0 >> 27) < 1 || port < 1 || port > m_ports || !ports_[port - 1].ccs ||
-        ((sdw0 >> 20) & 0xFu) != ports_[port - 1].speed)
+        ((sdw0 & 0xF'FFFFu) == 0 && ((sdw0 >> 20) & 0xFu) != ports_[port - 1].speed))
       return bad();
+    sm.ctx = {sdw0, ld32(in + cs() + 4), ld32(in + cs() + 8)};
     const std::uint64_t e0 = in + 2u * cs();
     const std::uint32_t edw1 = ld32(e0 + 4);
     ep_model &e = sm.ep[1];
@@ -769,6 +775,7 @@ private:
     if ((drop & add) != 0 || (add & 1u) == 0 || (drop & 3u) != 0)
       return bad();
     const unsigned entries = ld32(in + cs()) >> 27;
+    sm.ctx = {ld32(in + cs()), ld32(in + cs() + 4), ld32(in + cs() + 8)};
     for (unsigned d = 2; d < 32; ++d) {
       if ((drop >> d & 1u) != 0) {
         if (!sm.ep[d].valid)
@@ -1339,6 +1346,52 @@ TEST_P(XhciTest, EnumerateThroughUsbHost) {
   EXPECT_NE(env->dev.address, 1);
   EXPECT_EQ(env->slot(1).port, 1u);
   EXPECT_EQ(env->dev.set_config_count, 1u);
+}
+
+TEST_P(XhciTest, DevicesBehindAHubGetTheirOwnSlots) {
+  up();
+  ASSERT_TRUE(enumerate(0, 3)); // stands for a high-speed hub
+  usb_hub_info info;
+  info.ports = 4;
+  info.think_time = 2;
+  info.multi_tt = true;
+  ASSERT_TRUE(ref.configure_hub(udev->control_pipe(), info));
+  settle();
+  EXPECT_EQ(env->slot(1).ctx[0] & (3u << 25), 3u << 25); // hub, multi-TT
+  EXPECT_EQ(env->slot(1).ctx[1], (4u << 24) | (1u << 16));
+  EXPECT_EQ(env->slot(1).ctx[2], 2u << 16);
+
+  const test_cell<reloco::array<std::uint8_t, 512>> child_cfg{};
+  const usb::usb_device child{ref, reloco::span<std::uint8_t>(*child_cfg)};
+  usb_route route;
+  route.path = 3;
+  route.tt_address = udev->address();
+  route.tt_port = 3;
+  route.tt_multi = true;
+  env->dev.reset_bus();
+  ASSERT_TRUE(run(host->configure(route, usb_speed::low, child)));
+  EXPECT_EQ(env->enabled_slots(), 2u);
+  EXPECT_EQ(env->slot(2).ctx[0] & 0xF'FFFFu, 3u);        // route string
+  EXPECT_EQ(env->slot(2).speed, 2u);                     // low speed
+  EXPECT_EQ(env->slot(2).ctx[0] & (3u << 25), 1u << 25); // behind a multi-TT hub, not one itself
+  EXPECT_EQ(env->slot(2).ctx[1] >> 16, 1u);              // root port
+  EXPECT_EQ(env->slot(2).ctx[2], 1u | (3u << 8));        // the hub's slot, and its port
+
+  // The hub's port is reset: only the child's slot goes.
+  ref.forget_device(route);
+  settle();
+  EXPECT_EQ(env->enabled_slots(), 1u);
+  EXPECT_TRUE(env->slot(1).enabled);
+  EXPECT_FALSE(run(child.control({0x80, usb::request::get_status, 0, 0, 2})));
+  host->release(child);
+  env->dev.reset_bus();
+  ASSERT_TRUE(run(host->configure(route, usb_speed::low, child)));
+  EXPECT_EQ(env->enabled_slots(), 2u);
+
+  // The hub is unplugged: both go.
+  env->disconnect(0);
+  settle();
+  EXPECT_EQ(env->enabled_slots(), 0u);
 }
 
 TEST_P(XhciTest, EnumerateHighSpeedPort) {

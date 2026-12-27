@@ -119,8 +119,8 @@ and enabled).
 ## How it works, and the limits
 
 - One root port; control, bulk and interrupt transfers; full/low-speed devices directly on the port, high speed
-  supported. **No isochronous** (`unsupported_operation`), no hubs and no split transactions (a device behind a
-  high-speed hub is not reachable). Host mode only; Internal DMA only (`GAHBCFG.DMAEn`).
+  supported. **No isochronous** (`unsupported_operation`), no split transactions (a full/low-speed
+  device behind a high-speed hub is refused with `unsupported_operation`). Host mode only; Internal DMA only (`GAHBCFG.DMAEn`).
 - One host channel per in-flight transfer, `min(GHWCFG2.NumHstChnl + 1, MaxTransfers)` in total. A transfer is a
   sequence of channel runs, each one `HCCHAR`/`HCTSIZ`/`HCDMA` programming followed by `ChEna`: control = SETUP
   (8 bytes, PID SETUP), data stage (starts at DATA1) and a zero-length DATA1 status stage in the opposite direction;
