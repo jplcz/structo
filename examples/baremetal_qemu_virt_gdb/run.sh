@@ -3,7 +3,8 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Builds the GDB test kernels, boots each on QEMU and debugs it with gdb-multiarch as test.py says, all at the same time.
+# Builds the test kernels and boots each on QEMU, all at the same time. gdb_test is debugged with gdb-multiarch as test.py
+# says; crash_test crashes, and crash_test.py looks at the core file that is made of its dump.
 # Exits with 1 if anything failed.
 #
 #   ./run.sh [build-directory]        (default: ./build)
@@ -37,6 +38,20 @@ debug() { # name, kernel, GDB's target, QEMU and its arguments
     return "$status"
 }
 
+crash() { # architecture, QEMU and its arguments
+    dir=$build/$1
+    shift
+    status=0
+    timeout 50 "$@" -kernel "$dir/crash_test.elf" -display none -monitor none -serial stdio >"$dir/crash.log" 2>&1 || status=1
+    python3 -c 'import re, sys
+sys.stdout.buffer.write(bytes.fromhex(re.search("^dump: ([0-9a-f]*)", sys.stdin.read(), re.M)[1]))' \
+        <"$dir/crash.log" >"$dir/crash.dump" || status=1
+    python3 "$here/../../scripts/crash_dump.py" "$dir/crash.dump" --core "$dir/crash.core" || status=1
+    timeout 45 "$gdb" -nx -batch -ex 'set osabi GNU/Linux' -x "$here/crash_test.py" "$dir/crash_test.elf" \
+        "$dir/crash.core" >"$dir/crash.gdb" 2>&1 || status=1
+    return "$status"
+}
+
 mkdir -p "$build"
 build_one aarch64 baremetal_qemu_virt_gic/toolchain-aarch64.cmake & a=$!
 build_one riscv64 baremetal_qemu_virt_riscv_irq/toolchain-riscv64.cmake & b=$!
@@ -54,14 +69,21 @@ riscv="-M virt -smp 2 -m 128 -bios none"
         -global virtio-mmio.force-legacy=false -netdev "user,id=n,hostfwd=udp:127.0.0.1:$port-:3333" \
         -device virtio-net-device,netdev=n & b=$!
     debug riscv64 riscv64/gdb_test.elf "remote riscv64.sock" qemu-system-riscv64 $riscv $(serial riscv64) & c=$!
+    crash aarch64 $arm & e=$!
+    crash riscv64 qemu-system-riscv64 $riscv & f=$!
+    crash riscv32 qemu-system-riscv32 $riscv & g=$!
     debug riscv32 riscv32/gdb_test.elf "remote riscv32.sock" qemu-system-riscv32 $riscv $(serial riscv32) & d=$!
 }
 status=0
-for job in $a $b $c $d; do
+for job in $a $b $c $d $e $f $g; do
     wait "$job" || status=1
 done
 for name in aarch64 aarch64-udp riscv64 riscv32; do
     echo "$name:"
     grep -hE '^  (ok|FAIL)|failures$|rror' "$build/$name.gdb" "$build/$name.qemu" || :
+done
+for name in aarch64 riscv64 riscv32; do
+    echo "crash dump, $name:"
+    grep -hE '^  (ok|FAIL)|failures$|rror' "$build/$name/crash.gdb" || :
 done
 exit $status

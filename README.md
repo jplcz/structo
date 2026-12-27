@@ -65,6 +65,9 @@ demonstrated in [examples/](examples):
   HTTP and MQTT.
 - **[`docs/gdb_stub.md`](docs/gdb_stub.md)** -- `debug::gdb_stub`: GDB on a
   running kernel over a serial port or UDP, for AArch64, RISC-V and x86.
+- **[`docs/crash_dump.md`](docs/crash_dump.md)** -- `debug::crash_writer` and
+  `debug::crash_dump`: registers, stacks and log that survive a reset, and a
+  script that makes core files for GDB of them.
 - **[`docs/mii_phy.md`](docs/mii_phy.md)** -- `hw::mii_phy` generic
   Clause 22 PHY driver over an `mdio_bus_ref` (autonegotiation, debounced
   link/speed/duplex, quirk hooks) for MAC drivers; C++17.

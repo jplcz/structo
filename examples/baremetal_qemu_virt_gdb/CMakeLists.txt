@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# A standalone CMake project that builds the GDB test kernel with the startup files and toolchains of its neighbours:
+# A standalone CMake project that builds the test kernels for GDB and for crash dumps with the startup files and toolchains of its neighbours:
 #
 #   cmake -S . -B build/aarch64 -DCMAKE_TOOLCHAIN_FILE=../baremetal_qemu_virt_gic/toolchain-aarch64.cmake
 #   cmake --build build/aarch64
@@ -22,7 +22,7 @@ foreach(dir STRUCTO_INCLUDE_DIR RELOCO_INCLUDE_DIR)
     endif()
 endforeach()
 
-set(kernels gdb_test)
+set(kernels gdb_test crash_test)
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
     set(common "${CMAKE_CURRENT_SOURCE_DIR}/../baremetal_qemu_virt_gic")
     set(start start_aarch64.S)
@@ -46,7 +46,7 @@ set(libc_dir "${CMAKE_CURRENT_SOURCE_DIR}/../baremetal_x86/thirdparty/freebsd_li
 foreach(kernel IN LISTS kernels)
     add_executable(${kernel}
         ${start}
-        main.cpp
+        $<IF:$<STREQUAL:${kernel},crash_test>,crash.cpp,main.cpp>
         ${common}/runtime.cpp
         ${libc_dir}/memcmp.c
         ${libc_dir}/memcpy.c
@@ -66,6 +66,7 @@ foreach(kernel IN LISTS kernels)
         -g
         -fno-pic
         -fno-stack-protector
+        -fno-asynchronous-unwind-tables -fno-unwind-tables # so that they are in .debug_frame: the linker script drops .eh_frame
         -ffunction-sections
         $<$<COMPILE_LANGUAGE:CXX>:-std=${standard}>
         $<$<COMPILE_LANGUAGE:CXX>:-include${common}/runtime.hpp>
@@ -82,6 +83,7 @@ foreach(kernel IN LISTS kernels)
     target_link_options(${kernel} PRIVATE ${arch_flags} -nostdlib -static -Wl,--gc-sections -Wl,--no-relax
         -Wl,-T,${common}/linker.ld)
 endforeach()
+target_compile_options(crash_test PRIVATE -fno-omit-frame-pointer) # for the backtrace in the kernel's own report
 if(TARGET gdb_test_udp)
     target_compile_definitions(gdb_test_udp PRIVATE STRUCTO_TEST_GDB_UDP=1)
 endif()

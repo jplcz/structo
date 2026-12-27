@@ -74,6 +74,14 @@ inline reloco::optional<structo::debug::stop_reason> reason(unsigned long kind) 
   asm volatile("csrr %0, mtval" : "=r"(value));
   return arch::decode(kind, value);
 }
+inline constexpr std::uintptr_t nowhere = 0x0100'0000; ///< No memory there.
+/** @brief Restarts the machine; its memory stays as it is. */
+[[noreturn]] inline void reset() noexcept {
+  asm volatile("fence rw, rw" ::: "memory");
+  *reinterpret_cast<volatile std::uint32_t *>(0x10'0000) = 0x7777; // the test device's reset
+  for (;;) {
+  }
+}
 inline void breakpoint() noexcept { asm volatile("ebreak"); }
 
 /** @brief Adds with a load-reserved and store-conditional pair, which a debugger must not take apart. */

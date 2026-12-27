@@ -22,6 +22,8 @@
   `send_datagram` hook is now `send_ip`.
 - `debug::gdb_stub`: GDB on a running kernel over a serial port or UDP, for AArch64, RISC-V and x86
   (`docs/gdb_stub.md`).
+- Crash dumps: registers, stacks and the log survive a reset (`debug/crash_dump.hpp`), for a report by the next boot or
+  a core file for GDB (`scripts/crash_dump.py`, `docs/crash_dump.md`). `log_ring_sink::try_lock`.
 - `usb::event` forgets a task that is destroyed while it waits; `notify()` resumed freed memory.
 - `xhci_hcd::stop()` resets the controller: a transfer that was still pending could write to freed memory.
 - `dma_region.hpp`: memory shared with a device.

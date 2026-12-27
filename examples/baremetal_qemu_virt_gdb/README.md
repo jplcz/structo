@@ -14,6 +14,9 @@ with a virtio network device. QEMU's own GDB server is not involved.
 ./run.sh            # builds all, boots them on QEMU and runs test.py in gdb-multiarch on each
 ```
 
+`crash_test.elf` is about [crash dumps](../../docs/crash_dump.md): it crashes, resets, finds its dump, and prints it.
+`run.sh` makes a core file of that, which `crash_test.py` looks at with GDB.
+
 It takes the aarch64-linux-gnu and riscv64-linux-gnu compilers, QEMU, and a `gdb-multiarch` with Python.
 
 | File | |
@@ -22,6 +25,7 @@ It takes the aarch64-linux-gnu and riscv64-linux-gnu compilers, QEMU, and a `gdb
 | `board_*.hpp` | Serial port, interrupts between CPUs, debug registers, instruction caches. |
 | `main.cpp` | The stub's target, the trap handler, and a program to look at. |
 | `test.py` | What GDB does, and the checks. |
+| `crash.cpp`, `crash_test.py` | The same for crash dumps. |
 
 To debug it by hand:
 

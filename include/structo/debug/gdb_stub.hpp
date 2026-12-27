@@ -73,8 +73,6 @@ namespace structo::debug {
 
 namespace detail {
 
-inline constexpr reloco::string_view hex_digits = "0123456789abcdef";
-
 [[nodiscard]] constexpr int hex_digit(std::uint8_t c) noexcept {
   if (c >= '0' && c <= '9')
     return c - '0';

@@ -536,6 +536,9 @@ public:
   /** @brief Locks the sink: the guard reaches the ring and the counters (`sink.lock()->read_one(...)`). */
   [[nodiscard]] guard lock() const & noexcept RELOCO_LIFETIMEBOUND { return state_.lock(); }
 
+  /** @brief `lock()` for a crash, when whoever holds the lock may never let go: fails instead of waiting. */
+  [[nodiscard]] reloco::result<guard> try_lock() const & noexcept RELOCO_LIFETIMEBOUND { return state_.try_lock(); }
+
   /**
    * @brief Exact number of ring bytes the frame for @p msg would occupy right now (after any truncation needed
    * to fit the ring; the packed header size depends on the next sequence number), or 0 if it can never fit.

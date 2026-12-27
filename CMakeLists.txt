@@ -377,6 +377,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_fat.cpp
         tests/test_ext4.cpp
         tests/test_recursive_remapper.cpp
+        tests/test_crash_dump.cpp
         tests/test_gdb_stub.cpp
         tests/test_uart_ref.cpp
         tests/test_uart_input.cpp
@@ -575,6 +576,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_shell.cpp
         tests/test_debug_menu.cpp
         # microfmt's extended log sinks need C++20 concepts.
+        tests/test_crash_log.cpp
         tests/test_log_ring_sink.cpp
         tests/test_log_stream_sink.cpp
         tests/test_log_line_buffer.cpp)
@@ -787,6 +789,7 @@ if(JPLCZ_STRUCTO_BUILD_HEADER_CHECKS)
         # log_ring_sink.hpp, log_stream_sink.hpp and log_line_buffer.hpp build on microfmt's extended log sinks, which need C++20.
         if(std LESS 20)
             list(REMOVE_ITEM headers_of_root "log_ring_sink.hpp" "log_stream_sink.hpp" "log_line_buffer.hpp")
+            list(REMOVE_ITEM headers_of_debug "debug/crash_log.hpp")
         endif()
         foreach(category ${categories})
             string(REPLACE "/" "_" flat_name "${category}")

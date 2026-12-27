@@ -22,6 +22,10 @@
 
 namespace structo::debug {
 
+namespace detail {
+inline constexpr reloco::string_view hex_digits = "0123456789abcdef";
+}
+
 /** @brief Why a CPU stopped. */
 enum class stop_kind : std::uint8_t {
   breakpoint,          ///< It ran a breakpoint instruction, a debugger's or one compiled in.

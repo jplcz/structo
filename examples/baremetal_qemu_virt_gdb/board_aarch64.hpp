@@ -114,6 +114,14 @@ inline reloco::optional<structo::debug::stop_reason> reason(unsigned long) noexc
   asm volatile("mrs %0, esr_el1; mrs %1, far_el1" : "=r"(esr), "=r"(far));
   return arch::decode(esr, far);
 }
+inline constexpr std::uintptr_t nowhere = 0x3F00'0000; ///< No memory there.
+/** @brief Restarts the machine; its memory stays as it is. */
+[[noreturn]] inline void reset() noexcept {
+  register std::uint64_t function asm("x0") = 0x8400'0009; // PSCI SYSTEM_RESET
+  asm volatile("dsb sy; hvc #0" : "+r"(function)::"memory");
+  for (;;) {
+  }
+}
 inline void breakpoint() noexcept { asm volatile("brk #0"); }
 
 /** @brief Adds with a load-exclusive and store-exclusive pair, which a debugger must not take apart. */
