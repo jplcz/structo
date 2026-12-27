@@ -5,8 +5,14 @@
   "homepage": "https://github.com/jplcz/structo",
   "license": "BSD-2-Clause",
   "dependencies": [
-    "jplcz-reloco",
-    "jplcz-microfmt",
+    {
+      "name": "jplcz-reloco",
+      "version>=": "0.11.0"
+    },
+    {
+      "name": "jplcz-microfmt",
+      "version>=": "0.9.0"
+    },
     {
       "name": "vcpkg-cmake",
       "host": true

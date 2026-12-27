@@ -5,6 +5,10 @@
 cmake_minimum_required(VERSION 3.20)
 project(jplcz_structo VERSION 0.7.0 LANGUAGES CXX)
 
+# The oldest releases that work; also in conanfile.py and packaging/vcpkg.
+set(JPLCZ_STRUCTO_RELOCO_VERSION 0.11.0)
+set(JPLCZ_STRUCTO_MICROFMT_VERSION 0.9.0)
+
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     set(JPLCZ_STRUCTO_IS_TOP_LEVEL ON)
 else()
@@ -31,6 +35,8 @@ option(JPLCZ_STRUCTO_CHECK_NO_STD_TYPES
 glibc-dependent std:: facilities outside explicitly marked interop points \
 (see scripts/check-no-std-types.py)"
     ${JPLCZ_STRUCTO_DEVELOPMENT_DEFAULT})
+option(JPLCZ_STRUCTO_USE_INSTALLED_DEPENDENCIES
+    "Find reloco and microfmt as installed packages instead of fetching them (package managers)" OFF)
 option(JPLCZ_STRUCTO_INSTALL
     "Install jplcz_structo headers and CMake package metadata"
     ${JPLCZ_STRUCTO_IS_TOP_LEVEL})
@@ -119,6 +125,10 @@ endif()
 # jplcz_reloco::reloco target already exists by the time this file runs:
 # skip fetching/declaring it a second time and reuse the parent's target
 # as-is instead of silently overriding it.
+if(JPLCZ_STRUCTO_USE_INSTALLED_DEPENDENCIES)
+    find_package(jplcz_reloco ${JPLCZ_STRUCTO_RELOCO_VERSION} CONFIG REQUIRED)
+    find_package(jplcz_microfmt ${JPLCZ_STRUCTO_MICROFMT_VERSION} CONFIG REQUIRED)
+endif()
 if(NOT TARGET jplcz_reloco::reloco)
     set(JPLCZ_STRUCTO_RELOCO_SOURCE_DIR "" CACHE PATH
         "Path to a local jplcz_reloco checkout to use instead of fetching it")
@@ -131,7 +141,13 @@ if(NOT TARGET jplcz_reloco::reloco)
     endif()
     set(JPLCZ_STRUCTO_RELOCO_GIT_REPOSITORY "https://github.com/jplcz/reloco.git" CACHE STRING
         "Git repository to fetch jplcz_reloco from when JPLCZ_STRUCTO_RELOCO_SOURCE_DIR is unset")
-    set(JPLCZ_STRUCTO_RELOCO_GIT_TAG "master" CACHE STRING
+    # The release this version was tested with; the environment variable of the same name overrides it (CI follows
+    # jplcz_reloco's master).
+    set(_jplcz_structo_reloco_tag "v${JPLCZ_STRUCTO_RELOCO_VERSION}")
+    if(DEFINED ENV{JPLCZ_STRUCTO_RELOCO_GIT_TAG})
+        set(_jplcz_structo_reloco_tag "$ENV{JPLCZ_STRUCTO_RELOCO_GIT_TAG}")
+    endif()
+    set(JPLCZ_STRUCTO_RELOCO_GIT_TAG "${_jplcz_structo_reloco_tag}" CACHE STRING
         "Git tag or commit to fetch jplcz_reloco from when JPLCZ_STRUCTO_RELOCO_SOURCE_DIR is unset")
 
     include(FetchContent)
@@ -189,7 +205,13 @@ if(NOT TARGET jplcz_microfmt::microfmt)
     endif()
     set(JPLCZ_STRUCTO_MICROFMT_GIT_REPOSITORY "https://github.com/jplcz/microfmt.git" CACHE STRING
         "Git repository to fetch jplcz_microfmt from when JPLCZ_STRUCTO_MICROFMT_SOURCE_DIR is unset")
-    set(JPLCZ_STRUCTO_MICROFMT_GIT_TAG "master" CACHE STRING
+    # The release this version was tested with; the environment variable of the same name overrides it (CI follows
+    # jplcz_microfmt's master).
+    set(_jplcz_structo_microfmt_tag "v${JPLCZ_STRUCTO_MICROFMT_VERSION}")
+    if(DEFINED ENV{JPLCZ_STRUCTO_MICROFMT_GIT_TAG})
+        set(_jplcz_structo_microfmt_tag "$ENV{JPLCZ_STRUCTO_MICROFMT_GIT_TAG}")
+    endif()
+    set(JPLCZ_STRUCTO_MICROFMT_GIT_TAG "${_jplcz_structo_microfmt_tag}" CACHE STRING
         "Git tag or commit to fetch jplcz_microfmt from when JPLCZ_STRUCTO_MICROFMT_SOURCE_DIR is unset")
 
     include(FetchContent)

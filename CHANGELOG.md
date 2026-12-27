@@ -1,0 +1,38 @@
+# Changelog
+
+## Unreleased
+
+structo now follows reloco's Rust-style memory safety, checked by reloco-tidy. Needs reloco 0.11.0 and microfmt 0.9.0
+or newer.
+
+### Breaking
+
+- `bootldr/scheduler.hpp` is gone: the boot loader's components run on `bootldr::reactor`, the build's
+  `reloco::io::reactor` (`bootldr/reactor.hpp`). On boards use `structo::io::bare_metal_platform`.
+- Operations that trust a raw pointer or address are unsafe functions (`RELOCO_UNSAFE`); many take spans and references
+  instead of pointers.
+- Shared objects work through `const` access: USB devices and hosts, framebuffers, simulated devices, allocators.
+  Custom `*_traits` get `const` contexts.
+- USB and boot loader coroutines return `reloco::local_task`.
+- `lazy_context` takes `reloco::optional<Context &>` and keeps identities, not pointers, per CPU.
+
+### Added
+
+- Arm GIC drivers: GICv2 and GICv3, the ITS, and the hypervisor interfaces (`docs/gic.md`).
+- Arm Generic Timer driver (`docs/generic_timer.md`).
+- RISC-V interrupt controllers: PLIC, CLINT, ACLINT, APLIC and IMSIC (`docs/riscv_irq.md`).
+- `framebuffer_console` draws Unicode glyphs, 256 and RGB colours and text attributes; `ttf_to_font_header.py` makes
+  fonts with chosen character ranges.
+- `vt100_callbacks::scrolled_off` reports rows leaving the screen, for a scrollback.
+- `ipc_split` mounts both ends of a `reloco_ipc_ring` in one process.
+
+### Changed
+
+- CMake fetches the reloco and microfmt releases this version was tested with, not `master`.
+  `JPLCZ_STRUCTO_RELOCO_GIT_TAG` and `JPLCZ_STRUCTO_MICROFMT_GIT_TAG`, now also read from the environment, select
+  others.
+
+### Fixed
+
+- The Conan recipe and the vcpkg port ask for reloco and microfmt versions that work.
+- The vcpkg port builds: it uses the installed reloco and microfmt (`JPLCZ_STRUCTO_USE_INSTALLED_DEPENDENCIES`).

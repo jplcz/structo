@@ -23,6 +23,11 @@ concurrency:
   group: cross-compile-${{ github.ref }}
   cancel-in-progress: true
 
+# Tested against the dependencies' master; releases use the versions CMake pins.
+env:
+  JPLCZ_STRUCTO_RELOCO_GIT_TAG: master
+  JPLCZ_STRUCTO_MICROFMT_GIT_TAG: master
+
 jobs:
   changes:
     name: Detect cross-build changes

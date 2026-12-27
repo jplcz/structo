@@ -30,12 +30,15 @@ conan profile detect --force
 conan create . --build=missing
 ```
 
-The resulting reference is `jplcz_structo/0.1.0`, depending on
-`jplcz_reloco/0.1.0` and `jplcz_microfmt/0.1.0`. A consuming `conanfile.txt`:
+No public index has `jplcz_reloco` and `jplcz_microfmt`: run `conan create` in
+their checkouts first.
+
+The resulting reference is `jplcz_structo/<version>`, depending on
+`jplcz_reloco` and `jplcz_microfmt`. A consuming `conanfile.txt`:
 
 ```ini
 [requires]
-jplcz_structo/0.1.0
+jplcz_structo/0.8.0
 
 [generators]
 CMakeDeps
@@ -44,17 +47,22 @@ CMakeToolchain
 
 ## vcpkg
 
-`packaging/vcpkg/ports/jplcz-structo` is a vcpkg overlay port. Add the
-`packaging/vcpkg` directory as an overlay port path:
+`packaging/vcpkg/ports/jplcz-structo` is a vcpkg overlay port. It depends on
+`jplcz-reloco` and `jplcz-microfmt`, whose ports are in the
+`packaging/vcpkg/ports` of their own repositories, so name all three:
 
 ```sh
-vcpkg install jplcz-structo --overlay-ports=packaging/vcpkg/ports
+vcpkg install jplcz-structo \
+  --overlay-ports=packaging/vcpkg/ports \
+  --overlay-ports=../reloco/packaging/vcpkg/ports \
+  --overlay-ports=../microfmt/packaging/vcpkg/ports
 ```
 
-or register `packaging/vcpkg/ports` via `vcpkg-configuration.json`'s
-`overlay-ports` for a manifest-mode build. The port depends on
-`jplcz-reloco` and `jplcz-microfmt` (both available the same way from
-reloco's/microfmt's own `packaging/vcpkg/ports`).
+or list them in `vcpkg-configuration.json`'s `overlay-ports` for a
+manifest-mode build.
+
+`scripts/check-packages.sh conan` and `scripts/check-packages.sh vcpkg` make
+the packages and build a consumer against them, as CI does.
 
 ## CPM.cmake / FetchContent
 

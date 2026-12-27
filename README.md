@@ -248,7 +248,8 @@ each step only taken if the previous one did not already settle the question:
    their own fork, mirror, or pinned tag/commit instead of upstream.
 4. **The official repository, by default.** If neither of the above was set,
    `JPLCZ_STRUCTO_RELOCO_GIT_REPOSITORY`/`_GIT_TAG` default to
-   `https://github.com/jplcz/reloco.git`/`master`, so a plain
+   `https://github.com/jplcz/reloco.git` and the reloco release this version
+   was tested with, so a plain
    `FetchContent_MakeAvailable(jplcz_structo)` with no extra configuration
    still works out of the box.
 
@@ -271,7 +272,8 @@ under the `JPLCZ_STRUCTO_MICROFMT_*` variable names instead:
    `JPLCZ_STRUCTO_MICROFMT_GIT_TAG` let a consumer point at their own fork,
    mirror, or pinned tag/commit.
 4. **The official repository, by default.** Otherwise these default to
-   `https://github.com/jplcz/microfmt.git`/`master`.
+   `https://github.com/jplcz/microfmt.git` and the release this version was
+   tested with.
 
 structo links `jplcz_microfmt::microfmt` into the `jplcz_structo` interface
 target alongside `jplcz_reloco::reloco`, and its own development targets

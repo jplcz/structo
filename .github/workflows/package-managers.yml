@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: 2026 Jarosław Pelczar
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+name: Package managers
+
+on:
+  push:
+    paths: &paths
+      - CMakeLists.txt
+      - cmake/**
+      - conanfile.py
+      - include/**
+      - packaging/**
+      - tests/package/**
+      - scripts/check-packages.sh
+      - .github/workflows/package-managers.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-managers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: ${{ matrix.manager }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        manager: [conan, vcpkg]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build
+          if [ "${{ matrix.manager }}" = conan ]; then
+            pipx install conan
+          else
+            git clone --depth 1 https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+            "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          fi
+
+      # reloco and microfmt from their master.
+      - name: Make the package and build a consumer
+        env:
+          VCPKG_ROOT: ${{ runner.temp }}/vcpkg
+        run: ./scripts/check-packages.sh ${{ matrix.manager }}
