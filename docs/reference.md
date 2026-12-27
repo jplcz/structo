@@ -345,6 +345,18 @@ have a linked, standalone page going into more depth.
 | [`sim/rpmb/mmc_rpmb.hpp`](sim_rpmb.md) | `mmc_rpmb`, `mmc_cmd`, `mmc_command`, `mmc_reply` | eMMC command/response layer over the RPMB model (CMD6/8/12/13/18/23/25, R1 status) |
 | [`sim/rpmb/emmc_chip.hpp`](sim_rpmb.md#emmc-chip-simulator) | `emmc_chip`, `emmc_chip_config`, `emmc_state` | Whole eMMC device: enumeration state machine, CID/CSD/EXT_CSD, user/boot partitions, erase, RPMB partition |
 
+## PCI (`pci/`)
+
+Usage guide: [pci.md](pci.md).
+
+| Header | Type(s) | One-line summary |
+|---|---|---|
+| [`pci/config_space.hpp`](pci.md) | `pci::address`, `pci::config_ref`, `pci::ecam<Space>`, `pci::reg::*`, `pci::class_code::*` | PCI function addresses, registers and access to configuration space, with the ECAM backend |
+| [`arch/x86/pci_config_port.hpp`](pci.md) | `x86::pci_config_port<Lock>` | Configuration space through the legacy `0xCF8`/`0xCFC` ports |
+| [`pci/function.hpp`](pci.md) | `pci::function`, `pci::bar`, `pci::msi_message`, `pci::msix_table<Space>` | One function: identity, command bits, capabilities, BAR decoding and sizing, MSI and MSI-X |
+| [`pci/enumerate.hpp`](pci.md#finding-and-placing-devices) | `pci::scan`, `pci::assign_resources`, `pci::locate_resources`, `pci::device`, `pci::host_window`, `pci::swizzle_intx` | Finds functions behind bridges, numbers buses and places BARs and bridge windows, in caller storage |
+| [`pci/fdt_ranges.hpp`](pci.md) | `pci::parse_fdt_ranges` | Host windows from a PCI node's `ranges` property |
+
 ## VIRTIO virtqueues (`virtio/`)
 
 Usage guide: [virtq.md](virtq.md). Split and packed rings are both supported by the virtio-mmio transport.

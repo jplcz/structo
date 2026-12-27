@@ -6,6 +6,9 @@
   the other formats.
 - `crypto/backends/reloco.hpp`: hashes and ECDSA P-256 over reloco's `digest.hpp` and `signature.hpp`, so with any crypto
   library those support.
+- `pci/`: PCI and PCI Express. Configuration space through ECAM or the x86 ports, bus numbering, BAR and bridge window
+  placement, MSI and MSI-X (`docs/pci.md`).
+- `examples/baremetal_qemu_virt_drivers` runs the device drivers on QEMU's `virt` board.
 
 ## v0.8.0
 

@@ -1,0 +1,24 @@
+<!--
+SPDX-FileCopyrightText: 2026 Jarosław Pelczar
+
+SPDX-License-Identifier: BSD-2-Clause
+-->
+
+# `baremetal_qemu_virt_drivers`
+
+A freestanding AArch64 test kernel that runs structo's device drivers on the device models of QEMU's `virt` board. It
+is a standalone CMake project and shares its startup code with
+[`baremetal_qemu_virt_gic`](../baremetal_qemu_virt_gic/README.md).
+
+```sh
+./run.sh            # builds into ./build and boots it; exits with the number of failed checks
+```
+
+Needs `aarch64-linux-gnu-g++`, `qemu-system-aarch64`, and a `reloco` checkout next to `structo` (or
+`-DRELOCO_INCLUDE_DIR=...`).
+
+## What it checks
+
+- **Board**: GICv3 with LPIs and the ITS; every PCI device numbered and its BARs placed.
+- **PCI** ([docs/pci.md](../../docs/pci.md)), on QEMU's `edu` device behind a root port: registers through its BAR, an
+  MSI delivered through the ITS, DMA in both directions.

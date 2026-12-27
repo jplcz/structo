@@ -1,0 +1,23 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Jarosław Pelczar
+#
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Builds the driver test kernel and boots it on QEMU's virt board with the devices its tests drive. Exits with QEMU's
+# status: the number of failed checks, or 124 if the kernel hangs.
+#
+#   ./run.sh [build-directory]        (default: ./build)
+
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+build=${1:-"$here/build"}
+
+cmake -S "$here" -B "$build" -DCMAKE_TOOLCHAIN_FILE="$here/../baremetal_qemu_virt_gic/toolchain-aarch64.cmake" >/dev/null
+cmake --build "$build" >"$build/build.log" 2>&1 || { cat "$build/build.log"; exit 1; }
+
+set -- -M virt,gic-version=3 -cpu cortex-a53 -m 128 -display none -serial stdio -monitor none -no-reboot \
+    -semihosting-config enable=on,target=native -kernel "$build/drivers_test.elf"
+# PCI: a device with an MSI and a DMA engine, behind a root port.
+set -- "$@" -device pcie-root-port,id=rp0,chassis=1 -device edu,bus=rp0,dma_mask=0xffffffffff
+
+exec timeout 60 qemu-system-aarch64 "$@"
