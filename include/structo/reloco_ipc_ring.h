@@ -242,7 +242,7 @@ extern "C" {
  * pointers is unsafe for C++ callers (Rust's `unsafe extern "C" fn`) and says what it relies on; C++ code goes through
  * reloco_ipc_ring.hpp. This header cannot include reloco, so it spells RELOCO_UNSAFE's attribute itself. Bounds are
  * validated on every untrusted index. */
-#if defined(__cplusplus) && defined(__clang__)
+#if defined(__cplusplus) && defined(__clang_analyzer__) /* the analyzer alone reads it: a compiler would keep the text */
 #define RELOCO_IPC_UNSAFE(reason) [[clang::annotate("reloco_unsafe", reason)]]
 #else
 #define RELOCO_IPC_UNSAFE(reason)
