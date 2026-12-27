@@ -20,8 +20,8 @@
 - TCP: `bootldr::tcp_connect` and `tcp_listener` on the network stack, with streams that reloco's TLS, HTTP and MQTT run
   on (`bootldr/tcp_socket.hpp`); `net::tcp_connection` is the protocol without I/O (`docs/tcp.md`). `udp_demux`'s
   `send_datagram` hook is now `send_ip`.
-- `debug::gdb_stub`: GDB on a running kernel over a serial port or UDP, for AArch64, RISC-V and x86
-  (`docs/gdb_stub.md`).
+- `debug::gdb_stub`: GDB on a running kernel over a serial port or UDP, for 32- and 64-bit Arm, RISC-V
+  and x86 (`docs/gdb_stub.md`).
 - Crash dumps: registers, stacks and the log survive a reset (`debug/crash_dump.hpp`), for a report by the next boot or
   a core file for GDB (`scripts/crash_dump.py`, `docs/crash_dump.md`). `log_ring_sink::try_lock`.
 - `usb::event` forgets a task that is destroyed while it waits; `notify()` resumed freed memory.

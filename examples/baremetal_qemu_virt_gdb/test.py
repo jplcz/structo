@@ -45,7 +45,11 @@ def interrupt_in(seconds):
 
 hits = []
 gdb.events.stop.connect(lambda e: hits.extend(getattr(e, "breakpoints", [])))
-arm = "aarch64" in gdb.selected_inferior().architecture().name()
+arch = gdb.selected_inferior().architecture().name()
+riscv = arch.startswith("riscv")
+x86 = arch.startswith("i386")
+# Without a way to step in the CPU, GDB lets it run to a breakpoint, and the others too.
+alone = not riscv and (not arch.startswith("arm") or "GNU/Linux" in run("show osabi"))
 
 if not value("started"):  # GDB came before the kernel was ready for it, and stopped it
     run("continue")
@@ -68,7 +72,7 @@ ticks = value("second_ticks")
 run("stepi")
 run("stepi")
 check("second_loop" in run("backtrace"), "the other CPU steps")
-check(not arm or value("second_ticks") - ticks <= 1, "by itself")  # on RISC-V, GDB lets it run to a breakpoint
+check(not alone or value("second_ticks") - ticks <= 1, "by itself")
 run("break work")
 run("continue")
 check(function().startswith("work") and gdb.selected_thread().num == 1, "and back to the first")
@@ -83,7 +87,7 @@ run("finish")
 run("next")
 check(function().startswith("work") and gdb.selected_frame().find_sal().line > line, "finish and next")
 
-if not arm:
+if riscv:
     run("break work")
     run("continue")
     run("delete")
@@ -93,25 +97,26 @@ before = value("the_sample.total")
 run("continue")
 check(value("the_sample.total") != before, "a watchpoint")
 run("delete")
-if arm:
+if not riscv:
     run("hbreak twice")
     run("continue")
     check(function().startswith("twice"), "a breakpoint in a register")
     run("delete")
-    run("rwatch the_sample.total")
+    run("awatch the_sample.total" if x86 else "rwatch the_sample.total")  # an x86 cannot watch reads alone
     run("continue")
-    check(function().startswith("work") and hits[-1].type == gdb.BP_READ_WATCHPOINT, "a watchpoint for reads")
+    kind = gdb.BP_ACCESS_WATCHPOINT if x86 else gdb.BP_READ_WATCHPOINT
+    check(function().startswith("work") and hits[-1].type == kind, "a watchpoint for reads")
     run("delete")
 
 run("break board::atomic_add")
 run("continue")
 before = value("counter")
-for _ in range(12):
+for _ in range(3 if x86 else 12):  # on, but not into the stub's own poll()
     run("stepi")
 check(value("counter") == before + 1, "stepi over an exclusive pair")
 run("delete")
 
-nowhere = "0x3f000000" if arm else "0x01000000"
+nowhere = "0x01000000" if riscv else "0x50000000" if x86 else "0x3f000000"
 check(fails("x/4bx " + nowhere) and fails("set var *(int *)%s = 1" % nowhere), "memory that is not there")
 check(value("the_sample.number") == 7, "which does no harm")
 run("set var the_sample.number = 9")

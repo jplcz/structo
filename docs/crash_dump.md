@@ -43,7 +43,7 @@ structo::debug::clear_crash_dump(region);
 ```
 
 The report has the reason, every CPU's registers and calls, and the log. Calls are found by frame pointers, so compile
-with `-fno-omit-frame-pointer`. `symbol` prints a name for an address, from a [`debug_symtab_view`](debug_symtab.md) for
+with `-fno-omit-frame-pointer`. For Thumb code only Clang's frame pointers can be followed. `symbol` prints a name for an address, from a [`debug_symtab_view`](debug_symtab.md) for
 instance.
 
 Every note has a CRC-32. A second crash while the dump is written, or bits lost in the reset, cost what comes after
@@ -71,11 +71,11 @@ data; zeros up to a multiple of 4.
 | Kind | Data |
 |---|---|
 | 1 | Reason: text |
-| 2 | CPU: its number and architecture (1 AArch64, 2 RV64, 3 RV32, 4 x86-64, 5 i386), 4 bytes each; registers in GDB's order, 8 bytes each |
+| 2 | CPU: its number and architecture (1 AArch64, 2 RV64, 3 RV32, 4 x86-64, 5 i386, 6 32-bit Arm), 4 bytes each; registers in GDB's order, 8 bytes each |
 | 3 | Memory: address, 8 bytes; contents |
 | 4 | Log: text |
 | 5 | Build ID |
 | 6 | Nothing: the dump is complete |
 
-`examples/baremetal_qemu_virt_gdb` has a kernel that crashes, resets and finds its dump, on AArch64, RV64 and RV32. x86
-is only covered by unit tests.
+`examples/baremetal_qemu_virt_gdb` has a kernel that crashes, resets and finds its dump, on AArch64, 32-bit Arm, RV64,
+RV32, x86-64 and i386.

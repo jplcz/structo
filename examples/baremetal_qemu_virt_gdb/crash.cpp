@@ -3,17 +3,19 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 /** @file crash.cpp
- * @brief A kernel for two CPUs of QEMU's virt board that crashes, leaves a `structo::debug::crash_dump` in memory and
- * resets. When it runs again it finds the dump, prints it, and sends its bytes to the serial port for
+ * @brief A kernel for two CPUs of QEMU's virt board, or of a PC, that crashes, leaves a `structo::debug::crash_dump` in
+ * memory and resets. When it runs again it finds the dump, prints it, and sends its bytes to the serial port for
  * scripts/crash_dump.py; crash_test.py then looks at the core file with GDB.
  */
 
 #include "runtime.hpp"
 
-#if defined(__aarch64__)
-#include "board_aarch64.hpp"
-#else
+#if defined(__aarch64__) || defined(__arm__)
+#include "board_arm.hpp"
+#elif defined(__riscv)
 #include "board_riscv.hpp"
+#else
+#include "board_x86.hpp"
 #endif
 
 #include <structo/debug/crash_dump.hpp>
@@ -34,10 +36,12 @@ namespace {
 
 /** Memory that neither the kernel nor QEMU's loader touches: 96 MiB into the RAM. */
 reloco::span<std::uint8_t> region() noexcept {
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(__arm__)
   constexpr std::uintptr_t at = 0x4600'0000;
-#else
+#elif defined(__riscv)
   constexpr std::uintptr_t at = 0x8600'0000;
+#else
+  constexpr std::uintptr_t at = 0x0600'0000;
 #endif
   return {reinterpret_cast<std::uint8_t *>(at), 64 * 1024};
 }
@@ -88,10 +92,11 @@ volatile int depth = 0;
 void trap(unsigned long kind, board::frame *frame) {
   const auto first = reinterpret_cast<std::uintptr_t>(&probe_copy);
   const auto failed = reinterpret_cast<std::uintptr_t>(&probe_failed);
+  const std::uint64_t pc = board::arch::get(*frame, board::arch::pc_register);
   switch (board::what(kind)) {
   case board::event::exception:
-    if (frame->pc >= first && frame->pc < failed) {
-      frame->pc = failed;
+    if (pc >= first && pc < failed) {
+      board::arch::set(*frame, board::arch::pc_register, failed);
       return;
     }
     panic(*frame, "bad memory access");

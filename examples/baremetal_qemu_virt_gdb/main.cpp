@@ -3,17 +3,19 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 /** @file main.cpp
- * @brief A kernel for two CPUs of QEMU's virt board, AArch64 or RISC-V, that GDB debugs through
+ * @brief A kernel for two CPUs of QEMU's virt board, Arm or RISC-V, or of a PC, that GDB debugs through
  * `structo::debug::gdb_stub`: over the serial port, or over the network with `STRUCTO_TEST_GDB_UDP`. test.py is GDB's
  * side.
  */
 
 #include "runtime.hpp"
 
-#if defined(__aarch64__)
-#include "board_aarch64.hpp"
-#else
+#if defined(__aarch64__) || defined(__arm__)
+#include "board_arm.hpp"
+#elif defined(__riscv)
 #include "board_riscv.hpp"
+#else
+#include "board_x86.hpp"
 #endif
 
 #include <structo/debug/gdb_stub.hpp>
@@ -84,7 +86,9 @@ private:
   reloco::guarded_mutex<reloco::optional<port>, reloco::spin_lock> port_{};
 };
 using wire = network;
+constexpr bool polled = true;
 #else
+constexpr bool polled = !board::port_interrupts;
 struct wire {
   bool open() noexcept { return true; }
   reloco::optional<std::uint8_t> get() const noexcept { return board::uart_get(); }
@@ -121,11 +125,12 @@ structo::debug::gdb_stub<board::arch, target, 2> stub(the_target);
 void trap(unsigned long kind, board::frame *frame) {
   const auto first = reinterpret_cast<std::uintptr_t>(&probe_copy);
   const auto failed = reinterpret_cast<std::uintptr_t>(&probe_failed);
+  const std::uint64_t pc = board::arch::get(*frame, board::arch::pc_register);
   const unsigned cpu = board::current_cpu();
   switch (board::what(kind)) {
   case board::event::exception: {
-    if (frame->pc >= first && frame->pc < failed) { // the debugger's access to an address that is not there
-      frame->pc = failed;
+    if (pc >= first && pc < failed) { // the debugger's access to an address that is not there
+      board::arch::set(*frame, board::arch::pc_register, failed);
       return;
     }
     const auto why = board::reason(kind);
@@ -133,7 +138,7 @@ void trap(unsigned long kind, board::frame *frame) {
       rt::print("\nunexpected exception ");
       rt::print_hex(kind);
       rt::print(" at ");
-      rt::print_hex(frame->pc);
+      rt::print_hex(pc);
       rt::print("\n");
       platform::exit(101);
     }
@@ -194,18 +199,16 @@ void kernel_main() {
   board::mask_interrupts(false);
   for (int i = 1; !finished; ++i) {
     work(i);
-#if !defined(__aarch64__) || defined(STRUCTO_TEST_GDB_UDP)
-    if (stub.poll()) // no interrupt says that GDB wants something
+    if (polled && stub.poll()) // no interrupt says that GDB wants something
       board::breakpoint();
-#endif
     if (i % 1000 == 0) {
       board::mask_interrupts(true);
       stub.console("a thousand more\n");
       board::mask_interrupts(false);
     }
   }
-  for (volatile int i = 0; i < 10'000'000; i = i + 1) { // GDB may still have to say that it got the last answer
-  }
+  for (int i = 0; i < 10'000'000; ++i) // GDB may still have to say that it got the last answer
+    asm volatile("");
   platform::exit(0);
 }
 

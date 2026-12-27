@@ -271,7 +271,7 @@ template <typename Arch> inline constexpr std::size_t gdb_min_packet = Arch::reg
 
 /**
  * @brief The stub, shared by all CPUs. See the file's description.
- * @tparam Arch         `gdb_arm64`, `gdb_riscv<Word>`, `gdb_x86_64`, `gdb_i386`.
+ * @tparam Arch         `gdb_arm64`, `gdb_arm`, `gdb_riscv<Word>`, `gdb_x86_64`, `gdb_i386`.
  * @tparam Cpus         CPUs are numbered from 0 to below this; GDB shows CPU n as thread n + 1.
  * @tparam Breakpoints  Breakpoint instructions at a time. (Those in debug registers are up to the target.)
  * @tparam Packet       The longest packet; there are two buffers of this size in the object.
@@ -561,7 +561,7 @@ private:
     std::size_t have = 0;
     for (std::size_t n = Arch::trap.size(); n != 0 && have == 0; n /= 2)
       have = target_.read_memory(at, code.as_span().first(n)) ? n : 0;
-    const std::size_t length = Arch::is_trap(code.as_span().first(have));
+    const std::size_t length = Arch::is_trap(code.as_span().first(have), frame);
     Arch::set(frame, Arch::pc_register, at + length); // compiled in: go on behind it
     why.kind = stop_kind::fault;                      // for GDB, which did not set it
     return length != 0;
@@ -579,10 +579,7 @@ private:
       if (to.count == 0)
         return false;
       for (std::size_t i = 0; i < to.count; ++i) {
-        // Next to a compressed instruction, a full breakpoint could reach into the one behind it.
-        reloco::array<std::uint8_t, 1> first{};
-        const bool full = read(g.code, to.at[i], first.as_span()) && (first[0] & 3) == 3;
-        if (!place(g.code.step_traps[i], to.at[i], full ? 4 : 2)) {
+        if (!place(g.code.step_traps[i], to.at[i], to.size[i])) {
           remove_step_traps(g);
           return false;
         }

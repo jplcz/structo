@@ -27,6 +27,7 @@ MAGIC = b"SCRASH01"
 REASON, CPU, MEMORY, LOG, BUILD, DONE = range(1, 7)
 
 ARM64 = [f"x{n}" for n in range(31)] + ["sp", "pc", "pstate"]
+ARM = [f"r{n}" for n in range(13)] + ["sp", "lr", "pc", "cpsr"]
 RISCV = (
     "zero ra sp gp tp t0 t1 t2 s0 s1 a0 a1 a2 a3 a4 a5 a6 a7 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 t3 t4 t5 t6 pc".split()
 )
@@ -53,6 +54,7 @@ ARCHES = {
         "r15 r14 r13 r12 rbp rbx r11 r10 r9 r8 rax rcx rdx rsi rdi - rip cs eflags rsp ss - - ds es fs gs".split(),
     ),
     5: Arch("i386", 3, 4, I386, 144, "ebx ecx edx esi edi ebp eax ds es fs gs - eip cs eflags esp ss".split()),
+    6: Arch("arm", 40, 4, ARM, 148, ARM),
 }
 
 

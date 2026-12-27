@@ -245,6 +245,47 @@ TEST(CrashDump, BacktraceByFramePointers) {
   EXPECT_EQ(calls(*crash_dump::find(r.as_span())), "7 199 299 7 ");
 }
 
+TEST(CrashDump, ArmBacktrace) {
+  region r{};
+  auto calls_of = [&r](const arm_frame &f, const stack &s) {
+    crash_writer w(r.as_span());
+    EXPECT_TRUE(w.cpu<gdb_arm>(0, f));
+    EXPECT_TRUE(w.memory(stack::base, s.bytes.as_span()));
+    return calls(*crash_dump::find(r.as_span()));
+  };
+  arm_frame f;
+  f.pc = 1000;
+  f.lr = 1001; // of a call that has returned
+  f.r[11] = 0x4024;
+  { // GCC: the frame pointer is on the return address, with the caller's below it
+    stack s;
+    s.word(0x4020, 0x4064 | (u64{200} << 32));
+    s.word(0x4060, 300ull << 32);
+    f.lr = 200;
+    EXPECT_EQ(calls_of(f, s), "1000 199 299 ");
+  }
+  { // GCC, in a function that calls nobody: only the caller's frame pointer, and then the caller's frame
+    stack s;
+    s.word(0x4020, 0x4064ull << 32);
+    s.word(0x4028, 0x4090);
+    s.word(0x4060, 0x4094 | (u64{300} << 32));
+    s.word(0x4090, 400ull << 32);
+    EXPECT_EQ(calls_of(f, s), "1000 199 299 399 ");
+  }
+  { // Clang: on the caller's frame pointer
+    stack s;
+    s.word(0x4020, 0x4060ull << 32);
+    s.word(0x4028, 201);
+    s.word(0x4060, u64{301} << 32);
+    f.lr = 201;
+    EXPECT_EQ(calls_of(f, s), "1000 199 299 ");
+    f.cpsr = gdb_arm::thumb; // r7 is the frame pointer
+    f.r[7] = 0x4060;
+    f.lr = 301;
+    EXPECT_EQ(calls_of(f, s), "1000 299 ");
+  }
+}
+
 TEST(CrashDump, Report) {
   region r{};
   riscv_frame<std::uint32_t> f;

@@ -21,6 +21,7 @@ namespace board {
 
 using arch = structo::debug::gdb_riscv<std::uintptr_t>;
 using frame = arch::frame_type;
+inline constexpr bool port_interrupts = false;
 struct hardware {}; ///< RISC-V has trigger registers; this kernel does without.
 
 inline reloco::optional<std::uint8_t> uart_get() noexcept {

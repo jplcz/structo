@@ -4,15 +4,20 @@
 
 #pragma once
 
-/** @file board_aarch64.hpp
- * @brief What the GDB test kernel needs of an AArch64 virt board: the PL011 that GDB is connected to and its receive
- * interrupt, interrupts between CPUs through the GICv3, the second CPU, and the debug registers.
+/** @file board_arm.hpp
+ * @brief What the GDB test kernel needs of a virt board with AArch64 or 32-bit Arm CPUs: the PL011 that GDB is
+ * connected to and its receive interrupt, interrupts between CPUs through the GICv3, the second CPU, and the debug
+ * registers.
  */
 
 #include "platform.hpp"
 
 #include <structo/arch/arm/gicv3.hpp>
+#if defined(__aarch64__)
 #include <structo/arch/arm64/debug_regs.hpp>
+#else
+#include <structo/arch/arm/debug_regs.hpp>
+#endif
 #include <structo/debug/gdb_arch.hpp>
 #include <structo/mmio_space.hpp>
 
@@ -25,9 +30,15 @@ extern "C" void second_start();
 
 namespace board {
 
+#if defined(__aarch64__)
 using arch = structo::debug::gdb_arm64;
-using frame = arch::frame_type;
 using hardware = structo::arch::arm64::debug_registers;
+#else
+using arch = structo::debug::gdb_arm;
+using hardware = structo::arch::arm::debug_registers;
+#endif
+using frame = arch::frame_type;
+inline constexpr bool port_interrupts = true;
 
 inline volatile std::uint32_t &uart(std::uintptr_t offset) noexcept {
   return *reinterpret_cast<volatile std::uint32_t *>(0x0900'0000 + offset);
@@ -55,15 +66,24 @@ inline constexpr std::uint32_t uart_spi = 33;
 } // namespace detail
 
 inline unsigned current_cpu() noexcept {
-  std::uint64_t v;
+  unsigned long v;
+#if defined(__aarch64__)
   asm volatile("mrs %0, mpidr_el1" : "=r"(v));
+#else
+  asm volatile("mrc p15, 0, %0, c0, c0, 5" : "=r"(v));
+#endif
   return static_cast<unsigned>(v & 0xFF);
 }
 
 /** @brief Interrupts and debug exceptions of this CPU. */
 inline bool begin_cpu(unsigned cpu) noexcept {
   using namespace detail;
+#if defined(__aarch64__)
   hardware().begin();
+#else
+  if (!hardware().begin())
+    return false;
+#endif
   if (cpu == 0) {
     arm::gic::config cfg;
     cfg.security = arm::gic::world::non_secure;
@@ -80,16 +100,28 @@ inline bool begin_cpu(unsigned cpu) noexcept {
   }
   if (!gic.set_enabled(stop_sgi, true))
     return false;
+#if defined(__aarch64__)
   asm volatile("msr daifclr, #(8 | 2)"); // debug exceptions and interrupts
+#else
+  asm volatile("cpsie i");
+#endif
   return true;
 }
 inline void mask_interrupts(bool on) noexcept { on ? platform::disable_interrupts() : platform::enable_interrupts(); }
 inline void start_second_cpu() noexcept {
+#if defined(__aarch64__)
   register std::uint64_t function asm("x0") = 0xC400'0003; // PSCI CPU_ON
   register std::uint64_t cpu asm("x1") = 1;
   register std::uint64_t entry asm("x2") = reinterpret_cast<std::uint64_t>(&second_start);
   register std::uint64_t context asm("x3") = 0;
   asm volatile("hvc #0" : "+r"(function), "+r"(cpu), "+r"(entry), "+r"(context)::"memory");
+#else
+  register std::uint32_t function asm("r0") = 0x8400'0003;
+  register std::uint32_t cpu asm("r1") = 1;
+  register std::uint32_t entry asm("r2") = reinterpret_cast<std::uint32_t>(&second_start);
+  register std::uint32_t context asm("r3") = 0;
+  asm volatile(".arch_extension virt\nhvc #0" : "+r"(function), "+r"(cpu), "+r"(entry), "+r"(context)::"memory");
+#endif
 }
 inline void stop_cpus() noexcept {
   const reloco::array<std::uint64_t, 1> others{std::uint64_t{1} << (1 - current_cpu())};
@@ -97,40 +129,79 @@ inline void stop_cpus() noexcept {
 }
 inline void code_written(std::uintptr_t at, std::size_t size) noexcept {
   for (std::uintptr_t line = at & ~std::uintptr_t{15}; line < at + size; line += 16)
+#if defined(__aarch64__)
     asm volatile("dc cvau, %0; dsb ish; ic ivau, %0; dsb ish; isb" ::"r"(line) : "memory");
+#else // DCCMVAU, ICIMVAU, BPIMVA
+    asm volatile(
+        "mcr p15, 0, %0, c7, c11, 1; dsb ish; mcr p15, 0, %0, c7, c5, 1; mcr p15, 0, %0, c7, c5, 7; dsb ish; isb" ::"r"(
+            line)
+        : "memory");
+#endif
 }
 
 enum class event : std::uint8_t { exception, stop, port, nothing };
 /** @brief What this trap is; ends an interrupt. */
 inline event what(unsigned long kind) noexcept {
-  if (kind == 4)
+#if defined(__aarch64__)
+  const bool exception = kind == 4;
+#else
+  const bool exception = kind < 6;
+#endif
+  if (exception)
     return event::exception;
   const auto ack = detail::gic.acknowledge();
   detail::gic.end_of_interrupt(ack);
   return ack.intid == detail::stop_sgi ? event::stop : ack.intid == detail::uart_spi ? event::port : event::nothing;
 }
-inline reloco::optional<structo::debug::stop_reason> reason(unsigned long) noexcept {
+inline reloco::optional<structo::debug::stop_reason> reason([[maybe_unused]] unsigned long kind) noexcept {
+#if defined(__aarch64__)
   std::uint64_t esr, far;
   asm volatile("mrs %0, esr_el1; mrs %1, far_el1" : "=r"(esr), "=r"(far));
   return arch::decode(esr, far);
+#else
+  std::uint32_t status, address;
+  if (kind == 3)
+    asm volatile("mrc p15, 0, %0, c5, c0, 1; mrc p15, 0, %1, c6, c0, 2" : "=r"(status), "=r"(address));
+  else
+    asm volatile("mrc p15, 0, %0, c5, c0, 0; mrc p15, 0, %1, c6, c0, 0" : "=r"(status), "=r"(address));
+  return arch::decode(static_cast<arch::vector>(kind), status, address, hardware().status());
+#endif
 }
 inline constexpr std::uintptr_t nowhere = 0x3F00'0000; ///< No memory there.
 /** @brief Restarts the machine; its memory stays as it is. */
 [[noreturn]] inline void reset() noexcept {
+#if defined(__aarch64__)
   register std::uint64_t function asm("x0") = 0x8400'0009; // PSCI SYSTEM_RESET
   asm volatile("dsb sy; hvc #0" : "+r"(function)::"memory");
+#else
+  register std::uint32_t function asm("r0") = 0x8400'0009;
+  asm volatile(".arch_extension virt\ndsb sy; hvc #0" : "+r"(function)::"memory");
+#endif
   for (;;) {
   }
 }
-inline void breakpoint() noexcept { asm volatile("brk #0"); }
+inline void breakpoint() noexcept {
+#if defined(__aarch64__)
+  asm volatile("brk #0");
+#else
+  asm volatile("bkpt #0");
+#endif
+}
 
 /** @brief Adds with a load-exclusive and store-exclusive pair, which a debugger must not take apart. */
 [[gnu::noinline]] inline void atomic_add(volatile std::uint32_t *to, std::uint32_t n) noexcept {
   std::uint32_t v, failed;
+#if defined(__aarch64__)
   asm volatile("1: ldxr %w0, [%2]; add %w0, %w0, %w3; stxr %w1, %w0, [%2]; cbnz %w1, 1b"
                : "=&r"(v), "=&r"(failed)
                : "r"(to), "r"(n)
                : "memory");
+#else
+  asm volatile("1: ldrex %0, [%2]; add %0, %0, %3; strex %1, %0, [%2]; cmp %1, #0; bne 1b"
+               : "=&r"(v), "=&r"(failed)
+               : "r"(to), "r"(n)
+               : "cc", "memory");
+#endif
 }
 
 } // namespace board

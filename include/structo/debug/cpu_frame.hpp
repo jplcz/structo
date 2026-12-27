@@ -26,6 +26,15 @@ struct arm64_frame {
   std::uint64_t pstate = 0; ///< SPSR.
 };
 
+/** @brief 32-bit Arm: 17 values of 4 bytes. */
+struct arm_frame {
+  reloco::array<std::uint32_t, 13> r{}; ///< r0 to r12.
+  std::uint32_t sp = 0;                 ///< Of the interrupted program, like lr.
+  std::uint32_t lr = 0;
+  std::uint32_t pc = 0;   ///< The interrupted instruction: LR of the exception's mode less 2, 4 or 8.
+  std::uint32_t cpsr = 0; ///< SPSR.
+};
+
 /** @brief RISC-V, for `std::uint32_t` or `std::uint64_t`: 34 values. */
 template <typename Word> struct riscv_frame {
   static_assert(std::is_same_v<Word, std::uint32_t> || std::is_same_v<Word, std::uint64_t>);
@@ -54,6 +63,6 @@ struct i386_frame {
 
 static_assert(sizeof(arm64_frame) == 34 * 8 && sizeof(riscv_frame<std::uint64_t>) == 34 * 8 &&
               sizeof(riscv_frame<std::uint32_t>) == 34 * 4 && sizeof(x86_64_frame) == 24 * 8 &&
-              sizeof(i386_frame) == 16 * 4);
+              sizeof(i386_frame) == 16 * 4 && sizeof(arm_frame) == 17 * 4);
 
 } // namespace structo::debug

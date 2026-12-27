@@ -64,7 +64,7 @@ demonstrated in [examples/](examples):
   `bootldr::tcp_connect` and `tcp_listener`, whose streams carry reloco's TLS,
   HTTP and MQTT.
 - **[`docs/gdb_stub.md`](docs/gdb_stub.md)** -- `debug::gdb_stub`: GDB on a
-  running kernel over a serial port or UDP, for AArch64, RISC-V and x86.
+  running kernel over a serial port or UDP, for Arm, RISC-V and x86.
 - **[`docs/crash_dump.md`](docs/crash_dump.md)** -- `debug::crash_writer` and
   `debug::crash_dump`: registers, stacks and log that survive a reset, and a
   script that makes core files for GDB of them.

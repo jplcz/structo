@@ -10,6 +10,7 @@
 #include "scoped_threads.hpp"
 #include "test_cell.hpp"
 
+#include <structo/arch/arm/debug_regs.hpp>
 #include <structo/arch/arm64/debug_regs.hpp>
 #include <structo/arch/x86/debug_regs.hpp>
 #include <structo/debug/gdb_stub.hpp>
@@ -23,6 +24,7 @@
 #include <thread>
 
 using namespace structo::debug;
+namespace arm = structo::arch::arm;
 namespace arm64 = structo::arch::arm64;
 namespace x86 = structo::arch::x86;
 using u8 = std::uint8_t;
@@ -513,7 +515,212 @@ TEST(GdbArch, RiscvStepsWithABreakpoint) {
   EXPECT_EQ(f.pc, ram + 0x404);
 }
 
+namespace {
+step_targets targets_of(const machine &m, const arm_frame &f) {
+  return gdb_arm::next(f, [&m](u64 at, reloco::span<u8> out) noexcept { return m.read_memory(at, out); });
+}
+/** Where @p code, at 0x400, goes on: from there, plus 1 for Thumb; -1 if that is not known. */
+int arm_next(const machine &m, const arm_frame &from, u32 code) {
+  arm_frame f = from;
+  f.pc = ram + 0x400;
+  const bool t32 = (f.cpsr & gdb_arm::thumb) != 0;
+  m.word(f.pc, t32 && code > 0xFFFF ? (code << 16) | (code >> 16) : code); // the first half is lower
+  const step_targets t = targets_of(m, f);
+  return t.count == 0 ? -1 : static_cast<int>(static_cast<u32>(t.at[0]) - f.pc) + (t.size[0] == 2 ? 1 : 0);
+}
+} // namespace
+
+TEST(GdbArch, ArmNextInstruction) {
+  machine m;
+  arm_frame f;
+  f.r[1] = ram + 0x801; // Thumb code
+  f.r[2] = ram + 0x800;
+  f.r[3] = 4;
+  f.r[4] = ram + 0x600;
+  f.sp = ram + 0x700;
+  m.word(ram + 0x5FC, ram + 0x100); // at r4 - 4,
+  m.word(ram + 0x600, ram + 0x200); // r4,
+  m.word(ram + 0x604, ram + 0x301); // + 4
+  m.word(ram + 0x608, ram + 0x500); // and + 8
+  m.word(ram + 0x5F8, ram + 0x110);
+  m.word(ram + 0x708, ram + 0x111);
+  m.word(ram + 0x418, ram + 0x120);
+  const auto next = [&](u32 code) { return arm_next(m, f, code); };
+  // Encodings from the assembler.
+  EXPECT_EQ(next(0xE320'F000), 4);             // nop
+  EXPECT_EQ(next(0xEA00'0017), 100);           // b +100
+  EXPECT_EQ(next(0xEBFF'FFE5), -100);          // bl -100
+  EXPECT_EQ(next(0xFB00'0017), 102 + 1);       // blx +102
+  EXPECT_EQ(next(0xE12F'FF11), 0x400 + 1);     // bx r1
+  EXPECT_EQ(next(0xE12F'FF32), 0x400);         // blx r2
+  EXPECT_EQ(next(0xE12F'FF21), 0x400 + 1);     // bxj r1
+  EXPECT_EQ(next(0x0A00'0017), 4);             // beq
+  EXPECT_EQ(next(0x1A00'0017), 100);           // bne
+  EXPECT_EQ(next(0xE1A0'F002), 0x400);         // mov pc, r2
+  EXPECT_EQ(next(0x01A0'F002), 4);             // moveq pc, r2
+  EXPECT_EQ(next(0xE08F'F103), 24);            // add pc, pc, r3, lsl #2
+  EXPECT_EQ(next(0xE242'FC01), 0x300);         // sub pc, r2, #0x100
+  EXPECT_EQ(next(0xE282'FE3F), 0x7F0);         // add pc, r2, #0x3f0
+  EXPECT_EQ(next(0xE514'F008), 0x110 - 0x400); // ldr pc, [r4, #-8]
+  EXPECT_EQ(next(0xE494'F008), 0x200 - 0x400); // ldr pc, [r4], #8
+  EXPECT_EQ(next(0xE79F'F103), 0x120 - 0x400); // ldr pc, [pc, r3, lsl #2]
+  EXPECT_EQ(next(0xE594'5000), 4);             // ldr r5, [r4]
+  EXPECT_EQ(next(0xE8BD'8030), 0x111 - 0x400); // pop {r4, r5, pc}
+  EXPECT_EQ(next(0xE814'8020), 0x200 - 0x400); // ldmda r4, {r5, pc}
+  EXPECT_EQ(next(0xE914'8020), 0x100 - 0x400); // ldmdb
+  EXPECT_EQ(next(0xE994'8020), 0x100);         // ldmib
+  EXPECT_EQ(next(0xE8BD'0030), 4);             // pop {r4, r5}
+  EXPECT_EQ(next(0xE1B0'F00E), -1);            // movs pc, lr
+  EXPECT_EQ(next(0xE8DD'8010), -1);            // ldm sp, {r4, pc}^
+  EXPECT_EQ(next(0xF8BD'0A00), -1);            // rfeia sp!
+  EXPECT_EQ(next(0xE160'006E), -1);            // eret
+  for (const u32 code : {0xE001'0392u,         // mul
+                         0xE351'000Fu,         // cmp r1, #15
+                         0xE328'F20Fu,         // msr cpsr_f
+                         0xE30F'3000u,         // movw
+                         0xEF00'0000u,         // svc
+                         0xE1C1'20D0u})        // ldrd
+    EXPECT_EQ(next(code), 4) << std::hex << code;
+}
+
+TEST(GdbArch, ThumbNextInstruction) {
+  machine m;
+  arm_frame f;
+  f.cpsr = gdb_arm::thumb;
+  f.r[1] = ram + 0x800;
+  f.r[2] = ram + 0x801;
+  f.r[3] = 4;
+  f.r[4] = ram + 0x600;
+  f.sp = ram + 0x700;
+  m.word(ram + 0x5F8, ram + 0x111);
+  m.word(ram + 0x5FC, ram + 0x101);
+  m.word(ram + 0x600, ram + 0x201);
+  m.word(ram + 0x604, ram + 0x300);
+  m.word(ram + 0x610, ram + 0x141);
+  m.word(ram + 0x700, ram + 0x151);
+  m.word(ram + 0x708, ram + 0x121);
+  m.word(ram + 0x3FC, ram + 0x131);
+  m.word(ram + 0x408, 0x0000'0010); // the tables of tbb and tbh
+  m.word(ram + 0x40C, 0x0000'0020);
+  const auto next = [&](u32 code) { return arm_next(m, f, code) - 1; };
+  EXPECT_EQ(next(0xBF00), 2);                      // nop
+  EXPECT_EQ(next(0xE030), 100);                    // b.n +100
+  EXPECT_EQ(next(0xF012'B9A0), 0x12344);           // b.w
+  EXPECT_EQ(next(0xF7ED'FE5C), -0x12344);          // bl
+  EXPECT_EQ(next(0xF000'E830), 100 - 1);           // blx: A32
+  EXPECT_EQ(next(0xD030), 2);                      // beq.n
+  EXPECT_EQ(next(0xD1CC), -100);                   // bne.n -100
+  EXPECT_EQ(next(0xF001'8118), 4);                 // beq.w
+  EXPECT_EQ(next(0xF47E'AEE4), -0x1234);           // bne.w
+  EXPECT_EQ(next(0x4708), 0x400 - 1);              // bx r1: A32
+  EXPECT_EQ(next(0x4790), 0x400);                  // blx r2
+  EXPECT_EQ(next(0x4697), 0x400);                  // mov pc, r2
+  EXPECT_EQ(next(0x449F), 8);                      // add pc, r3
+  EXPECT_EQ(next(0xB143), 2);                      // cbz r3, +20
+  EXPECT_EQ(next(0xBB83), 100);                    // cbnz r3, +100
+  EXPECT_EQ(next(0xBD30), 0x120 - 0x400);          // pop {r4, r5, pc}
+  EXPECT_EQ(next(0xE894'8020), 0x300 - 0x400 - 1); // ldmia.w r4, {r5, pc}
+  EXPECT_EQ(next(0xE914'8020), 0x100 - 0x400);     // ldmdb
+  EXPECT_EQ(next(0xE894'0120), 4);                 // ldmia.w r4, {r5, r8}
+  EXPECT_EQ(next(0xE8DF'F003), 4 + 2 * 0x10);      // tbb [pc, r3]
+  EXPECT_EQ(next(0xE8DF'F013), 4 + 2 * 0x20);      // tbh [pc, r3, lsl #1]
+  EXPECT_EQ(next(0xF85F'F008), 0x130 - 0x400);     // ldr.w pc, [pc, #-8]
+  EXPECT_EQ(next(0xF8D4'F100), 0x150 - 0x400);     // ldr.w pc, [r4, #0x100]
+  EXPECT_EQ(next(0xF854'FC08), 0x110 - 0x400);     // ldr.w pc, [r4, #-8]
+  EXPECT_EQ(next(0xF854'FB08), 0x200 - 0x400);     // ldr.w pc, [r4], #8
+  EXPECT_EQ(next(0xF854'F023), 0x140 - 0x400);     // ldr.w pc, [r4, r3, lsl #2]
+  EXPECT_EQ(next(0xF3DE'8F04) + 1, -1);            // subs pc, lr, #4
+  EXPECT_EQ(next(0xE9BD'C000) + 1, -1);            // rfeia sp!
+  EXPECT_EQ(next(0xDF00), 2);                      // svc
+  EXPECT_EQ(next(0xBF08), 2);                      // it eq
+  for (const u32 code : {0xF8D4'5000u, 0xF3EF'8100u, 0xF3BF'8F4Fu, 0xF24F'0300u, 0xEEB0'1B42u})
+    EXPECT_EQ(next(code), 4) << std::hex << code; // ldr.w r5; mrs; dsb; movw; vmov
+  // In an it block: eq, which does not hold, and ne.
+  arm_frame it = f;
+  it.cpsr = gdb_arm::thumb | (0x08 << 8);
+  EXPECT_EQ(arm_next(m, it, 0xBD30), 2 + 1);
+  EXPECT_EQ(arm_next(m, it, 0xE894'8020), 4 + 1);
+  it.cpsr = gdb_arm::thumb | (0x18 << 8);
+  EXPECT_EQ(arm_next(m, it, 0xBD30), 0x121 - 0x400);
+}
+
+TEST(GdbArch, ArmExclusivesAreOneStep) {
+  machine m;
+  arm_frame f;
+  f.pc = ram + 0x400;
+  m.word(ram + 0x400, 0xE191'2F9F); // ldrex r2, [r1]
+  m.word(ram + 0x404, 0xE352'0000); // cmp r2, #0
+  m.word(ram + 0x408, 0x1A00'0017); // bne +100
+  m.word(ram + 0x40C, 0xE181'2F93); // strex r2, r3, [r1]
+  step_targets t = targets_of(m, f);
+  ASSERT_EQ(t.count, 2u);
+  EXPECT_EQ(t.at[0], ram + 0x46C);
+  EXPECT_EQ(t.at[1], ram + 0x410);
+  EXPECT_EQ(t.size[1], 4);
+  m.word(ram + 0x40C, 0xE181'FC93); // stl: not an exclusive
+  m.word(ram + 0x410, 0xEAFF'FFFE);
+  t = targets_of(m, f);
+  EXPECT_EQ(t.at[0], ram + 0x404);
+
+  f.cpsr = gdb_arm::thumb;
+  m.word(ram + 0x400, 0x2F00'E851); // ldrex r2, [r1]
+  m.word(ram + 0x404, 0xBB83'BF00); // nop; cbnz r3, +100
+  m.word(ram + 0x408, 0x3472'E8C1); // strexd r2, r3, r4, [r1]
+  t = targets_of(m, f);
+  ASSERT_EQ(t.count, 2u);
+  EXPECT_EQ(t.at[0], ram + 0x406 + 100);
+  EXPECT_EQ(t.at[1], ram + 0x40C);
+  EXPECT_EQ(t.size[1], 2);
+}
+
+TEST(GdbArch, ArmBreakpoints) {
+  machine m;
+  const test_cell<gdb_stub<gdb_arm, machine>> stub(m);
+  arm_frame f;
+  f.cpsr = gdb_arm::thumb;
+  f.pc = ram + 0x400;
+  m.word(ram + 0x400, 0xBF00'BE00); // bkpt, compiled in; nop
+  m.word(ram + 0x404, 0xBF00'BF00);
+  m.word(ram + 0x408, 0xE320'F000);
+  m.say("Z0,80000408,4");
+  m.say("vCont;s:1");
+  ASSERT_TRUE(stub->enter(0, f, trap));
+  EXPECT_EQ(f.pc, ram + 0x402);
+  EXPECT_EQ(m.word(ram + 0x404), 0xBF00'BE00u);
+  EXPECT_EQ(m.word(ram + 0x408), 0xE120'0070u);
+  (void)m.heard();
+  f.pc = ram + 0x404;
+  m.say("c");
+  ASSERT_TRUE(stub->enter(0, f, trap));
+  EXPECT_EQ(f.pc, ram + 0x404);
+  EXPECT_EQ(m.word(ram + 0x404), 0xBF00'BF00u);
+}
+
+TEST(GdbArch, ArmReasons) {
+  using vector = gdb_arm::vector;
+  EXPECT_EQ(gdb_arm::decode(vector::undefined, 0, 0, 0)->signal, gdb_signal::illegal);
+  EXPECT_EQ(gdb_arm::decode(vector::prefetch_abort, 0x002, 0, 3 << 2)->kind, stop_kind::breakpoint);
+  EXPECT_EQ(gdb_arm::decode(vector::prefetch_abort, 0x222, 0, 3 << 2)->kind, stop_kind::breakpoint);
+  EXPECT_EQ(gdb_arm::decode(vector::prefetch_abort, 0x002, 0, 1 << 2)->kind, stop_kind::hardware_breakpoint);
+  EXPECT_EQ(gdb_arm::decode(vector::data_abort, 0x002, 0x1234, 10 << 2)->kind, stop_kind::watchpoint);
+  EXPECT_EQ(gdb_arm::decode(vector::data_abort, 0x002, 0x1234, 10 << 2)->address, 0x1234u);
+  EXPECT_EQ(gdb_arm::decode(vector::data_abort, 0x001, 5, 0)->signal, gdb_signal::bus);     // alignment
+  EXPECT_EQ(gdb_arm::decode(vector::data_abort, 0x406, 5, 0)->signal, gdb_signal::bus);     // external, 0b10110
+  EXPECT_EQ(gdb_arm::decode(vector::data_abort, 0x805, 5, 0)->signal, gdb_signal::segment); // translation, a write
+  EXPECT_EQ(gdb_arm::decode(vector::data_abort, 0x206, 5, 0)->signal, gdb_signal::segment); // the same, long format
+  EXPECT_FALSE(gdb_arm::decode(static_cast<vector>(2), 0, 0, 0).has_value());
+}
+
 TEST(GdbArch, DebugRegisterValues) {
+  EXPECT_TRUE(arm::debug_point_fits({point_kind::write, 2, 0x1002}, false));
+  EXPECT_FALSE(arm::debug_point_fits({point_kind::write, 4, 0x1002}, true));
+  EXPECT_FALSE(arm::debug_point_fits({point_kind::write, 8, 0x1000}, false));
+  EXPECT_TRUE(arm::debug_point_fits({point_kind::write, 8, 0x1000}, true));
+  EXPECT_FALSE(arm::debug_point_fits({point_kind::execute, 4, 0x1002}, true));
+  EXPECT_EQ(arm::debug_detail::watch_control({point_kind::read, 2, 0x1002}), (0xCu << 5) | (1u << 3) | 7);
+  EXPECT_EQ(arm::debug_detail::watch_control({point_kind::access, 8, 0x1000}), (0xFFu << 5) | (3u << 3) | 7);
+  EXPECT_EQ(arm::debug_detail::break_control({point_kind::execute, 2, 0x1002}), (0xCu << 5) | 7);
+  EXPECT_EQ(arm::debug_detail::break_control({point_kind::execute, 4, 0x1000}), (0xFu << 5) | 7);
   EXPECT_TRUE(arm64::debug_point_fits({point_kind::write, 4, 0x1004}));
   EXPECT_FALSE(arm64::debug_point_fits({point_kind::write, 4, 0x1005}));
   EXPECT_FALSE(arm64::debug_point_fits({point_kind::write, 8, 0x1004}));

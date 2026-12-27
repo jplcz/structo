@@ -2,7 +2,8 @@
 #
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# A standalone CMake project that builds the test kernels for GDB and for crash dumps with the startup files and toolchains of its neighbours:
+# A standalone CMake project that builds the test kernels for GDB and for crash dumps with the startup files and
+# toolchains of its neighbours:
 #
 #   cmake -S . -B build/aarch64 -DCMAKE_TOOLCHAIN_FILE=../baremetal_qemu_virt_gic/toolchain-aarch64.cmake
 #   cmake --build build/aarch64
@@ -29,6 +30,21 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
     set(standard c++20) # the network port
     set(arch_flags -mgeneral-regs-only -mstrict-align -mno-outline-atomics)
     list(APPEND kernels gdb_test_udp)
+elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
+    set(common "${CMAKE_CURRENT_SOURCE_DIR}/../baremetal_qemu_virt_gic")
+    set(start start_arm.S)
+    set(standard c++20)
+    # No floating point, so that exceptions need not save its registers. The C library's headers and libgcc are for the
+    # hard-float ABI, which makes no difference to what is used of them.
+    set(arch_flags -marm -march=armv7ve -mfloat-abi=soft -D__ARM_PCS_VFP -Wno-psabi -Wl,--no-warn-mismatch -mno-unaligned-access)
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(i386|x86_64)$")
+    set(common "${CMAKE_CURRENT_SOURCE_DIR}/../baremetal_qemu_x86")
+    set(start "${common}/start.S")
+    set(standard c++20)
+    set(arch_flags -mgeneral-regs-only -mno-red-zone -fcf-protection=none -no-pie)
+    if(CMAKE_SYSTEM_PROCESSOR STREQUAL "i386")
+        set(arch_flags -march=i686 -mgeneral-regs-only -fcf-protection=none -no-pie)
+    endif()
 elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^riscv(32|64)$")
     set(common "${CMAKE_CURRENT_SOURCE_DIR}/../baremetal_qemu_virt_riscv_irq")
     set(start start_riscv.S)
@@ -66,7 +82,9 @@ foreach(kernel IN LISTS kernels)
         -g
         -fno-pic
         -fno-stack-protector
-        -fno-asynchronous-unwind-tables -fno-unwind-tables # so that they are in .debug_frame: the linker script drops .eh_frame
+        # So that GDB finds them in .debug_frame: the linker scripts drop .eh_frame.
+        -fno-asynchronous-unwind-tables
+        -fno-unwind-tables
         -ffunction-sections
         $<$<COMPILE_LANGUAGE:CXX>:-std=${standard}>
         $<$<COMPILE_LANGUAGE:CXX>:-include${common}/runtime.hpp>
@@ -82,6 +100,7 @@ foreach(kernel IN LISTS kernels)
     )
     target_link_options(${kernel} PRIVATE ${arch_flags} -nostdlib -static -Wl,--gc-sections -Wl,--no-relax
         -Wl,-T,${common}/linker.ld)
+    target_link_libraries(${kernel} PRIVATE gcc) # 64-bit divisions
 endforeach()
 target_compile_options(crash_test PRIVATE -fno-omit-frame-pointer) # for the backtrace in the kernel's own report
 if(TARGET gdb_test_udp)
