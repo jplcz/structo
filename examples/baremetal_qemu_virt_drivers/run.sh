@@ -15,7 +15,7 @@ build=${1:-"$here/build"}
 cmake -S "$here" -B "$build" -DCMAKE_TOOLCHAIN_FILE="$here/../baremetal_qemu_virt_gic/toolchain-aarch64.cmake" >/dev/null
 cmake --build "$build" >"$build/build.log" 2>&1 || { cat "$build/build.log"; exit 1; }
 
-set -- -M virt,gic-version=3 -cpu cortex-a53 -m 128 -display none -serial stdio -monitor none -no-reboot \
+set -- -M virt,gic-version=3 -cpu cortex-a53 -m 128 -display none -serial stdio -monitor "pipe:$build/monitor" -no-reboot \
     -semihosting-config enable=on,target=native -kernel "$build/drivers_test.elf"
 # PCI: a device with an MSI and a DMA engine, behind a root port.
 set -- "$@" -device pcie-root-port,id=rp0,chassis=1 -device edu,bus=rp0,dma_mask=0xffffffffff
@@ -36,6 +36,16 @@ usb_disk() { # controller, image
 }
 # shellcheck disable=SC2046  # the options are words
 set -- "$@" -device pcie-root-port,id=rp3,chassis=4 -device qemu-xhci,id=xhci,bus=rp3 $(usb_disk xhci usb0) \
+    -device usb-kbd,bus=xhci.0,port=2 -device usb-mouse,bus=xhci.0,port=3 \
     -device pci-ohci,id=ohci $(usb_disk ohci usb1)
 
-exec timeout 60 qemu-system-aarch64 "$@"
+# Somebody at the keyboard and the mouse, for as long as the kernel runs.
+rm -f "$build/monitor.in" "$build/monitor.out" && mkfifo "$build/monitor.in" "$build/monitor.out"
+cat "$build/monitor.out" >/dev/null &
+output=$!
+while sleep 0.2; do printf 'sendkey a\nmouse_move 7 -3\n'; done >"$build/monitor.in" &
+input=$!
+status=0
+timeout 60 qemu-system-aarch64 "$@" || status=$?
+kill "$input" "$output" 2>/dev/null || :
+exit "$status"

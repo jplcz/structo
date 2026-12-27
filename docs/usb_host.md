@@ -14,6 +14,7 @@ DWC2/DWC3, MUSB ... in host mode), the stack does enumeration and the class driv
 | `usb/hub.hpp` | `usb_hub`: ports of a hub, and enumeration of the devices behind it |
 | `usb/cdc_acm.hpp` | CDC-ACM virtual serial port -> `hw::uart_ref` backend |
 | `usb/cdc_ecm.hpp` | CDC-ECM Ethernet adapter -> raw-frame `hw::net_device_ref` backend |
+| `usb/hid.hpp` | Keyboards, mice, tablets, gamepads -> `hw::input_device_ref` backend ([hid.md](hid.md)) |
 | `usb/mass_storage.hpp` | Bulk-Only Transport + SCSI -> coroutine API and a blocking `hw::block_device_ref` backend |
 | `usb/event.hpp` | `event` (single-waiter wake-up) and `byte_ring` (SPSC byte ring) used by the class drivers |
 

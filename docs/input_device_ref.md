@@ -12,7 +12,8 @@ A type-erased, non-owning handle over a human-input device -- keyboard, mouse,
 touchpad/touchscreen, gamepad or any other HID -- plus the
 `input_traits<Backend>` customization point a backend specializes to be
 bindable through it. Like [`uart_ref`](uart_ref.md) it is abstraction-only:
-no USB/PS/2/virtio-input protocol code, just the uniform event stream.
+no protocol code, just the uniform event stream. [`usb/hid.hpp`](hid.md) is a
+backend for USB devices, [`uart_input`](uart_input.md) one for serial terminals.
 
 Every device is reduced to fixed-size `input_event` records (evdev-style):
 

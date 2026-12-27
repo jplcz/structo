@@ -43,6 +43,7 @@ inline constexpr std::uint8_t standard_out_device = 0x00;
 inline constexpr std::uint8_t standard_out_interface = 0x01;
 inline constexpr std::uint8_t standard_out_endpoint = 0x02;
 inline constexpr std::uint8_t standard_in_device = 0x80;
+inline constexpr std::uint8_t standard_in_interface = 0x81;
 inline constexpr std::uint8_t class_out_interface = 0x21;
 inline constexpr std::uint8_t class_in_interface = 0xA1;
 } // namespace request_type
@@ -53,6 +54,8 @@ inline constexpr std::uint8_t configuration = 2;
 inline constexpr std::uint8_t string = 3;
 inline constexpr std::uint8_t interface = 4;
 inline constexpr std::uint8_t endpoint = 5;
+inline constexpr std::uint8_t hid = 0x21;
+inline constexpr std::uint8_t hid_report = 0x22;
 inline constexpr std::uint8_t cs_interface =
     0x24; ///< Class-specific interface descriptor (CDC functional descriptors).
 } // namespace descriptor_type
@@ -61,6 +64,7 @@ inline constexpr std::uint16_t feature_endpoint_halt = 0;
 
 namespace usb_class {
 inline constexpr std::uint8_t cdc = 0x02;
+inline constexpr std::uint8_t hid = 0x03;
 inline constexpr std::uint8_t mass_storage = 0x08;
 inline constexpr std::uint8_t hub = 0x09;
 inline constexpr std::uint8_t cdc_data = 0x0A;
@@ -186,6 +190,21 @@ public:
         if (nth-- == 0)
           return collect(pos);
       }
+      pos += len;
+    }
+    return reloco::unexpected(reloco::error::not_found);
+  }
+
+  /** @brief The first descriptor of @p type inside @p itf, e.g. the HID descriptor. */
+  [[nodiscard]] reloco::result<reloco::span<const std::uint8_t>> find_descriptor(const interface_info &itf,
+                                                                                 std::uint8_t type) const noexcept {
+    std::size_t pos = itf.begin;
+    while (pos + 2 <= itf.end && pos + 2 <= b_.size()) {
+      const std::size_t len = b_[pos];
+      if (len < 2 || pos + len > b_.size())
+        break;
+      if (b_[pos + 1] == type)
+        return b_.subspan(pos, len);
       pos += len;
     }
     return reloco::unexpected(reloco::error::not_found);

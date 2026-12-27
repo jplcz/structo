@@ -16,6 +16,7 @@
 #include <structo/hw/uart_ref.hpp>
 #include <structo/usb/cdc_acm.hpp>
 #include <structo/usb/cdc_ecm.hpp>
+#include <structo/usb/hid.hpp>
 #include <structo/usb/mass_storage.hpp>
 #include <structo/usb/usb_host.hpp>
 
@@ -1275,6 +1276,190 @@ TEST(UsbByteRing, WrapsAndReportsFullness) {
   EXPECT_EQ(r.pop(reloco::span<std::uint8_t>(all)), 7u);
   EXPECT_EQ(all[3], 8);
   EXPECT_EQ(all[4], 1);
+}
+
+// ---------------------------------------------------------------------------------------------
+// HID through input_device_ref
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+// A wireless receiver: a boot keyboard on interface 0 and a boot mouse on interface 1.
+struct hid_device : sim_device {
+  reloco::array<reloco::vec_deque<bytes>, 2> reports; // for the interrupt endpoints 1 and 2
+  bytes leds;
+  std::uint16_t led_value = 0;
+  unsigned protocols = 0;
+  unsigned idles = 0;
+  bool no_report_descriptor = false;
+  std::uint16_t protocol = 0xFFFF;
+
+  hid_device() {
+    make_device_descriptor();
+    put_config_header(cfg_desc, 2);
+    append(cfg_desc, net_test::as_span(make_bytes({9, 4, 0, 0, 1, 3, 1, 1, 0})));
+    append(cfg_desc, net_test::as_span(make_bytes({9, 0x21, 0x11, 1, 0, 1, 0x22, 63, 0})));
+    append(cfg_desc, net_test::as_span(make_bytes({7, 5, 0x81, 3, 8, 0, 10})));
+    append(cfg_desc, net_test::as_span(make_bytes({9, 4, 1, 0, 1, 3, 1, 2, 0})));
+    append(cfg_desc, net_test::as_span(make_bytes({9, 0x21, 0x11, 1, 0, 1, 0x22, 50, 0})));
+    append(cfg_desc, net_test::as_span(make_bytes({7, 5, 0x82, 3, 8, 0, 10})));
+    finish_config();
+  }
+
+  reply class_request(usb_transfer &t) override {
+    const auto buf = xfer_buf(t);
+    const usb_setup_packet &s = t.setup;
+    if (s.request_type == 0x81 && s.request == usb::request::get_descriptor && s.value == 0x2200) {
+      if (no_report_descriptor)
+        return {false, usb_status::stall, 0};
+      const reloco::span<const std::uint8_t> d =
+          s.index == 0 ? hw::hid::boot_keyboard_descriptor.as_span() : hw::hid::boot_mouse_descriptor.as_span();
+      for (std::size_t i = 0; i < d.size() && i < buf.size(); ++i)
+        buf[i] = d[i];
+      return {false, usb_status::ok, d.size()};
+    }
+    if (s.request_type == 0x21 && s.request == usb::hid::set_report) {
+      leds = make_bytes(buf);
+      led_value = s.value;
+      return {false, usb_status::ok, t.buffer.size()};
+    }
+    if (s.request_type == 0x21 && s.request == usb::hid::set_protocol) {
+      ++protocols;
+      protocol = s.value;
+      return {};
+    }
+    if (s.request_type == 0x21 && s.request == usb::hid::set_idle)
+      ++idles;
+    return {false, usb_status::stall, 0}; // SET_IDLE is optional
+  }
+
+  reply bulk(usb_transfer &t) override {
+    if (t.pipe.type != usb_transfer_type::interrupt || !t.is_in() || t.pipe.endpoint > 2)
+      return {false, usb_status::stall, 0};
+    const std::size_t i = t.pipe.endpoint - 1u;
+    if (reports[i].empty())
+      return {true, usb_status::ok, 0};
+    const bytes p = reloco::take(reports[i][0]);
+    (void)reports[i].try_pop_front();
+    const auto buf = xfer_buf(t);
+    for (std::size_t k = 0; k < p.size(); ++k)
+      buf[k] = p[k];
+    return {false, usb_status::ok, p.size()};
+  }
+};
+
+using test_hid = usb::usb_hid<32>;
+
+} // namespace
+
+TEST(UsbHid, KeyboardAndMouseOfOneDevice) {
+  const fixture f;
+  hid_device d;
+  ASSERT_TRUE(f.enumerate(d));
+  const test_hid keyboard, mouse;
+  EXPECT_TRUE(test_hid::matches(*f.dev));
+  EXPECT_TRUE(test_hid::matches(*f.dev, 1));
+  EXPECT_FALSE(test_hid::matches(*f.dev, 2));
+  reloco::array<std::uint8_t, 128> scratch{};
+  ASSERT_TRUE(run(f.hcd, keyboard.attach(*f.dev, scratch.as_span())));
+  ASSERT_TRUE(run(f.hcd, mouse.attach(*f.dev, scratch.as_span(), 1)));
+  EXPECT_EQ(run(f.hcd, mouse.attach(*f.dev, scratch.as_span(), 2)).error(), reloco::error::not_found);
+  EXPECT_EQ(d.protocols, 2u);
+  EXPECT_EQ(d.protocol, 1); // the report protocol
+  EXPECT_EQ(d.idles, 2u);
+
+  usb::usb_hid_input keyboard_port(keyboard), mouse_port(mouse);
+  const hw::input_device_ref keys{keyboard_port}, pointer{mouse_port};
+  EXPECT_TRUE(keys.capabilities().has(hw::input_class::keyboard));
+  EXPECT_TRUE(pointer.capabilities().has(hw::input_class::mouse));
+  EXPECT_EQ(keys.capabilities().vendor_id, 0x1234);
+  EXPECT_EQ(keys.try_read_event().error(), reloco::error::try_again);
+
+  auto key_task = keyboard.run();
+  auto mouse_task = mouse.run();
+  key_task.resume();
+  mouse_task.resume();
+  (void)d.reports[0].try_push_back(make_bytes({0, 0, 0x0B, 0, 0, 0, 0, 0}));
+  (void)d.reports[1].try_push_back(make_bytes({1, 5, 0xFB}));
+  f.hcd->pump();
+  EXPECT_EQ(keys.read_key(1).value(), 0x0B);
+  EXPECT_EQ(pointer.try_read_event().value(), hw::make_button_event(hw::input_button::left, true));
+  EXPECT_EQ(pointer.try_read_event().value(), hw::make_rel_event(hw::input_axis::x, 5));
+  EXPECT_EQ(pointer.try_read_event().value(), hw::make_rel_event(hw::input_axis::y, -5));
+  EXPECT_EQ(pointer.try_read_event().value(), hw::make_sync_event());
+  EXPECT_FALSE(pointer.event_ready().value());
+
+  // The device goes away with a key held: it does not stay down.
+  ASSERT_TRUE(keys.flush());
+  keyboard.detach();
+  (void)d.reports[0].try_push_back(make_bytes({0, 0, 0x0B, 0, 0, 0, 0, 0}));
+  f.hcd->pump();
+  EXPECT_TRUE(key_task.done());
+  EXPECT_EQ(keys.try_read_event().value(), hw::make_key_event(0x0B, hw::input_key_state::released));
+}
+
+TEST(UsbHid, WaitsForTheReader) {
+  const fixture f;
+  hid_device d;
+  ASSERT_TRUE(f.enumerate(d));
+  const test_hid keyboard;
+  reloco::array<std::uint8_t, 128> scratch{};
+  ASSERT_TRUE(run(f.hcd, keyboard.attach(*f.dev, scratch.as_span())));
+  usb::usb_hid_input port(keyboard);
+  const hw::input_device_ref keys{port};
+  const reloco::cell<unsigned> calls{0};
+  const auto count = [&calls]() noexcept { calls.set(calls.get() + 1); };
+  ASSERT_TRUE(keys.set_callback(reloco::function_ref<void()>(count)));
+  auto task = keyboard.run();
+  task.resume();
+  for (unsigned i = 0; i < 20; ++i)
+    (void)d.reports[0].try_push_back(make_bytes({0, 0, static_cast<std::uint8_t>(i % 2 == 0 ? 4 : 0), 0, 0, 0, 0, 0}));
+  for (unsigned i = 0; i < 30; ++i)
+    f.hcd->pump();
+  EXPECT_FALSE(d.reports[0].empty());
+  EXPECT_EQ(calls.get(), 9u); // two events each, up to more than half of 32
+  unsigned presses = 0, releases = 0;
+  while (const auto e = keys.try_read_event()) {
+    presses += e->type == hw::input_event_type::key && e->value == 1;
+    releases += e->type == hw::input_event_type::key && e->value == 0;
+    f.hcd->pump();
+  }
+  EXPECT_EQ(presses, 10u);
+  EXPECT_EQ(releases, 10u);
+  ASSERT_TRUE(keys.clear_callback());
+}
+
+TEST(UsbHid, Leds) {
+  const fixture f;
+  hid_device d;
+  ASSERT_TRUE(f.enumerate(d));
+  const test_hid keyboard;
+  usb::usb_hid_input port(keyboard);
+  const hw::input_device_ref keys{port};
+  EXPECT_EQ(keys.set_leds(1).error(), reloco::error::not_initialized);
+  reloco::array<std::uint8_t, 128> scratch{};
+  ASSERT_TRUE(run(f.hcd, keyboard.attach(*f.dev, scratch.as_span())));
+  auto task = keyboard.run_leds();
+  task.resume();
+  ASSERT_TRUE(keys.set_leds(static_cast<std::uint8_t>(hw::input_led::num_lock)));
+  ASSERT_EQ(d.leds.size(), 1u);
+  EXPECT_EQ(d.leds[0], 1);
+  EXPECT_EQ(d.led_value, 0x0200);
+  keyboard.detach();
+  EXPECT_TRUE(task.done());
+}
+
+TEST(UsbHid, FallsBackToTheBootProtocol) {
+  const fixture f;
+  hid_device d;
+  d.no_report_descriptor = true;
+  ASSERT_TRUE(f.enumerate(d));
+  const test_hid mouse;
+  reloco::array<std::uint8_t, 128> scratch{};
+  ASSERT_TRUE(run(f.hcd, mouse.attach(*f.dev, scratch.as_span(), 1)));
+  EXPECT_EQ(d.protocol, 0);
+  EXPECT_TRUE(mouse.capabilities().has(hw::input_class::mouse));
+  EXPECT_EQ(run(f.hcd, mouse.attach(*f.dev, scratch.as_span().first(20))).error(), reloco::error::capacity_exceeded);
 }
 
 // ---------------------------------------------------------------------------------------------

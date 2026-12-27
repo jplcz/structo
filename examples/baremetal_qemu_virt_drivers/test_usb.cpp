@@ -2,7 +2,8 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
-// USB: usb_stack on xHCI (by interrupt) and on OHCI (polled), each with a disk behind two hubs.
+// USB: usb_stack on xHCI (by interrupt) and on OHCI (polled), each with a disk behind two hubs; a keyboard and a mouse
+// on xHCI, which run.sh operates.
 
 #include "board.hpp"
 #include "platform.hpp"
@@ -10,6 +11,7 @@
 #include <structo/bootldr/usb_stack.hpp>
 #include <structo/hw/ohci_hcd.hpp>
 #include <structo/hw/xhci_hcd.hpp>
+#include <structo/usb/hid.hpp>
 #include <structo/usb/mass_storage.hpp>
 
 #include <reloco/allocator.hpp>
@@ -70,11 +72,16 @@ struct usb_env {
 /** What the tasks report. */
 struct seen {
   std::size_t write_size = 8192; ///< Bytes per write command.
+  bool input = false;            ///< Wait for a key and for the mouse too.
   mutable unsigned attached = 0;
   mutable unsigned failed = 0;
   mutable unsigned disks = 0;
   mutable std::uint32_t disk_path = 0;
   mutable bool disk_ok = false;
+  mutable bool key = false;
+  mutable bool moved = false;
+
+  bool done() const noexcept { return disks != 0 && (!input || (key && moved)); }
 };
 
 void on_event(const seen &s, bootldr::usb_event_kind kind, unsigned,
@@ -109,10 +116,30 @@ reloco::local_task<void> disk_task(const seen &s, const bootldr::usb_stack &, bo
   ++s.disks;
 }
 
+bool is_input(const seen &, const usb::usb_device &d) noexcept { return usb::usb_hid<>::matches(d); }
+
+reloco::local_task<void> input_task(const seen &s, const bootldr::usb_stack &, bootldr::usb_device_ptr dev) noexcept {
+  const usb::usb_hid<> hid;
+  static reloco::array<std::uint8_t, 256> scratch;
+  if (!co_await hid.attach(dev->device(), scratch.as_span()))
+    co_return;
+  usb::usb_hid_input port(hid);
+  const hw::input_device_ref input{port};
+  const auto read = [&s, &input]() noexcept {
+    while (const auto e = input.try_read_event()) {
+      s.key = s.key || (e->is_key(static_cast<std::uint16_t>(hw::hid_key::a)) && e->is_pressed());
+      s.moved = s.moved || *e == hw::make_rel_event(hw::input_axis::x, 7);
+    }
+  };
+  (void)input.set_callback(reloco::function_ref<void()>(read));
+  (void)co_await hid.run();
+}
+
 template <typename Hcd> bool run_stack(Hcd &hcd, const bootldr::reactor &r, const seen &s) noexcept {
   hw::usb_host_controller_ref ref(hcd);
   bootldr::usb_stack stack(r, ref);
   (void)stack.add_driver(bootldr::usb_driver::bind<&is_disk, &disk_task>(s));
+  (void)stack.add_driver(bootldr::usb_driver::bind<&is_input, &input_task>(s));
   stack.on_event<&on_event>(s);
   if (!stack.start())
     return false;
@@ -120,7 +147,7 @@ template <typename Hcd> bool run_stack(Hcd &hcd, const bootldr::reactor &r, cons
       [&] {
         hcd.irq();
         (void)r.poll();
-        return s.disks != 0;
+        return s.done();
       },
       10000);
 }
@@ -151,12 +178,14 @@ void test_usb() noexcept {
       (void)fn.enable_msix(**msix);
     }
     static hw::xhci_hcd<usb_env> hcd(env);
-    const seen s{};
+    const seen s{8192, true};
     if (board::check(static_cast<bool>(hcd.start()), "usb: xHCI started")) {
-      board::check(run_stack(hcd, r, s) && s.attached == 3 && s.failed == 0,
-                   "usb: two hubs and a disk enumerated (xHCI)");
+      (void)run_stack(hcd, r, s);
+      board::check(s.attached == 5 && s.failed == 0, "usb: hubs, disk, keyboard and mouse enumerated (xHCI)");
       board::check(s.disk_path == 0x32, "usb: the disk is behind both hubs");
       board::check(s.disk_ok, "usb: disk read and written (xHCI)");
+      board::check(s.key, "usb: key pressed");
+      board::check(s.moved, "usb: mouse moved");
       board::check(block && board::vector_hits[block->first] > 10, "usb: transfers raise MSI-X");
     }
     hcd.stop();
@@ -169,7 +198,7 @@ void test_usb() noexcept {
     static hw::ohci_hcd<usb_env> hcd(env);
     // QEMU's OHCI model stops with an unrecoverable error when an endpoint sends more than 34 packets in one pass over
     // the list (real controllers stop at the end of the frame), so write 32 packets at a time.
-    const seen s{2048};
+    const seen s{2048, false};
     if (board::check(static_cast<bool>(hcd.start()), "usb: OHCI started")) {
       board::check(run_stack(hcd, r, s) && s.attached == 3 && s.failed == 0,
                    "usb: two hubs and a disk enumerated (OHCI)");
