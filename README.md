@@ -66,6 +66,9 @@ demonstrated in [examples/](examples):
 - **[`docs/ab_boot.md`](docs/ab_boot.md)** -- `boot::ab_loader`: two slots for
   a signed program, going back from one that does not work, and rollback
   protection.
+- **[`docs/i2c_spi.md`](docs/i2c_spi.md)** -- I2C and SPI buses
+  (`hw::i2c_ref`, `hw::spi_ref`) with drivers for common controllers, and
+  `hw::spi_nor`: flash for reloco's `flash_store` and the boot loader.
 - **[`docs/iommu.md`](docs/iommu.md)** -- `iommu::smmuv3`,
   `iommu::riscv_iommu` and `iommu::vtd`: devices reach only the memory they
   are given; with [PCI passthrough](docs/pci_passthrough.md) to guests.

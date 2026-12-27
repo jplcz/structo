@@ -16,6 +16,8 @@
   passthrough to guests (`hypervisor/pci_passthrough.hpp`).
 - A/B boot with rollback protection (`boot/ab_loader.hpp`, `docs/ab_boot.md`), with counters in fuses or RPMB
   (`hw/rpmb.hpp`), and programs in parallel NOR flash (`hw/cfi_flash.hpp`) or on a disk (`boot/block_flash.hpp`).
+- I2C and SPI buses with drivers for common controllers, EEPROMs, and SPI NOR flash for reloco's `flash_store` and the
+  boot loader (`hw/i2c_ref.hpp`, `hw/spi_ref.hpp`, `hw/spi_nor.hpp`, `docs/i2c_spi.md`).
 - USB hubs: `bootldr::usb_stack` manages them by itself, `usb/hub.hpp` does it without the stack (`docs/usb_host.md`).
 - USB keyboards, mice, tablets and gamepads (`usb/hid.hpp`), over a HID report decoder for any transport
   (`hw/hid_report.hpp`, `docs/hid.md`).
