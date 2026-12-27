@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.8.0
+
 structo now follows reloco's Rust-style memory safety, checked by reloco-tidy. Needs reloco 0.11.0 and microfmt 0.9.0
 or newer.
 
