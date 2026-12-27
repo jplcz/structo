@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "scoped_threads.hpp"
 #include <structo/sync/early_rendezvous_barrier.h>
 #include <structo/sync/early_rendezvous_barrier.hpp>
 
@@ -36,14 +38,16 @@ protected:
 } // namespace
 
 TEST_F(EarlyRendezvousBarrierTest, StaticStateIsZeroInitializedWithoutConstruction) {
-  static structo_early_rendezvous_state state;
+  static const structo_early_rendezvous_state state; // const: shared from the start, its members are mutable
   EXPECT_EQ(state.arrived, 0U);
   EXPECT_EQ(state.generation, 0U);
 }
 
 TEST_F(EarlyRendezvousBarrierTest, PlainCApiSingleParticipantIsAlwaysLeaderAndNeverSpins) {
   struct structo_early_rendezvous_state state = STRUCTO_EARLY_RENDEZVOUS_STATE_INIT;
-  EXPECT_NE(structo_early_rendezvous_wait(&state, 1, nullptr, nullptr, nullptr), 0);
+  RELOCO_UNSAFE("state is alive, and there are no callbacks") {
+    EXPECT_NE(structo_early_rendezvous_wait(&state, 1, nullptr, nullptr, nullptr), 0);
+  }
 }
 
 TEST_F(EarlyRendezvousBarrierTest, SingleParticipantIsAlwaysLeaderAndNeverSpins) {
@@ -61,19 +65,18 @@ TEST_F(EarlyRendezvousBarrierTest, ExactlyOneLeaderPerWaveAcrossTwoThreads) {
   structo_early_rendezvous_state state{};
   std::atomic<int> leader_count{0};
 
-  std::thread first([&] {
-    if (early_rendezvous_wait<fake_spin_traits>(state, 2)) {
-      leader_count.fetch_add(1, std::memory_order_relaxed);
-    }
+  with_threads([&](scoped_threads &threads) {
+    threads.spawn([&]() noexcept {
+      if (early_rendezvous_wait<fake_spin_traits>(state, 2)) {
+        leader_count.fetch_add(1, std::memory_order_relaxed);
+      }
+    });
+    threads.spawn([&]() noexcept {
+      if (early_rendezvous_wait<fake_spin_traits>(state, 2)) {
+        leader_count.fetch_add(1, std::memory_order_relaxed);
+      }
+    });
   });
-  std::thread second([&] {
-    if (early_rendezvous_wait<fake_spin_traits>(state, 2)) {
-      leader_count.fetch_add(1, std::memory_order_relaxed);
-    }
-  });
-
-  first.join();
-  second.join();
 
   EXPECT_EQ(leader_count.load(), 1);
 }
@@ -83,23 +86,24 @@ TEST_F(EarlyRendezvousBarrierTest, NonLeaderInvokesOnSpinCallbackWhileWaiting) {
   std::atomic<std::size_t> spin_callback_invocations{0};
   std::atomic<bool> waiter_started{false};
 
-  std::thread waiter([&] {
-    waiter_started.store(true, std::memory_order_release);
-    const bool leader = early_rendezvous_wait<fake_spin_traits>(
-        state, 2, [&] { spin_callback_invocations.fetch_add(1, std::memory_order_relaxed); });
-    EXPECT_FALSE(leader);
+  with_threads([&](scoped_threads &threads) {
+    threads.spawn([&]() noexcept {
+      waiter_started.store(true, std::memory_order_release);
+      const bool leader = early_rendezvous_wait<fake_spin_traits>(
+          state, 2, [&] { spin_callback_invocations.fetch_add(1, std::memory_order_relaxed); });
+      EXPECT_FALSE(leader);
+    });
+
+    while (!waiter_started.load(std::memory_order_acquire)) {
+      std::this_thread::yield();
+    }
+    // Give the waiter a real chance to spin at least once before releasing it.
+    while (fake_spin_traits::spin_count.load(std::memory_order_relaxed) == 0) {
+      std::this_thread::yield();
+    }
+
+    EXPECT_TRUE((early_rendezvous_wait<fake_spin_traits>(state, 2)));
   });
-
-  while (!waiter_started.load(std::memory_order_acquire)) {
-    std::this_thread::yield();
-  }
-  // Give the waiter a real chance to spin at least once before releasing it.
-  while (fake_spin_traits::spin_count.load(std::memory_order_relaxed) == 0) {
-    std::this_thread::yield();
-  }
-
-  EXPECT_TRUE((early_rendezvous_wait<fake_spin_traits>(state, 2)));
-  waiter.join();
 
   EXPECT_GT(spin_callback_invocations.load(), 0U);
   EXPECT_GT(fake_spin_traits::spin_count.load(), 0U);
@@ -116,28 +120,29 @@ TEST_F(EarlyRendezvousBarrierTest, OnSpinCallbackReceivesProvisionalArrivalCount
   std::atomic<bool> saw_expected_count{false};
   std::atomic<bool> waiter_started{false};
 
-  std::thread waiter([&] {
-    waiter_started.store(true, std::memory_order_release);
-    early_rendezvous_wait<fake_spin_traits>(state, 2, [&](std::size_t arrived) {
-      if (arrived == 1) {
-        saw_expected_count.store(true, std::memory_order_relaxed);
-      }
+  with_threads([&](scoped_threads &threads) {
+    threads.spawn([&]() noexcept {
+      waiter_started.store(true, std::memory_order_release);
+      early_rendezvous_wait<fake_spin_traits>(state, 2, [&](std::size_t arrived) {
+        if (arrived == 1) {
+          saw_expected_count.store(true, std::memory_order_relaxed);
+        }
+      });
     });
+
+    while (!waiter_started.load(std::memory_order_acquire)) {
+      std::this_thread::yield();
+    }
+    // Only release the leader once the waiter has genuinely observed the
+    // expected provisional count at least once, instead of racing against
+    // `spin_count` alone (which only proves *a* spin happened, not that it
+    // happened with the value this test cares about).
+    while (!saw_expected_count.load(std::memory_order_relaxed)) {
+      std::this_thread::yield();
+    }
+
+    EXPECT_TRUE((early_rendezvous_wait<fake_spin_traits>(state, 2)));
   });
-
-  while (!waiter_started.load(std::memory_order_acquire)) {
-    std::this_thread::yield();
-  }
-  // Only release the leader once the waiter has genuinely observed the
-  // expected provisional count at least once, instead of racing against
-  // `spin_count` alone (which only proves *a* spin happened, not that it
-  // happened with the value this test cares about).
-  while (!saw_expected_count.load(std::memory_order_relaxed)) {
-    std::this_thread::yield();
-  }
-
-  EXPECT_TRUE((early_rendezvous_wait<fake_spin_traits>(state, 2)));
-  waiter.join();
 
   EXPECT_TRUE(saw_expected_count.load());
 }
@@ -148,19 +153,18 @@ TEST_F(EarlyRendezvousBarrierTest, BarrierIsReusableAcrossMultipleWaves) {
   for (int wave = 0; wave < 3; ++wave) {
     std::atomic<int> leader_count{0};
 
-    std::thread first([&] {
-      if (early_rendezvous_wait<fake_spin_traits>(state, 2)) {
-        leader_count.fetch_add(1, std::memory_order_relaxed);
-      }
+    with_threads([&](scoped_threads &threads) {
+      threads.spawn([&]() noexcept {
+        if (early_rendezvous_wait<fake_spin_traits>(state, 2)) {
+          leader_count.fetch_add(1, std::memory_order_relaxed);
+        }
+      });
+      threads.spawn([&]() noexcept {
+        if (early_rendezvous_wait<fake_spin_traits>(state, 2)) {
+          leader_count.fetch_add(1, std::memory_order_relaxed);
+        }
+      });
     });
-    std::thread second([&] {
-      if (early_rendezvous_wait<fake_spin_traits>(state, 2)) {
-        leader_count.fetch_add(1, std::memory_order_relaxed);
-      }
-    });
-
-    first.join();
-    second.join();
 
     EXPECT_EQ(leader_count.load(), 1);
   }
@@ -172,19 +176,16 @@ TEST_F(EarlyRendezvousBarrierTest, AllParticipantsAcrossManyThreadsCompleteTheWa
   std::atomic<int> leader_count{0};
   std::atomic<int> completed{0};
 
-  std::vector<std::thread> threads;
-  threads.reserve(num_threads);
-  for (std::size_t i = 0; i < num_threads; ++i) {
-    threads.emplace_back([&] {
-      if (early_rendezvous_wait<fake_spin_traits>(state, num_threads)) {
-        leader_count.fetch_add(1, std::memory_order_relaxed);
-      }
-      completed.fetch_add(1, std::memory_order_relaxed);
-    });
-  }
-  for (auto &t : threads) {
-    t.join();
-  }
+  with_threads([&](scoped_threads &threads) {
+    for (std::size_t i = 0; i < num_threads; ++i) {
+      threads.spawn([&]() noexcept {
+        if (early_rendezvous_wait<fake_spin_traits>(state, num_threads)) {
+          leader_count.fetch_add(1, std::memory_order_relaxed);
+        }
+        completed.fetch_add(1, std::memory_order_relaxed);
+      });
+    }
+  });
 
   EXPECT_EQ(leader_count.load(), 1);
   EXPECT_EQ(completed.load(), static_cast<int>(num_threads));

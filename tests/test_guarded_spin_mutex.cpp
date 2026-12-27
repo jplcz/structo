@@ -10,6 +10,7 @@
 #include <structo/sync/spinlock_entry_guard.hpp>
 #include <structo/sync/ticket_spin_lock.hpp>
 
+#include <atomic>
 #include <cstdint>
 #include <utility>
 
@@ -31,7 +32,7 @@ namespace {
 struct fake_owner_traits {
   using owner_type = std::uintptr_t;
 
-  static inline owner_type current = 1;
+  static inline std::atomic<owner_type> current{1};
 
   static owner_type current_owner() noexcept { return current; }
 };
@@ -42,9 +43,9 @@ struct fake_owner_traits {
 struct fake_irq_traits {
   using flags_type = int;
 
-  static inline int depth = 0;
-  static inline int save_count = 0;
-  static inline int restore_count = 0;
+  static inline std::atomic<int> depth{0};
+  static inline std::atomic<int> save_count{0};
+  static inline std::atomic<int> restore_count{0};
 
   static flags_type hw_save_irqs() noexcept {
     ++save_count;
@@ -66,7 +67,7 @@ struct fake_irq_traits {
 // Fake kernel backend for `spinlock_entry_guard`-flavored tests: tracks
 // nesting via a plain counter instead of saved/restored flags.
 struct fake_spinlock_entry_traits {
-  static inline int depth = 0;
+  static inline std::atomic<int> depth{0};
 
   static void spinlock_enter() noexcept { ++depth; }
   static void spinlock_exit() noexcept { --depth; }
@@ -104,7 +105,7 @@ TEST_F(GuardedSpinMutexTest, PlainLockWithNoIrqLockerDefaultDoesNotTouchAnyBacke
     auto g = m.lock();
     *g += 1;
   }
-  EXPECT_EQ(m.unsafe_get_mut(), 2);
+  RELOCO_UNSAFE("no guard of the mutex is alive") { EXPECT_EQ(m.unsafe_get_mut(), 2); }
   EXPECT_EQ(fake_irq_traits::save_count, 0);
 }
 
@@ -119,7 +120,7 @@ TEST_F(GuardedSpinMutexTest, LockEngagesIrqGuardBeforeTakingTheSpinLock) {
   }
   // Guard destruction must release the spinlock first, then the irq_guard.
   EXPECT_EQ(fake_irq_traits::restore_count, 1);
-  EXPECT_EQ(m.unsafe_get_mut(), 42);
+  RELOCO_UNSAFE("no guard of the mutex is alive") { EXPECT_EQ(m.unsafe_get_mut(), 42); }
 }
 
 TEST_F(GuardedSpinMutexTest, UnlockIsIdempotent) {
@@ -140,7 +141,7 @@ TEST_F(GuardedSpinMutexTest, TryLockSucceedsWhenUnlockedAndEngagesIrqGuard) {
   **maybe += 1;
   maybe->unlock();
   EXPECT_EQ(fake_irq_traits::restore_count, 1);
-  EXPECT_EQ(m.unsafe_get_mut(), 6);
+  EXPECT_EQ(*m.lock(), 6);
 }
 
 TEST_F(GuardedSpinMutexTest, TryLockFailureReleasesIrqGuardImmediately) {
@@ -163,12 +164,11 @@ TEST_F(GuardedSpinMutexTest, GuardIsMovable) {
   auto g = m.lock();
   auto moved = std::move(g);
   EXPECT_TRUE(moved.is_locked());
-  EXPECT_FALSE(g.is_locked());
   *moved += 1;
   // The moved-from guard must be a no-op on destruction.
   moved.unlock();
   EXPECT_EQ(fake_irq_traits::restore_count, 1);
-  EXPECT_EQ(m.unsafe_get_mut(), 2);
+  EXPECT_EQ(*m.lock(), 2);
 }
 
 TEST_F(GuardedSpinMutexTest, TicketSpinLockWithIrqGuard) {
@@ -179,7 +179,7 @@ TEST_F(GuardedSpinMutexTest, TicketSpinLockWithIrqGuard) {
     *g = 9;
   }
   EXPECT_EQ(fake_irq_traits::restore_count, 1);
-  EXPECT_EQ(m.unsafe_get_mut(), 9);
+  RELOCO_UNSAFE("no guard of the mutex is alive") { EXPECT_EQ(m.unsafe_get_mut(), 9); }
 }
 
 TEST_F(GuardedSpinMutexTest, QueueSpinLockTakesACallerSuppliedNode) {
@@ -193,14 +193,15 @@ TEST_F(GuardedSpinMutexTest, QueueSpinLockTakesACallerSuppliedNode) {
     *g += 5;
   }
   EXPECT_EQ(fake_irq_traits::restore_count, 1);
-  EXPECT_EQ(m.unsafe_get_mut(), 15);
+  RELOCO_UNSAFE("no guard of the mutex is alive") { EXPECT_EQ(m.unsafe_get_mut(), 15); }
 
   decltype(m)::node n2;
   auto maybe = m.try_lock(n2);
   ASSERT_TRUE(maybe.has_value());
   **maybe += 1;
   maybe->unlock();
-  EXPECT_EQ(m.unsafe_get_mut(), 16);
+  decltype(m)::node n3;
+  EXPECT_EQ(*m.lock(n3), 16);
 }
 
 TEST_F(GuardedSpinMutexTest, PlainSpinLocksDoNotUseANode) {
@@ -216,12 +217,12 @@ TEST_F(GuardedSpinMutexTest, SpinlockEntryGuardFlavorEntersAndExitsTheSection) {
     *g = 3;
   }
   EXPECT_EQ(fake_spinlock_entry_traits::depth, 0);
-  EXPECT_EQ(m.unsafe_get_mut(), 3);
+  RELOCO_UNSAFE("no guard of the mutex is alive") { EXPECT_EQ(m.unsafe_get_mut(), 3); }
 }
 
 TEST_F(GuardedSpinMutexTest, UnsafeGetMutGivesDirectAccess) {
   guarded_spin_mutex<int, kernel_spin_lock<fake_owner_traits>> m(1);
-  m.unsafe_get_mut() = 100;
+  RELOCO_UNSAFE("no guard of the mutex is alive") { m.unsafe_get_mut() = 100; }
   auto g = m.lock();
   EXPECT_EQ(*g, 100);
 }

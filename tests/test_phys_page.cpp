@@ -1,5 +1,7 @@
 #if !defined(_MSC_VER)
 #include <gtest/gtest.h>
+
+#include "test_global.hpp"
 #include <reloco/array.hpp>
 #include <structo/phys_page.hpp>
 
@@ -20,7 +22,7 @@ struct mock_meta_t {
 
 // Mock physical memory map (1024 pages)
 static constexpr size_t MOCK_MEM_PAGES = 1024;
-static array<mock_meta_t, MOCK_MEM_PAGES> mock_mem_map;
+static const test_global<array<mock_meta_t, MOCK_MEM_PAGES>> mock_mem_map;
 
 // CRTP OS Traits using a compressed 32-bit integer as the page handle
 struct test_os_traits : os_traits_base<test_os_traits, uint32_t> {
@@ -43,14 +45,24 @@ struct test_os_traits : os_traits_base<test_os_traits, uint32_t> {
   }
 
   static bool is_same_zone(os_page_type a, os_page_type b) noexcept {
-    return mock_mem_map[a].zone_id == mock_mem_map[b].zone_id;
+    RELOCO_UNSAFE("only this thread uses the mock page array") {
+      return mock_mem_map.get()[a].zone_id == mock_mem_map.get()[b].zone_id;
+    }
   }
 
-  static uint16_t buddy_order(os_page_type p) noexcept { return mock_mem_map[p].buddy_order; }
-  static void set_buddy_order(os_page_type p, uint16_t order) noexcept { mock_mem_map[p].buddy_order = order; }
+  static uint16_t buddy_order(os_page_type p) noexcept {
+    RELOCO_UNSAFE("only this thread uses the mock page array") { return mock_mem_map.get()[p].buddy_order; }
+  }
+  static void set_buddy_order(os_page_type p, uint16_t order) noexcept {
+    RELOCO_UNSAFE("only this thread uses the mock page array") { mock_mem_map.get()[p].buddy_order = order; }
+  }
 
-  static bool is_buddy_free(os_page_type p) noexcept { return mock_mem_map[p].is_free; }
-  static void set_buddy_free(os_page_type p, bool free) noexcept { mock_mem_map[p].is_free = free; }
+  static bool is_buddy_free(os_page_type p) noexcept {
+    RELOCO_UNSAFE("only this thread uses the mock page array") { return mock_mem_map.get()[p].is_free; }
+  }
+  static void set_buddy_free(os_page_type p, bool free) noexcept {
+    RELOCO_UNSAFE("only this thread uses the mock page array") { mock_mem_map.get()[p].is_free = free; }
+  }
 };
 
 using test_page = page_view<page_4k, test_os_traits>;
@@ -62,13 +74,15 @@ using test_page = page_view<page_4k, test_os_traits>;
 class PageViewTest : public ::testing::Test {
 protected:
   void SetUp() override {
-    // Reset the memory map before each test
-    for (size_t i = 0; i < MOCK_MEM_PAGES; i++) {
-      mock_mem_map[i].buddy_order = 0;
-      mock_mem_map[i].is_free = false;
-      // Zone 0: PFNs 0-511
-      // Zone 1: PFNs 512-1023
-      mock_mem_map[i].zone_id = (i < 512) ? 0 : 1;
+    RELOCO_UNSAFE("only this thread uses the mock page array") {
+      // Reset the memory map before each test
+      for (size_t i = 0; i < MOCK_MEM_PAGES; i++) {
+        mock_mem_map.get()[i].buddy_order = 0;
+        mock_mem_map.get()[i].is_free = false;
+        // Zone 0: PFNs 0-511
+        // Zone 1: PFNs 512-1023
+        mock_mem_map.get()[i].zone_id = (i < 512) ? 0 : 1;
+      }
     }
   }
 };
@@ -161,26 +175,28 @@ TEST_F(PageViewTest, ArithmeticZoneCrossings) {
 }
 
 TEST_F(PageViewTest, BuddyOperationsAndMetadata) {
-  auto p = test_page::from_os_page(8);
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    auto p = test_page::from_os_page(8);
 
-  p.set_buddy_order(3);
-  p.set_buddy_free(true);
+    p.set_buddy_order(3);
+    p.set_buddy_free(true);
 
-  EXPECT_EQ(p.buddy_order(), 3);
-  EXPECT_TRUE(p.is_buddy_free());
+    EXPECT_EQ(p.buddy_order(), 3);
+    EXPECT_TRUE(p.is_buddy_free());
 
-  EXPECT_EQ(mock_mem_map[8].buddy_order, 3);
-  EXPECT_TRUE(mock_mem_map[8].is_free);
+    EXPECT_EQ(mock_mem_map.get()[8].buddy_order, 3);
+    EXPECT_TRUE(mock_mem_map.get()[8].is_free);
 
-  // Buddy of PFN 8 at order 3 (1<<3 = 8) is PFN 0
-  auto buddy_res = p.try_get_buddy(3);
-  ASSERT_TRUE(buddy_res.has_value());
-  EXPECT_EQ(buddy_res.value().pfn(), 0u);
+    // Buddy of PFN 8 at order 3 (1<<3 = 8) is PFN 0
+    auto buddy_res = p.try_get_buddy(3);
+    ASSERT_TRUE(buddy_res.has_value());
+    EXPECT_EQ(buddy_res.value().pfn(), 0u);
 
-  // Buddy of PFN 8 at order 2 (1<<2 = 4) is PFN 12
-  auto buddy_res2 = p.try_get_buddy(2);
-  ASSERT_TRUE(buddy_res2.has_value());
-  EXPECT_EQ(buddy_res2.value().pfn(), 12u);
+    // Buddy of PFN 8 at order 2 (1<<2 = 4) is PFN 12
+    auto buddy_res2 = p.try_get_buddy(2);
+    ASSERT_TRUE(buddy_res2.has_value());
+    EXPECT_EQ(buddy_res2.value().pfn(), 12u);
+  }
 }
 
 TEST_F(PageViewTest, BuddyZoneCrossings) {
@@ -221,21 +237,23 @@ TEST_F(PageViewTest, EqualityComparisons) {
 }
 
 TEST_F(PageViewTest, MarkerCanOnlyBeProbed) {
-  // A marker is only ever probed: is_marker() is true for it, and it is a valid (non-null) handle.
-  auto m = test_page::from_os_page(0xF0000000u);
-  EXPECT_TRUE(m.is_marker());
-  EXPECT_FALSE(m.is_null());
-  EXPECT_TRUE(test_page::from_os_page(0xF0000009u).is_marker());
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    // A marker is only ever probed: is_marker() is true for it, and it is a valid (non-null) handle.
+    auto m = test_page::from_os_page(0xF0000000u);
+    EXPECT_TRUE(m.is_marker());
+    EXPECT_FALSE(m.is_null());
+    EXPECT_TRUE(test_page::from_os_page(0xF0000009u).is_marker());
 
-  // Real pages, the null page and the handles just outside the marker range are not markers.
-  EXPECT_FALSE(test_page::from_os_page(0xEFFFFFFFu).is_marker());
-  EXPECT_FALSE(test_page::from_os_page(0xF000000Au).is_marker());
-  EXPECT_FALSE(test_page::from_os_page(5).is_marker());
-  EXPECT_FALSE(test_page{}.is_marker());
+    // Real pages, the null page and the handles just outside the marker range are not markers.
+    EXPECT_FALSE(test_page::from_os_page(0xEFFFFFFFu).is_marker());
+    EXPECT_FALSE(test_page::from_os_page(0xF000000Au).is_marker());
+    EXPECT_FALSE(test_page::from_os_page(5).is_marker());
+    EXPECT_FALSE(test_page{}.is_marker());
 
-  // Probing leaves the metadata alone and normal pages keep working.
-  EXPECT_FALSE(mock_mem_map[5].is_free);
-  EXPECT_TRUE(test_page::from_os_page(5).try_add(1).has_value());
+    // Probing leaves the metadata alone and normal pages keep working.
+    EXPECT_FALSE(mock_mem_map.get()[5].is_free);
+    EXPECT_TRUE(test_page::from_os_page(5).try_add(1).has_value());
+  }
 }
 
 TEST_F(PageViewTest, DefaultTraitsHaveNoMarkers) {

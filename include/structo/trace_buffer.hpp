@@ -222,7 +222,7 @@ public:
   [[nodiscard]] trace_cursor newest() const noexcept { return trace_cursor{written(), 0}; }
 
   /** @brief Appends @p r, overwriting the oldest record when full. Wait-free; safe from interrupts and NMIs. */
-  void write(const trace_record &r) noexcept {
+  void write(const trace_record &r) const noexcept {
     const std::uint64_t index = head_.fetch_add(1, std::memory_order_relaxed);
     detail::trace_slot &slot = slots_[static_cast<std::size_t>(index & (Capacity - 1))];
     // Claim the slot unless a newer lap already has it (this writer was stalled for a whole lap): then the record
@@ -291,8 +291,9 @@ public:
   }
 
 private:
-  reloco::array<detail::trace_slot, Capacity> slots_{};
-  alignas(64) std::atomic<std::uint64_t> head_{0};
+  // The slots hold only atomics: writers claim and fill them through `&self`.
+  RELOCO_UNSAFE("only atomics inside") mutable reloco::array<detail::trace_slot, Capacity> slots_ {};
+  alignas(64) mutable std::atomic<std::uint64_t> head_{0};
 };
 
 /**
@@ -316,7 +317,7 @@ public:
    * @brief Records @p event with up to `trace_max_args` integer, enum, `bool` or pointer arguments, if its category
    * is enabled. Wait-free, never fails.
    */
-  template <typename... Args> void emit(const trace_event &event, const Args &...args) noexcept {
+  template <typename... Args> void emit(const trace_event &event, const Args &...args) const noexcept {
     static_assert(sizeof...(Args) <= trace_max_args, "at most trace_max_args arguments per event");
     if (!enabled(event.category)) {
       return;
@@ -338,18 +339,18 @@ public:
   [[nodiscard]] bool enabled(std::uint8_t category) const noexcept {
     return category < 64 && (enabled_.load(std::memory_order_relaxed) & (std::uint64_t{1} << category)) != 0;
   }
-  void enable(std::uint8_t category) noexcept {
+  void enable(std::uint8_t category) const noexcept {
     if (category < 64) {
       enabled_.fetch_or(std::uint64_t{1} << category, std::memory_order_relaxed);
     }
   }
-  void disable(std::uint8_t category) noexcept {
+  void disable(std::uint8_t category) const noexcept {
     if (category < 64) {
       enabled_.fetch_and(~(std::uint64_t{1} << category), std::memory_order_relaxed);
     }
   }
   /** @brief Replaces the whole mask; 0 stops tracing, e.g. to freeze the rings before dumping them. */
-  void set_enabled_categories(std::uint64_t mask) noexcept { enabled_.store(mask, std::memory_order_relaxed); }
+  void set_enabled_categories(std::uint64_t mask) const noexcept { enabled_.store(mask, std::memory_order_relaxed); }
   [[nodiscard]] std::uint64_t enabled_categories() const noexcept { return enabled_.load(std::memory_order_relaxed); }
 
   /** @brief Events dropped because `current_cpu()` was out of range. */
@@ -359,8 +360,8 @@ public:
 
 private:
   reloco::array<ring_type, max_cpus> rings_{};
-  std::atomic<std::uint64_t> enabled_{~std::uint64_t{0}};
-  std::atomic<std::uint64_t> dropped_{0};
+  mutable std::atomic<std::uint64_t> enabled_{~std::uint64_t{0}};
+  mutable std::atomic<std::uint64_t> dropped_{0};
 };
 
 /**

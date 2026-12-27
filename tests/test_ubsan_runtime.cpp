@@ -6,6 +6,8 @@
 // deliberately not defined here: this binary may itself run under a real UBSan runtime.
 
 #include <gtest/gtest.h>
+#include <reloco/lifetime.hpp>
+#include <reloco/mem.hpp>
 #include <structo/runtime/stack_protector.hpp>
 #include <structo/runtime/ubsan.hpp>
 
@@ -66,17 +68,21 @@ void append(std::string &out, reloco::string_view sv) noexcept { out += sv.to_st
 /** @brief Report-only traits: no halt(), no enabled(). Fatal paths would trap, so tests only drive recoverable ones. */
 struct basic_traits {
   static void report(const rt::ubsan_report &r) noexcept {
-    auto rec = recorder.lock();
-    rec->last.clear();
-    microfmt::format_to(microfmt::sink::to<&append>(rec->last), "{}", r);
-    rec->last_report = r;
-    ++rec->reports;
+    RELOCO_UNSAFE("only this thread runs the handlers") {
+      auto rec = recorder.lock();
+      rec->last.clear();
+      microfmt::format_to(microfmt::sink::to<&append>(rec->last), "{}", r);
+      rec->last_report = reloco::unsafe_unbound(r); // the strings are the handlers' own static data
+      ++rec->reports;
+    }
   }
 };
 
 /** @brief Adds the optional enabled() gate. */
 struct gated_traits : basic_traits {
-  static bool enabled() noexcept { return recorder.lock()->enabled_flag; }
+  static bool enabled() noexcept {
+    RELOCO_UNSAFE("only this thread runs the handlers") { return recorder.lock()->enabled_flag; }
+  }
 };
 
 static_assert(!d::ubsan_has_enabled<basic_traits>::value);
@@ -85,7 +91,9 @@ static_assert(!d::ubsan_has_halt<basic_traits>::value);
 
 class UbsanRuntimeTest : public ::testing::Test {
 protected:
-  void SetUp() override { *recorder.lock() = recorder_state{}; }
+  void SetUp() override {
+    RELOCO_UNSAFE("only this thread runs the handlers") { *recorder.lock() = recorder_state{}; }
+  }
 
   static d::ubsan_raw_location loc(std::uint32_t line, std::uint32_t column) noexcept {
     RELOCO_UNSAFE("test_file is a static NUL-terminated string, as the compiler's file names are") {
@@ -354,16 +362,20 @@ TEST_F(UbsanRuntimeTest, AlignmentAssumptionsNameWhereTheyWereMade) {
 }
 
 TEST_F(UbsanRuntimeTest, LocalBoundsHasNoLocationSoItNamesTheAddress) {
-  runtime::local_out_of_bounds(false, 0x4242);
-  runtime::local_out_of_bounds(false, 0x4242);
-  EXPECT_EQ(recorder.lock()->last, "runtime error: access out of bounds at pc 0x4242");
-  EXPECT_EQ(recorder.lock()->reports, 2); // nothing to de-duplicate on
+  RELOCO_UNSAFE("only this thread runs the handlers") {
+    runtime::local_out_of_bounds(false, 0x4242);
+    runtime::local_out_of_bounds(false, 0x4242);
+    EXPECT_EQ(recorder.lock()->last, "runtime error: access out of bounds at pc 0x4242");
+    EXPECT_EQ(recorder.lock()->reports, 2); // nothing to de-duplicate on
+  }
 }
 
 TEST_F(UbsanRuntimeTest, MinimalRuntimeReportsCheckAndAddress) {
-  runtime::minimal(rt::ubsan_check::shift_out_of_bounds, false, 0xabc);
-  EXPECT_EQ(recorder.lock()->last, "runtime error: shift-out-of-bounds at pc 0xabc");
-  EXPECT_TRUE(recorder.lock()->last_report.minimal);
+  RELOCO_UNSAFE("only this thread runs the handlers") {
+    runtime::minimal(rt::ubsan_check::shift_out_of_bounds, false, 0xabc);
+    EXPECT_EQ(recorder.lock()->last, "runtime error: shift-out-of-bounds at pc 0xabc");
+    EXPECT_TRUE(recorder.lock()->last_report.minimal);
+  }
 }
 
 TEST_F(UbsanRuntimeTest, DisabledTraitsSkipReportsWithoutClaimingTheLocation) {

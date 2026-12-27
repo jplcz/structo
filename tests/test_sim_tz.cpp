@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
+
 #include <gtest/gtest.h>
 #include <reloco/cell.hpp>
 #include <structo/arch/arm/tzasc400.hpp>
@@ -57,8 +59,8 @@ struct irq_probe {
 struct tzc_fixture : ::testing::Test {
   tzasc400 tzc;
   ram mem;
-  test_bus bus;
   tzasc400_guard guard{tzc, device(mem, dram_size, "ram"), 0};
+  test_bus bus;
   bus_io_space<test_bus> secure{bus, security_state::secure, 0};
   structo::io_space_ref<structo::device_io_space> regs{secure};
   arm::tzasc400 drv{regs, tzc_base};
@@ -154,13 +156,13 @@ TEST_F(tzc_fixture, HighestRegionWins) {
 }
 
 TEST_F(tzc_fixture, ErrorReactionRecordsFailureAndRaisesIrq) {
-  irq_probe irq;
-  tzc.irq().connect(irq);
+  const test_cell<irq_probe> irq{};
+  RELOCO_UNSAFE("the line is not raised after the test body") { tzc.irq().connect(test_pin(*irq)); }
   program_basic(arm::tzc400::action::error_interrupt);
   mem.accesses.set(0);
   EXPECT_EQ(bus.write(dram_base + 0x20000, 4, 5, security_state::non_secure, 3), bus_status::denied);
   EXPECT_EQ(mem.accesses.get(), 0u); // never reached the target
-  EXPECT_TRUE(irq.level);
+  EXPECT_TRUE(irq->level);
   EXPECT_EQ(ok(drv.try_interrupt_status()), 1u);
   const auto f = drv.try_read_failure(0);
   ASSERT_TRUE(f);
@@ -175,7 +177,7 @@ TEST_F(tzc_fixture, ErrorReactionRecordsFailureAndRaisesIrq) {
   EXPECT_EQ(ok(drv.try_read_failure(0)).address, dram_base + 0x20000);
 
   ASSERT_TRUE(drv.try_clear_interrupts(1));
-  EXPECT_FALSE(irq.level);
+  EXPECT_FALSE(irq->level);
   EXPECT_EQ(ok(drv.try_interrupt_status()), 0u);
   EXPECT_EQ(ok(drv.try_overrun_status()), 0u);
   // Re-armed: the next failure is recorded again.
@@ -185,8 +187,8 @@ TEST_F(tzc_fixture, ErrorReactionRecordsFailureAndRaisesIrq) {
 
 TEST_F(tzc_fixture, SilentReactionIsRazWi) {
   program_basic(arm::tzc400::action::interrupt);
-  irq_probe irq;
-  tzc.irq().connect(irq);
+  const test_cell<irq_probe> irq{};
+  RELOCO_UNSAFE("the line is not raised after the test body") { tzc.irq().connect(test_pin(*irq)); }
   mem.word.set(0x1234);
   mem.accesses.set(0);
   const auto r = bus.read(dram_base + 0x20000, 4, security_state::non_secure, 1);
@@ -195,7 +197,7 @@ TEST_F(tzc_fixture, SilentReactionIsRazWi) {
   EXPECT_EQ(bus.write(dram_base + 0x20000, 4, 9, security_state::non_secure, 1), bus_status::ok);
   EXPECT_EQ(mem.accesses.get(), 0u);
   EXPECT_EQ(mem.word.get(), 0x1234u);
-  EXPECT_TRUE(irq.level); // interrupt still raised
+  EXPECT_TRUE(irq->level); // interrupt still raised
 }
 
 TEST_F(tzc_fixture, NoInterruptWhenActionHasNone) {
@@ -268,8 +270,8 @@ TEST_F(tzc_fixture, BusFilterAttach) {
 namespace {
 struct tzpc_fixture : ::testing::Test {
   tzpc pc;
-  test_bus bus;
   ram uart;
+  test_bus bus;
   bus_io_space<test_bus> secure{bus, security_state::secure, 0};
   structo::io_space_ref<structo::device_io_space> regs{secure};
   arm::tzpc drv{regs, tzpc_base};
@@ -333,16 +335,16 @@ TEST_F(tzpc_fixture, Validation) {
 }
 
 TEST_F(tzpc_fixture, ChangeHook) {
-  change_log log;
-  pc.set_change_hook(log);
+  const test_cell<change_log> log{};
+  pc.set_change_hook(*log);
   ASSERT_TRUE(drv.try_set_non_secure(33));
-  EXPECT_EQ(log.calls, 1u);
-  EXPECT_EQ(log.last_bank, 1u);
-  EXPECT_EQ(log.last_status, 2u);
+  EXPECT_EQ(log->calls, 1u);
+  EXPECT_EQ(log->last_bank, 1u);
+  EXPECT_EQ(log->last_status, 2u);
   ASSERT_TRUE(drv.try_set_non_secure(33)); // no change, no call
-  EXPECT_EQ(log.calls, 1u);
+  EXPECT_EQ(log->calls, 1u);
   pc.reset();
-  EXPECT_EQ(log.calls, 1u + 3u); // one notification per bank after reset
+  EXPECT_EQ(log->calls, 1u + 3u); // one notification per bank after reset
   EXPECT_EQ(ok(drv.try_decprot_status(1)), 0u);
 }
 
@@ -358,13 +360,13 @@ TEST_F(tzpc_fixture, FilterEnforcesProtection) {
 }
 
 TEST(BusIoSpace, MapsStatusesToErrors) {
-  test_bus b;
-  bus_io_space<test_bus> port(b);
-  structo::io_space_ref<structo::device_io_space> r(port);
+  const test_cell<test_bus> b{};
+  const test_cell<bus_io_space<test_bus>> port{*b};
+  structo::io_space_ref<structo::device_io_space> r(*port);
   using addr = structo::io_address<std::uint32_t, structo::device_io_space>;
   EXPECT_EQ(r.read(addr{0x1234}).error(), error::not_found);
   tzpc pc;
-  ASSERT_TRUE(b.try_map(0x1000, pc.registers()));
-  port.set_initiator(security_state::non_secure, 0);
+  ASSERT_TRUE(b->try_map(0x1000, pc.registers()));
+  port->set_initiator(security_state::non_secure, 0);
   EXPECT_EQ(r.read(addr{0x1000}).error(), error::permission_denied);
 }

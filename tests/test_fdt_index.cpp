@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include <reloco/array.hpp>
 #include <reloco/external_vector.hpp>
+#include <reloco/lifetime.hpp>
 #include <reloco/vector.hpp>
 #include <structo/fdt_index.hpp>
 #include <structo/fdt_writer.hpp>
@@ -34,7 +35,7 @@ struct index_storage {
   array<fdt_index_phandle_entry, 16> phandles{};
   array<build_frame, 16> stack{};
 
-  [[nodiscard]] reloco::result<index_type> build(const fdt_reader &reader) {
+  [[nodiscard]] reloco::result<index_type> build(const fdt_reader &reader) RELOCO_LIFETIMEBOUND {
     return index_type::try_build(
         reader, external_vector<fdt_index_node>(span<fdt_index_node>(nodes.data(), nodes.size())),
         external_vector<fdt_index_phandle_entry>(span<fdt_index_phandle_entry>(phandles.data(), phandles.size())),

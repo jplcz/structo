@@ -10,7 +10,9 @@
 #include <gtest/gtest.h>
 
 #include "bootldr_test_reactor.hpp"
+#include "test_cell.hpp"
 
+#include <reloco/lifetime.hpp>
 #include <structo/bootldr/usb_stack.hpp>
 #include <structo/hw/ohci_hcd.hpp>
 #include <structo/usb/usb_host.hpp>
@@ -31,14 +33,12 @@ namespace {
 using u8 = std::uint8_t;
 using u32 = std::uint32_t;
 
-struct sim_ohci;
-
 // ---------------------------------------------------------------------------------------------
 // Env: a 1 MiB arena behind phys = 0x1000 + offset. Every block is tracked; the model accesses memory only
 // through window(), which counts a violation for anything outside a live block (use-after-free detector).
 // ---------------------------------------------------------------------------------------------
 
-struct test_env {
+struct test_memory {
   static constexpr std::size_t arena_size = 1u << 20;
   static constexpr u32 base_phys = 0x1000;
 
@@ -48,20 +48,15 @@ struct test_env {
     bool live = false;
   };
 
-  alignas(4096) reloco::array<u8, arena_size> arena{};
-  reloco::array<u8, 4096> junk{};
-  reloco::span<u8> mem{arena.as_span()};
-  reloco::span<u8> junk_mem{junk.as_span()};
+  struct alignas(4096) storage {
+    reloco::array<u8, arena_size> bytes{};
+  };
+  const test_cell<storage> arena{};
+  const test_cell<reloco::array<u8, 4096>> junk{};
   reloco::ref_cell<reloco::array<block, 128>> blocks{}; // shared (`&self` env): the HCD and its DMA blocks
-  sim_ohci *hc = nullptr;
   reloco::cell<unsigned> violations{0};
   reloco::cell<unsigned> delay_total_ms{0};
   reloco::cell<bool> fail_alloc{false};
-
-  u32 read32(std::size_t offset) const noexcept;
-  void write32(std::size_t offset, u32 value) const noexcept;
-  void barrier() const noexcept {}
-  reloco::local_task<void> delay_ms(unsigned ms) const noexcept;
 
   usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) const noexcept {
     if (size == 0 || fail_alloc.get())
@@ -88,10 +83,12 @@ struct test_env {
     for (block &b : *held) {
       if (!b.live) {
         b = block{cand, size, true};
-        reloco::span<u8> s = mem.subspan(cand, size);
+        reloco::span<u8> s = arena->bytes.as_span().subspan(cand, size);
         for (std::size_t i = 0; i < size; ++i)
           s[i] = 0;
-        return usb_dma_buffer{s.data(), base_phys + cand, size};
+        RELOCO_UNSAFE("the block is inside the arena, which outlives the driver") {
+          return usb_dma_buffer{s.data(), base_phys + cand, size};
+        }
       }
     }
     return {};
@@ -103,7 +100,7 @@ struct test_env {
     for (block &b : *held) {
       if (b.live && b.off == off) {
         b.live = false;
-        reloco::span<u8> s = mem.subspan(b.off, b.len);
+        reloco::span<u8> s = arena->bytes.as_span().subspan(b.off, b.len);
         for (std::size_t i = 0; i < b.len; ++i)
           s[i] = 0xDD;
         return;
@@ -136,27 +133,25 @@ struct test_env {
       const auto held = blocks.borrow();
       for (const block &b : *held)
         if (b.live && off >= b.off && off + len <= b.off + b.len)
-          return mem.subspan(off, len);
+          return arena->bytes.as_span().subspan(off, len);
     }
     violations.set(violations.get() + 1);
-    return junk_mem.subspan(0, len < junk_mem.size() ? len : junk_mem.size());
+    return junk->as_span().subspan(0, len < junk->size() ? len : junk->size());
   }
 };
-
-static_assert(is_usb_hcd_env_v<test_env>);
 
 // ---------------------------------------------------------------------------------------------
 // The OHCI controller model.
 // ---------------------------------------------------------------------------------------------
 
-struct sim_ohci {
+struct RELOCO_POINTER sim_ohci {
   static constexpr unsigned nports = 2;
   // OpenHCI 1.0a numbers, spelled out independently of the driver.
   static constexpr u32 ps_ccs = 1u << 0, ps_pes = 1u << 1, ps_prs = 1u << 4, ps_pps = 1u << 8, ps_lsda = 1u << 9;
   static constexpr u32 ps_csc = 1u << 16, ps_prsc = 1u << 20, ps_change_mask = 0x1F0000u;
   static constexpr u32 int_wdh = 1u << 1, int_sf = 1u << 2, int_ue = 1u << 4, int_rhsc = 1u << 6;
 
-  test_env &env;
+  const test_memory &env;
   usb_sim::device dev;
   unsigned plug_port = 0;
 
@@ -187,7 +182,7 @@ struct sim_ohci {
   reloco::array<unsigned, nports> reset_ms{};
   u32 done_chain = 0; // internal done queue head (not yet written to the HCCA)
 
-  explicit sim_ohci(test_env &e) noexcept : env(e) {}
+  explicit sim_ohci(const test_memory &e RELOCO_LIFETIMEBOUND) noexcept : env(e) {}
 
   // ---- memory ----
   u32 rd(u32 phys) noexcept {
@@ -495,14 +490,12 @@ struct sim_ohci {
     }
 
     reloco::array<u8, 1024> pk{};
-    const reloco::span<u8> pkv{pk.as_span()};
-    const reloco::span<const u8> pkc = pkv;
     if (dp == 0) { // SETUP
       if (total != 8)
         ++bad_td;
       for (std::size_t i = 0; i < 8; ++i)
         pk[i] = env.get8(addr(i));
-      const reloco::span<const u8> view = pkc.subspan(0, 8);
+      const reloco::span<const u8> view = pk.as_span().subspan(0, 8);
       (void)dev.setup(view, !toggle); // the device takes `data0`
       finish_td(td, tf, 0, 0);
       return {state::done, !toggle};
@@ -516,7 +509,7 @@ struct sim_ohci {
       if (dp == 1) {
         for (std::size_t i = 0; i < n_out; ++i)
           pk[i] = env.get8(addr(done + i));
-        const reloco::span<const u8> view = pkc.subspan(0, n_out);
+        const reloco::span<const u8> view = pk.as_span().subspan(0, n_out);
         const usb_sim::reply r = dev.out(ep, view, toggle);
         if (r == usb_sim::reply::nak) {
           wr(td + 4, cur(done));
@@ -532,7 +525,7 @@ struct sim_ohci {
       }
       std::size_t n = 0;
       bool dtog = false;
-      const usb_sim::reply r = dev.in(ep, pkv.subspan(0, mps), n, dtog);
+      const usb_sim::reply r = dev.in(ep, pk.as_span().subspan(0, mps), n, dtog);
       if (ep == 2) {
         if (ep2_polls < ep2_frames.size())
           ep2_frames[ep2_polls] = fm_number;
@@ -570,13 +563,30 @@ struct sim_ohci {
   }
 };
 
-u32 test_env::read32(std::size_t offset) const noexcept { return hc->read32(offset); }
-void test_env::write32(std::size_t offset, u32 value) const noexcept { hc->write32(offset, value); }
-reloco::local_task<void> test_env::delay_ms(unsigned ms) const noexcept {
-  delay_total_ms.set(delay_total_ms.get() + ms);
-  hc->time_passed(ms);
-  co_return;
-}
+// The driver's Env (shared, `&self`): the memory and the model, both of the fixture. The model's step() completes
+// transfers, which re-enter the driver and so this Env (see test_cell).
+class RELOCO_POINTER test_env {
+public:
+  test_env(const test_memory &mem RELOCO_LIFETIMEBOUND, const test_cell<sim_ohci> &hc RELOCO_LIFETIMEBOUND) noexcept
+      : mem_(mem), hc_(hc) {}
+
+  u32 read32(std::size_t offset) const noexcept { return hc_->read32(offset); }
+  void write32(std::size_t offset, u32 value) const noexcept { hc_->write32(offset, value); }
+  void barrier() const noexcept {}
+  reloco::local_task<void> delay_ms(unsigned ms) const noexcept {
+    mem_.delay_total_ms.set(mem_.delay_total_ms.get() + ms);
+    hc_->time_passed(ms);
+    co_return;
+  }
+  usb_dma_buffer dma_alloc(std::size_t size, std::size_t align) const noexcept { return mem_.dma_alloc(size, align); }
+  void dma_free(const usb_dma_buffer &buf) const noexcept { mem_.dma_free(buf); }
+
+private:
+  const test_memory &mem_;
+  const test_cell<sim_ohci> &hc_;
+};
+
+static_assert(is_usb_hcd_env_v<test_env>);
 
 // ---------------------------------------------------------------------------------------------
 // Test helpers
@@ -592,33 +602,35 @@ struct xfer : usb_transfer {
     done_hook = reloco::function_ref<void(usb_transfer &)>(&on_done);
   }
   static void on_done(usb_transfer &t) noexcept {
-    auto &x = static_cast<xfer &>(t);
-    x.finished = true;
-    x.res = x.result_;
-    ++x.completions;
+    RELOCO_UNSAFE("the hook is set by xfer's constructor, so t is an xfer") {
+      auto &x = static_cast<xfer &>(t);
+      x.finished = true;
+      x.res = x.result_;
+      ++x.completions;
+    }
   }
 };
 
 struct job {
-  usb_completion c{};
-  bool done = false;
+  reloco::cell<usb_completion> c{};
+  reloco::cell<bool> done{false};
 };
 
 reloco::local_task<void> bulk_out_job(usb_host_controller_ref r, usb_pipe p, reloco::span<const u8> d,
-                                      job &j) noexcept {
-  j.c = co_await r.out(p, d);
-  j.done = true;
+                                      const job &j) noexcept {
+  j.c.set(co_await r.out(p, d));
+  j.done.set(true);
 }
 
-reloco::local_task<void> bulk_in_job(usb_host_controller_ref r, usb_pipe p, reloco::span<u8> d, job &j) noexcept {
-  j.c = co_await r.in(p, d);
-  j.done = true;
+reloco::local_task<void> bulk_in_job(usb_host_controller_ref r, usb_pipe p, reloco::span<u8> d, const job &j) noexcept {
+  j.c.set(co_await r.in(p, d));
+  j.done.set(true);
 }
 
 reloco::local_task<void> control_job(usb_host_controller_ref r, usb_pipe p, usb_setup_packet s, reloco::span<u8> d,
-                                     job &j) noexcept {
-  j.c = co_await r.control(p, s, d);
-  j.done = true;
+                                     const job &j) noexcept {
+  j.c.set(co_await r.control(p, s, d));
+  j.done.set(true);
 }
 
 void fill_pattern(reloco::span<u8> b, unsigned seed) noexcept {
@@ -639,40 +651,46 @@ class OhciTest : public ::testing::Test {
 protected:
   using hcd_t = ohci_hcd<test_env, 4>;
 
-  test_env env;
-  sim_ohci hc{env};
-  hcd_t hcd{env};
-  usb_host_controller_ref ref{hcd};
-  usb::usb_host host{ref};
-  reloco::array<u8, 512> cfg{};
-  usb::usb_device udev{ref, reloco::span<u8>(cfg)};
-  reloco::array<u8, 8192> tx{};
-  reloco::array<u8, 8192> rx{};
-  reloco::span<u8> txv{tx.as_span()};
-  reloco::span<u8> rxv{rx.as_span()};
+  const test_memory env;
+  const test_cell<sim_ohci> hc{env};
+  const test_env driver_env{env, hc};
+  const test_cell<hcd_t> hcd{driver_env};
+  const usb_host_controller_ref ref{*hcd};
+  const test_cell<usb::usb_host> host{ref};
+  const test_cell<reloco::array<u8, 512>> cfg{};
+  const test_cell<usb::usb_device> udev{ref, reloco::span<u8>(*cfg)};
+  const test_cell<reloco::array<u8, 8192>> tx{};
+  const test_cell<reloco::array<u8, 8192>> rx{};
+  const reloco::span<u8> txv{tx->as_span()};
+  const reloco::span<u8> rxv{rx->as_span()};
 
-  OhciTest() { env.hc = &hc; }
-
-  void TearDown() override {
-    EXPECT_EQ(env.violations.get(), 0u);
-    EXPECT_EQ(hc.bad_td, 0u);
-  }
-
-  // Runs `n` frames: the controller works through its schedule, then the driver's interrupt handler runs.
-  void pump(unsigned n = 1) {
-    for (unsigned i = 0; i < n; ++i) {
-      hc.step();
-      hcd.irq();
+  // Submits @p x, which the test waits for or cancels (or stops the driver) before it ends.
+  reloco::result<void> submit(xfer &x) const {
+    RELOCO_UNSAFE("every test finishes or cancels its transfers before they are destroyed") {
+      return ref.submit(test_pin(x));
     }
   }
 
-  bool wait(const bool &flag, unsigned max_frames = 3000) {
-    for (unsigned i = 0; i < max_frames && !flag; ++i)
-      pump();
-    return flag;
+  void TearDown() override {
+    EXPECT_EQ(env.violations.get(), 0u);
+    EXPECT_EQ(hc->bad_td, 0u);
   }
 
-  template <typename T> reloco::result<T> run(reloco::local_task<T> t, unsigned max_frames = 3000) {
+  // Runs `n` frames: the controller works through its schedule, then the driver's interrupt handler runs.
+  void pump(unsigned n = 1) const {
+    for (unsigned i = 0; i < n; ++i) {
+      hc->step();
+      hcd->irq();
+    }
+  }
+
+  bool wait(const reloco::cell<bool> &flag, unsigned max_frames = 3000) const {
+    for (unsigned i = 0; i < max_frames && !flag.get(); ++i)
+      pump();
+    return flag.get();
+  }
+
+  template <typename T> reloco::result<T> run(reloco::local_task<T> t, unsigned max_frames = 3000) const {
     t.resume();
     for (unsigned i = 0; i < max_frames && !t.done(); ++i)
       pump();
@@ -682,44 +700,44 @@ protected:
     return t.take();
   }
 
-  void start_and_plug(bool low_speed = false) {
-    ASSERT_TRUE(hcd.start().has_value());
-    hc.plug(low_speed);
+  void start_and_plug(bool low_speed = false) const {
+    ASSERT_TRUE(hcd->start().has_value());
+    hc->plug(low_speed);
     pump(2);
   }
 
-  void enumerate(bool low_speed = false) {
+  void enumerate(bool low_speed = false) const {
     start_and_plug(low_speed);
-    ASSERT_TRUE(run(host.enumerate(0, udev)).has_value());
+    ASSERT_TRUE(run(host->enumerate(0, *udev)).has_value());
   }
 
   [[nodiscard]] usb_pipe bulk_pipe(unsigned ep, usb_direction d) const {
-    return usb_pipe{udev.address(), static_cast<u8>(ep), d, usb_transfer_type::bulk, 64, usb_speed::full, 0};
+    return usb_pipe{udev->address(), static_cast<u8>(ep), d, usb_transfer_type::bulk, 64, usb_speed::full, 0};
   }
   [[nodiscard]] usb_pipe ctl_pipe(u8 mps = 64) const {
-    return usb_pipe{udev.address(), 0, usb_direction::out, usb_transfer_type::control, mps, usb_speed::full, 0};
+    return usb_pipe{udev->address(), 0, usb_direction::out, usb_transfer_type::control, mps, usb_speed::full, 0};
   }
 
-  usb_completion do_out(const usb_pipe &p, reloco::span<const u8> d) {
-    job j;
+  usb_completion do_out(const usb_pipe &p, reloco::span<const u8> d) const {
+    const job j;
     auto t = bulk_out_job(ref, p, d, j);
     t.resume();
     EXPECT_TRUE(wait(j.done));
-    return j.c;
+    return j.c.get();
   }
-  usb_completion do_in(const usb_pipe &p, reloco::span<u8> d) {
-    job j;
+  usb_completion do_in(const usb_pipe &p, reloco::span<u8> d) const {
+    const job j;
     auto t = bulk_in_job(ref, p, d, j);
     t.resume();
     EXPECT_TRUE(wait(j.done));
-    return j.c;
+    return j.c.get();
   }
-  usb_completion do_ctl(const usb_pipe &p, const usb_setup_packet &s, reloco::span<u8> d = {}) {
-    job j;
+  usb_completion do_ctl(const usb_pipe &p, const usb_setup_packet &s, reloco::span<u8> d = {}) const {
+    const job j;
     auto t = control_job(ref, p, s, d, j);
     t.resume();
     EXPECT_TRUE(wait(j.done));
-    return j.c;
+    return j.c.get();
   }
 };
 
@@ -728,65 +746,65 @@ protected:
 // ---------------------------------------------------------------------------------------------
 
 TEST_F(OhciTest, StartProgramsController) {
-  ASSERT_TRUE(hcd.start().has_value());
-  EXPECT_NE(hc.hcca, 0u);
-  EXPECT_EQ(hc.hcca % 256, 0u);
-  EXPECT_LT(hc.hcca, 0x1'0000u * 16);
-  EXPECT_NE(hc.ctrl_head, 0u);
-  EXPECT_NE(hc.bulk_head, 0u);
-  EXPECT_EQ((hc.control >> 6) & 3u, 2u); // USBOPERATIONAL
-  EXPECT_EQ(hc.control & 0x34u, 0x34u);  // PLE | CLE | BLE
+  ASSERT_TRUE(hcd->start().has_value());
+  EXPECT_NE(hc->hcca, 0u);
+  EXPECT_EQ(hc->hcca % 256, 0u);
+  EXPECT_LT(hc->hcca, 0x1'0000u * 16);
+  EXPECT_NE(hc->ctrl_head, 0u);
+  EXPECT_NE(hc->bulk_head, 0u);
+  EXPECT_EQ((hc->control >> 6) & 3u, 2u); // USBOPERATIONAL
+  EXPECT_EQ(hc->control & 0x34u, 0x34u);  // PLE | CLE | BLE
   const u32 enabled = (1u << 31) | (1u << 1) | (1u << 6) | (1u << 4);
-  EXPECT_EQ(hc.int_enable & enabled, enabled);
-  EXPECT_TRUE(hc.fit_toggled);
-  EXPECT_EQ(hc.fm_interval & 0x3FFFu, 0x2EDFu);
-  EXPECT_EQ(hc.periodic_start, 0x2EDFu * 9 / 10);
-  EXPECT_EQ(hc.ls_threshold, 0x628u);
-  EXPECT_EQ(hcd.port_count(), 2u);
-  EXPECT_NE(hc.ports[0] & sim_ohci::ps_pps, 0u);
-  EXPECT_NE(hc.ports[1] & sim_ohci::ps_pps, 0u);
+  EXPECT_EQ(hc->int_enable & enabled, enabled);
+  EXPECT_TRUE(hc->fit_toggled);
+  EXPECT_EQ(hc->fm_interval & 0x3FFFu, 0x2EDFu);
+  EXPECT_EQ(hc->periodic_start, 0x2EDFu * 9 / 10);
+  EXPECT_EQ(hc->ls_threshold, 0x628u);
+  EXPECT_EQ(hcd->port_count(), 2u);
+  EXPECT_NE(hc->ports[0] & sim_ohci::ps_pps, 0u);
+  EXPECT_NE(hc->ports[1] & sim_ohci::ps_pps, 0u);
   EXPECT_EQ(env.live_blocks(), 1u);
-  EXPECT_EQ(hc.hcr_writes, 1u);
+  EXPECT_EQ(hc->hcr_writes, 1u);
 
-  hcd.stop();
+  hcd->stop();
   EXPECT_EQ(env.live_blocks(), 0u);
-  EXPECT_NE((hc.control >> 6) & 3u, 2u);
+  EXPECT_NE((hc->control >> 6) & 3u, 2u);
 }
 
 TEST_F(OhciTest, StartFailsBoundedWhenResetNeverCompletes) {
-  hc.hcr_never_clears = true;
-  auto r = hcd.start();
+  hc->hcr_never_clears = true;
+  auto r = hcd->start();
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::timed_out);
   EXPECT_EQ(env.live_blocks(), 0u);
 }
 
 TEST_F(OhciTest, StartTakesOwnershipFromSmm) {
-  hc.smm_owned = true;
-  ASSERT_TRUE(hcd.start().has_value());
-  EXPECT_EQ(hc.ocr_writes, 1u);
-  EXPECT_FALSE(hc.smm_owned);
+  hc->smm_owned = true;
+  ASSERT_TRUE(hcd->start().has_value());
+  EXPECT_EQ(hc->ocr_writes, 1u);
+  EXPECT_FALSE(hc->smm_owned);
 }
 
 TEST_F(OhciTest, StartFailsWhenSmmNeverReleases) {
-  hc.smm_owned = true;
-  hc.smm_never_releases = true;
-  auto r = hcd.start();
+  hc->smm_owned = true;
+  hc->smm_never_releases = true;
+  auto r = hcd->start();
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::timed_out);
   EXPECT_EQ(env.live_blocks(), 0u);
 }
 
 TEST_F(OhciTest, StartRejectsUnknownRevision) {
-  hc.revision = 0x11;
-  auto r = hcd.start();
+  hc->revision = 0x11;
+  auto r = hcd->start();
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::unsupported_operation);
 }
 
 TEST_F(OhciTest, StartFailsWhenDmaMemoryUnavailable) {
   env.fail_alloc.set(true);
-  auto r = hcd.start();
+  auto r = hcd->start();
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::allocation_failed);
 }
@@ -795,7 +813,7 @@ TEST_F(OhciTest, SubmitBeforeStartFails) {
   xfer t;
   t.pipe = bulk_pipe(1, usb_direction::in);
   t.buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
-  EXPECT_FALSE(ref.submit(t).has_value());
+  EXPECT_FALSE(submit(t).has_value());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -803,49 +821,49 @@ TEST_F(OhciTest, SubmitBeforeStartFails) {
 // ---------------------------------------------------------------------------------------------
 
 TEST_F(OhciTest, PortStatusReportsConnectionAndClearsChange) {
-  ASSERT_TRUE(hcd.start().has_value());
-  auto s = hcd.port_status(0);
+  ASSERT_TRUE(hcd->start().has_value());
+  auto s = hcd->port_status(0);
   ASSERT_TRUE(s.has_value());
   EXPECT_FALSE(s->connected);
   EXPECT_FALSE(s->changed);
 
-  hc.plug(false);
-  s = hcd.port_status(0);
+  hc->plug(false);
+  s = hcd->port_status(0);
   ASSERT_TRUE(s.has_value());
   EXPECT_TRUE(s->connected);
   EXPECT_TRUE(s->changed);
   EXPECT_FALSE(s->enabled);
   EXPECT_EQ(s->speed, usb_speed::full);
-  s = hcd.port_status(0);
+  s = hcd->port_status(0);
   EXPECT_FALSE(s->changed);
 
-  hc.unplug();
-  hc.plug(true);
-  s = hcd.port_status(0);
+  hc->unplug();
+  hc->plug(true);
+  s = hcd->port_status(0);
   EXPECT_TRUE(s->changed);
   EXPECT_EQ(s->speed, usb_speed::low);
 
-  hc.unplug();
-  s = hcd.port_status(0);
+  hc->unplug();
+  s = hcd->port_status(0);
   EXPECT_TRUE(s->changed);
   EXPECT_FALSE(s->connected);
-  EXPECT_FALSE(hcd.port_status(2).has_value());
+  EXPECT_FALSE(hcd->port_status(2).has_value());
 }
 
 TEST_F(OhciTest, RootHubStatusChangeLatchesAndNotifiesHook) {
-  ASSERT_TRUE(hcd.start().has_value());
+  ASSERT_TRUE(hcd->start().has_value());
   reloco::cell<unsigned> calls{0};
   auto count = [&calls]() noexcept { calls.set(calls.get() + 1); };
-  hcd.set_port_event_hook(count);
-  hc.plug(false);
-  hcd.irq();
+  hcd->set_port_event_hook(count);
+  hc->plug(false);
+  hcd->irq();
   EXPECT_EQ(calls.get(), 1u);
-  EXPECT_EQ(hc.ports[0] & sim_ohci::ps_csc, 0u); // acknowledged by the interrupt handler
-  EXPECT_EQ(hc.int_status & sim_ohci::int_rhsc, 0u);
-  auto s = hcd.port_status(0);
+  EXPECT_EQ(hc->ports[0] & sim_ohci::ps_csc, 0u); // acknowledged by the interrupt handler
+  EXPECT_EQ(hc->int_status & sim_ohci::int_rhsc, 0u);
+  auto s = hcd->port_status(0);
   EXPECT_TRUE(s->changed); // but still reported to the stack
   {
-    auto s2 = hcd.port_status(0);
+    auto s2 = hcd->port_status(0);
     EXPECT_FALSE(s2->changed);
   }
 }
@@ -854,21 +872,21 @@ TEST_F(OhciTest, ResetPortWaitsAndEnablesPort) {
   start_and_plug();
   ASSERT_TRUE(run(ref.reset_port(0)).has_value());
   EXPECT_GE(env.delay_total_ms.get(), 50u);
-  EXPECT_EQ(hc.port_resets, 1u);
-  auto s = hcd.port_status(0);
+  EXPECT_EQ(hc->port_resets, 1u);
+  auto s = hcd->port_status(0);
   ASSERT_TRUE(s.has_value());
   EXPECT_TRUE(s->connected);
   EXPECT_TRUE(s->enabled);
-  EXPECT_EQ(hc.ports[0] & sim_ohci::ps_prsc, 0u); // PRSC cleared
-  EXPECT_EQ(hc.power_cleared, 0u);
+  EXPECT_EQ(hc->ports[0] & sim_ohci::ps_prsc, 0u); // PRSC cleared
+  EXPECT_EQ(hc->power_cleared, 0u);
 }
 
 TEST_F(OhciTest, ResetPortEnablesPortTheControllerLeftDisabled) {
-  hc.reset_leaves_port_disabled = true;
+  hc->reset_leaves_port_disabled = true;
   start_and_plug();
   ASSERT_TRUE(run(ref.reset_port(0)).has_value());
   {
-    auto s = hcd.port_status(0);
+    auto s = hcd->port_status(0);
     ASSERT_TRUE(s.has_value());
     EXPECT_TRUE(s->enabled);
   }
@@ -878,7 +896,7 @@ TEST_F(OhciTest, ResetPortFailsWithoutDeviceOrForBadPort) {
   start_and_plug();
   EXPECT_FALSE(run(ref.reset_port(1)).has_value());
   EXPECT_FALSE(run(ref.reset_port(7)).has_value());
-  EXPECT_EQ(hc.port_resets, 0u);
+  EXPECT_EQ(hc->port_resets, 0u);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -887,51 +905,51 @@ TEST_F(OhciTest, ResetPortFailsWithoutDeviceOrForBadPort) {
 
 TEST_F(OhciTest, EnumeratesFullSpeedDevice) {
   enumerate();
-  EXPECT_EQ(udev.address(), 1);
-  EXPECT_EQ(hc.dev.address, 1);
-  EXPECT_EQ(hc.dev.config, 1);
-  EXPECT_TRUE(udev.configured());
-  EXPECT_EQ(udev.speed(), usb_speed::full);
-  EXPECT_EQ(udev.descriptor().vendor_id, 0x1234);
-  EXPECT_EQ(udev.descriptor().product_id, 0x5678);
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
+  EXPECT_EQ(udev->address(), 1);
+  EXPECT_EQ(hc->dev.address, 1);
+  EXPECT_EQ(hc->dev.config, 1);
+  EXPECT_TRUE(udev->configured());
+  EXPECT_EQ(udev->speed(), usb_speed::full);
+  EXPECT_EQ(udev->descriptor().vendor_id, 0x1234);
+  EXPECT_EQ(udev->descriptor().product_id, 0x5678);
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
   pump(8);
-  EXPECT_EQ(hcd.resources_in_use(), 0u);
+  EXPECT_EQ(hcd->resources_in_use(), 0u);
 }
 
 TEST_F(OhciTest, EnumeratesLowSpeedDevice) {
   enumerate(true);
-  EXPECT_EQ(udev.speed(), usb_speed::low);
-  EXPECT_EQ(hc.dev.address, 1);
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
+  EXPECT_EQ(udev->speed(), usb_speed::low);
+  EXPECT_EQ(hc->dev.address, 1);
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
 }
 
 TEST_F(OhciTest, ControlInStopsOnShortPacket) {
   enumerate();
   const usb_setup_packet s{0x80, 6, 0x0301, 0, 64}; // GET_DESCRIPTOR(string 1): 10 bytes
-  const usb_completion c = do_ctl(ctl_pipe(), s, rx.as_span().subspan(0, 64));
+  const usb_completion c = do_ctl(ctl_pipe(), s, rx->as_span().subspan(0, 64));
   ASSERT_TRUE(c.ok());
   EXPECT_EQ(c.actual, 10u);
-  EXPECT_EQ(rx[0], 10);
-  EXPECT_EQ(rx[1], 3);
-  EXPECT_EQ(rx[2], 'H');
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
+  EXPECT_EQ((*rx)[0], 10);
+  EXPECT_EQ((*rx)[1], 3);
+  EXPECT_EQ((*rx)[2], 'H');
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
 }
 
 TEST_F(OhciTest, ControlInWithSmallPacketsAndExactMultiple) {
   enumerate();
   const usb_pipe p = ctl_pipe(8);
   // 16 requested of an 18-byte descriptor: two full packets, no short one.
-  usb_completion c = do_ctl(p, usb_setup_packet{0x80, 6, 0x0100, 0, 16}, rx.as_span().subspan(0, 16));
+  usb_completion c = do_ctl(p, usb_setup_packet{0x80, 6, 0x0100, 0, 16}, rx->as_span().subspan(0, 16));
   ASSERT_TRUE(c.ok());
   EXPECT_EQ(c.actual, 16u);
-  EXPECT_EQ(rx[7], 64);
+  EXPECT_EQ((*rx)[7], 64);
   // 64 requested: 8 + 8 + 2 bytes, the short packet ends the data stage.
-  c = do_ctl(p, usb_setup_packet{0x80, 6, 0x0100, 0, 64}, rx.as_span().subspan(0, 64));
+  c = do_ctl(p, usb_setup_packet{0x80, 6, 0x0100, 0, 64}, rx->as_span().subspan(0, 64));
   ASSERT_TRUE(c.ok());
   EXPECT_EQ(c.actual, 18u);
-  EXPECT_EQ(rx[8], 0x34);
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
+  EXPECT_EQ((*rx)[8], 0x34);
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
 }
 
 TEST_F(OhciTest, ControlOutDataStage) {
@@ -940,37 +958,37 @@ TEST_F(OhciTest, ControlOutDataStage) {
   reloco::array<u8, 5> buf = payload;
   const usb_completion c = do_ctl(ctl_pipe(), usb_setup_packet{0x21, 0x20, 0, 0, 5}, buf.as_span());
   ASSERT_TRUE(c.ok());
-  EXPECT_EQ(hc.dev.last_ctl_out_len, 5u);
-  EXPECT_TRUE(same(hc.dev.last_ctl_out.as_span().subspan(0, 5), payload.as_span()));
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
+  EXPECT_EQ(hc->dev.last_ctl_out_len, 5u);
+  EXPECT_TRUE(same(hc->dev.last_ctl_out.as_span().subspan(0, 5), payload.as_span()));
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
 }
 
 TEST_F(OhciTest, ControlWithoutDataStage) {
   enumerate();
-  const unsigned before = hc.dev.set_config_count;
+  const unsigned before = hc->dev.set_config_count;
   const usb_completion c = do_ctl(ctl_pipe(), usb_setup_packet{0x00, 9, 1, 0, 0});
   ASSERT_TRUE(c.ok());
-  EXPECT_EQ(hc.dev.set_config_count, before + 1);
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
+  EXPECT_EQ(hc->dev.set_config_count, before + 1);
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
 }
 
 TEST_F(OhciTest, ControlStallsAreReportedAndTheEndpointKeepsWorking) {
   enumerate();
-  usb_completion c = do_ctl(ctl_pipe(), usb_setup_packet{0xC0, 0x99, 0, 0, 8}, rx.as_span().subspan(0, 8));
+  usb_completion c = do_ctl(ctl_pipe(), usb_setup_packet{0xC0, 0x99, 0, 0, 8}, rx->as_span().subspan(0, 8));
   EXPECT_EQ(c.status, usb_status::stall);
   c = do_ctl(ctl_pipe(), usb_setup_packet{0x40, 0x99, 0, 0, 0});
   EXPECT_EQ(c.status, usb_status::stall);
-  c = do_ctl(ctl_pipe(), usb_setup_packet{0x80, 6, 0x0301, 0, 64}, rx.as_span().subspan(0, 64));
+  c = do_ctl(ctl_pipe(), usb_setup_packet{0x80, 6, 0x0301, 0, 64}, rx->as_span().subspan(0, 64));
   EXPECT_TRUE(c.ok());
   pump(8);
-  EXPECT_EQ(hcd.resources_in_use(), 0u);
+  EXPECT_EQ(hcd->resources_in_use(), 0u);
 }
 
 TEST_F(OhciTest, ControlSlowPathOneTdPerFrame) {
-  hc.tds_per_pass = 1;
+  hc->tds_per_pass = 1;
   enumerate();
-  EXPECT_EQ(udev.address(), 1);
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
+  EXPECT_EQ(udev->address(), 1);
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -983,117 +1001,117 @@ TEST_F(OhciTest, BulkLoopbackSizes) {
   const usb_pipe pi = bulk_pipe(1, usb_direction::in);
   const reloco::array<std::size_t, 7> sizes{0, 1, 63, 64, 65, 1000, 5000};
   for (const std::size_t n : sizes) {
-    fill_pattern(tx.as_span().subspan(0, n), static_cast<unsigned>(n));
-    usb_completion c = do_out(po, tx.as_span().subspan(0, n));
+    fill_pattern(tx->as_span().subspan(0, n), static_cast<unsigned>(n));
+    usb_completion c = do_out(po, tx->as_span().subspan(0, n));
     ASSERT_TRUE(c.ok()) << n;
     EXPECT_EQ(c.actual, n);
     if (n == 0)
       continue; // the device NAKs IN while its FIFO is empty
-    c = do_in(pi, rx.as_span().subspan(0, n));
+    c = do_in(pi, rx->as_span().subspan(0, n));
     ASSERT_TRUE(c.ok()) << n;
     EXPECT_EQ(c.actual, n);
-    EXPECT_TRUE(same(tx.as_span().subspan(0, n), rx.as_span().subspan(0, n))) << n;
+    EXPECT_TRUE(same(tx->as_span().subspan(0, n), rx->as_span().subspan(0, n))) << n;
   }
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
-  EXPECT_EQ(hc.dev.bulk_out_packets, 1u + 1 + 1 + 1 + 2 + 16 + 79);
-  EXPECT_EQ(hc.dev.bulk_in_packets, 1u + 1 + 1 + 2 + 16 + 79);
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
+  EXPECT_EQ(hc->dev.bulk_out_packets, 1u + 1 + 1 + 1 + 2 + 16 + 79);
+  EXPECT_EQ(hc->dev.bulk_in_packets, 1u + 1 + 1 + 2 + 16 + 79);
   pump(8);
-  EXPECT_EQ(hcd.resources_in_use(), 0u);
+  EXPECT_EQ(hcd->resources_in_use(), 0u);
   EXPECT_EQ(env.live_blocks(), 1u);
 }
 
 TEST_F(OhciTest, BulkInStaysPendingWhileDeviceNaks) {
   enumerate();
-  job in;
-  auto ti = bulk_in_job(ref, bulk_pipe(1, usb_direction::in), rx.as_span().subspan(0, 64), in);
+  const job in;
+  auto ti = bulk_in_job(ref, bulk_pipe(1, usb_direction::in), rx->as_span().subspan(0, 64), in);
   ti.resume();
   pump(20);
-  EXPECT_FALSE(in.done);
-  EXPECT_EQ(hcd.resources_in_use(), 1u);
+  EXPECT_FALSE(in.done.get());
+  EXPECT_EQ(hcd->resources_in_use(), 1u);
 
-  fill_pattern(tx.as_span().subspan(0, 10), 3);
-  ASSERT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx.as_span().subspan(0, 10)).ok());
+  fill_pattern(tx->as_span().subspan(0, 10), 3);
+  ASSERT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx->as_span().subspan(0, 10)).ok());
   ASSERT_TRUE(wait(in.done));
-  EXPECT_TRUE(in.c.ok());
-  EXPECT_EQ(in.c.actual, 10u);
-  EXPECT_TRUE(same(tx.as_span().subspan(0, 10), rx.as_span().subspan(0, 10)));
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
+  EXPECT_TRUE(in.c.get().ok());
+  EXPECT_EQ(in.c.get().actual, 10u);
+  EXPECT_TRUE(same(tx->as_span().subspan(0, 10), rx->as_span().subspan(0, 10)));
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
 }
 
 TEST_F(OhciTest, BulkInShortPacketEndsMultiTdTransfer) {
   enumerate();
-  fill_pattern(tx.as_span().subspan(0, 100), 5);
-  ASSERT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx.as_span().subspan(0, 100)).ok());
-  const usb_completion c = do_in(bulk_pipe(1, usb_direction::in), rx.as_span().subspan(0, 5000));
+  fill_pattern(tx->as_span().subspan(0, 100), 5);
+  ASSERT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx->as_span().subspan(0, 100)).ok());
+  const usb_completion c = do_in(bulk_pipe(1, usb_direction::in), rx->as_span().subspan(0, 5000));
   ASSERT_TRUE(c.ok());
   EXPECT_EQ(c.actual, 100u);
-  EXPECT_TRUE(same(tx.as_span().subspan(0, 100), rx.as_span().subspan(0, 100)));
+  EXPECT_TRUE(same(tx->as_span().subspan(0, 100), rx->as_span().subspan(0, 100)));
   pump(8);
-  EXPECT_EQ(hcd.resources_in_use(), 0u);
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
+  EXPECT_EQ(hcd->resources_in_use(), 0u);
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
 }
 
 TEST_F(OhciTest, BulkInBufferSmallerThanPacketIsBabble) {
   enumerate();
-  ASSERT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx.as_span().subspan(0, 64)).ok());
-  const usb_completion c = do_in(bulk_pipe(1, usb_direction::in), rx.as_span().subspan(0, 10));
+  ASSERT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx->as_span().subspan(0, 64)).ok());
+  const usb_completion c = do_in(bulk_pipe(1, usb_direction::in), rx->as_span().subspan(0, 10));
   EXPECT_EQ(c.status, usb_status::babble);
 }
 
 TEST_F(OhciTest, StalledEndpointReportsStall) {
   enumerate();
-  EXPECT_EQ(do_out(bulk_pipe(3, usb_direction::out), tx.as_span().subspan(0, 8)).status, usb_status::stall);
-  EXPECT_EQ(do_in(bulk_pipe(3, usb_direction::in), rx.as_span().subspan(0, 8)).status, usb_status::stall);
+  EXPECT_EQ(do_out(bulk_pipe(3, usb_direction::out), tx->as_span().subspan(0, 8)).status, usb_status::stall);
+  EXPECT_EQ(do_in(bulk_pipe(3, usb_direction::in), rx->as_span().subspan(0, 8)).status, usb_status::stall);
 }
 
 TEST_F(OhciTest, TransferToUnknownAddressTimesOut) {
   enumerate();
   usb_pipe p = bulk_pipe(1, usb_direction::out);
   p.address = 55;
-  EXPECT_EQ(do_out(p, tx.as_span().subspan(0, 8)).status, usb_status::timeout);
+  EXPECT_EQ(do_out(p, tx->as_span().subspan(0, 8)).status, usb_status::timeout);
 }
 
 TEST_F(OhciTest, ResetDataToggleRestartsAtDataZero) {
   enumerate();
   const usb_pipe po = bulk_pipe(1, usb_direction::out);
-  ASSERT_TRUE(do_out(po, tx.as_span().subspan(0, 10)).ok());
-  hc.dev.reset_toggles();
+  ASSERT_TRUE(do_out(po, tx->as_span().subspan(0, 10)).ok());
+  hc->dev.reset_toggles();
   ref.reset_data_toggle(po);
-  ASSERT_TRUE(do_out(po, tx.as_span().subspan(0, 10)).ok());
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
-  EXPECT_EQ(hc.dev.bulk_out_packets, 2u);
+  ASSERT_TRUE(do_out(po, tx->as_span().subspan(0, 10)).ok());
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
+  EXPECT_EQ(hc->dev.bulk_out_packets, 2u);
 }
 
 TEST_F(OhciTest, ToggleContinuesAcrossTransfersWithoutReset) {
   enumerate();
   const usb_pipe po = bulk_pipe(1, usb_direction::out);
   for (int i = 0; i < 3; ++i)
-    ASSERT_TRUE(do_out(po, tx.as_span().subspan(0, 10)).ok());
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
-  hc.dev.reset_toggles(); // the device restarts at DATA0 but the host did not: the model must notice
-  ASSERT_TRUE(do_out(po, tx.as_span().subspan(0, 10)).ok());
-  EXPECT_EQ(hc.dev.toggle_errors, 1u);
+    ASSERT_TRUE(do_out(po, tx->as_span().subspan(0, 10)).ok());
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
+  hc->dev.reset_toggles(); // the device restarts at DATA0 but the host did not: the model must notice
+  ASSERT_TRUE(do_out(po, tx->as_span().subspan(0, 10)).ok());
+  EXPECT_EQ(hc->dev.toggle_errors, 1u);
 }
 
 TEST_F(OhciTest, ClearHaltRestartsTheEndpointToggle) {
   enumerate();
   const usb_pipe po = bulk_pipe(1, usb_direction::out);
-  ASSERT_TRUE(do_out(po, tx.as_span().subspan(0, 10)).ok());
+  ASSERT_TRUE(do_out(po, tx->as_span().subspan(0, 10)).ok());
   ASSERT_TRUE(do_ctl(ctl_pipe(), usb_setup_packet{0x02, 1, 0, 0x01, 0}).ok()); // CLEAR_FEATURE(HALT) ep 1 OUT
-  EXPECT_EQ(hc.dev.clear_halt_count, 1u);
-  hc.dev.reset_toggles();
-  ASSERT_TRUE(do_out(po, tx.as_span().subspan(0, 10)).ok());
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
+  EXPECT_EQ(hc->dev.clear_halt_count, 1u);
+  hc->dev.reset_toggles();
+  ASSERT_TRUE(do_out(po, tx->as_span().subspan(0, 10)).ok());
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
 }
 
 TEST_F(OhciTest, SetConfigurationRestartsToggles) {
   enumerate();
   const usb_pipe po = bulk_pipe(1, usb_direction::out);
-  ASSERT_TRUE(do_out(po, tx.as_span().subspan(0, 10)).ok());
+  ASSERT_TRUE(do_out(po, tx->as_span().subspan(0, 10)).ok());
   ASSERT_TRUE(do_ctl(ctl_pipe(), usb_setup_packet{0x00, 9, 1, 0, 0}).ok());
-  hc.dev.reset_toggles();
-  ASSERT_TRUE(do_out(po, tx.as_span().subspan(0, 10)).ok());
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
+  hc->dev.reset_toggles();
+  ASSERT_TRUE(do_out(po, tx->as_span().subspan(0, 10)).ok());
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1102,16 +1120,16 @@ TEST_F(OhciTest, SetConfigurationRestartsToggles) {
 
 TEST_F(OhciTest, InterruptInDeliversData) {
   enumerate();
-  hc.dev.arm_interrupt();
-  const usb_pipe p{udev.address(), 2, usb_direction::in, usb_transfer_type::interrupt, 8, usb_speed::full, 4};
-  const usb_completion c = do_in(p, rx.as_span().subspan(0, 8));
+  hc->dev.arm_interrupt();
+  const usb_pipe p{udev->address(), 2, usb_direction::in, usb_transfer_type::interrupt, 8, usb_speed::full, 4};
+  const usb_completion c = do_in(p, rx->as_span().subspan(0, 8));
   ASSERT_TRUE(c.ok());
   EXPECT_EQ(c.actual, 8u);
-  EXPECT_EQ(rx[0], 1);
-  EXPECT_EQ(rx[7], 8);
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
+  EXPECT_EQ((*rx)[0], 1);
+  EXPECT_EQ((*rx)[7], 8);
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
   pump(8);
-  EXPECT_EQ(hcd.resources_in_use(), 0u);
+  EXPECT_EQ(hcd->resources_in_use(), 0u);
 }
 
 TEST_F(OhciTest, InterruptEndpointIsPolledAtItsInterval) {
@@ -1122,9 +1140,9 @@ TEST_F(OhciTest, InterruptEndpointIsPolledAtItsInterval) {
   };
   const reloco::array<row, 7> rows{row{1, 1}, row{4, 4}, row{8, 8}, row{32, 32}, row{12, 8}, row{0, 1}, row{100, 32}};
   for (const row &r : rows) {
-    hc.ep2_polls = 0;
+    hc->ep2_polls = 0;
     xfer t;
-    t.pipe = usb_pipe{udev.address(),
+    t.pipe = usb_pipe{udev->address(),
                       2,
                       usb_direction::in,
                       usb_transfer_type::interrupt,
@@ -1132,16 +1150,17 @@ TEST_F(OhciTest, InterruptEndpointIsPolledAtItsInterval) {
                       usb_speed::full,
                       static_cast<u8>(r.interval)};
     t.buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
-    ASSERT_TRUE(ref.submit(t).has_value());
+    ASSERT_TRUE(submit(t).has_value());
     pump(100);
-    ASSERT_GE(hc.ep2_polls, 3u) << r.interval;
-    const unsigned n = hc.ep2_polls < hc.ep2_frames.size() ? hc.ep2_polls : static_cast<unsigned>(hc.ep2_frames.size());
+    ASSERT_GE(hc->ep2_polls, 3u) << r.interval;
+    const unsigned n =
+        hc->ep2_polls < hc->ep2_frames.size() ? hc->ep2_polls : static_cast<unsigned>(hc->ep2_frames.size());
     for (unsigned i = 1; i < n; ++i)
-      EXPECT_EQ((hc.ep2_frames[i] - hc.ep2_frames[i - 1]) & 0xFFFFu, r.expected) << r.interval;
+      EXPECT_EQ((hc->ep2_frames[i] - hc->ep2_frames[i - 1]) & 0xFFFFu, r.expected) << r.interval;
     EXPECT_FALSE(t.finished);
     ref.cancel(t);
     pump(6);
-    EXPECT_EQ(hcd.resources_in_use(), 0u);
+    EXPECT_EQ(hcd->resources_in_use(), 0u);
   }
 }
 
@@ -1156,20 +1175,20 @@ TEST_F(OhciTest, CancelRecyclesMemoryOnlyAfterStartOfFrames) {
   xfer t;
   t.pipe = bulk_pipe(1, usb_direction::in);
   t.buffer = reloco::span<std::uint8_t>(rxv.data(), 64);
-  ASSERT_TRUE(ref.submit(t).has_value());
+  ASSERT_TRUE(submit(t).has_value());
   pump(5);
-  EXPECT_EQ(hcd.resources_in_use(), 1u);
+  EXPECT_EQ(hcd->resources_in_use(), 1u);
   EXPECT_EQ(env.live_blocks(), blocks + 1); // the bounce buffer
 
   ref.cancel(t);
-  EXPECT_EQ(hcd.resources_in_use(), 1u); // the controller may still hold it: kept as a zombie
+  EXPECT_EQ(hcd->resources_in_use(), 1u); // the controller may still hold it: kept as a zombie
   pump(1);
-  EXPECT_EQ(hcd.resources_in_use(), 1u);
+  EXPECT_EQ(hcd->resources_in_use(), 1u);
   pump(4);
-  EXPECT_EQ(hcd.resources_in_use(), 0u);
+  EXPECT_EQ(hcd->resources_in_use(), 0u);
   EXPECT_EQ(env.live_blocks(), blocks);
   EXPECT_EQ(t.completions, 0u);
-  EXPECT_EQ(hc.int_enable & sim_ohci::int_sf, 0u); // SOF interrupt only while a removal is pending
+  EXPECT_EQ(hc->int_enable & sim_ohci::int_sf, 0u); // SOF interrupt only while a removal is pending
   pump(10);
   EXPECT_EQ(t.completions, 0u);
 }
@@ -1178,20 +1197,20 @@ TEST_F(OhciTest, DestroyingTheAwaitingCoroutineCancelsTheTransfer) {
   enumerate();
   pump(8);
   const std::size_t blocks = env.live_blocks();
-  job in;
+  const job in;
   {
-    auto t = bulk_in_job(ref, bulk_pipe(1, usb_direction::in), rx.as_span().subspan(0, 64), in);
+    auto t = bulk_in_job(ref, bulk_pipe(1, usb_direction::in), rx->as_span().subspan(0, 64), in);
     t.resume();
     pump(4);
-    EXPECT_EQ(hcd.resources_in_use(), 1u);
+    EXPECT_EQ(hcd->resources_in_use(), 1u);
   }
   pump(6);
-  EXPECT_FALSE(in.done);
-  EXPECT_EQ(hcd.resources_in_use(), 0u);
+  EXPECT_FALSE(in.done.get());
+  EXPECT_EQ(hcd->resources_in_use(), 0u);
   EXPECT_EQ(env.live_blocks(), blocks);
   // The endpoint can be used again right away.
-  ASSERT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx.as_span().subspan(0, 4)).ok());
-  EXPECT_TRUE(do_in(bulk_pipe(1, usb_direction::in), rx.as_span().subspan(0, 4)).ok());
+  ASSERT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx->as_span().subspan(0, 4)).ok());
+  EXPECT_TRUE(do_in(bulk_pipe(1, usb_direction::in), rx->as_span().subspan(0, 4)).ok());
 }
 
 TEST_F(OhciTest, CancelThenResubmitSameEndpoint) {
@@ -1199,14 +1218,14 @@ TEST_F(OhciTest, CancelThenResubmitSameEndpoint) {
   xfer a;
   a.pipe = bulk_pipe(1, usb_direction::in);
   a.buffer = reloco::span<std::uint8_t>(rxv.data(), 64);
-  ASSERT_TRUE(ref.submit(a).has_value());
+  ASSERT_TRUE(submit(a).has_value());
   pump(2);
   ref.cancel(a);
   xfer b;
   b.pipe = a.pipe;
   b.buffer = reloco::span<std::uint8_t>(rxv.data(), 64);
-  ASSERT_TRUE(ref.submit(b).has_value());
-  ASSERT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx.as_span().subspan(0, 7)).ok());
+  ASSERT_TRUE(submit(b).has_value());
+  ASSERT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx->as_span().subspan(0, 7)).ok());
   for (unsigned i = 0; i < 100 && !b.finished; ++i)
     pump();
   EXPECT_TRUE(b.finished);
@@ -1221,39 +1240,39 @@ TEST_F(OhciTest, CancellingAnEndpointBehindAnotherKeepsTheListIntact) {
   xfer a;
   a.pipe = bulk_pipe(2, usb_direction::in); // the interrupt endpoint NAKs until armed
   a.buffer = rxv.subspan(4096, 8);
-  ASSERT_TRUE(ref.submit(a).has_value());
-  job b;
-  auto tb = bulk_in_job(ref, bulk_pipe(1, usb_direction::in), rx.as_span().subspan(0, 64), b);
+  ASSERT_TRUE(submit(a).has_value());
+  const job b;
+  auto tb = bulk_in_job(ref, bulk_pipe(1, usb_direction::in), rx->as_span().subspan(0, 64), b);
   tb.resume();
   pump(4);
 
   ref.cancel(a); // unlinking a walks past b
   pump(10);
-  EXPECT_EQ(hcd.resources_in_use(), 1u);
-  EXPECT_NE(hc.rd(hc.bulk_head) & (1u << 14), 0u); // the list head is still the skipped dummy
+  EXPECT_EQ(hcd->resources_in_use(), 1u);
+  EXPECT_NE(hc->rd(hc->bulk_head) & (1u << 14), 0u); // the list head is still the skipped dummy
 
-  fill_pattern(tx.as_span().subspan(0, 10), 3);
-  ASSERT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx.as_span().subspan(0, 10)).ok());
+  fill_pattern(tx->as_span().subspan(0, 10), 3);
+  ASSERT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx->as_span().subspan(0, 10)).ok());
   ASSERT_TRUE(wait(b.done));
-  EXPECT_TRUE(b.c.ok());
-  EXPECT_EQ(b.c.actual, 10u);
+  EXPECT_TRUE(b.c.get().ok());
+  EXPECT_EQ(b.c.get().actual, 10u);
   EXPECT_EQ(a.completions, 0u);
 }
 
 TEST_F(OhciTest, UnplugCompletesPendingTransfersAsDisconnected) {
   enumerate();
-  job in;
-  auto t = bulk_in_job(ref, bulk_pipe(1, usb_direction::in), rx.as_span().subspan(0, 64), in);
+  const job in;
+  auto t = bulk_in_job(ref, bulk_pipe(1, usb_direction::in), rx->as_span().subspan(0, 64), in);
   t.resume();
   pump(5);
-  EXPECT_FALSE(in.done);
-  hc.unplug();
+  EXPECT_FALSE(in.done.get());
+  hc->unplug();
   ASSERT_TRUE(wait(in.done, 50));
-  EXPECT_EQ(in.c.status, usb_status::disconnected);
+  EXPECT_EQ(in.c.get().status, usb_status::disconnected);
   // New transfers to the gone device fail the same way.
-  EXPECT_EQ(do_out(bulk_pipe(1, usb_direction::out), tx.as_span().subspan(0, 4)).status, usb_status::disconnected);
+  EXPECT_EQ(do_out(bulk_pipe(1, usb_direction::out), tx->as_span().subspan(0, 4)).status, usb_status::disconnected);
   pump(8);
-  EXPECT_EQ(hcd.resources_in_use(), 0u);
+  EXPECT_EQ(hcd->resources_in_use(), 0u);
 }
 
 TEST_F(OhciTest, SubmitBeyondCapacityFailsCleanly) {
@@ -1266,13 +1285,13 @@ TEST_F(OhciTest, SubmitBeyondCapacityFailsCleanly) {
   x[1].buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
   x[2].pipe = bulk_pipe(3, usb_direction::out); // stalls: completes without feeding the IN loopback
   x[2].buffer = reloco::span<std::uint8_t>(txv.data(), 8);
-  x[3].pipe = usb_pipe{udev.address(), 2, usb_direction::in, usb_transfer_type::interrupt, 8, usb_speed::full, 8};
+  x[3].pipe = usb_pipe{udev->address(), 2, usb_direction::in, usb_transfer_type::interrupt, 8, usb_speed::full, 8};
   x[3].buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
   for (std::size_t i = 0; i < 4; ++i)
-    ASSERT_TRUE(ref.submit(x[i]).has_value()) << i;
+    ASSERT_TRUE(submit(x[i]).has_value()) << i;
   x[4].pipe = bulk_pipe(3, usb_direction::in);
   x[4].buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
-  auto r = ref.submit(x[4]);
+  auto r = submit(x[4]);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::try_again);
 
@@ -1284,8 +1303,8 @@ TEST_F(OhciTest, SubmitBeyondCapacityFailsCleanly) {
   ref.cancel(x[1]);
   ref.cancel(x[3]);
   pump(6);
-  EXPECT_EQ(hcd.resources_in_use(), 0u);
-  EXPECT_TRUE(ref.submit(x[4]).has_value()); // capacity is back (ep 3 stalls and completes)
+  EXPECT_EQ(hcd->resources_in_use(), 0u);
+  EXPECT_TRUE(submit(x[4]).has_value()); // capacity is back (ep 3 stalls and completes)
   pump(20);
   EXPECT_TRUE(x[4].finished);
   EXPECT_EQ(x[4].res.status, usb_status::stall);
@@ -1294,16 +1313,16 @@ TEST_F(OhciTest, SubmitBeyondCapacityFailsCleanly) {
 TEST_F(OhciTest, RejectsInvalidRequests) {
   enumerate();
   xfer a;
-  a.pipe = usb_pipe{udev.address(), 1, usb_direction::in, usb_transfer_type::isochronous, 64, usb_speed::full, 1};
+  a.pipe = usb_pipe{udev->address(), 1, usb_direction::in, usb_transfer_type::isochronous, 64, usb_speed::full, 1};
   a.buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
-  auto r = ref.submit(a);
+  auto r = submit(a);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::unsupported_operation);
 
   xfer big;
   big.pipe = bulk_pipe(1, usb_direction::out);
   big.buffer = reloco::span<std::uint8_t>(txv.data(), 33 * 4096);
-  r = ref.submit(big);
+  r = submit(big);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::out_of_range);
 
@@ -1311,7 +1330,7 @@ TEST_F(OhciTest, RejectsInvalidRequests) {
   addr.pipe = bulk_pipe(1, usb_direction::out);
   addr.pipe.address = 200;
   addr.buffer = reloco::span<std::uint8_t>(txv.data(), 8);
-  r = ref.submit(addr);
+  r = submit(addr);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::invalid_argument);
 
@@ -1319,7 +1338,7 @@ TEST_F(OhciTest, RejectsInvalidRequests) {
   mps.pipe = bulk_pipe(1, usb_direction::out);
   mps.pipe.max_packet = 0;
   mps.buffer = reloco::span<std::uint8_t>(txv.data(), 8);
-  r = ref.submit(mps);
+  r = submit(mps);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::invalid_argument);
 
@@ -1328,39 +1347,39 @@ TEST_F(OhciTest, RejectsInvalidRequests) {
   dup1.buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
   dup2.pipe = dup1.pipe;
   dup2.buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
-  ASSERT_TRUE(ref.submit(dup1).has_value());
-  r = ref.submit(dup2);
+  ASSERT_TRUE(submit(dup1).has_value());
+  r = submit(dup2);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::busy);
   ref.cancel(dup1);
   pump(6);
-  EXPECT_EQ(hcd.resources_in_use(), 0u);
+  EXPECT_EQ(hcd->resources_in_use(), 0u);
 }
 
 TEST_F(OhciTest, UnrecoverableErrorFailsTransfers) {
   enumerate();
-  job in;
-  auto t = bulk_in_job(ref, bulk_pipe(1, usb_direction::in), rx.as_span().subspan(0, 64), in);
+  const job in;
+  auto t = bulk_in_job(ref, bulk_pipe(1, usb_direction::in), rx->as_span().subspan(0, 64), in);
   t.resume();
   pump(3);
-  hc.raise_unrecoverable_error();
-  hcd.irq();
-  ASSERT_TRUE(in.done);
-  EXPECT_EQ(in.c.status, usb_status::bus_error);
-  EXPECT_EQ(do_out(bulk_pipe(1, usb_direction::out), tx.as_span().subspan(0, 4)).status, usb_status::bus_error);
+  hc->raise_unrecoverable_error();
+  hcd->irq();
+  ASSERT_TRUE(in.done.get());
+  EXPECT_EQ(in.c.get().status, usb_status::bus_error);
+  EXPECT_EQ(do_out(bulk_pipe(1, usb_direction::out), tx->as_span().subspan(0, 4)).status, usb_status::bus_error);
 }
 
 TEST_F(OhciTest, StopCancelsPendingTransfersAndFreesMemory) {
   enumerate();
-  job in;
-  auto t = bulk_in_job(ref, bulk_pipe(1, usb_direction::in), rx.as_span().subspan(0, 64), in);
+  const job in;
+  auto t = bulk_in_job(ref, bulk_pipe(1, usb_direction::in), rx->as_span().subspan(0, 64), in);
   t.resume();
   pump(3);
-  hcd.stop();
-  ASSERT_TRUE(in.done);
-  EXPECT_EQ(in.c.status, usb_status::cancelled);
+  hcd->stop();
+  ASSERT_TRUE(in.done.get());
+  EXPECT_EQ(in.c.get().status, usb_status::cancelled);
   EXPECT_EQ(env.live_blocks(), 0u);
-  EXPECT_EQ(hcd.resources_in_use(), 0u);
+  EXPECT_EQ(hcd->resources_in_use(), 0u);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1369,11 +1388,10 @@ TEST_F(OhciTest, StopCancelsPendingTransfersAndFreesMemory) {
 
 class OhciStackTest : public OhciTest {
 public:
-  std::uint64_t now = 0;
-  bootldr_test::loop io;
-  bootldr::usb_stack stack;
-  unsigned attached = 0, detached = 0, failed = 0;
-  unsigned started = 0, loopback_ok = 0, saw_disconnect = 0, cleaned = 0;
+  const test_cell<bootldr_test::loop> io{};
+  const test_cell<bootldr::usb_stack> stack;
+  reloco::cell<unsigned> attached{0}, detached{0}, failed{0};
+  reloco::cell<unsigned> started{0}, loopback_ok{0}, saw_disconnect{0}, cleaned{0};
 
   static bootldr::usb_stack_config config() {
     bootldr::usb_stack_config c;
@@ -1382,39 +1400,36 @@ public:
     return c;
   }
 
-  OhciStackTest() : stack(io.r, ref, config()) {
-    EXPECT_TRUE(stack.poll_with([this]() noexcept { service(this); }).has_value());
-    stack.on_event<&on_event>(*this);
+  OhciStackTest() : stack(io->r, ref, config()) {
+    EXPECT_TRUE(stack->poll_with([this]() noexcept { service(); }).has_value());
+    stack->on_event<&on_event>(*this);
   }
 
-  static std::uint64_t clock(void *c) noexcept { return static_cast<OhciStackTest *>(c)->now; }
-  static void service(void *c) noexcept {
-    auto *t = static_cast<OhciStackTest *>(c);
-    t->now += 10;
-    t->io.advance_ms(10);
-    t->pump();
+  void service() const noexcept {
+    io->advance_ms(10);
+    pump();
   }
-  static void on_event(OhciStackTest &t, bootldr::usb_event_kind k, unsigned,
+  static void on_event(const OhciStackTest &t, bootldr::usb_event_kind k, unsigned,
                        reloco::optional<const bootldr::usb_attached_device &>, const reloco::result<void> &) noexcept {
     if (k == bootldr::usb_event_kind::attached)
-      ++t.attached;
+      t.attached.set(t.attached.get() + 1);
     else if (k == bootldr::usb_event_kind::detached)
-      ++t.detached;
+      t.detached.set(t.detached.get() + 1);
     else if (k == bootldr::usb_event_kind::enumeration_failed)
-      ++t.failed;
+      t.failed.set(t.failed.get() + 1);
   }
 
-  void rounds(int n) {
+  void rounds(int n) const {
     for (int i = 0; i < n; ++i)
-      (void)io.r.poll();
+      (void)io->r.poll();
   }
 };
 
 bool match_any(const OhciStackTest &, const usb::usb_device &) noexcept { return true; }
 
-reloco::local_task<void> loopback_driver(OhciStackTest &t, const bootldr::usb_stack &stack,
+reloco::local_task<void> loopback_driver(const OhciStackTest &t, const bootldr::usb_stack &stack,
                                          bootldr::usb_device_ptr dev) noexcept {
-  ++t.started;
+  t.started.set(t.started.get() + 1);
   const hw::usb_host_controller_ref &c = dev->device().controller();
   const u8 addr = dev->device().address();
   const usb_pipe po{addr, 1, usb_direction::out, usb_transfer_type::bulk, 64, usb_speed::full, 0};
@@ -1425,46 +1440,46 @@ reloco::local_task<void> loopback_driver(OhciStackTest &t, const bootldr::usb_st
   usb_completion w = co_await c.out(po, out.as_span());
   usb_completion r = co_await c.in(pi, in.as_span());
   if (w.ok() && r.ok() && r.actual == 100 && same(out.as_span(), in.as_span()))
-    ++t.loopback_ok;
+    t.loopback_ok.set(t.loopback_ok.get() + 1);
   usb_completion parked = co_await c.in(pi, in.as_span()); // nothing to read: stays pending until unplug
   if (parked.status == usb_status::disconnected || parked.status == usb_status::cancelled)
-    ++t.saw_disconnect;
+    t.saw_disconnect.set(t.saw_disconnect.get() + 1);
   (void)co_await reloco::io::wait_event(stack.io(), dev->gone_event());
-  ++t.cleaned;
+  t.cleaned.set(t.cleaned.get() + 1);
 }
 
 } // namespace
 
 TEST_F(OhciStackTest, HotPlugRunsDriverCoroutineUntilUnplug) {
-  ASSERT_TRUE(hcd.start().has_value());
-  ASSERT_TRUE(stack.add_driver(bootldr::usb_driver::bind<&match_any, &loopback_driver>(*this)).has_value());
-  ASSERT_TRUE(stack.start().has_value());
+  ASSERT_TRUE(hcd->start().has_value());
+  ASSERT_TRUE(stack->add_driver(bootldr::usb_driver::bind<&match_any, &loopback_driver>(*this)).has_value());
+  ASSERT_TRUE(stack->start().has_value());
 
   rounds(5);
-  EXPECT_EQ(started, 0u);
+  EXPECT_EQ(started.get(), 0u);
 
-  hc.plug(false);
+  hc->plug(false);
   rounds(40);
-  EXPECT_EQ(attached, 1u);
-  EXPECT_EQ(started, 1u);
-  EXPECT_EQ(loopback_ok, 1u);
-  EXPECT_EQ(hcd.resources_in_use(), 1u); // the parked IN
-  EXPECT_EQ(hc.dev.toggle_errors, 0u);
+  EXPECT_EQ(attached.get(), 1u);
+  EXPECT_EQ(started.get(), 1u);
+  EXPECT_EQ(loopback_ok.get(), 1u);
+  EXPECT_EQ(hcd->resources_in_use(), 1u); // the parked IN
+  EXPECT_EQ(hc->dev.toggle_errors, 0u);
 
-  hc.unplug();
+  hc->unplug();
   rounds(60);
-  EXPECT_EQ(detached, 1u);
-  EXPECT_EQ(saw_disconnect, 1u);
-  EXPECT_EQ(cleaned, 1u);
-  EXPECT_EQ(hcd.resources_in_use(), 0u);
-  EXPECT_EQ(failed, 0u);
+  EXPECT_EQ(detached.get(), 1u);
+  EXPECT_EQ(saw_disconnect.get(), 1u);
+  EXPECT_EQ(cleaned.get(), 1u);
+  EXPECT_EQ(hcd->resources_in_use(), 0u);
+  EXPECT_EQ(failed.get(), 0u);
 
   // A second device works the same way.
-  hc.dev.reset_bus();
-  hc.plug(false);
+  hc->dev.reset_bus();
+  hc->plug(false);
   rounds(40);
-  EXPECT_EQ(attached, 2u);
-  EXPECT_EQ(started, 2u);
+  EXPECT_EQ(attached.get(), 2u);
+  EXPECT_EQ(started.get(), 2u);
 }
 
 #endif // RELOCO_HAS_COROUTINES

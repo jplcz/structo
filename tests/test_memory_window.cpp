@@ -28,10 +28,10 @@ TEST(MemoryWindow, AlignedWindowsCoverSegmentExactlyOnce) {
     got.emplace_back(w.first_pfn(), w.end_pfn());
   }
   ASSERT_EQ(got.size(), 4u);
-  EXPECT_EQ(got[0], std::make_pair(std::uint64_t{0x1005}, std::uint64_t{0x1020}));
-  EXPECT_EQ(got[1], std::make_pair(std::uint64_t{0x1020}, std::uint64_t{0x1040}));
-  EXPECT_EQ(got[2], std::make_pair(std::uint64_t{0x1040}, std::uint64_t{0x1060}));
-  EXPECT_EQ(got[3], std::make_pair(std::uint64_t{0x1060}, std::uint64_t{0x1005 + 100})); // short tail
+  EXPECT_EQ(got.at(0), std::make_pair(std::uint64_t{0x1005}, std::uint64_t{0x1020}));
+  EXPECT_EQ(got.at(1), std::make_pair(std::uint64_t{0x1020}, std::uint64_t{0x1040}));
+  EXPECT_EQ(got.at(2), std::make_pair(std::uint64_t{0x1040}, std::uint64_t{0x1060}));
+  EXPECT_EQ(got.at(3), std::make_pair(std::uint64_t{0x1060}, std::uint64_t{0x1005 + 100})); // short tail
 }
 
 TEST(MemoryWindow, WalkYieldsEveryPageWithPfn) {
@@ -46,7 +46,7 @@ TEST(MemoryWindow, WalkYieldsEveryPageWithPfn) {
   }
   EXPECT_EQ(total, 10u);
   for (std::size_t i = 0; i < pages.size(); ++i) {
-    EXPECT_EQ(pages[i].flags, 0x40u + i);
+    EXPECT_EQ(pages.at(i).flags, 0x40u + i);
   }
 }
 
@@ -61,7 +61,7 @@ TEST(MemoryWindow, BoundsCheckedAccess) {
   EXPECT_FALSE(w->page_at(0xff).has_value());
   auto p = w->page_at(0x103);
   ASSERT_TRUE(p.has_value());
-  EXPECT_EQ(&p->get(), &pages[3]);
+  EXPECT_EQ(&p->get(), &pages.at(3));
   EXPECT_EQ(walker.next_pfn(), 0x108u);
 }
 
@@ -97,12 +97,12 @@ TEST(MemoryWindowDone, LogMergesAndPendingSkipsDoneRuns) {
   for (auto r : pend)
     got.push_back(r);
   ASSERT_EQ(got.size(), 3u);
-  EXPECT_EQ(got[0], (structo::pfn_range{100, 110}));
-  EXPECT_EQ(got[1], (structo::pfn_range{130, 150}));
-  EXPECT_EQ(got[2], (structo::pfn_range{160, 200}));
+  EXPECT_EQ(got.at(0), (structo::pfn_range{100, 110}));
+  EXPECT_EQ(got.at(1), (structo::pfn_range{130, 150}));
+  EXPECT_EQ(got.at(2), (structo::pfn_range{160, 200}));
 
   std::uint64_t visited = 0;
-  auto walk = w.walk(got[1]);
+  auto walk = w.walk(got.at(1));
   for (auto &wp : walk) {
     EXPECT_GE(wp.pfn, 130u);
     EXPECT_LT(wp.pfn, 150u);

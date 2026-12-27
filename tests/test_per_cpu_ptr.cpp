@@ -3,10 +3,15 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "test_global.hpp"
+#include <reloco/mem.hpp>
 #include <structo/arch/per_cpu_ptr.hpp>
 
+#include <atomic>
 #include <cstddef>
 
+#include <reloco/array.hpp>
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
@@ -19,18 +24,26 @@ namespace {
 // combining Tag::current() with get_ptr()/set_ptr().
 struct array_backed_tag {
   static inline constexpr std::size_t max_cpus = 4;
-  static inline void *slots[max_cpus]{nullptr};
-  static inline std::size_t current_cpu = 0;
+  static inline const test_global<reloco::array<void *, max_cpus>> slots;
+  static inline std::atomic<std::size_t> current_cpu{0};
 
   static void reset() noexcept {
-    for (auto &slot : slots) {
-      slot = nullptr;
+    RELOCO_UNSAFE("only this thread uses the slots.get()") {
+      for (auto &slot : slots.get()) {
+        slot = nullptr;
+      }
+      current_cpu = 0;
     }
-    current_cpu = 0;
   }
 
-  static void *get_ptr(std::size_t cpu) noexcept { return slots[cpu]; }
-  static void set_ptr(std::size_t cpu, void *ptr) noexcept { slots[cpu] = ptr; }
+  static void *get_ptr(std::size_t cpu) noexcept {
+    RELOCO_UNSAFE("only this thread uses the slots.get()") { return slots.get()[cpu]; }
+  }
+  static void set_ptr(std::size_t cpu, void *ptr) noexcept {
+    RELOCO_UNSAFE("only this thread uses the slots; the pointee outlives them") {
+      slots.get()[cpu] = reloco::unsafe_unbound(ptr);
+    }
+  }
 
   static std::size_t current() noexcept { return current_cpu; }
 };
@@ -42,30 +55,42 @@ struct fast_path_tag {
   using cpu_id_type = int;
 
   static inline constexpr std::size_t max_cpus = 4;
-  static inline void *slots[max_cpus]{nullptr};
+  static inline const test_global<reloco::array<void *, max_cpus>> slots;
   static inline void *current_slot = nullptr;
-  static inline int get_current_calls = 0;
-  static inline int set_current_calls = 0;
+  static inline std::atomic<int> get_current_calls{0};
+  static inline std::atomic<int> set_current_calls{0};
 
   static void reset() noexcept {
-    for (auto &slot : slots) {
-      slot = nullptr;
+    RELOCO_UNSAFE("only this thread uses the slots.get()") {
+      for (auto &slot : slots.get()) {
+        slot = nullptr;
+      }
+      current_slot = nullptr;
+      get_current_calls = 0;
+      set_current_calls = 0;
     }
-    current_slot = nullptr;
-    get_current_calls = 0;
-    set_current_calls = 0;
   }
 
-  static void *get_ptr(int cpu) noexcept { return slots[static_cast<std::size_t>(cpu)]; }
-  static void set_ptr(int cpu, void *ptr) noexcept { slots[static_cast<std::size_t>(cpu)] = ptr; }
+  static void *get_ptr(int cpu) noexcept {
+    RELOCO_UNSAFE("only this thread uses the slots.get()") { return slots.get()[static_cast<std::size_t>(cpu)]; }
+  }
+  static void set_ptr(int cpu, void *ptr) noexcept {
+    RELOCO_UNSAFE("only this thread uses the slots; the pointee outlives them") {
+      slots.get()[static_cast<std::size_t>(cpu)] = reloco::unsafe_unbound(ptr);
+    }
+  }
 
   static void *get_current_ptr() noexcept {
-    ++get_current_calls;
-    return current_slot;
+    RELOCO_UNSAFE("only this thread uses the slots.get()") {
+      ++get_current_calls;
+      return current_slot;
+    }
   }
   static void set_current_ptr(void *ptr) noexcept {
-    ++set_current_calls;
-    current_slot = ptr;
+    RELOCO_UNSAFE("only this thread uses the slots.get()") {
+      ++set_current_calls;
+      current_slot = reloco::unsafe_unbound(ptr);
+    }
   }
 };
 
@@ -85,13 +110,15 @@ protected:
 } // namespace
 
 TEST_F(PerCpuPtrArrayBackedTest, ExplicitCpuGetSetRoundTripsThroughTagStorage) {
-  using ptr = per_cpu_ptr<array_backed_tag, int>;
-  int value = 42;
+  RELOCO_UNSAFE("only this thread uses the slots.get()") {
+    using ptr = per_cpu_ptr<array_backed_tag, int>;
+    int value = 42;
 
-  EXPECT_EQ(ptr::get(2), nullptr);
-  ptr::set(2, &value);
-  EXPECT_EQ(ptr::get(2), &value);
-  EXPECT_EQ(array_backed_tag::slots[2], &value);
+    EXPECT_EQ(ptr::get(2), nullptr);
+    ptr::set(2, &value);
+    EXPECT_EQ(ptr::get(2), &value);
+    EXPECT_EQ(array_backed_tag::slots.get()[2], &value);
+  }
 }
 
 TEST_F(PerCpuPtrArrayBackedTest, ExplicitCpuSlotsAreIndependent) {
@@ -107,17 +134,19 @@ TEST_F(PerCpuPtrArrayBackedTest, ExplicitCpuSlotsAreIndependent) {
 }
 
 TEST_F(PerCpuPtrArrayBackedTest, CurrentCpuAccessorsFallBackToTagCurrentWhenNoFastPathExists) {
-  using ptr = per_cpu_ptr<array_backed_tag, int>;
-  int value = 7;
+  RELOCO_UNSAFE("only this thread uses the slots.get()") {
+    using ptr = per_cpu_ptr<array_backed_tag, int>;
+    int value = 7;
 
-  array_backed_tag::current_cpu = 3;
-  ptr::set(&value);
+    array_backed_tag::current_cpu = 3;
+    ptr::set(&value);
 
-  EXPECT_EQ(array_backed_tag::slots[3], &value);
-  EXPECT_EQ(ptr::get(), &value);
+    EXPECT_EQ(array_backed_tag::slots.get()[3], &value);
+    EXPECT_EQ(ptr::get(), &value);
 
-  array_backed_tag::current_cpu = 0;
-  EXPECT_EQ(ptr::get(), nullptr); // a different "current" CPU has its own, still-empty slot
+    array_backed_tag::current_cpu = 0;
+    EXPECT_EQ(ptr::get(), nullptr); // a different "current" CPU has its own, still-empty slot
+  }
 }
 
 TEST_F(PerCpuPtrArrayBackedTest, SettingNullptrClearsASlot) {
@@ -132,32 +161,36 @@ TEST_F(PerCpuPtrArrayBackedTest, SettingNullptrClearsASlot) {
 }
 
 TEST_F(PerCpuPtrFastPathTest, CurrentCpuAccessorsPreferTagsFastPathOverCurrentPlusGetPtr) {
-  using ptr = per_cpu_ptr<fast_path_tag, int>;
-  int value = 11;
+  RELOCO_UNSAFE("only this thread uses the slots.get()") {
+    using ptr = per_cpu_ptr<fast_path_tag, int>;
+    int value = 11;
 
-  ptr::set(&value);
+    ptr::set(&value);
 
-  EXPECT_EQ(fast_path_tag::set_current_calls, 1);
-  EXPECT_EQ(fast_path_tag::current_slot, &value);
-  // The regular per-cpu slots must be untouched: the fast path bypasses them entirely.
-  for (const auto &slot : fast_path_tag::slots) {
-    EXPECT_EQ(slot, nullptr);
+    EXPECT_EQ(fast_path_tag::set_current_calls, 1);
+    EXPECT_EQ(fast_path_tag::current_slot, &value);
+    // The regular per-cpu slots must be untouched: the fast path bypasses them entirely.
+    for (const auto &slot : fast_path_tag::slots.get()) {
+      EXPECT_EQ(slot, nullptr);
+    }
+
+    EXPECT_EQ(ptr::get(), &value);
+    EXPECT_EQ(fast_path_tag::get_current_calls, 1);
   }
-
-  EXPECT_EQ(ptr::get(), &value);
-  EXPECT_EQ(fast_path_tag::get_current_calls, 1);
 }
 
 TEST_F(PerCpuPtrFastPathTest, ExplicitCpuAccessorsStillUseGetPtrSetPtrRegardlessOfFastPath) {
-  using ptr = per_cpu_ptr<fast_path_tag, int>;
-  int value = 13;
+  RELOCO_UNSAFE("only this thread uses the slots.get()") {
+    using ptr = per_cpu_ptr<fast_path_tag, int>;
+    int value = 13;
 
-  ptr::set(2, &value);
+    ptr::set(2, &value);
 
-  EXPECT_EQ(fast_path_tag::set_current_calls, 0);
-  EXPECT_EQ(fast_path_tag::slots[2], &value);
-  EXPECT_EQ(ptr::get(2), &value);
-  EXPECT_EQ(fast_path_tag::get_current_calls, 0);
+    EXPECT_EQ(fast_path_tag::set_current_calls, 0);
+    EXPECT_EQ(fast_path_tag::slots.get()[2], &value);
+    EXPECT_EQ(ptr::get(2), &value);
+    EXPECT_EQ(fast_path_tag::get_current_calls, 0);
+  }
 }
 
 TEST_F(PerCpuPtrFastPathTest, CustomCpuIdTypeFromTagIsHonored) {

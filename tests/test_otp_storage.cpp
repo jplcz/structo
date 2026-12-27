@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
 #include <gtest/gtest.h>
 #include <structo/hw/otp_storage.hpp>
 
@@ -25,7 +26,7 @@ using namespace structo::hw;
 // `try_lock`) and the optional `is_available` probe.
 // --------------------------------------------------------------------
 struct fake_otp {
-  std::array<std::byte, 16> mem{};
+  reloco::array<std::byte, 16> mem{};
   std::size_t locked_from = 0;
   std::size_t locked_len = 0;
   bool available = true;
@@ -38,8 +39,10 @@ template <> struct structo::hw::otp_storage_traits<fake_otp> {
   static std::size_t size_bytes(fake_otp &b) noexcept { return b.mem.size(); }
 
   static reloco::result<void> try_read(fake_otp &b, std::size_t offset, reloco::span<std::byte> dst) noexcept {
-    std::memcpy(dst.data(), b.mem.data() + offset, dst.size());
-    return {};
+    RELOCO_UNSAFE("the library checks the range against the size the traits report") {
+      std::memcpy(dst.data(), b.mem.data() + offset, dst.size());
+      return {};
+    }
   }
 
   static reloco::result<void> try_program(fake_otp &b, std::size_t offset,
@@ -71,7 +74,7 @@ namespace {
 // optional-trait fallback.
 // --------------------------------------------------------------------
 struct bare_otp {
-  std::array<std::byte, 8> mem{};
+  reloco::array<std::byte, 8> mem{};
 };
 
 } // namespace
@@ -79,8 +82,10 @@ struct bare_otp {
 template <> struct structo::hw::otp_storage_traits<bare_otp> {
   static std::size_t size_bytes(bare_otp &b) noexcept { return b.mem.size(); }
   static reloco::result<void> try_read(bare_otp &b, std::size_t offset, reloco::span<std::byte> dst) noexcept {
-    std::memcpy(dst.data(), b.mem.data() + offset, dst.size());
-    return {};
+    RELOCO_UNSAFE("the library checks the range against the size the traits report") {
+      std::memcpy(dst.data(), b.mem.data() + offset, dst.size());
+      return {};
+    }
   }
   static reloco::result<void> try_program(bare_otp &b, std::size_t offset,
                                           reloco::span<const std::byte> bits) noexcept {
@@ -99,7 +104,7 @@ TEST(OtpStorageRefTest, UnboundRefFailsEveryOperation) {
   EXPECT_EQ(unbound.size_bytes(), 0u);
   EXPECT_FALSE(unbound.is_locked(0, 1));
 
-  std::array<std::byte, 4> buf{};
+  reloco::array<std::byte, 4> buf{};
   auto r = unbound.try_read(0, buf);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), error::unsupported_operation);
@@ -114,32 +119,32 @@ TEST(OtpStorageRefTest, UnboundRefFailsEveryOperation) {
 }
 
 TEST(OtpStorageRefTest, BoundRefReportsSizeAndAvailability) {
-  fake_otp dev;
-  otp_storage_ref ref(dev);
+  const test_cell<fake_otp> dev{};
+  otp_storage_ref ref(*dev);
   EXPECT_TRUE(static_cast<bool>(ref));
   EXPECT_EQ(ref.size_bytes(), 16u);
 
-  dev.available = true;
+  dev->available = true;
   EXPECT_TRUE(ref.is_available());
-  dev.available = false;
+  dev->available = false;
   EXPECT_FALSE(ref.is_available());
 }
 
 TEST(OtpStorageRefTest, IsAvailableAssumedTrueWithoutOptionalProbe) {
-  bare_otp dev;
-  otp_storage_ref ref(dev);
+  const test_cell<bare_otp> dev{};
+  otp_storage_ref ref(*dev);
   EXPECT_TRUE(ref.is_available());
 }
 
 TEST(OtpStorageRefTest, TryProgramThenReadBackSucceeds) {
-  fake_otp dev;
-  otp_storage_ref ref(dev);
+  const test_cell<fake_otp> dev{};
+  otp_storage_ref ref(*dev);
 
-  std::array<std::byte, 2> bits{std::byte{0b0000'1111}, std::byte{0xFF}};
+  reloco::array<std::byte, 2> bits{std::byte{0b0000'1111}, std::byte{0xFF}};
   auto p = ref.try_program(0, bits);
   ASSERT_TRUE(p.has_value());
 
-  std::array<std::byte, 2> readback{};
+  reloco::array<std::byte, 2> readback{};
   auto r = ref.try_read(0, readback);
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(readback[0], std::byte{0b0000'1111});
@@ -147,55 +152,55 @@ TEST(OtpStorageRefTest, TryProgramThenReadBackSucceeds) {
 }
 
 TEST(OtpStorageRefTest, TryProgramIsOrOnlyAndIdempotentOnOverlappingBits) {
-  fake_otp dev;
-  otp_storage_ref ref(dev);
+  const test_cell<fake_otp> dev{};
+  otp_storage_ref ref(*dev);
 
-  std::array<std::byte, 1> first{std::byte{0b0000'0001}};
-  std::array<std::byte, 1> second{std::byte{0b0000'0010}};
+  reloco::array<std::byte, 1> first{std::byte{0b0000'0001}};
+  reloco::array<std::byte, 1> second{std::byte{0b0000'0010}};
   ASSERT_TRUE(ref.try_program(0, first).has_value());
   ASSERT_TRUE(ref.try_program(0, second).has_value());
   // Re-programming the same bit again must be a harmless no-op.
   ASSERT_TRUE(ref.try_program(0, first).has_value());
 
-  std::array<std::byte, 1> readback{};
+  reloco::array<std::byte, 1> readback{};
   ASSERT_TRUE(ref.try_read(0, readback).has_value());
   EXPECT_EQ(readback[0], std::byte{0b0000'0011});
 }
 
 TEST(OtpStorageRefTest, TryReadOutOfRangeFails) {
-  fake_otp dev;
-  otp_storage_ref ref(dev);
+  const test_cell<fake_otp> dev{};
+  otp_storage_ref ref(*dev);
 
-  std::array<std::byte, 4> buf{};
+  reloco::array<std::byte, 4> buf{};
   auto r = ref.try_read(15, buf);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), error::out_of_range);
 }
 
 TEST(OtpStorageRefTest, TryProgramOutOfRangeFails) {
-  fake_otp dev;
-  otp_storage_ref ref(dev);
+  const test_cell<fake_otp> dev{};
+  otp_storage_ref ref(*dev);
 
-  std::array<std::byte, 4> bits{};
+  reloco::array<std::byte, 4> bits{};
   auto p = ref.try_program(14, bits);
   ASSERT_FALSE(p.has_value());
   EXPECT_EQ(p.error(), error::out_of_range);
 }
 
 TEST(OtpStorageRefTest, TryProgramPropagatesBackendError) {
-  fake_otp dev;
-  dev.next_program_fails = true;
-  otp_storage_ref ref(dev);
+  const test_cell<fake_otp> dev{};
+  dev->next_program_fails = true;
+  otp_storage_ref ref(*dev);
 
-  std::array<std::byte, 1> bits{std::byte{1}};
+  reloco::array<std::byte, 1> bits{std::byte{1}};
   auto p = ref.try_program(0, bits);
   ASSERT_FALSE(p.has_value());
   EXPECT_EQ(p.error(), error::busy);
 }
 
 TEST(OtpStorageRefTest, TryLockThenIsLockedReportsLockedRange) {
-  fake_otp dev;
-  otp_storage_ref ref(dev);
+  const test_cell<fake_otp> dev{};
+  otp_storage_ref ref(*dev);
 
   EXPECT_FALSE(ref.is_locked(0, 4));
   auto l = ref.try_lock(0, 4);
@@ -206,11 +211,11 @@ TEST(OtpStorageRefTest, TryLockThenIsLockedReportsLockedRange) {
 }
 
 TEST(OtpStorageRefTest, TryProgramFailsWithPermissionDeniedInsideLockedRange) {
-  fake_otp dev;
-  otp_storage_ref ref(dev);
+  const test_cell<fake_otp> dev{};
+  otp_storage_ref ref(*dev);
   ASSERT_TRUE(ref.try_lock(0, 4).has_value());
 
-  std::array<std::byte, 2> bits{std::byte{1}, std::byte{1}};
+  reloco::array<std::byte, 2> bits{std::byte{1}, std::byte{1}};
   auto p = ref.try_program(0, bits);
   ASSERT_FALSE(p.has_value());
   EXPECT_EQ(p.error(), error::permission_denied);
@@ -221,8 +226,8 @@ TEST(OtpStorageRefTest, TryProgramFailsWithPermissionDeniedInsideLockedRange) {
 }
 
 TEST(OtpStorageRefTest, IsLockedAndTryLockFallBackWithoutOptionalProbes) {
-  bare_otp dev;
-  otp_storage_ref ref(dev);
+  const test_cell<bare_otp> dev{};
+  otp_storage_ref ref(*dev);
 
   EXPECT_FALSE(ref.is_locked(0, 1));
   auto l = ref.try_lock(0, 1);
@@ -231,34 +236,34 @@ TEST(OtpStorageRefTest, IsLockedAndTryLockFallBackWithoutOptionalProbes) {
 }
 
 TEST(OtpStorageRefTest, TryProgramVerifySucceedsWhenBitsTake) {
-  fake_otp dev;
-  otp_storage_ref ref(dev);
+  const test_cell<fake_otp> dev{};
+  otp_storage_ref ref(*dev);
 
-  std::array<std::byte, 2> bits{std::byte{0b0001'0000}, std::byte{0}};
-  std::array<std::byte, 2> scratch{};
+  reloco::array<std::byte, 2> bits{std::byte{0b0001'0000}, std::byte{0}};
+  reloco::array<std::byte, 2> scratch{};
   auto v = ref.try_program_verify(0, bits, scratch);
   EXPECT_TRUE(v.has_value());
 }
 
 TEST(OtpStorageRefTest, TryProgramVerifyToleratesPreviouslyProgrammedUnrelatedBits) {
-  fake_otp dev;
-  otp_storage_ref ref(dev);
+  const test_cell<fake_otp> dev{};
+  otp_storage_ref ref(*dev);
 
-  std::array<std::byte, 1> earlier{std::byte{0b1000'0000}};
+  reloco::array<std::byte, 1> earlier{std::byte{0b1000'0000}};
   ASSERT_TRUE(ref.try_program(0, earlier).has_value());
 
-  std::array<std::byte, 1> bits{std::byte{0b0000'0001}};
-  std::array<std::byte, 1> scratch{};
+  reloco::array<std::byte, 1> bits{std::byte{0b0000'0001}};
+  reloco::array<std::byte, 1> scratch{};
   auto v = ref.try_program_verify(0, bits, scratch);
   EXPECT_TRUE(v.has_value());
 }
 
 TEST(OtpStorageRefTest, TryProgramVerifyFailsWhenScratchTooSmall) {
-  fake_otp dev;
-  otp_storage_ref ref(dev);
+  const test_cell<fake_otp> dev{};
+  otp_storage_ref ref(*dev);
 
-  std::array<std::byte, 2> bits{};
-  std::array<std::byte, 1> scratch{};
+  reloco::array<std::byte, 2> bits{};
+  reloco::array<std::byte, 1> scratch{};
   auto v = ref.try_program_verify(0, bits, scratch);
   ASSERT_FALSE(v.has_value());
   EXPECT_EQ(v.error(), error::invalid_argument);

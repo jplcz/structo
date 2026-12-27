@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "test_global.hpp"
 #include <reloco/lifetime.hpp>
 #include <structo/hw/instant_clock_traits.hpp>
 
@@ -47,14 +49,18 @@ namespace {
 // unset, for the not-yet-started path).
 // --------------------------------------------------------------------
 time_manager *&kernel_time_manager_slot() {
-  static time_manager *slot = nullptr;
-  return slot;
+  RELOCO_UNSAFE("only this thread uses the slot.get(), which SetUp fills") {
+    static const test_global<time_manager *> slot;
+    return slot.get();
+  }
 }
 
 } // namespace
 
 namespace structo::hw {
-time_manager &kernel_time_manager() noexcept { return *kernel_time_manager_slot(); }
+time_manager &kernel_time_manager() noexcept {
+  RELOCO_UNSAFE("only this thread uses the slot.get(), which SetUp fills") { return *kernel_time_manager_slot(); }
+}
 } // namespace structo::hw
 
 // A test-local failure policy tag, kept separate from kernel_monotonic_clock_tag/kernel_realtime_clock_tag

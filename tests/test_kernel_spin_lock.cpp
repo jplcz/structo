@@ -7,6 +7,7 @@
 #include <structo/sync/kernel_spin_lock.hpp>
 #include <structo/sync/softlock_detector.hpp>
 
+#include <atomic>
 #include <cstdint>
 
 using structo::sync::kernel_spin_lock;
@@ -18,7 +19,7 @@ namespace {
 struct fake_owner_traits {
   using owner_type = std::uintptr_t;
 
-  static inline owner_type current = 1;
+  static inline std::atomic<owner_type> current{1};
 
   static owner_type current_owner() noexcept { return current; }
 };
@@ -33,7 +34,7 @@ struct fake_owner_traits_low_softlock_limit {
 
   static constexpr structo::sync::softlock_detector::counter_type softlock_limit = 4;
 
-  static inline owner_type current = 1;
+  static inline std::atomic<owner_type> current{1};
 
   static owner_type current_owner() noexcept { return current; }
 };

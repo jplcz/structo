@@ -3,8 +3,14 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/cell.hpp>
+#include <reloco/mem.hpp>
+
+#include "test_global.hpp"
 #include <reloco/lifetime.hpp>
 #include <structo/callout.hpp>
+
+#include <atomic>
 
 namespace {
 
@@ -19,41 +25,49 @@ using namespace structo;
 // call it from.
 // --------------------------------------------------------------------
 struct fake_callout_subsystem {
-  static inline void *pending_obj = nullptr;
+  static inline const test_global<void *> pending_obj;
   static inline void (*pending_fire)(void *) = nullptr;
-  static inline reloco::duration last_period = reloco::duration{};
-  static inline int submit_calls = 0;
-  static inline int cancel_calls = 0;
+  static inline const test_global<reloco::duration> last_period{reloco::duration{}};
+  static inline std::atomic<int> submit_calls{0};
+  static inline std::atomic<int> cancel_calls{0};
 
   static void reset_counters() {
-    pending_obj = nullptr;
-    pending_fire = nullptr;
-    last_period = reloco::duration{};
-    submit_calls = 0;
-    cancel_calls = 0;
+    RELOCO_UNSAFE("only this thread uses the pending callout, which outlives its fire") {
+      pending_obj.get() = nullptr;
+      pending_fire = nullptr;
+      last_period.get() = reloco::duration{};
+      submit_calls = 0;
+      cancel_calls = 0;
+    }
   }
 
   template <typename Obj> static reloco::result<void> submit(Obj &self, reloco::duration period) noexcept {
-    ++submit_calls;
-    pending_obj = &self;
-    pending_fire = [](void *ctx) noexcept { static_cast<Obj *>(ctx)->fire(); };
-    last_period = period;
-    return {};
+    RELOCO_UNSAFE("only this thread uses the pending callout, which outlives its fire") {
+      ++submit_calls;
+      pending_obj.get() = reloco::unsafe_unbound(&self);
+      pending_fire = [](void *ctx) noexcept { static_cast<Obj *>(ctx)->fire(); };
+      last_period.get() = period;
+      return {};
+    }
   }
 
   template <typename Obj> static reloco::result<void> cancel(Obj &self) noexcept {
-    ++cancel_calls;
-    if (pending_obj == &self)
-      pending_obj = nullptr;
-    return {};
+    RELOCO_UNSAFE("only this thread uses the pending callout, which outlives its fire") {
+      ++cancel_calls;
+      if (pending_obj.get() == &self)
+        pending_obj.get() = nullptr;
+      return {};
+    }
   }
 
   // Test-only door into the private `async_kernel_object::fire()`,
   // standing in for whatever real wheel-sweep/interrupt context a
   // genuine subsystem would call it from.
   static void simulate_fire() noexcept {
-    if (pending_fire != nullptr)
-      pending_fire(pending_obj);
+    RELOCO_UNSAFE("only this thread uses the pending callout, which outlives its fire") {
+      if (pending_fire != nullptr)
+        pending_fire(pending_obj.get());
+    }
   }
 };
 
@@ -74,36 +88,39 @@ TEST_F(CalloutTest, DefaultConstructedIsInactiveAndNotPending) {
 }
 
 TEST_F(CalloutTest, ResetCallsSubsystemSubmitAndSetsActivePending) {
-  fake_callout co;
-  int calls = 0;
+  RELOCO_UNSAFE("only this thread uses the pending callout, which outlives its fire") {
+    std::atomic<int> calls{0};
+    fake_callout co;
 
-  auto r = co.reset(reloco::duration::from_millis(10), [&calls](fake_callout &) noexcept { ++calls; });
-  ASSERT_TRUE(r.has_value());
-  EXPECT_TRUE(co.active());
-  EXPECT_TRUE(co.pending());
-  EXPECT_EQ(fake_callout_subsystem::submit_calls, 1);
-  EXPECT_EQ(fake_callout_subsystem::last_period.as_millis(), 10u);
-  EXPECT_EQ(calls, 0);
+    auto r = co.reset(reloco::duration::from_millis(10), [&calls](fake_callout &) noexcept { ++calls; });
+    ASSERT_TRUE(r.has_value());
+    EXPECT_TRUE(co.active());
+    EXPECT_TRUE(co.pending());
+    EXPECT_EQ(fake_callout_subsystem::submit_calls, 1);
+    EXPECT_EQ(fake_callout_subsystem::last_period.get().as_millis(), 10u);
+    EXPECT_EQ(calls, 0);
 
-  ASSERT_TRUE(co.drain().has_value());
+    ASSERT_TRUE(co.drain().has_value());
+  }
 }
 
 TEST_F(CalloutTest, FireInvokesCallbackWithCalloutReference) {
+  const reloco::cell<fake_callout *> seen{nullptr};
   fake_callout co;
-  fake_callout *seen = nullptr;
-  ASSERT_TRUE(
-      co.reset(reloco::duration::from_millis(1), [&seen](fake_callout &self) noexcept { seen = &self; }).has_value());
+  ASSERT_TRUE(co.reset(reloco::duration::from_millis(1), [&seen](fake_callout &self) noexcept {
+                  seen.set(&self);
+                }).has_value());
 
   fire(co);
 
-  EXPECT_EQ(seen, &co);
+  EXPECT_EQ(seen.get(), &co);
   EXPECT_FALSE(co.pending());
   EXPECT_FALSE(co.firing());
 }
 
 TEST_F(CalloutTest, DeactivateSkipsCallbackButStillClearsPendingOnFire) {
+  std::atomic<int> calls{0};
   fake_callout co;
-  int calls = 0;
   ASSERT_TRUE(co.reset(reloco::duration::from_millis(1), [&calls](fake_callout &) noexcept { ++calls; }).has_value());
 
   co.deactivate();
@@ -164,8 +181,8 @@ TEST_F(CalloutTest, ResetReplacesPreviousPendingCallout) {
 }
 
 TEST_F(CalloutTest, ResetPeriodicReArmsItselfAfterEachFire) {
+  std::atomic<int> fire_count{0};
   fake_callout co;
-  int fire_count = 0;
 
   ASSERT_TRUE(co.reset_periodic(reloco::duration::from_millis(5), [&fire_count](fake_callout &) noexcept {
                   ++fire_count;
@@ -184,8 +201,8 @@ TEST_F(CalloutTest, ResetPeriodicReArmsItselfAfterEachFire) {
 }
 
 TEST_F(CalloutTest, ResetPeriodicStopsReArmingAfterCallbackDeactivates) {
+  std::atomic<int> fire_count{0};
   fake_callout co;
-  int fire_count = 0;
 
   ASSERT_TRUE(co.reset_periodic(reloco::duration::from_millis(5), [&fire_count](fake_callout &self) noexcept {
                   ++fire_count;
@@ -202,14 +219,16 @@ TEST_F(CalloutTest, ResetPeriodicStopsReArmingAfterCallbackDeactivates) {
 }
 
 TEST_F(CalloutTest, DestructorCancelsAPendingCallout) {
-  // A pinned link unlinks itself as it goes (Rust's Drop of a tokio timer entry): the subsystem lets go of it.
-  {
-    fake_callout co;
-    ASSERT_TRUE(co.reset(reloco::duration::from_millis(1), [](fake_callout &) noexcept {}).has_value());
-    ASSERT_NE(fake_callout_subsystem::pending_obj, nullptr);
+  RELOCO_UNSAFE("only this thread uses the pending callout, which outlives its fire") {
+    // A pinned link unlinks itself as it goes (Rust's Drop of a tokio timer entry): the subsystem lets go of it.
+    {
+      fake_callout co;
+      ASSERT_TRUE(co.reset(reloco::duration::from_millis(1), [](fake_callout &) noexcept {}).has_value());
+      ASSERT_NE(fake_callout_subsystem::pending_obj.get(), nullptr);
+    }
+    EXPECT_EQ(fake_callout_subsystem::cancel_calls, 1);
+    EXPECT_EQ(fake_callout_subsystem::pending_obj.get(), nullptr);
   }
-  EXPECT_EQ(fake_callout_subsystem::cancel_calls, 1);
-  EXPECT_EQ(fake_callout_subsystem::pending_obj, nullptr);
 }
 
 } // namespace

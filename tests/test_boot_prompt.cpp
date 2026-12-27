@@ -2,7 +2,9 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
 #include <gtest/gtest.h>
+#include <reloco/lifetime.hpp>
 #include <structo/bootldr/boot_prompt.hpp>
 
 #include <reloco/array.hpp>
@@ -17,7 +19,7 @@ namespace {
 
 // A UART whose scheduled keys arrive once a shared clock reaches `key_at`: the clock and the UART share only the
 // time, so the prompt's clock never reaches into the UART it reads.
-struct fake_uart {
+struct RELOCO_POINTER fake_uart {
   reloco::array<std::uint8_t, 32> rxbuf{};
   std::size_t rx_head = 0, rx_tail = 0;
   reloco::inline_string<256> tx;
@@ -26,7 +28,8 @@ struct fake_uart {
   reloco::string_view keys;
 
   fake_uart() = default;
-  fake_uart(const reloco::cell<std::uint64_t> &time, std::uint64_t at, reloco::string_view typed)
+  fake_uart(const reloco::cell<std::uint64_t> &time RELOCO_LIFETIMEBOUND, std::uint64_t at,
+            reloco::string_view typed RELOCO_LIFETIMEBOUND)
       : clock(time), key_at(at), keys(typed) {}
 
   bool rx_empty() const { return rx_head == rx_tail; }
@@ -75,56 +78,56 @@ struct virtual_clock {
 } // namespace
 
 TEST(BootPrompt, KeyWithinTimeoutIsAccepted) {
-  virtual_clock clk;
-  fake_uart dev{clk.now, 1500, " "};
-  auto r = boot_prompt(hw::uart_ref(dev), clk);
+  const test_cell<virtual_clock> clk{};
+  fake_uart dev{clk->now, 1500, " "};
+  auto r = boot_prompt(hw::uart_ref(dev), *clk);
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(*r, prompt_result::key_pressed);
-  EXPECT_LT(clk.now.get(), 1700u);
+  EXPECT_LT(clk->now.get(), 1700u);
   EXPECT_TRUE(dev.tx.contains("Press SPACE to boot (3)"));
   EXPECT_TRUE(dev.tx.contains("(2)"));
 }
 
 TEST(BootPrompt, TimesOutWithoutKey) {
-  virtual_clock clk;
+  const test_cell<virtual_clock> clk{};
   fake_uart dev;
   boot_prompt_options o;
   o.timeout_ms = 1000;
-  auto r = boot_prompt(hw::uart_ref(dev), clk, o);
+  auto r = boot_prompt(hw::uart_ref(dev), *clk, o);
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(*r, prompt_result::timed_out);
-  EXPECT_GE(clk.now.get(), 1000u);
-  EXPECT_LT(clk.now.get(), 1100u);
+  EXPECT_GE(clk->now.get(), 1000u);
+  EXPECT_LT(clk->now.get(), 1100u);
 }
 
 TEST(BootPrompt, OtherKeysAreIgnored) {
-  virtual_clock clk;
-  fake_uart dev{clk.now, 100, "xyz\r"};
+  const test_cell<virtual_clock> clk{};
+  fake_uart dev{clk->now, 100, "xyz\r"};
   boot_prompt_options o;
   o.timeout_ms = 500;
-  auto r = boot_prompt(hw::uart_ref(dev), clk, o);
+  auto r = boot_prompt(hw::uart_ref(dev), *clk, o);
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(*r, prompt_result::timed_out);
 }
 
 TEST(BootPrompt, CaseHandling) {
   {
-    virtual_clock clk;
-    fake_uart dev{clk.now, 100, "B"};
+    const test_cell<virtual_clock> clk{};
+    fake_uart dev{clk->now, 100, "B"};
     boot_prompt_options o;
     o.key = 'b';
-    auto r = boot_prompt(hw::uart_ref(dev), clk, o);
+    auto r = boot_prompt(hw::uart_ref(dev), *clk, o);
     ASSERT_TRUE(r.has_value());
     EXPECT_EQ(*r, prompt_result::key_pressed);
   }
   {
-    virtual_clock clk;
-    fake_uart dev{clk.now, 100, "B"};
+    const test_cell<virtual_clock> clk{};
+    fake_uart dev{clk->now, 100, "B"};
     boot_prompt_options o;
     o.key = 'b';
     o.ignore_case = false;
     o.timeout_ms = 300;
-    auto r = boot_prompt(hw::uart_ref(dev), clk, o);
+    auto r = boot_prompt(hw::uart_ref(dev), *clk, o);
     ASSERT_TRUE(r.has_value());
     EXPECT_EQ(*r, prompt_result::timed_out);
   }
@@ -132,12 +135,12 @@ TEST(BootPrompt, CaseHandling) {
 
 TEST(BootPrompt, StaleInputIsFlushedUnlessDisabled) {
   {
-    virtual_clock clk;
+    const test_cell<virtual_clock> clk{};
     fake_uart dev;
     dev.push(' '); // typed before the prompt appeared
     boot_prompt_options o;
     o.timeout_ms = 200;
-    auto r = boot_prompt(hw::uart_ref(dev), clk, o);
+    auto r = boot_prompt(hw::uart_ref(dev), *clk, o);
     ASSERT_TRUE(r.has_value());
     EXPECT_EQ(*r, prompt_result::timed_out);
   }
@@ -154,13 +157,13 @@ TEST(BootPrompt, StaleInputIsFlushedUnlessDisabled) {
 }
 
 TEST(BootPrompt, PlainMessageWithoutCountdown) {
-  virtual_clock clk;
+  const test_cell<virtual_clock> clk{};
   fake_uart dev;
   boot_prompt_options o;
   o.countdown = false;
   o.timeout_ms = 100;
   o.message = "Go?";
-  auto r = boot_prompt(hw::uart_ref(dev), clk, o);
+  auto r = boot_prompt(hw::uart_ref(dev), *clk, o);
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(dev.tx, "Go?\r\n"); // write_string maps \n to \r\n
 }

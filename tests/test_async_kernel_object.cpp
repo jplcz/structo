@@ -3,8 +3,14 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/mem.hpp>
+
+#include "test_cell.hpp"
+#include "test_global.hpp"
 #include <reloco/lifetime.hpp>
 #include <structo/async_kernel_object.hpp>
+
+#include <atomic>
 
 namespace {
 
@@ -23,42 +29,48 @@ using namespace structo;
 struct fake_subsystem_traits {
   using state_type = int;
 
-  static inline const void *pending_obj = nullptr;
-  static inline int submit_calls = 0;
-  static inline int cancel_calls = 0;
+  static inline const test_global<const void *> pending_obj;
+  static inline std::atomic<int> submit_calls{0};
+  static inline std::atomic<int> cancel_calls{0};
   static inline reloco::error next_submit_error = reloco::error::invalid_state;
-  static inline bool fail_next_submit = false;
+  static inline std::atomic<bool> fail_next_submit{false};
   static inline reloco::error next_cancel_error = reloco::error::invalid_state;
-  static inline bool fail_next_cancel = false;
+  static inline std::atomic<bool> fail_next_cancel{false};
 
   static void reset_counters() {
-    pending_obj = nullptr;
-    submit_calls = 0;
-    cancel_calls = 0;
-    fail_next_submit = false;
-    fail_next_cancel = false;
+    RELOCO_UNSAFE("only this thread uses the pending object, which outlives its fire") {
+      pending_obj.get() = nullptr;
+      submit_calls = 0;
+      cancel_calls = 0;
+      fail_next_submit = false;
+      fail_next_cancel = false;
+    }
   }
 
   template <typename Obj> static reloco::result<void> submit(Obj &self, int ticks) noexcept {
-    ++submit_calls;
-    if (fail_next_submit) {
-      fail_next_submit = false;
-      return reloco::unexpected(next_submit_error);
+    RELOCO_UNSAFE("only this thread uses the pending object, which outlives its fire") {
+      ++submit_calls;
+      if (fail_next_submit) {
+        fail_next_submit = false;
+        return reloco::unexpected(next_submit_error);
+      }
+      pending_obj.get() = reloco::unsafe_unbound(&self);
+      self.state() = ticks;
+      return {};
     }
-    pending_obj = &self;
-    self.state() = ticks;
-    return {};
   }
 
   template <typename Obj> static reloco::result<void> cancel(Obj &self) noexcept {
-    ++cancel_calls;
-    if (fail_next_cancel) {
-      fail_next_cancel = false;
-      return reloco::unexpected(next_cancel_error);
+    RELOCO_UNSAFE("only this thread uses the pending object, which outlives its fire") {
+      ++cancel_calls;
+      if (fail_next_cancel) {
+        fail_next_cancel = false;
+        return reloco::unexpected(next_cancel_error);
+      }
+      if (pending_obj.get() == &self)
+        pending_obj.get() = nullptr;
+      return {};
     }
-    if (pending_obj == &self)
-      pending_obj = nullptr;
-    return {};
   }
 
   // Test-only door into the private `fire()`, standing in for whatever
@@ -82,8 +94,8 @@ TEST_F(AsyncKernelObjectTest, DefaultConstructedIsInactiveAndNotPending) {
 }
 
 TEST_F(AsyncKernelObjectTest, TrySubmitCallsTraitsSubmitAndSetsActivePending) {
+  std::atomic<int> calls{0};
   fake_object obj;
-  int calls = 0;
 
   auto r = obj.try_submit([&calls](fake_object &) noexcept { ++calls; }, 42);
   ASSERT_TRUE(r.has_value());
@@ -96,8 +108,8 @@ TEST_F(AsyncKernelObjectTest, TrySubmitCallsTraitsSubmitAndSetsActivePending) {
 }
 
 TEST_F(AsyncKernelObjectTest, SimulatedFireInvokesCallbackAndClearsPendingFiring) {
+  std::atomic<int> calls{0};
   fake_object obj;
-  int calls = 0;
   ASSERT_TRUE(obj.try_submit([&calls](fake_object &) noexcept { ++calls; }, 1).has_value());
 
   fake_subsystem_traits::simulate_fire(obj);
@@ -108,8 +120,8 @@ TEST_F(AsyncKernelObjectTest, SimulatedFireInvokesCallbackAndClearsPendingFiring
 }
 
 TEST_F(AsyncKernelObjectTest, DeactivateSkipsCallbackButStillClearsPendingOnFire) {
+  std::atomic<int> calls{0};
   fake_object obj;
-  int calls = 0;
   ASSERT_TRUE(obj.try_submit([&calls](fake_object &) noexcept { ++calls; }, 1).has_value());
 
   obj.deactivate();
@@ -155,26 +167,30 @@ TEST_F(AsyncKernelObjectTest, CancelReturnsFalseAfterAlreadyFired) {
 }
 
 TEST_F(AsyncKernelObjectTest, TrySubmitPropagatesTraitsSubmitFailure) {
-  fake_object obj;
-  fake_subsystem_traits::fail_next_submit = true;
-  fake_subsystem_traits::next_submit_error = reloco::error::resource_exhausted;
+  RELOCO_UNSAFE("only this thread uses the pending object, which outlives its fire") {
+    fake_object obj;
+    fake_subsystem_traits::fail_next_submit = true;
+    fake_subsystem_traits::next_submit_error = reloco::error::resource_exhausted;
 
-  auto r = obj.try_submit([](fake_object &) noexcept {}, 1);
-  ASSERT_FALSE(r.has_value());
-  EXPECT_EQ(r.error(), error::resource_exhausted);
-  EXPECT_FALSE(obj.is_active());
-  EXPECT_FALSE(obj.is_pending());
+    auto r = obj.try_submit([](fake_object &) noexcept {}, 1);
+    ASSERT_FALSE(r.has_value());
+    EXPECT_EQ(r.error(), error::resource_exhausted);
+    EXPECT_FALSE(obj.is_active());
+    EXPECT_FALSE(obj.is_pending());
+  }
 }
 
 TEST_F(AsyncKernelObjectTest, CancelPropagatesTraitsCancelFailure) {
-  fake_object obj;
-  ASSERT_TRUE(obj.try_submit([](fake_object &) noexcept {}, 1).has_value());
-  fake_subsystem_traits::fail_next_cancel = true;
-  fake_subsystem_traits::next_cancel_error = reloco::error::busy;
+  RELOCO_UNSAFE("only this thread uses the pending object, which outlives its fire") {
+    fake_object obj;
+    ASSERT_TRUE(obj.try_submit([](fake_object &) noexcept {}, 1).has_value());
+    fake_subsystem_traits::fail_next_cancel = true;
+    fake_subsystem_traits::next_cancel_error = reloco::error::busy;
 
-  auto r = obj.cancel();
-  ASSERT_FALSE(r.has_value());
-  EXPECT_EQ(r.error(), error::busy);
+    auto r = obj.cancel();
+    ASSERT_FALSE(r.has_value());
+    EXPECT_EQ(r.error(), error::busy);
+  }
 }
 
 TEST_F(AsyncKernelObjectTest, TrySubmitImplicitlyCancelsPreviousPendingSubmission) {
@@ -190,8 +206,8 @@ TEST_F(AsyncKernelObjectTest, TrySubmitImplicitlyCancelsPreviousPendingSubmissio
 }
 
 TEST_F(AsyncKernelObjectTest, SelfReArmFromCallbackLeavesObjectPendingAgain) {
+  std::atomic<int> fire_count{0};
   fake_object obj;
-  int fire_count = 0;
 
   ASSERT_TRUE(obj.try_submit(
                      [&fire_count](fake_object &self) noexcept {
@@ -229,23 +245,23 @@ TEST_F(AsyncKernelObjectTest, DrainCancelsPendingSubmission) {
 }
 
 TEST_F(AsyncKernelObjectTest, DrainTimesOutIfCalledFromWithinOwnFiringCallback) {
+  const test_cell<reloco::result<void>> inner_drain_result{reloco::unexpected(reloco::error::invalid_state)};
   fake_object obj;
-  reloco::result<void> inner_drain_result = reloco::unexpected(reloco::error::invalid_state);
 
   ASSERT_TRUE(obj.try_submit(
                      [&inner_drain_result](fake_object &self) noexcept {
                        // Misuse, on purpose: draining from inside the
                        // very callback being fired must not hang --
                        // bounded by max_spins, it must time out instead.
-                       inner_drain_result = self.drain(8);
+                       *inner_drain_result = self.drain(8);
                      },
                      1)
                   .has_value());
 
   fake_subsystem_traits::simulate_fire(obj);
 
-  ASSERT_FALSE(inner_drain_result.has_value());
-  EXPECT_EQ(inner_drain_result.error(), error::timed_out);
+  ASSERT_FALSE(inner_drain_result->has_value());
+  EXPECT_EQ(inner_drain_result->error(), error::timed_out);
 }
 
 TEST_F(AsyncKernelObjectTest, StateIsAccessibleOnlyThroughTraits) {

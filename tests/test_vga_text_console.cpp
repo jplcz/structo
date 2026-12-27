@@ -6,6 +6,7 @@
 #include <structo/hw/vga_text_console.hpp>
 #include <structo/hw/vt100.hpp>
 
+#include <reloco/array.hpp>
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
@@ -20,13 +21,13 @@ constexpr std::size_t kRows = 5;
 } // namespace
 
 TEST(VgaTextConsoleTest, TryCreateFailsOnZeroDimensionsOrTooSmallBuffer) {
-  std::byte storage[kCols * kRows * 2];
-  reloco::span<std::byte> buf(storage, sizeof(storage));
+  reloco::array<std::byte, kCols * kRows * 2> storage;
+  reloco::span<std::byte> buf(storage);
 
   EXPECT_FALSE(vga_text_console::try_create(buf, 0, kRows));
   EXPECT_FALSE(vga_text_console::try_create(buf, kCols, 0));
 
-  auto too_small = vga_text_console::try_create(reloco::span<std::byte>(storage, 4), kCols, kRows);
+  auto too_small = vga_text_console::try_create(buf.first(4), kCols, kRows);
   ASSERT_FALSE(too_small);
   EXPECT_EQ(too_small.error(), reloco::error::out_of_range);
 
@@ -37,8 +38,8 @@ TEST(VgaTextConsoleTest, TryCreateFailsOnZeroDimensionsOrTooSmallBuffer) {
 }
 
 TEST(VgaTextConsoleTest, PutAndGetCellRoundTripsCharAndPackedAttribute) {
-  std::byte storage[kCols * kRows * 2]{};
-  auto console = vga_text_console::try_create(reloco::span<std::byte>(storage, sizeof(storage)), kCols, kRows);
+  reloco::array<std::byte, kCols * kRows * 2> storage{};
+  auto console = vga_text_console::try_create(reloco::span<std::byte>(storage), kCols, kRows);
   ASSERT_TRUE(console);
 
   console->put_cell(2, 1, 'Q', console_color::yellow, console_color::blue);
@@ -57,8 +58,8 @@ TEST(VgaTextConsoleTest, PutAndGetCellRoundTripsCharAndPackedAttribute) {
 }
 
 TEST(VgaTextConsoleTest, BackgroundColorIsMaskedToThreeBitsPerVgaConvention) {
-  std::byte storage[kCols * kRows * 2]{};
-  auto console = vga_text_console::try_create(reloco::span<std::byte>(storage, sizeof(storage)), kCols, kRows);
+  reloco::array<std::byte, kCols * kRows * 2> storage{};
+  auto console = vga_text_console::try_create(reloco::span<std::byte>(storage), kCols, kRows);
   ASSERT_TRUE(console);
 
   // `white` (0x0F) as a background: only the low 3 bits (0x07) survive.
@@ -68,34 +69,36 @@ TEST(VgaTextConsoleTest, BackgroundColorIsMaskedToThreeBitsPerVgaConvention) {
 }
 
 TEST(VgaTextConsoleTest, MoveCursorForwardsToOptionalCallbackOrIsNoOp) {
-  std::byte storage[kCols * kRows * 2]{};
-  std::size_t last_x = 999;
-  std::size_t last_y = 999;
-  struct sink_fn {
-    std::size_t *lx;
-    std::size_t *ly;
-    void operator()(std::size_t x, std::size_t y) const noexcept {
-      *lx = x;
-      *ly = y;
-    }
-  } fn{&last_x, &last_y};
+  RELOCO_UNSAFE("the sink writes through pointers to last_x and last_y, which outlive it") {
+    reloco::array<std::byte, kCols * kRows * 2> storage{};
+    std::size_t last_x = 999;
+    std::size_t last_y = 999;
+    struct sink_fn {
+      std::size_t *lx;
+      std::size_t *ly;
+      void operator()(std::size_t x, std::size_t y) const noexcept {
+        *lx = x;
+        *ly = y;
+      }
+    } fn{&last_x, &last_y};
 
-  auto console = vga_text_console::try_create(reloco::span<std::byte>(storage, sizeof(storage)), kCols, kRows,
-                                              vga_text_console::cursor_sink(fn));
-  ASSERT_TRUE(console);
-  console->move_cursor(4, 2);
-  EXPECT_EQ(last_x, 4u);
-  EXPECT_EQ(last_y, 2u);
+    auto console =
+        vga_text_console::try_create(reloco::span<std::byte>(storage), kCols, kRows, vga_text_console::cursor_sink(fn));
+    ASSERT_TRUE(console);
+    console->move_cursor(4, 2);
+    EXPECT_EQ(last_x, 4u);
+    EXPECT_EQ(last_y, 2u);
 
-  // Without a callback supplied: no-op, must not crash.
-  auto no_sink = vga_text_console::try_create(reloco::span<std::byte>(storage, sizeof(storage)), kCols, kRows);
-  ASSERT_TRUE(no_sink);
-  no_sink->move_cursor(1, 1);
+    // Without a callback supplied: no-op, must not crash.
+    auto no_sink = vga_text_console::try_create(reloco::span<std::byte>(storage), kCols, kRows);
+    ASSERT_TRUE(no_sink);
+    no_sink->move_cursor(1, 1);
+  }
 }
 
 TEST(VgaTextConsoleTest, AdaptsToConsoleRefAndSupportsScrollViaGetCell) {
-  std::byte storage[kCols * kRows * 2]{};
-  auto backend = vga_text_console::try_create(reloco::span<std::byte>(storage, sizeof(storage)), kCols, kRows);
+  reloco::array<std::byte, kCols * kRows * 2> storage{};
+  auto backend = vga_text_console::try_create(reloco::span<std::byte>(storage), kCols, kRows);
   ASSERT_TRUE(backend);
 
   console_ref ref(*backend);
@@ -112,8 +115,8 @@ TEST(VgaTextConsoleTest, AdaptsToConsoleRefAndSupportsScrollViaGetCell) {
 }
 
 TEST(VgaTextConsoleTest, RichCellsUseCodePage437) {
-  std::byte storage[kCols * kRows * 2]{};
-  auto backend = vga_text_console::try_create(reloco::span<std::byte>(storage, sizeof(storage)), kCols, kRows);
+  reloco::array<std::byte, kCols * kRows * 2> storage{};
+  auto backend = vga_text_console::try_create(reloco::span<std::byte>(storage), kCols, kRows);
   ASSERT_TRUE(backend);
   console_ref ref(*backend);
   EXPECT_TRUE(ref.supports_rich_cells());

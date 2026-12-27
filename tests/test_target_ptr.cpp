@@ -4,12 +4,15 @@
 
 #include <gtest/gtest.h>
 
+#include "test_global.hpp"
+
 #include <reloco/from_bytes.hpp>
 #include <structo/target_ptr.hpp>
 
 #include <array>
 #include <cstring>
 
+#include <reloco/array.hpp>
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
@@ -33,8 +36,10 @@ constexpr std::size_t kUserStoreSize = 256;
 constexpr std::uintptr_t kFaultThreshold = kUserBase + 128;
 
 std::array<std::byte, kUserStoreSize> &user_store() {
-  static std::array<std::byte, kUserStoreSize> store{};
-  return store;
+  RELOCO_UNSAFE("only this thread uses the mock user memory, and the copies are bounded") {
+    static const test_global<std::array<std::byte, kUserStoreSize>> store;
+    return store.get();
+  }
 }
 
 } // namespace
@@ -46,13 +51,17 @@ template <> struct structo::target_ptr_space_traits<test_user_space> {
   static constexpr address_type max_value = kUserBase + kUserStoreSize - 1;
 
   static reloco::result<void> try_read(address_type addr, reloco::span<std::byte> dst) noexcept {
-    std::memcpy(dst.data(), user_store().data() + (addr - kUserBase), dst.size());
-    return {};
+    RELOCO_UNSAFE("only this thread uses the mock user memory, and the copies are bounded") {
+      std::memcpy(dst.data(), user_store().data() + (addr - kUserBase), dst.size());
+      return {};
+    }
   }
 
   static reloco::result<void> try_write(address_type addr, reloco::span<const std::byte> src) noexcept {
-    std::memcpy(user_store().data() + (addr - kUserBase), src.data(), src.size());
-    return {};
+    RELOCO_UNSAFE("only this thread uses the mock user memory, and the copies are bounded") {
+      std::memcpy(user_store().data() + (addr - kUserBase), src.data(), src.size());
+      return {};
+    }
   }
 
   static reloco::result<void> try_read_nofault(address_type addr, reloco::span<std::byte> dst) noexcept {
@@ -79,8 +88,10 @@ constexpr std::uintptr_t kKernelBase = 0x5000;
 constexpr std::size_t kKernelStoreSize = 64;
 
 std::array<std::byte, kKernelStoreSize> &kernel_store() {
-  static std::array<std::byte, kKernelStoreSize> store{};
-  return store;
+  RELOCO_UNSAFE("only this thread uses the mock user memory, and the copies are bounded") {
+    static const test_global<std::array<std::byte, kKernelStoreSize>> store;
+    return store.get();
+  }
 }
 
 } // namespace
@@ -89,13 +100,17 @@ template <> struct structo::target_ptr_space_traits<test_kernel_space> {
   using address_type = std::uintptr_t;
 
   static reloco::result<void> try_read(address_type addr, reloco::span<std::byte> dst) noexcept {
-    std::memcpy(dst.data(), kernel_store().data() + (addr - kKernelBase), dst.size());
-    return {};
+    RELOCO_UNSAFE("only this thread uses the mock user memory, and the copies are bounded") {
+      std::memcpy(dst.data(), kernel_store().data() + (addr - kKernelBase), dst.size());
+      return {};
+    }
   }
 
   static reloco::result<void> try_write(address_type addr, reloco::span<const std::byte> src) noexcept {
-    std::memcpy(kernel_store().data() + (addr - kKernelBase), src.data(), src.size());
-    return {};
+    RELOCO_UNSAFE("only this thread uses the mock user memory, and the copies are bounded") {
+      std::memcpy(kernel_store().data() + (addr - kKernelBase), src.data(), src.size());
+      return {};
+    }
   }
 
   static reloco::result<void> try_read_nofault(address_type addr, reloco::span<std::byte> dst) noexcept {
@@ -131,11 +146,9 @@ struct small_payload {
 // Larger than target_ptr's 32-byte stack_inline_threshold, so materialize/
 // store/as_bytes(_mut) must take the heap-backed scratch-buffer path.
 struct large_payload {
-  std::uint8_t data[64];
+  reloco::array<std::uint8_t, 64> data;
 
-  bool operator==(const large_payload &other) const noexcept {
-    return std::memcmp(data, other.data, sizeof(data)) == 0;
-  }
+  bool operator==(const large_payload &other) const noexcept { return data == other.data; }
 };
 
 } // namespace
@@ -223,13 +236,15 @@ TEST(TargetPtrTest, MaterializeAndStoreRoundTripLargeType) {
 }
 
 TEST(TargetPtrTest, MaterializeToAndStoreSpans) {
-  target_ptr<std::int32_t, test_user_space> p(kUserBase + 32);
-  std::int32_t src[4] = {1, 2, 3, 4};
-  ASSERT_TRUE(p.try_store(span<const std::int32_t>(src, 4)).has_value());
+  RELOCO_UNSAFE("only this thread uses the mock user memory, and the copies are bounded") {
+    target_ptr<std::int32_t, test_user_space> p(kUserBase + 32);
+    reloco::array<std::int32_t, 4> src = {1, 2, 3, 4};
+    ASSERT_TRUE(p.try_store(span<const std::int32_t>(src)).has_value());
 
-  std::int32_t dst[4] = {};
-  ASSERT_TRUE(p.try_materialize_to(span<std::int32_t>(dst, 4)).has_value());
-  EXPECT_EQ(std::memcmp(src, dst, sizeof(src)), 0);
+    reloco::array<std::int32_t, 4> dst = {};
+    ASSERT_TRUE(p.try_materialize_to(span<std::int32_t>(dst)).has_value());
+    EXPECT_EQ(std::memcmp(src.data(), dst.data(), src.size()), 0);
+  }
 }
 
 TEST(TargetPtrTest, MaterializePtrAllocatesOnHeap) {

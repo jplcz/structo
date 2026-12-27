@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include "test_cell.hpp"
+#include <reloco/lifetime.hpp>
 #include <structo/arch/arm/gicv2.hpp>
 #include <structo/arch/arm/gicv2_hyp.hpp>
 #include <structo/arch/arm/gicv3.hpp>
@@ -20,6 +22,7 @@
 #include <reloco/array.hpp>
 #include <reloco/cell.hpp>
 
+#include <atomic>
 #include <cstdint>
 
 namespace {
@@ -276,31 +279,79 @@ std::uint32_t pop(reloco::array<std::uint32_t, 8> &q, std::size_t &count) noexce
 class fake_icc {
 public:
   using el = gic::exception_level;
-  explicit fake_icc(icc_state *s = nullptr) noexcept : s_(s) {}
+  explicit fake_icc(icc_state *s RELOCO_LIFETIMEBOUND = nullptr) noexcept : s_(s) {}
 
-  el exception_level() const noexcept { return s_->level; }
-  std::uint64_t mpidr() const noexcept { return s_->mpidr; }
-  std::uint64_t read_sre(el l) const noexcept { return s_->sre[static_cast<std::size_t>(l)]; }
-  void write_sre(el l, std::uint64_t v) noexcept {
-    s_->sre[static_cast<std::size_t>(l)] = s_->sre_sticks ? v : (v & ~gic::icc::sre_sre);
+  el exception_level() const noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { return s_->level; }
   }
-  void write_pmr(std::uint32_t v) noexcept { s_->pmr = v; }
-  std::uint64_t read_ctlr() const noexcept { return s_->ctlr; }
-  void write_ctlr(std::uint64_t v) noexcept { s_->ctlr = v; }
-  std::uint64_t read_ctlr_el3() const noexcept { return s_->ctlr_el3; }
-  void write_ctlr_el3(std::uint64_t v) noexcept { s_->ctlr_el3 = v; }
-  void write_igrpen0(std::uint32_t v) noexcept { s_->igrpen0 = v; }
-  void write_igrpen1(std::uint32_t v) noexcept { s_->igrpen1 = v; }
-  std::uint64_t read_igrpen1_el3() const noexcept { return s_->igrpen1_el3; }
-  void write_igrpen1_el3(std::uint64_t v) noexcept { s_->igrpen1_el3 = v; }
-  std::uint32_t read_iar0() noexcept { return pop(s_->iar0, s_->iar0_count); }
-  std::uint32_t read_iar1() noexcept { return pop(s_->iar1, s_->iar1_count); }
-  void write_eoir0(std::uint32_t v) noexcept { s_->eoir0.add(v); }
-  void write_eoir1(std::uint32_t v) noexcept { s_->eoir1.add(v); }
-  void write_dir(std::uint32_t v) noexcept { s_->dir.add(v); }
-  void write_sgi0r(std::uint64_t v) noexcept { s_->sgi0r.add(v); }
-  void write_sgi1r(std::uint64_t v) noexcept { s_->sgi1r.add(v); }
-  void write_asgi1r(std::uint64_t v) noexcept { s_->asgi1r.add(v); }
+  std::uint64_t mpidr() const noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { return s_->mpidr; }
+  }
+  std::uint64_t read_sre(el l) const noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") {
+      return s_->sre[static_cast<std::size_t>(l)];
+    }
+  }
+  void write_sre(el l, std::uint64_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") {
+      s_->sre[static_cast<std::size_t>(l)] = s_->sre_sticks ? v : (v & ~gic::icc::sre_sre);
+    }
+  }
+  void write_pmr(std::uint32_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->pmr = v; }
+  }
+  std::uint64_t read_ctlr() const noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { return s_->ctlr; }
+  }
+  void write_ctlr(std::uint64_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->ctlr = v; }
+  }
+  std::uint64_t read_ctlr_el3() const noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { return s_->ctlr_el3; }
+  }
+  void write_ctlr_el3(std::uint64_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->ctlr_el3 = v; }
+  }
+  void write_igrpen0(std::uint32_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->igrpen0 = v; }
+  }
+  void write_igrpen1(std::uint32_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->igrpen1 = v; }
+  }
+  std::uint64_t read_igrpen1_el3() const noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { return s_->igrpen1_el3; }
+  }
+  void write_igrpen1_el3(std::uint64_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->igrpen1_el3 = v; }
+  }
+  std::uint32_t read_iar0() noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") {
+      return pop(s_->iar0, s_->iar0_count);
+    }
+  }
+  std::uint32_t read_iar1() noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") {
+      return pop(s_->iar1, s_->iar1_count);
+    }
+  }
+  void write_eoir0(std::uint32_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->eoir0.add(v); }
+  }
+  void write_eoir1(std::uint32_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->eoir1.add(v); }
+  }
+  void write_dir(std::uint32_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->dir.add(v); }
+  }
+  void write_sgi0r(std::uint64_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->sgi0r.add(v); }
+  }
+  void write_sgi1r(std::uint64_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->sgi1r.add(v); }
+  }
+  void write_asgi1r(std::uint64_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->asgi1r.add(v); }
+  }
 
 private:
   icc_state *s_;
@@ -317,7 +368,7 @@ using gicv2_t = arm::gicv2<no_sync>;
 using gicv3_t = arm::gicv3<fake_icc, no_sync>;
 using its_t = arm::gicv3_its<gicv3_t, no_sync>;
 
-template <typename T, std::size_t N> reloco::span<T> span_of(reloco::array<T, N> &a) noexcept {
+template <typename T, std::size_t N> reloco::span<T> span_of(reloco::array<T, N> &a RELOCO_LIFETIMEBOUND) noexcept {
   return reloco::span<T>(a.data(), a.size());
 }
 /** Caller memory the GIC "reads": host bytes with a made-up bus address. */
@@ -325,13 +376,15 @@ template <std::size_t N> struct dma_memory {
   reloco::array<std::uint8_t, N> bytes{};
   std::uint64_t bus;
   explicit dma_memory(std::uint64_t b) noexcept : bus(b) {}
-  gic::dma_buffer buffer() noexcept { return {span_of(bytes), structo::phys_addr<void, structo::dma_bus_space>{bus}}; }
+  gic::dma_buffer buffer() noexcept RELOCO_LIFETIMEBOUND {
+    return {span_of(bytes), structo::phys_addr<void, structo::dma_bus_space>{bus}};
+  }
 };
 
 constexpr irq_config level{irq_trigger::level, irq_polarity::active_high};
 constexpr irq_config edge{irq_trigger::edge, irq_polarity::active_high};
 
-int handled_intid = -1;
+std::atomic<int> handled_intid{-1};
 void on_irq(const irq_source &s) noexcept { handled_intid = static_cast<int>(s.irq()); }
 
 gic::config with_world(gic::world w) noexcept {
@@ -347,36 +400,36 @@ gic::config with_world(gic::world w) noexcept {
 struct GicEncodingTest : ::testing::Test {};
 
 TEST_F(GicEncodingTest, DecodesDevicetreeSpecifiers) {
-  const std::uint32_t spi_level[] = {0, 1, 4};
-  auto spi = gic::decode_fdt(reloco::span<const std::uint32_t>(spi_level, 3));
+  const reloco::array<std::uint32_t, 3> spi_level = {0, 1, 4};
+  auto spi = gic::decode_fdt(reloco::span<const std::uint32_t>(spi_level));
   ASSERT_TRUE(spi);
   EXPECT_EQ(spi->intid, 33u);
   EXPECT_EQ(spi->trigger, level);
 
-  const std::uint32_t ppi_edge[] = {1, 11, 0x0F01}; // GICv2 CPU mask in [15:8], ignored.
-  auto ppi = gic::decode_fdt(reloco::span<const std::uint32_t>(ppi_edge, 3));
+  const reloco::array<std::uint32_t, 3> ppi_edge = {1, 11, 0x0F01}; // GICv2 CPU mask in [15:8], ignored.
+  auto ppi = gic::decode_fdt(reloco::span<const std::uint32_t>(ppi_edge));
   ASSERT_TRUE(ppi);
   EXPECT_EQ(ppi->intid, 27u);
   EXPECT_EQ(ppi->trigger, edge);
 
-  const std::uint32_t too_short[] = {0, 1};
-  EXPECT_FALSE(gic::decode_fdt(reloco::span<const std::uint32_t>(too_short, 2)));
-  const std::uint32_t espi[] = {2, 7, 1};
-  auto e = gic::decode_fdt(reloco::span<const std::uint32_t>(espi, 3));
+  const reloco::array<std::uint32_t, 2> too_short = {0, 1};
+  EXPECT_FALSE(gic::decode_fdt(reloco::span<const std::uint32_t>(too_short)));
+  const reloco::array<std::uint32_t, 3> espi = {2, 7, 1};
+  auto e = gic::decode_fdt(reloco::span<const std::uint32_t>(espi));
   ASSERT_TRUE(e);
   EXPECT_EQ(e->intid, 4103u);
-  const std::uint32_t eppi[] = {3, 63, 4};
-  auto p = gic::decode_fdt(reloco::span<const std::uint32_t>(eppi, 3));
+  const reloco::array<std::uint32_t, 3> eppi = {3, 63, 4};
+  auto p = gic::decode_fdt(reloco::span<const std::uint32_t>(eppi));
   ASSERT_TRUE(p);
   EXPECT_EQ(p->intid, 1119u);
-  const std::uint32_t eppi_out_of_range[] = {3, 64, 4};
-  EXPECT_FALSE(gic::decode_fdt(reloco::span<const std::uint32_t>(eppi_out_of_range, 3)));
-  const std::uint32_t unknown[] = {4, 0, 4};
-  EXPECT_FALSE(gic::decode_fdt(reloco::span<const std::uint32_t>(unknown, 3)));
-  const std::uint32_t ppi_out_of_range[] = {1, 16, 4};
-  EXPECT_FALSE(gic::decode_fdt(reloco::span<const std::uint32_t>(ppi_out_of_range, 3)));
-  const std::uint32_t spi_out_of_range[] = {0, 988, 4};
-  EXPECT_FALSE(gic::decode_fdt(reloco::span<const std::uint32_t>(spi_out_of_range, 3)));
+  const reloco::array<std::uint32_t, 3> eppi_out_of_range = {3, 64, 4};
+  EXPECT_FALSE(gic::decode_fdt(reloco::span<const std::uint32_t>(eppi_out_of_range)));
+  const reloco::array<std::uint32_t, 3> unknown = {4, 0, 4};
+  EXPECT_FALSE(gic::decode_fdt(reloco::span<const std::uint32_t>(unknown)));
+  const reloco::array<std::uint32_t, 3> ppi_out_of_range = {1, 16, 4};
+  EXPECT_FALSE(gic::decode_fdt(reloco::span<const std::uint32_t>(ppi_out_of_range)));
+  const reloco::array<std::uint32_t, 3> spi_out_of_range = {0, 988, 4};
+  EXPECT_FALSE(gic::decode_fdt(reloco::span<const std::uint32_t>(spi_out_of_range)));
 }
 
 TEST_F(GicEncodingTest, AffinityAndSgiRegisterLayouts) {
@@ -396,25 +449,25 @@ TEST_F(GicEncodingTest, AffinityAndSgiRegisterLayouts) {
 // ============================================================================
 
 struct Gicv2Test : ::testing::Test {
-  fake_gic hw;
-  structo::io_space_ref<structo::device_io_space> regs{hw};
-  gicv2_t drv{regs, gicd, gicc};
-  reloco::array<gic::line, 96> lines;
+  const test_cell<fake_gic> hw{};
+  structo::io_space_ref<structo::device_io_space> regs{*hw};
+  const test_cell<gicv2_t> drv{regs, gicd, gicc};
+  const test_cell<reloco::array<gic::line, 96>> lines{};
 
-  reloco::result<void> init(const gic::config &cfg) { return drv.try_init(cfg, span_of(lines)); }
+  reloco::result<void> init(const gic::config &cfg) const { return drv->try_init(cfg, span_of(*lines)); }
 
   void SetUp() override {
     handled_intid = -1;
-    hw.preset(gicd + gic::gicd::pidr2_v2, 0x2B); // ArchRev 2
-    hw.preset(gicd + gic::gicd::typer, 0x02);    // 96 lines, no Security Extensions
+    hw->preset(gicd + gic::gicd::pidr2_v2, 0x2B); // ArchRev 2
+    hw->preset(gicd + gic::gicd::typer, 0x02);    // 96 lines, no Security Extensions
     for (std::uint32_t i = 0; i < 32; i += 4)
-      hw.preset(gicd + gic::gicd::itargetsr + i, 0x01010101u);
+      hw->preset(gicd + gic::gicd::itargetsr + i, 0x01010101u);
   }
-  void two_security_states() { hw.preset(gicd + gic::gicd::typer, 0x02 | gic::gicd::typer_security_extn); }
+  void two_security_states() const { hw->preset(gicd + gic::gicd::typer, 0x02 | gic::gicd::typer_security_extn); }
 };
 
 TEST_F(Gicv2Test, RejectsSomethingElse) {
-  hw.preset(gicd + gic::gicd::pidr2_v2, 0x3B);
+  hw->preset(gicd + gic::gicd::pidr2_v2, 0x3B);
   auto r = init(gic::config{});
   ASSERT_FALSE(r);
   EXPECT_EQ(r.error(), reloco::error::not_found);
@@ -422,46 +475,46 @@ TEST_F(Gicv2Test, RejectsSomethingElse) {
 
 TEST_F(Gicv2Test, SingleSecurityStateUsesGroup0AsIrq) {
   ASSERT_TRUE(init(with_world(gic::world::non_secure)));
-  EXPECT_FALSE(drv.two_security_states());
-  EXPECT_EQ(drv.lines(), 96u);
-  EXPECT_EQ(hw.at(gicd + gic::gicd::ctlr), gic::gicd::ctlr_v2_enable_grp0 | gic::gicd::ctlr_v2_enable_grp1);
-  EXPECT_EQ(hw.at(gicd + gic::gicd::igroupr + 4), 0u); // SPIs 32..63 in Group 0
-  EXPECT_EQ(hw.at(gicd + gic::gicd::ipriorityr + 32), 0xA0A0A0A0u);
-  EXPECT_EQ(hw.at(gicd + gic::gicd::itargetsr + 32), 0x01010101u); // Routed to this CPU
-  const std::uint32_t ctlr = hw.at(gicc + gic::gicc::ctlr);
+  EXPECT_FALSE(drv->two_security_states());
+  EXPECT_EQ(drv->lines(), 96u);
+  EXPECT_EQ(hw->at(gicd + gic::gicd::ctlr), gic::gicd::ctlr_v2_enable_grp0 | gic::gicd::ctlr_v2_enable_grp1);
+  EXPECT_EQ(hw->at(gicd + gic::gicd::igroupr + 4), 0u); // SPIs 32..63 in Group 0
+  EXPECT_EQ(hw->at(gicd + gic::gicd::ipriorityr + 32), 0xA0A0A0A0u);
+  EXPECT_EQ(hw->at(gicd + gic::gicd::itargetsr + 32), 0x01010101u); // Routed to this CPU
+  const std::uint32_t ctlr = hw->at(gicc + gic::gicc::ctlr);
   EXPECT_NE(ctlr & gic::gicc::ctlr_s_enable_grp0, 0u);
   EXPECT_NE(ctlr & gic::gicc::ctlr_s_ack_ctl, 0u);
   EXPECT_EQ(ctlr & gic::gicc::ctlr_s_fiq_en, 0u); // automatic: IRQ with one Security state
-  EXPECT_EQ(hw.at(gicc + gic::gicc::pmr), 0xFFu);
-  EXPECT_EQ(drv.own_group(), gic::group0);
+  EXPECT_EQ(hw->at(gicc + gic::gicc::pmr), 0xFFu);
+  EXPECT_EQ(drv->own_group(), gic::group0);
 }
 
 TEST_F(Gicv2Test, SecureWorldLeavesEverythingToNonSecureAndTakesGroup0AsFiq) {
   two_security_states();
   ASSERT_TRUE(init(with_world(gic::world::secure)));
-  EXPECT_TRUE(drv.two_security_states());
-  EXPECT_EQ(hw.at(gicd + gic::gicd::igroupr), 0xFFFFFFFFu);     // SGIs/PPIs: Group 1
-  EXPECT_EQ(hw.at(gicd + gic::gicd::igroupr + 8), 0xFFFFFFFFu); // SPIs: Group 1
-  const std::uint32_t ctlr = hw.at(gicc + gic::gicc::ctlr);
+  EXPECT_TRUE(drv->two_security_states());
+  EXPECT_EQ(hw->at(gicd + gic::gicd::igroupr), 0xFFFFFFFFu);     // SGIs/PPIs: Group 1
+  EXPECT_EQ(hw->at(gicd + gic::gicd::igroupr + 8), 0xFFFFFFFFu); // SPIs: Group 1
+  const std::uint32_t ctlr = hw->at(gicc + gic::gicc::ctlr);
   EXPECT_NE(ctlr & gic::gicc::ctlr_s_enable_grp0, 0u);
   EXPECT_NE(ctlr & gic::gicc::ctlr_s_fiq_en, 0u);
   EXPECT_EQ(ctlr & gic::gicc::ctlr_s_enable_grp1, 0u); // The Non-secure world enables its own group.
   EXPECT_EQ(ctlr & gic::gicc::ctlr_s_ack_ctl, 0u);
 
-  irqc_ref pic(drv);
+  irqc_ref pic(*drv);
   auto src = pic.map_intr(irq_map_data::from_gsi(40));
   ASSERT_TRUE(src);
   ASSERT_TRUE(pic.setup_intr(*src, edge, on_irq));
   EXPECT_EQ(src->get().security_domain(), gic::group0);
-  EXPECT_EQ(hw.at(gicd + gic::gicd::igroupr + 4) & gic::bit_mask(40), 0u);         // Claimed: Group 0
-  EXPECT_EQ(hw.read8(gicd + gic::gicd::ipriorityr + 40), 0x40u);                   // secure_priority
-  EXPECT_NE(hw.at(gicd + gic::gicd::icfgr + 8) & (2u << gic::pair_shift(40)), 0u); // Edge
-  EXPECT_NE(hw.at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u);
+  EXPECT_EQ(hw->at(gicd + gic::gicd::igroupr + 4) & gic::bit_mask(40), 0u);         // Claimed: Group 0
+  EXPECT_EQ(hw->read8(gicd + gic::gicd::ipriorityr + 40), 0x40u);                   // secure_priority
+  EXPECT_NE(hw->at(gicd + gic::gicd::icfgr + 8) & (2u << gic::pair_shift(40)), 0u); // Edge
+  EXPECT_NE(hw->at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u);
 
   ASSERT_TRUE(pic.assign_security_domain(*src, gic::group1_non_secure));
-  EXPECT_NE(hw.at(gicd + gic::gicd::igroupr + 4) & gic::bit_mask(40), 0u);
-  EXPECT_EQ(hw.read8(gicd + gic::gicd::ipriorityr + 40), 0xA0u);
-  auto g = drv.group(40);
+  EXPECT_NE(hw->at(gicd + gic::gicd::igroupr + 4) & gic::bit_mask(40), 0u);
+  EXPECT_EQ(hw->read8(gicd + gic::gicd::ipriorityr + 40), 0xA0u);
+  auto g = drv->group(40);
   ASSERT_TRUE(g);
   EXPECT_EQ(*g, gic::group1_non_secure);
   EXPECT_EQ(pic.assign_security_domain(*src, gic::group1_secure).error(), reloco::error::invalid_argument);
@@ -470,24 +523,24 @@ TEST_F(Gicv2Test, SecureWorldLeavesEverythingToNonSecureAndTakesGroup0AsFiq) {
 TEST_F(Gicv2Test, NonSecureWorldOwnsOnlyGroup1) {
   two_security_states();
   ASSERT_TRUE(init(with_world(gic::world::non_secure)));
-  EXPECT_EQ(hw.at(gicd + gic::gicd::ctlr), gic::gicd::ctlr_v2_ns_enable);
-  EXPECT_EQ(hw.at(gicc + gic::gicc::ctlr) & gic::gicc::ctlr_ns_enable_grp1, gic::gicc::ctlr_ns_enable_grp1);
-  EXPECT_EQ(drv.own_group(), gic::group1_non_secure);
-  EXPECT_EQ(drv.set_group(40, gic::group0).error(), reloco::error::permission_denied);
-  EXPECT_TRUE(drv.set_group(40, gic::group1_non_secure));
-  auto caps = drv.capabilities();
+  EXPECT_EQ(hw->at(gicd + gic::gicd::ctlr), gic::gicd::ctlr_v2_ns_enable);
+  EXPECT_EQ(hw->at(gicc + gic::gicc::ctlr) & gic::gicc::ctlr_ns_enable_grp1, gic::gicc::ctlr_ns_enable_grp1);
+  EXPECT_EQ(drv->own_group(), gic::group1_non_secure);
+  EXPECT_EQ(drv->set_group(40, gic::group0).error(), reloco::error::permission_denied);
+  EXPECT_TRUE(drv->set_group(40, gic::group1_non_secure));
+  auto caps = drv->capabilities();
   ASSERT_TRUE(caps);
   EXPECT_FALSE(caps->supports_security_domains);
   const std::uint64_t self = 1;
-  EXPECT_EQ(drv.send_sgi(1, reloco::span<const std::uint64_t>(&self, 1), gic::group0).error(),
+  EXPECT_EQ(drv->send_sgi(1, reloco::span<const std::uint64_t>(&self, 1), gic::group0).error(),
             reloco::error::permission_denied);
 }
 
 TEST_F(Gicv2Test, MapsDevicetreeAndRejectsWhatItCannotDo) {
   ASSERT_TRUE(init(gic::config{}));
-  irqc_ref pic(drv);
-  const std::uint32_t cells[] = {0, 1, 4};
-  auto data = irq_map_data::try_from_fdt(reloco::span<const std::uint32_t>(cells, 3));
+  irqc_ref pic(*drv);
+  const reloco::array<std::uint32_t, 3> cells = {0, 1, 4};
+  auto data = irq_map_data::try_from_fdt(reloco::span<const std::uint32_t>(cells));
   ASSERT_TRUE(data);
   auto src = pic.map_intr(*data);
   ASSERT_TRUE(src);
@@ -497,42 +550,42 @@ TEST_F(Gicv2Test, MapsDevicetreeAndRejectsWhatItCannotDo) {
   EXPECT_EQ(pic.map_intr(irq_map_data::from_msi(1)).error(), reloco::error::unsupported_operation);
   EXPECT_EQ(pic.setup_intr(*src, {irq_trigger::level, irq_polarity::active_low}, on_irq).error(),
             reloco::error::invalid_argument);
-  EXPECT_EQ(drv.set_pending(3, true).error(), reloco::error::invalid_argument); // SGIs are sent, not pended.
-  EXPECT_EQ(drv.set_target(20, 0).error(), reloco::error::invalid_argument);    // PPIs are not routed.
-  EXPECT_EQ(drv.set_target(40, 5).error(), reloco::error::not_found);           // CPU 5 never initialized.
+  EXPECT_EQ(drv->set_pending(3, true).error(), reloco::error::invalid_argument); // SGIs are sent, not pended.
+  EXPECT_EQ(drv->set_target(20, 0).error(), reloco::error::invalid_argument);    // PPIs are not routed.
+  EXPECT_EQ(drv->set_target(40, 5).error(), reloco::error::not_found);           // CPU 5 never initialized.
 }
 
 TEST_F(Gicv2Test, DispatchEndsEveryInterruptWithItsRawValue) {
   ASSERT_TRUE(init(gic::config{}));
-  irqc_ref pic(drv);
+  irqc_ref pic(*drv);
   auto sgi = pic.map_intr(irq_map_data::from_gsi(1));
   ASSERT_TRUE(sgi);
   ASSERT_TRUE(pic.setup_intr(*sgi, edge, on_irq));
-  hw.queue_iar((2u << gic::gicc::iar_cpuid_shift) | 1u); // SGI 1 from CPU interface 2
-  hw.queue_iar(50);                                      // No handler
-  const gic::dispatch_result r = drv.dispatch();
+  hw->queue_iar((2u << gic::gicc::iar_cpuid_shift) | 1u); // SGI 1 from CPU interface 2
+  hw->queue_iar(50);                                      // No handler
+  const gic::dispatch_result r = drv->dispatch();
   EXPECT_EQ(r.handled, 1u);
   EXPECT_EQ(r.unhandled, 1u);
   EXPECT_EQ(handled_intid, 1);
-  ASSERT_EQ(hw.eoi.count, 2u);
-  EXPECT_EQ(hw.eoi.values[0], (2u << gic::gicc::iar_cpuid_shift) | 1u);
-  EXPECT_EQ(hw.eoi.values[1], 50u);
+  ASSERT_EQ(hw->eoi.count, 2u);
+  EXPECT_EQ(hw->eoi.values[0], (2u << gic::gicc::iar_cpuid_shift) | 1u);
+  EXPECT_EQ(hw->eoi.values[1], 50u);
 }
 
 TEST_F(Gicv2Test, SendsSgisToCpuInterfaces) {
   two_security_states();
   ASSERT_TRUE(init(with_world(gic::world::secure)));
   const std::uint64_t self = 1;
-  ASSERT_TRUE(drv.send_sgi(3, reloco::span<const std::uint64_t>(&self, 1), gic::group1_non_secure));
-  ASSERT_EQ(hw.sgir.count, 1u);
-  EXPECT_EQ(hw.sgir.values[0], (1u << gic::gicd::sgir_targets_shift) | gic::gicd::sgir_nsatt | 3u);
-  ASSERT_TRUE(drv.send_sgi_to_self(4));
-  EXPECT_EQ(hw.sgir.values[1], gic::gicd::sgir_filter_self | 4u);
-  EXPECT_EQ(drv.send_sgi(16, reloco::span<const std::uint64_t>(&self, 1), gic::group0).error(),
+  ASSERT_TRUE(drv->send_sgi(3, reloco::span<const std::uint64_t>(&self, 1), gic::group1_non_secure));
+  ASSERT_EQ(hw->sgir.count, 1u);
+  EXPECT_EQ(hw->sgir.values[0], (1u << gic::gicd::sgir_targets_shift) | gic::gicd::sgir_nsatt | 3u);
+  ASSERT_TRUE(drv->send_sgi_to_self(4));
+  EXPECT_EQ(hw->sgir.values[1], gic::gicd::sgir_filter_self | 4u);
+  EXPECT_EQ(drv->send_sgi(16, reloco::span<const std::uint64_t>(&self, 1), gic::group0).error(),
             reloco::error::out_of_range);
   const std::uint64_t nobody = 0x2; // CPU 1 never ran try_init_cpu: nothing is sent.
-  ASSERT_TRUE(drv.send_sgi(3, reloco::span<const std::uint64_t>(&nobody, 1), gic::group0));
-  EXPECT_EQ(hw.sgir.count, 2u);
+  ASSERT_TRUE(drv->send_sgi(3, reloco::span<const std::uint64_t>(&nobody, 1), gic::group0));
+  EXPECT_EQ(hw->sgir.count, 2u);
 }
 
 // ============================================================================
@@ -540,151 +593,153 @@ TEST_F(Gicv2Test, SendsSgisToCpuInterfaces) {
 // ============================================================================
 
 struct Gicv3Test : ::testing::Test {
-  fake_gic hw;
-  icc_state icc;
-  structo::io_space_ref<structo::device_io_space> regs{hw};
-  gicv3_t drv{regs, gicd, gicr, fake_icc(&icc)};
-  reloco::array<gic::line, 96 + 32 + 32> lines;
-  reloco::array<arm::gicv3_cpu, 4> cpus{};
+  const test_cell<fake_gic> hw{};
+  const test_cell<icc_state> icc{};
+  structo::io_space_ref<structo::device_io_space> regs{*hw};
+  const test_cell<gicv3_t> drv{regs, gicd, gicr, fake_icc(&*icc)};
+  const test_cell<reloco::array<gic::line, 96 + 32 + 32>> lines{};
+  const test_cell<reloco::array<arm::gicv3_cpu, 4>> cpus{};
 
-  reloco::result<void> init(const gic::config &cfg) { return drv.try_init(cfg, {span_of(lines), span_of(cpus)}); }
+  reloco::result<void> init(const gic::config &cfg) const {
+    return drv->try_init(cfg, {span_of(*lines), span_of(*cpus)});
+  }
 
   void SetUp() override {
     handled_intid = -1;
-    hw.preset(gicd + gic::gicd::pidr2_v3, 0x3B);
-    hw.preset(gicd + gic::gicd::typer, 0x02 | gic::gicd::typer_security_extn);
+    hw->preset(gicd + gic::gicd::pidr2_v3, 0x3B);
+    hw->preset(gicd + gic::gicd::typer, 0x02 | gic::gicd::typer_security_extn);
     // Redistributor 0: MPIDR 0.0.0.0; redistributor 1: 0.0.1.0, the last one.
     for (std::uint64_t rd : {gicr, gicr + 0x2'0000}) {
-      hw.preset(rd + gic::gicr::pidr2, 0x3B);
-      hw.preset(rd + gic::gicr::waker, gic::gicr::waker_processor_sleep);
+      hw->preset(rd + gic::gicr::pidr2, 0x3B);
+      hw->preset(rd + gic::gicr::waker, gic::gicr::waker_processor_sleep);
     }
-    hw.preset(gicr + 0x2'0000 + gic::gicr::typer, static_cast<std::uint32_t>(gic::gicr::typer_last));
-    hw.preset(gicr + 0x2'0000 + gic::gicr::typer + 4, 0x0000'0100u);
+    hw->preset(gicr + 0x2'0000 + gic::gicr::typer, static_cast<std::uint32_t>(gic::gicr::typer_last));
+    hw->preset(gicr + 0x2'0000 + gic::gicr::typer + 4, 0x0000'0100u);
   }
-  void single_security_state() { hw.preset(gicd + gic::gicd::typer, 0x02); }
+  void single_security_state() const { hw->preset(gicd + gic::gicd::typer, 0x02); }
 };
 
 TEST_F(Gicv3Test, NonSecureEl1) {
   ASSERT_TRUE(init(with_world(gic::world::non_secure)));
-  EXPECT_TRUE(drv.two_security_states());
-  EXPECT_EQ(hw.at(gicd + gic::gicd::ctlr), gic::gicd::ctlr_ns_are_ns | gic::gicd::ctlr_ns_enable_grp1a);
-  EXPECT_EQ(hw.at(gicr + gic::gicr::waker) & gic::gicr::waker_processor_sleep, 0u); // Woken
-  EXPECT_NE(icc.sre[1] & gic::icc::sre_sre, 0u);
-  EXPECT_EQ(icc.pmr, 0xFFu);
-  EXPECT_EQ(icc.ctlr & gic::icc::ctlr_eoimode, 0u);
-  EXPECT_EQ(icc.igrpen1, 1u);
-  EXPECT_EQ(icc.igrpen0, 0u);
-  EXPECT_EQ(drv.own_group(), gic::group1_non_secure);
-  EXPECT_EQ(drv.set_group(40, gic::group1_secure).error(), reloco::error::permission_denied);
+  EXPECT_TRUE(drv->two_security_states());
+  EXPECT_EQ(hw->at(gicd + gic::gicd::ctlr), gic::gicd::ctlr_ns_are_ns | gic::gicd::ctlr_ns_enable_grp1a);
+  EXPECT_EQ(hw->at(gicr + gic::gicr::waker) & gic::gicr::waker_processor_sleep, 0u); // Woken
+  EXPECT_NE(icc->sre[1] & gic::icc::sre_sre, 0u);
+  EXPECT_EQ(icc->pmr, 0xFFu);
+  EXPECT_EQ(icc->ctlr & gic::icc::ctlr_eoimode, 0u);
+  EXPECT_EQ(icc->igrpen1, 1u);
+  EXPECT_EQ(icc->igrpen0, 0u);
+  EXPECT_EQ(drv->own_group(), gic::group1_non_secure);
+  EXPECT_EQ(drv->set_group(40, gic::group1_secure).error(), reloco::error::permission_denied);
 }
 
 TEST_F(Gicv3Test, SecureEl3OwnsGroup0AndRoutesToItsCpu) {
-  icc.level = gic::exception_level::el3;
+  icc->level = gic::exception_level::el3;
   ASSERT_TRUE(init(with_world(gic::world::secure)));
-  EXPECT_EQ(hw.at(gicd + gic::gicd::ctlr), gic::gicd::ctlr_s_are_s | gic::gicd::ctlr_s_are_ns |
-                                               gic::gicd::ctlr_s_enable_grp0 | gic::gicd::ctlr_s_enable_grp1s);
-  EXPECT_EQ(hw.at(gicd + gic::gicd::igroupr + 4), 0xFFFFFFFFu); // SPIs to Non-secure Group 1
-  EXPECT_EQ(hw.at(gicd + gic::gicd::igrpmodr + 4), 0u);
-  EXPECT_NE(icc.sre[3] & gic::icc::sre_enable, 0u); // Lower levels may use the system registers.
-  EXPECT_NE(icc.sre[1] & gic::icc::sre_sre, 0u);
-  EXPECT_EQ(icc.ctlr_el3 & gic::icc::ctlr_el3_eoimode_el3, 0u);
-  EXPECT_EQ(icc.igrpen0, 1u);
-  EXPECT_NE(icc.igrpen1_el3 & gic::icc::igrpen1_el3_enable_grp1s, 0u);
-  EXPECT_EQ(drv.own_group(), gic::group0);
+  EXPECT_EQ(hw->at(gicd + gic::gicd::ctlr), gic::gicd::ctlr_s_are_s | gic::gicd::ctlr_s_are_ns |
+                                                gic::gicd::ctlr_s_enable_grp0 | gic::gicd::ctlr_s_enable_grp1s);
+  EXPECT_EQ(hw->at(gicd + gic::gicd::igroupr + 4), 0xFFFFFFFFu); // SPIs to Non-secure Group 1
+  EXPECT_EQ(hw->at(gicd + gic::gicd::igrpmodr + 4), 0u);
+  EXPECT_NE(icc->sre[3] & gic::icc::sre_enable, 0u); // Lower levels may use the system registers.
+  EXPECT_NE(icc->sre[1] & gic::icc::sre_sre, 0u);
+  EXPECT_EQ(icc->ctlr_el3 & gic::icc::ctlr_el3_eoimode_el3, 0u);
+  EXPECT_EQ(icc->igrpen0, 1u);
+  EXPECT_NE(icc->igrpen1_el3 & gic::icc::igrpen1_el3_enable_grp1s, 0u);
+  EXPECT_EQ(drv->own_group(), gic::group0);
 
-  irqc_ref pic(drv);
+  irqc_ref pic(*drv);
   auto spi = pic.map_intr(irq_map_data::from_gsi(40));
   ASSERT_TRUE(spi);
   ASSERT_TRUE(pic.setup_intr(*spi, level, on_irq));
-  EXPECT_EQ(hw.at(gicd + gic::gicd::igroupr + 4) & gic::bit_mask(40), 0u);
-  EXPECT_EQ(hw.at(gicd + gic::gicd::irouter_of(40)), 0u); // MPIDR 0, IRM clear
-  EXPECT_EQ(hw.at(gicd + gic::gicd::irouter_of(40) + 4), 0u);
+  EXPECT_EQ(hw->at(gicd + gic::gicd::igroupr + 4) & gic::bit_mask(40), 0u);
+  EXPECT_EQ(hw->at(gicd + gic::gicd::irouter_of(40)), 0u); // MPIDR 0, IRM clear
+  EXPECT_EQ(hw->at(gicd + gic::gicd::irouter_of(40) + 4), 0u);
 
   ASSERT_TRUE(pic.assign_security_domain(*spi, gic::group1_secure));
-  EXPECT_NE(hw.at(gicd + gic::gicd::igroupr + 4) & gic::bit_mask(40), 0u);
-  EXPECT_NE(hw.at(gicd + gic::gicd::igrpmodr + 4) & gic::bit_mask(40), 0u);
-  auto g = drv.group(40);
+  EXPECT_NE(hw->at(gicd + gic::gicd::igroupr + 4) & gic::bit_mask(40), 0u);
+  EXPECT_NE(hw->at(gicd + gic::gicd::igrpmodr + 4) & gic::bit_mask(40), 0u);
+  auto g = drv->group(40);
   ASSERT_TRUE(g);
   EXPECT_EQ(*g, gic::group1_secure);
 }
 
 TEST_F(Gicv3Test, SecureEl1OwnsSecureGroup1) {
-  icc.level = gic::exception_level::el1;
+  icc->level = gic::exception_level::el1;
   ASSERT_TRUE(init(with_world(gic::world::secure)));
-  EXPECT_EQ(drv.own_group(), gic::group1_secure);
-  EXPECT_EQ(icc.igrpen1, 1u);
-  EXPECT_EQ(icc.igrpen0, 0u);
+  EXPECT_EQ(drv->own_group(), gic::group1_secure);
+  EXPECT_EQ(icc->igrpen1, 1u);
+  EXPECT_EQ(icc->igrpen0, 0u);
 }
 
 TEST_F(Gicv3Test, PrivateInterruptsGoToTheCallersRedistributor) {
   ASSERT_TRUE(init(with_world(gic::world::non_secure)));
-  icc.mpidr = 0x100; // Now running on the second CPU.
-  ASSERT_TRUE(drv.try_init_cpu(1));
-  EXPECT_EQ(hw.at(gicr + 0x2'0000 + gic::gicr::waker) & gic::gicr::waker_processor_sleep, 0u);
-  ASSERT_TRUE(drv.set_enabled(27, true));
+  icc->mpidr = 0x100; // Now running on the second CPU.
+  ASSERT_TRUE(drv->try_init_cpu(1));
+  EXPECT_EQ(hw->at(gicr + 0x2'0000 + gic::gicr::waker) & gic::gicr::waker_processor_sleep, 0u);
+  ASSERT_TRUE(drv->set_enabled(27, true));
   const std::uint64_t sgi_frame_1 = gicr + 0x2'0000 + gic::gicr::sgi_frame;
-  EXPECT_NE(hw.at(sgi_frame_1 + gic::gicr::isenabler0) & gic::bit_mask(27), 0u);
-  EXPECT_EQ(hw.at(gicr + gic::gicr::sgi_frame + gic::gicr::isenabler0) & gic::bit_mask(27), 0u);
-  ASSERT_TRUE(drv.set_target(40, 1));
-  EXPECT_EQ(hw.at(gicd + gic::gicd::irouter_of(40)), 0x100u);
+  EXPECT_NE(hw->at(sgi_frame_1 + gic::gicr::isenabler0) & gic::bit_mask(27), 0u);
+  EXPECT_EQ(hw->at(gicr + gic::gicr::sgi_frame + gic::gicr::isenabler0) & gic::bit_mask(27), 0u);
+  ASSERT_TRUE(drv->set_target(40, 1));
+  EXPECT_EQ(hw->at(gicd + gic::gicd::irouter_of(40)), 0x100u);
 
-  icc.mpidr = 0x200; // A CPU with no redistributor.
-  EXPECT_EQ(drv.try_init_cpu(2).error(), reloco::error::not_found);
-  EXPECT_EQ(drv.set_enabled(27, true).error(), reloco::error::not_found);
+  icc->mpidr = 0x200; // A CPU with no redistributor.
+  EXPECT_EQ(drv->try_init_cpu(2).error(), reloco::error::not_found);
+  EXPECT_EQ(drv->set_enabled(27, true).error(), reloco::error::not_found);
 }
 
 TEST_F(Gicv3Test, SgisAreSentOncePerClusterThroughTheRightRegister) {
-  icc.level = gic::exception_level::el3;
+  icc->level = gic::exception_level::el3;
   ASSERT_TRUE(init(with_world(gic::world::secure)));
-  icc.mpidr = 0x100;
-  ASSERT_TRUE(drv.try_init_cpu(1));
-  icc.mpidr = 0;
+  icc->mpidr = 0x100;
+  ASSERT_TRUE(drv->try_init_cpu(1));
+  icc->mpidr = 0;
   const std::uint64_t both = 0x3;
-  ASSERT_TRUE(drv.send_sgi(5, reloco::span<const std::uint64_t>(&both, 1), gic::group1_non_secure));
-  ASSERT_EQ(icc.asgi1r.count, 2u); // From the Secure world, Non-secure Group 1 is the "other" group.
-  EXPECT_EQ(icc.asgi1r.values[0], gic::icc::sgir_value(0, 0, 0x1, 5));
-  EXPECT_EQ(icc.asgi1r.values[1], gic::icc::sgir_value(0x100, 0, 0x1, 5));
-  ASSERT_TRUE(drv.send_sgi(6, reloco::span<const std::uint64_t>(&both, 1), gic::group0));
-  EXPECT_EQ(icc.sgi0r.count, 2u);
-  ASSERT_TRUE(drv.send_sgi(7, reloco::span<const std::uint64_t>(&both, 1), gic::group1_secure));
-  EXPECT_EQ(icc.sgi1r.count, 2u);
-  ASSERT_TRUE(drv.send_sgi_to_self(8));
-  EXPECT_EQ(icc.sgi0r.count, 3u); // Own group at EL3: Group 0.
+  ASSERT_TRUE(drv->send_sgi(5, reloco::span<const std::uint64_t>(&both, 1), gic::group1_non_secure));
+  ASSERT_EQ(icc->asgi1r.count, 2u); // From the Secure world, Non-secure Group 1 is the "other" group.
+  EXPECT_EQ(icc->asgi1r.values[0], gic::icc::sgir_value(0, 0, 0x1, 5));
+  EXPECT_EQ(icc->asgi1r.values[1], gic::icc::sgir_value(0x100, 0, 0x1, 5));
+  ASSERT_TRUE(drv->send_sgi(6, reloco::span<const std::uint64_t>(&both, 1), gic::group0));
+  EXPECT_EQ(icc->sgi0r.count, 2u);
+  ASSERT_TRUE(drv->send_sgi(7, reloco::span<const std::uint64_t>(&both, 1), gic::group1_secure));
+  EXPECT_EQ(icc->sgi1r.count, 2u);
+  ASSERT_TRUE(drv->send_sgi_to_self(8));
+  EXPECT_EQ(icc->sgi0r.count, 3u); // Own group at EL3: Group 0.
 }
 
 TEST_F(Gicv3Test, SingleSecurityStateAcknowledgesBothGroups) {
   single_security_state();
   ASSERT_TRUE(init(with_world(gic::world::non_secure)));
-  EXPECT_FALSE(drv.two_security_states());
-  EXPECT_EQ(hw.at(gicd + gic::gicd::ctlr),
+  EXPECT_FALSE(drv->two_security_states());
+  EXPECT_EQ(hw->at(gicd + gic::gicd::ctlr),
             gic::gicd::ctlr_ds_are | gic::gicd::ctlr_ds_enable_grp0 | gic::gicd::ctlr_ds_enable_grp1);
-  EXPECT_EQ(icc.igrpen0, 1u);
-  EXPECT_EQ(icc.igrpen1, 1u);
-  EXPECT_EQ(drv.set_group(40, gic::group1_secure).error(), reloco::error::invalid_argument);
+  EXPECT_EQ(icc->igrpen0, 1u);
+  EXPECT_EQ(icc->igrpen1, 1u);
+  EXPECT_EQ(drv->set_group(40, gic::group1_secure).error(), reloco::error::invalid_argument);
 
-  irqc_ref pic(drv);
+  irqc_ref pic(*drv);
   auto a = pic.map_intr(irq_map_data::from_gsi(40));
   auto b = pic.map_intr(irq_map_data::from_gsi(41));
   ASSERT_TRUE(a && b);
   ASSERT_TRUE(pic.setup_intr(*a, level, on_irq));
   ASSERT_TRUE(pic.setup_intr(*b, level, on_irq));
-  icc.iar1[icc.iar1_count++] = 40;
-  icc.iar0[icc.iar0_count++] = 41; // Group 0 is taken once Group 1 has nothing.
-  const gic::dispatch_result r = drv.dispatch();
+  icc->iar1[icc->iar1_count++] = 40;
+  icc->iar0[icc->iar0_count++] = 41; // Group 0 is taken once Group 1 has nothing.
+  const gic::dispatch_result r = drv->dispatch();
   EXPECT_EQ(r.handled, 2u);
-  ASSERT_EQ(icc.eoir1.count, 1u);
-  EXPECT_EQ(icc.eoir1.values[0], 40u);
-  ASSERT_EQ(icc.eoir0.count, 1u);
-  EXPECT_EQ(icc.eoir0.values[0], 41u);
+  ASSERT_EQ(icc->eoir1.count, 1u);
+  EXPECT_EQ(icc->eoir1.values[0], 40u);
+  ASSERT_EQ(icc->eoir0.count, 1u);
+  EXPECT_EQ(icc->eoir0.values[0], 41u);
 }
 
 TEST_F(Gicv3Test, FailsWithoutSystemRegisterAccess) {
-  icc.sre_sticks = false;
+  icc->sre_sticks = false;
   EXPECT_EQ(init(gic::config{}).error(), reloco::error::unsupported_operation);
 }
 
 TEST_F(Gicv3Test, FailsWithoutARedistributorForThisCpu) {
-  icc.mpidr = 0x300;
+  icc->mpidr = 0x300;
   EXPECT_EQ(init(gic::config{}).error(), reloco::error::not_found);
 }
 
@@ -733,106 +788,112 @@ TEST_F(GicEncodingTest, VirtualInterruptsRoundTripThroughListRegisters) {
 
 gicv2_t *deferring_v2 = nullptr;
 void defer_v2(const irq_source &s) noexcept {
-  handled_intid = static_cast<int>(s.irq());
-  deferring_v2->defer_to_thread();
+  RELOCO_UNSAFE("only this thread uses the global, which names the fixture's driver or model") {
+    handled_intid = static_cast<int>(s.irq());
+    deferring_v2->defer_to_thread();
+  }
 }
 
 TEST_F(Gicv2Test, SplitEoiDropsPriorityThenDeactivates) {
   gic::config cfg;
   cfg.split_eoi = true;
   ASSERT_TRUE(init(cfg));
-  EXPECT_NE(hw.at(gicc + gic::gicc::ctlr) & gic::gicc::ctlr_s_eoimode_s, 0u);
-  irqc_ref pic(drv);
+  EXPECT_NE(hw->at(gicc + gic::gicc::ctlr) & gic::gicc::ctlr_s_eoimode_s, 0u);
+  irqc_ref pic(*drv);
   auto src = pic.map_intr(irq_map_data::from_gsi(40));
   ASSERT_TRUE(src);
   ASSERT_TRUE(pic.setup_intr(*src, level, on_irq));
-  hw.queue_iar(40);
-  EXPECT_EQ(drv.dispatch().handled, 1u);
-  ASSERT_EQ(hw.eoi.count, 1u);
-  ASSERT_EQ(hw.dir.count, 1u);
-  EXPECT_EQ(hw.dir.values[0], 40u);
+  hw->queue_iar(40);
+  EXPECT_EQ(drv->dispatch().handled, 1u);
+  ASSERT_EQ(hw->eoi.count, 1u);
+  ASSERT_EQ(hw->dir.count, 1u);
+  EXPECT_EQ(hw->dir.values[0], 40u);
 }
 
 TEST_F(Gicv2Test, DeferToThreadMasksUntilCompleted) {
-  ASSERT_TRUE(init(gic::config{}));
-  deferring_v2 = &drv;
-  irqc_ref pic(drv);
-  auto src = pic.map_intr(irq_map_data::from_gsi(40));
-  ASSERT_TRUE(src);
-  ASSERT_TRUE(pic.setup_intr(*src, level, defer_v2));
-  hw.queue_iar(40);
-  EXPECT_EQ(drv.dispatch().handled, 1u);
-  EXPECT_EQ(handled_intid, 40);
-  EXPECT_EQ(hw.at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u); // Masked...
-  EXPECT_EQ(hw.eoi.count, 1u);                                               // ... and ended.
-  ASSERT_TRUE(pic.post_ithread(*src));
-  EXPECT_NE(hw.at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u);
-  EXPECT_TRUE(pic.post_filter(*src));
-  ASSERT_TRUE(pic.pre_ithread(*src)); // A caller's own loop masks it the same way.
-  EXPECT_EQ(hw.at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u);
-  ASSERT_TRUE(pic.disable_intr(*src));
-  ASSERT_TRUE(pic.post_ithread(*src)); // Disabled meanwhile: stays masked.
-  EXPECT_EQ(hw.at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u);
+  RELOCO_UNSAFE("only this thread uses the global, which names the fixture's driver or model") {
+    ASSERT_TRUE(init(gic::config{}));
+    deferring_v2 = &*drv;
+    irqc_ref pic(*drv);
+    auto src = pic.map_intr(irq_map_data::from_gsi(40));
+    ASSERT_TRUE(src);
+    ASSERT_TRUE(pic.setup_intr(*src, level, defer_v2));
+    hw->queue_iar(40);
+    EXPECT_EQ(drv->dispatch().handled, 1u);
+    EXPECT_EQ(handled_intid, 40);
+    EXPECT_EQ(hw->at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u); // Masked...
+    EXPECT_EQ(hw->eoi.count, 1u);                                               // ... and ended.
+    ASSERT_TRUE(pic.post_ithread(*src));
+    EXPECT_NE(hw->at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u);
+    EXPECT_TRUE(pic.post_filter(*src));
+    ASSERT_TRUE(pic.pre_ithread(*src)); // A caller's own loop masks it the same way.
+    EXPECT_EQ(hw->at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u);
+    ASSERT_TRUE(pic.disable_intr(*src));
+    ASSERT_TRUE(pic.post_ithread(*src)); // Disabled meanwhile: stays masked.
+    EXPECT_EQ(hw->at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u);
+  }
 }
 
 TEST_F(Gicv2Test, DeferToThreadWithSplitEoiLeavesItActive) {
-  gic::config cfg;
-  cfg.split_eoi = true;
-  ASSERT_TRUE(init(cfg));
-  deferring_v2 = &drv;
-  irqc_ref pic(drv);
-  auto src = pic.map_intr(irq_map_data::from_gsi(40));
-  ASSERT_TRUE(src);
-  ASSERT_TRUE(pic.setup_intr(*src, level, defer_v2));
-  hw.preset(gicd + gic::gicd::isactiver + 4, gic::bit_mask(40)); // What acknowledging it did.
-  hw.queue_iar(40);
-  EXPECT_EQ(drv.dispatch().handled, 1u);
-  EXPECT_EQ(hw.eoi.count, 1u);
-  EXPECT_EQ(hw.dir.count, 0u); // Still active: it cannot fire again.
-  EXPECT_NE(hw.at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u);
-  ASSERT_TRUE(pic.post_ithread(*src));
-  EXPECT_EQ(hw.at(gicd + gic::gicd::isactiver + 4) & gic::bit_mask(40), 0u);
+  RELOCO_UNSAFE("only this thread uses the global, which names the fixture's driver or model") {
+    gic::config cfg;
+    cfg.split_eoi = true;
+    ASSERT_TRUE(init(cfg));
+    deferring_v2 = &*drv;
+    irqc_ref pic(*drv);
+    auto src = pic.map_intr(irq_map_data::from_gsi(40));
+    ASSERT_TRUE(src);
+    ASSERT_TRUE(pic.setup_intr(*src, level, defer_v2));
+    hw->preset(gicd + gic::gicd::isactiver + 4, gic::bit_mask(40)); // What acknowledging it did.
+    hw->queue_iar(40);
+    EXPECT_EQ(drv->dispatch().handled, 1u);
+    EXPECT_EQ(hw->eoi.count, 1u);
+    EXPECT_EQ(hw->dir.count, 0u); // Still active: it cannot fire again.
+    EXPECT_NE(hw->at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u);
+    ASSERT_TRUE(pic.post_ithread(*src));
+    EXPECT_EQ(hw->at(gicd + gic::gicd::isactiver + 4) & gic::bit_mask(40), 0u);
+  }
 }
 
 TEST_F(Gicv2Test, DistributorAndCpuContextsSurvivePowerLoss) {
   ASSERT_TRUE(init(gic::config{}));
-  irqc_ref pic(drv);
+  irqc_ref pic(*drv);
   for (std::uint32_t intid : {27u, 40u}) {
     auto src = pic.map_intr(irq_map_data::from_gsi(intid));
     ASSERT_TRUE(src);
     ASSERT_TRUE(pic.setup_intr(*src, edge, on_irq));
-    ASSERT_TRUE(drv.set_priority(intid, 0x50));
+    ASSERT_TRUE(drv->set_priority(intid, 0x50));
   }
-  ASSERT_TRUE(drv.set_group(41, gic::group1_non_secure));
-  EXPECT_EQ(drv.distributor_context_words(), 1u + 2 * 21);
+  ASSERT_TRUE(drv->set_group(41, gic::group1_non_secure));
+  EXPECT_EQ(drv->distributor_context_words(), 1u + 2 * 21);
   reloco::array<std::uint32_t, 64> dist{};
   reloco::array<std::uint32_t, gicv2_t::cpu_context_words> cpu{};
-  ASSERT_TRUE(drv.save_distributor(span_of(dist)));
-  ASSERT_TRUE(drv.save_cpu(span_of(cpu)));
-  ASSERT_TRUE(drv.try_disable_cpu());
+  ASSERT_TRUE(drv->save_distributor(span_of(dist)));
+  ASSERT_TRUE(drv->save_cpu(span_of(cpu)));
+  ASSERT_TRUE(drv->try_disable_cpu());
 
   for (std::uint64_t a = gicd; a < gicd + 0x1000; a += 4) // Power off: everything back to zero ...
     if (a < gicd + gic::gicd::itargetsr || a >= gicd + gic::gicd::itargetsr + 32)
-      hw.preset(a, 0);
-  hw.preset(gicd + gic::gicd::pidr2_v2, 0x2B); // ... but the ID registers.
-  hw.preset(gicd + gic::gicd::typer, 0x02);
-  hw.preset(gicc + gic::gicc::ctlr, 0);
+      hw->preset(a, 0);
+  hw->preset(gicd + gic::gicd::pidr2_v2, 0x2B); // ... but the ID registers.
+  hw->preset(gicd + gic::gicd::typer, 0x02);
+  hw->preset(gicc + gic::gicc::ctlr, 0);
 
-  ASSERT_TRUE(drv.restore_distributor(reloco::span<const std::uint32_t>(dist.data(), dist.size())));
-  ASSERT_TRUE(drv.restore_cpu(reloco::span<const std::uint32_t>(cpu.data(), cpu.size())));
-  EXPECT_NE(hw.at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u);
-  EXPECT_NE(hw.at(gicd + gic::gicd::isenabler) & gic::bit_mask(27), 0u);
-  EXPECT_EQ(hw.read8(gicd + gic::gicd::ipriorityr + 40), 0x50u);
-  EXPECT_EQ(hw.read8(gicd + gic::gicd::ipriorityr + 27), 0x50u);
-  EXPECT_NE(hw.at(gicd + gic::gicd::icfgr + 8) & (2u << gic::pair_shift(40)), 0u);
-  EXPECT_NE(hw.at(gicd + gic::gicd::igroupr + 4) & gic::bit_mask(41), 0u);
-  EXPECT_EQ(hw.read8(gicd + gic::gicd::itargetsr + 40), 0x01u);
-  EXPECT_NE(hw.at(gicd + gic::gicd::ctlr), 0u);
-  EXPECT_NE(hw.at(gicc + gic::gicc::ctlr) & gic::gicc::ctlr_s_enable_grp0, 0u);
-  EXPECT_EQ(hw.at(gicc + gic::gicc::pmr), 0xFFu);
+  ASSERT_TRUE(drv->restore_distributor(reloco::span<const std::uint32_t>(dist.data(), dist.size())));
+  ASSERT_TRUE(drv->restore_cpu(reloco::span<const std::uint32_t>(cpu.data(), cpu.size())));
+  EXPECT_NE(hw->at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u);
+  EXPECT_NE(hw->at(gicd + gic::gicd::isenabler) & gic::bit_mask(27), 0u);
+  EXPECT_EQ(hw->read8(gicd + gic::gicd::ipriorityr + 40), 0x50u);
+  EXPECT_EQ(hw->read8(gicd + gic::gicd::ipriorityr + 27), 0x50u);
+  EXPECT_NE(hw->at(gicd + gic::gicd::icfgr + 8) & (2u << gic::pair_shift(40)), 0u);
+  EXPECT_NE(hw->at(gicd + gic::gicd::igroupr + 4) & gic::bit_mask(41), 0u);
+  EXPECT_EQ(hw->read8(gicd + gic::gicd::itargetsr + 40), 0x01u);
+  EXPECT_NE(hw->at(gicd + gic::gicd::ctlr), 0u);
+  EXPECT_NE(hw->at(gicc + gic::gicc::ctlr) & gic::gicc::ctlr_s_enable_grp0, 0u);
+  EXPECT_EQ(hw->at(gicc + gic::gicc::pmr), 0xFFu);
 
   reloco::array<std::uint32_t, 4> small{};
-  EXPECT_EQ(drv.save_distributor(span_of(small)).error(), reloco::error::capacity_exceeded);
+  EXPECT_EQ(drv->save_distributor(span_of(small)).error(), reloco::error::capacity_exceeded);
 }
 
 // ============================================================================
@@ -841,49 +902,51 @@ TEST_F(Gicv2Test, DistributorAndCpuContextsSurvivePowerLoss) {
 
 gicv3_t *deferring_v3 = nullptr;
 void defer_v3(const irq_source &s) noexcept {
-  handled_intid = static_cast<int>(s.irq());
-  deferring_v3->defer_to_thread();
+  RELOCO_UNSAFE("only this thread uses the global, which names the fixture's driver or model") {
+    handled_intid = static_cast<int>(s.irq());
+    deferring_v3->defer_to_thread();
+  }
 }
 
 TEST_F(Gicv3Test, ExtendedPpiAndSpiRanges) {
-  hw.preset(gicd + gic::gicd::typer, 0x02 | gic::gicd::typer_security_extn | gic::gicd::typer_espi);
-  hw.preset(gicr + gic::gicr::typer, 1u << gic::gicr::typer_ppinum_shift);
-  hw.preset(gicr + 0x2'0000 + gic::gicr::typer,
-            static_cast<std::uint32_t>(gic::gicr::typer_last) | (1u << gic::gicr::typer_ppinum_shift));
-  hw.preset(gicd + gic::gicd::irouter_e_of(4101), 0xFF);
-  auto info = drv.probe();
+  hw->preset(gicd + gic::gicd::typer, 0x02 | gic::gicd::typer_security_extn | gic::gicd::typer_espi);
+  hw->preset(gicr + gic::gicr::typer, 1u << gic::gicr::typer_ppinum_shift);
+  hw->preset(gicr + 0x2'0000 + gic::gicr::typer,
+             static_cast<std::uint32_t>(gic::gicr::typer_last) | (1u << gic::gicr::typer_ppinum_shift));
+  hw->preset(gicd + gic::gicd::irouter_e_of(4101), 0xFF);
+  auto info = drv->probe();
   ASSERT_TRUE(info);
   EXPECT_EQ(info->ext_spis, 32u);
   EXPECT_EQ(info->ext_ppis, 32u);
   EXPECT_EQ(info->line_slots(), 160u);
   ASSERT_TRUE(init(with_world(gic::world::non_secure)));
-  EXPECT_EQ(hw.at(gicd + gic::gicd::irouter_e_of(4101)), 0u); // Initialized: routed to this CPU.
+  EXPECT_EQ(hw->at(gicd + gic::gicd::irouter_e_of(4101)), 0u); // Initialized: routed to this CPU.
 
-  ASSERT_TRUE(drv.set_enabled(4099, true));
-  EXPECT_NE(hw.at(gicd + gic::gicd::isenabler_e) & gic::bit_mask(3), 0u);
-  ASSERT_TRUE(drv.set_enabled(4099, false));
-  EXPECT_EQ(hw.at(gicd + gic::gicd::isenabler_e) & gic::bit_mask(3), 0u);
-  ASSERT_TRUE(drv.set_trigger(4100, edge));
-  EXPECT_NE(hw.at(gicd + gic::gicd::icfgr_e) & (2u << gic::pair_shift(4)), 0u);
+  ASSERT_TRUE(drv->set_enabled(4099, true));
+  EXPECT_NE(hw->at(gicd + gic::gicd::isenabler_e) & gic::bit_mask(3), 0u);
+  ASSERT_TRUE(drv->set_enabled(4099, false));
+  EXPECT_EQ(hw->at(gicd + gic::gicd::isenabler_e) & gic::bit_mask(3), 0u);
+  ASSERT_TRUE(drv->set_trigger(4100, edge));
+  EXPECT_NE(hw->at(gicd + gic::gicd::icfgr_e) & (2u << gic::pair_shift(4)), 0u);
 
   const std::uint64_t sgi_frame = gicr + gic::gicr::sgi_frame;
-  ASSERT_TRUE(drv.set_enabled(1058, true));
-  EXPECT_NE(hw.at(sgi_frame + gic::gicr::isenabler0 + 4) & gic::bit_mask(2), 0u);
-  ASSERT_TRUE(drv.set_priority(1058, 0x80));
-  EXPECT_EQ(hw.read8(sgi_frame + gic::gicr::ipriorityr + 32 + 2), 0x80u);
-  EXPECT_EQ(drv.set_target(1058, 0).error(), reloco::error::invalid_argument);
-  EXPECT_FALSE(drv.set_enabled(4096 + 32, true)); // Past the implemented extended SPIs.
+  ASSERT_TRUE(drv->set_enabled(1058, true));
+  EXPECT_NE(hw->at(sgi_frame + gic::gicr::isenabler0 + 4) & gic::bit_mask(2), 0u);
+  ASSERT_TRUE(drv->set_priority(1058, 0x80));
+  EXPECT_EQ(hw->read8(sgi_frame + gic::gicr::ipriorityr + 32 + 2), 0x80u);
+  EXPECT_EQ(drv->set_target(1058, 0).error(), reloco::error::invalid_argument);
+  EXPECT_FALSE(drv->set_enabled(4096 + 32, true)); // Past the implemented extended SPIs.
 
-  irqc_ref pic(drv);
-  const std::uint32_t espi_cells[] = {2, 5, 4};
-  auto data = irq_map_data::try_from_fdt(reloco::span<const std::uint32_t>(espi_cells, 3));
+  irqc_ref pic(*drv);
+  const reloco::array<std::uint32_t, 3> espi_cells = {2, 5, 4};
+  auto data = irq_map_data::try_from_fdt(reloco::span<const std::uint32_t>(espi_cells));
   ASSERT_TRUE(data);
   auto espi = pic.map_intr(*data);
   ASSERT_TRUE(espi);
   EXPECT_EQ(espi->get().irq(), 4101u);
-  hw.preset(gicd + gic::gicd::irouter_e_of(4101), 0xFF);
+  hw->preset(gicd + gic::gicd::irouter_e_of(4101), 0xFF);
   ASSERT_TRUE(pic.setup_intr(*espi, level, on_irq));
-  EXPECT_EQ(hw.at(gicd + gic::gicd::irouter_e_of(4101)), 0u);
+  EXPECT_EQ(hw->at(gicd + gic::gicd::irouter_e_of(4101)), 0u);
   auto caps = pic.capabilities();
   ASSERT_TRUE(caps);
   EXPECT_EQ(caps->max_sources, 160u);
@@ -891,19 +954,19 @@ TEST_F(Gicv3Test, ExtendedPpiAndSpiRanges) {
 
 TEST_F(Gicv3Test, RedistributorsInSeveralRegions) {
   // Region 1: redistributor 0 (the last of its region); region 2: one more, MPIDR 0.0.1.0.
-  hw.preset(gicr + gic::gicr::typer, static_cast<std::uint32_t>(gic::gicr::typer_last));
-  hw.preset(gicr2 + gic::gicr::pidr2, 0x3B);
-  hw.preset(gicr2 + gic::gicr::typer,
-            static_cast<std::uint32_t>(gic::gicr::typer_last) | (7u << gic::gicr::typer_processor_number_shift));
-  hw.preset(gicr2 + gic::gicr::typer + 4, 0x0000'0100u);
+  hw->preset(gicr + gic::gicr::typer, static_cast<std::uint32_t>(gic::gicr::typer_last));
+  hw->preset(gicr2 + gic::gicr::pidr2, 0x3B);
+  hw->preset(gicr2 + gic::gicr::typer,
+             static_cast<std::uint32_t>(gic::gicr::typer_last) | (7u << gic::gicr::typer_processor_number_shift));
+  hw->preset(gicr2 + gic::gicr::typer + 4, 0x0000'0100u);
   const reloco::array<gic::redistributor_region, 2> regions{{{gicr, 0x2'0000, 0}, {gicr2, 0, 0}}};
   gicv3_t two(regs, gicd, reloco::span<const gic::redistributor_region>(regions.data(), regions.size()),
-              fake_icc(&icc));
+              fake_icc(&*icc));
   auto info = two.probe();
   ASSERT_TRUE(info);
   EXPECT_EQ(info->redistributors, 2u);
-  ASSERT_TRUE(two.try_init(with_world(gic::world::non_secure), {span_of(lines), span_of(cpus)}));
-  icc.mpidr = 0x100;
+  ASSERT_TRUE(two.try_init(with_world(gic::world::non_secure), {span_of(*lines), span_of(*cpus)}));
+  icc->mpidr = 0x100;
   ASSERT_TRUE(two.try_init_cpu(1));
   auto c = two.cpu(1);
   ASSERT_TRUE(c);
@@ -912,110 +975,114 @@ TEST_F(Gicv3Test, RedistributorsInSeveralRegions) {
 }
 
 TEST_F(Gicv3Test, SplitEoiAndDeferral) {
-  gic::config cfg;
-  cfg.split_eoi = true;
-  ASSERT_TRUE(init(cfg));
-  EXPECT_NE(icc.ctlr & gic::icc::ctlr_eoimode, 0u);
-  deferring_v3 = &drv;
-  irqc_ref pic(drv);
-  auto a = pic.map_intr(irq_map_data::from_gsi(40));
-  auto b = pic.map_intr(irq_map_data::from_gsi(41));
-  ASSERT_TRUE(a && b);
-  ASSERT_TRUE(pic.setup_intr(*a, level, on_irq));
-  ASSERT_TRUE(pic.setup_intr(*b, level, defer_v3));
-  icc.iar1[icc.iar1_count++] = 40;
-  icc.iar1[icc.iar1_count++] = 41;
-  EXPECT_EQ(drv.dispatch().handled, 2u);
-  EXPECT_EQ(icc.eoir1.count, 2u);
-  ASSERT_EQ(icc.dir.count, 1u); // 41 went to a thread: still active.
-  EXPECT_EQ(icc.dir.values[0], 40u);
-  hw.preset(gicd + gic::gicd::isactiver + 4, gic::bit_mask(41));
-  ASSERT_TRUE(pic.post_ithread(*b));
-  EXPECT_EQ(hw.at(gicd + gic::gicd::isactiver + 4) & gic::bit_mask(41), 0u);
+  RELOCO_UNSAFE("only this thread uses the global, which names the fixture's driver or model") {
+    gic::config cfg;
+    cfg.split_eoi = true;
+    ASSERT_TRUE(init(cfg));
+    EXPECT_NE(icc->ctlr & gic::icc::ctlr_eoimode, 0u);
+    deferring_v3 = &*drv;
+    irqc_ref pic(*drv);
+    auto a = pic.map_intr(irq_map_data::from_gsi(40));
+    auto b = pic.map_intr(irq_map_data::from_gsi(41));
+    ASSERT_TRUE(a && b);
+    ASSERT_TRUE(pic.setup_intr(*a, level, on_irq));
+    ASSERT_TRUE(pic.setup_intr(*b, level, defer_v3));
+    icc->iar1[icc->iar1_count++] = 40;
+    icc->iar1[icc->iar1_count++] = 41;
+    EXPECT_EQ(drv->dispatch().handled, 2u);
+    EXPECT_EQ(icc->eoir1.count, 2u);
+    ASSERT_EQ(icc->dir.count, 1u); // 41 went to a thread: still active.
+    EXPECT_EQ(icc->dir.values[0], 40u);
+    hw->preset(gicd + gic::gicd::isactiver + 4, gic::bit_mask(41));
+    ASSERT_TRUE(pic.post_ithread(*b));
+    EXPECT_EQ(hw->at(gicd + gic::gicd::isactiver + 4) & gic::bit_mask(41), 0u);
+  }
 }
 
 TEST_F(Gicv3Test, SplitEoiAtEl3CoversMonitorAndTheOtherSecureModes) {
-  icc.level = gic::exception_level::el3;
+  icc->level = gic::exception_level::el3;
   gic::config cfg;
   cfg.security = gic::world::secure;
   cfg.split_eoi = true;
   ASSERT_TRUE(init(cfg));
-  EXPECT_NE(icc.ctlr_el3 & gic::icc::ctlr_el3_eoimode_el3, 0u);
-  EXPECT_NE(icc.ctlr_el3 & gic::icc::ctlr_el3_eoimode_el1s, 0u); // AArch32 EL3: Secure SVC/IRQ/FIQ.
-  EXPECT_EQ(icc.ctlr_el3 & gic::icc::ctlr_el3_eoimode_el1ns, 0u);
+  EXPECT_NE(icc->ctlr_el3 & gic::icc::ctlr_el3_eoimode_el3, 0u);
+  EXPECT_NE(icc->ctlr_el3 & gic::icc::ctlr_el3_eoimode_el1s, 0u); // AArch32 EL3: Secure SVC/IRQ/FIQ.
+  EXPECT_EQ(icc->ctlr_el3 & gic::icc::ctlr_el3_eoimode_el1ns, 0u);
 }
 
 TEST_F(Gicv3Test, DeferToThreadMasksInEoiMode0) {
-  ASSERT_TRUE(init(gic::config{}));
-  deferring_v3 = &drv;
-  irqc_ref pic(drv);
-  auto src = pic.map_intr(irq_map_data::from_gsi(27)); // A PPI: the calling CPU's redistributor.
-  ASSERT_TRUE(src);
-  ASSERT_TRUE(pic.setup_intr(*src, level, defer_v3));
-  const std::uint64_t enable0 = gicr + gic::gicr::sgi_frame + gic::gicr::isenabler0;
-  icc.iar1[icc.iar1_count++] = 27;
-  EXPECT_EQ(drv.dispatch().handled, 1u);
-  EXPECT_EQ(hw.at(enable0) & gic::bit_mask(27), 0u);
-  EXPECT_EQ(icc.dir.count, 0u);
-  ASSERT_TRUE(pic.post_ithread(*src));
-  EXPECT_NE(hw.at(enable0) & gic::bit_mask(27), 0u);
+  RELOCO_UNSAFE("only this thread uses the global, which names the fixture's driver or model") {
+    ASSERT_TRUE(init(gic::config{}));
+    deferring_v3 = &*drv;
+    irqc_ref pic(*drv);
+    auto src = pic.map_intr(irq_map_data::from_gsi(27)); // A PPI: the calling CPU's redistributor.
+    ASSERT_TRUE(src);
+    ASSERT_TRUE(pic.setup_intr(*src, level, defer_v3));
+    const std::uint64_t enable0 = gicr + gic::gicr::sgi_frame + gic::gicr::isenabler0;
+    icc->iar1[icc->iar1_count++] = 27;
+    EXPECT_EQ(drv->dispatch().handled, 1u);
+    EXPECT_EQ(hw->at(enable0) & gic::bit_mask(27), 0u);
+    EXPECT_EQ(icc->dir.count, 0u);
+    ASSERT_TRUE(pic.post_ithread(*src));
+    EXPECT_NE(hw->at(enable0) & gic::bit_mask(27), 0u);
+  }
 }
 
 TEST_F(Gicv3Test, DistributorAndCpuContextsSurvivePowerLoss) {
   single_security_state();
   ASSERT_TRUE(init(gic::config{}));
-  irqc_ref pic(drv);
+  irqc_ref pic(*drv);
   for (std::uint32_t intid : {27u, 40u}) {
     auto src = pic.map_intr(irq_map_data::from_gsi(intid));
     ASSERT_TRUE(src);
     ASSERT_TRUE(pic.setup_intr(*src, edge, on_irq));
-    ASSERT_TRUE(drv.set_priority(intid, 0x50));
+    ASSERT_TRUE(drv->set_priority(intid, 0x50));
   }
-  ASSERT_TRUE(drv.set_group(41, gic::group0));
-  icc.mpidr = 0x100;
-  ASSERT_TRUE(drv.try_init_cpu(1));
-  ASSERT_TRUE(drv.set_target(40, 1));
-  icc.mpidr = 0;
-  EXPECT_EQ(drv.distributor_context_words(), 1u + 2 * (14 + 64));
-  EXPECT_EQ(drv.cpu_context_words(), 14u);
+  ASSERT_TRUE(drv->set_group(41, gic::group0));
+  icc->mpidr = 0x100;
+  ASSERT_TRUE(drv->try_init_cpu(1));
+  ASSERT_TRUE(drv->set_target(40, 1));
+  icc->mpidr = 0;
+  EXPECT_EQ(drv->distributor_context_words(), 1u + 2 * (14 + 64));
+  EXPECT_EQ(drv->cpu_context_words(), 14u);
   reloco::array<std::uint32_t, 160> dist{};
   reloco::array<std::uint32_t, 14> cpu{};
-  ASSERT_TRUE(drv.save_distributor(span_of(dist)));
-  ASSERT_TRUE(drv.save_cpu(span_of(cpu)));
-  ASSERT_TRUE(drv.try_disable_cpu());
-  ASSERT_TRUE(drv.try_sleep_cpu());
-  EXPECT_NE(hw.at(gicr + gic::gicr::waker) & gic::gicr::waker_processor_sleep, 0u);
+  ASSERT_TRUE(drv->save_distributor(span_of(dist)));
+  ASSERT_TRUE(drv->save_cpu(span_of(cpu)));
+  ASSERT_TRUE(drv->try_disable_cpu());
+  ASSERT_TRUE(drv->try_sleep_cpu());
+  EXPECT_NE(hw->at(gicr + gic::gicr::waker) & gic::gicr::waker_processor_sleep, 0u);
 
   for (std::uint64_t a = gicd; a < gicd + 0xFF00; a += 4)
-    hw.preset(a, 0);
+    hw->preset(a, 0);
   for (std::uint64_t a = gicr + gic::gicr::sgi_frame; a < gicr + gic::gicr::sgi_frame + 0x1000; a += 4)
-    hw.preset(a, 0);
-  hw.preset(gicd + gic::gicd::typer, 0x02);
-  icc.igrpen0 = icc.igrpen1 = 0;
-  icc.pmr = 0;
+    hw->preset(a, 0);
+  hw->preset(gicd + gic::gicd::typer, 0x02);
+  icc->igrpen0 = icc->igrpen1 = 0;
+  icc->pmr = 0;
 
-  ASSERT_TRUE(drv.restore_distributor(reloco::span<const std::uint32_t>(dist.data(), dist.size())));
-  ASSERT_TRUE(drv.restore_cpu(reloco::span<const std::uint32_t>(cpu.data(), cpu.size())));
-  EXPECT_EQ(hw.at(gicr + gic::gicr::waker) & gic::gicr::waker_processor_sleep, 0u);
-  EXPECT_NE(hw.at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u);
-  EXPECT_EQ(hw.read8(gicd + gic::gicd::ipriorityr + 40), 0x50u);
-  EXPECT_NE(hw.at(gicd + gic::gicd::icfgr + 8) & (2u << gic::pair_shift(40)), 0u);
-  EXPECT_EQ(hw.at(gicd + gic::gicd::igroupr + 4) & gic::bit_mask(41), 0u);
-  EXPECT_NE(hw.at(gicd + gic::gicd::igroupr + 4) & gic::bit_mask(40), 0u);
-  EXPECT_EQ(hw.at(gicd + gic::gicd::irouter_of(40)), 0x100u);
-  EXPECT_EQ(hw.at(gicd + gic::gicd::ctlr),
+  ASSERT_TRUE(drv->restore_distributor(reloco::span<const std::uint32_t>(dist.data(), dist.size())));
+  ASSERT_TRUE(drv->restore_cpu(reloco::span<const std::uint32_t>(cpu.data(), cpu.size())));
+  EXPECT_EQ(hw->at(gicr + gic::gicr::waker) & gic::gicr::waker_processor_sleep, 0u);
+  EXPECT_NE(hw->at(gicd + gic::gicd::isenabler + 4) & gic::bit_mask(40), 0u);
+  EXPECT_EQ(hw->read8(gicd + gic::gicd::ipriorityr + 40), 0x50u);
+  EXPECT_NE(hw->at(gicd + gic::gicd::icfgr + 8) & (2u << gic::pair_shift(40)), 0u);
+  EXPECT_EQ(hw->at(gicd + gic::gicd::igroupr + 4) & gic::bit_mask(41), 0u);
+  EXPECT_NE(hw->at(gicd + gic::gicd::igroupr + 4) & gic::bit_mask(40), 0u);
+  EXPECT_EQ(hw->at(gicd + gic::gicd::irouter_of(40)), 0x100u);
+  EXPECT_EQ(hw->at(gicd + gic::gicd::ctlr),
             gic::gicd::ctlr_ds_are | gic::gicd::ctlr_ds_enable_grp0 | gic::gicd::ctlr_ds_enable_grp1);
   const std::uint64_t sgi_frame = gicr + gic::gicr::sgi_frame;
-  EXPECT_NE(hw.at(sgi_frame + gic::gicr::isenabler0) & gic::bit_mask(27), 0u);
-  EXPECT_EQ(hw.read8(sgi_frame + gic::gicr::ipriorityr + 27), 0x50u);
-  EXPECT_EQ(icc.igrpen0, 1u);
-  EXPECT_EQ(icc.igrpen1, 1u);
-  EXPECT_EQ(icc.pmr, 0xFFu);
+  EXPECT_NE(hw->at(sgi_frame + gic::gicr::isenabler0) & gic::bit_mask(27), 0u);
+  EXPECT_EQ(hw->read8(sgi_frame + gic::gicr::ipriorityr + 27), 0x50u);
+  EXPECT_EQ(icc->igrpen0, 1u);
+  EXPECT_EQ(icc->igrpen1, 1u);
+  EXPECT_EQ(icc->pmr, 0xFFu);
 }
 
 TEST_F(Gicv3Test, NonSecureWorldLeavesRedistributorSleepToFirmware) {
   ASSERT_TRUE(init(with_world(gic::world::non_secure)));
-  EXPECT_EQ(drv.try_sleep_cpu().error(), reloco::error::permission_denied);
+  EXPECT_EQ(drv->try_sleep_cpu().error(), reloco::error::permission_denied);
 }
 
 // ============================================================================
@@ -1029,23 +1096,25 @@ struct Gicv3LpiTest : Gicv3Test {
 
   void SetUp() override {
     Gicv3Test::SetUp();
-    hw.preset(gicd + gic::gicd::typer,
-              0x02 | gic::gicd::typer_security_extn | gic::gicd::typer_lpis | (15u << gic::gicd::typer_id_bits_shift));
-    hw.preset(gicr + gic::gicr::typer, static_cast<std::uint32_t>(gic::gicr::typer_plpis));
-    hw.preset(gicr + 0x2'0000 + gic::gicr::typer,
-              static_cast<std::uint32_t>(gic::gicr::typer_last | gic::gicr::typer_plpis));
+    hw->preset(gicd + gic::gicd::typer,
+               0x02 | gic::gicd::typer_security_extn | gic::gicd::typer_lpis | (15u << gic::gicd::typer_id_bits_shift));
+    hw->preset(gicr + gic::gicr::typer, static_cast<std::uint32_t>(gic::gicr::typer_plpis));
+    hw->preset(gicr + 0x2'0000 + gic::gicr::typer,
+               static_cast<std::uint32_t>(gic::gicr::typer_last | gic::gicr::typer_plpis));
   }
   void direct_lpi() {
-    hw.preset(gicr + gic::gicr::typer,
-              static_cast<std::uint32_t>(gic::gicr::typer_plpis | gic::gicr::typer_direct_lpi));
+    hw->preset(gicr + gic::gicr::typer,
+               static_cast<std::uint32_t>(gic::gicr::typer_plpis | gic::gicr::typer_direct_lpi));
   }
-  reloco::result<void> init_lpis() { return drv.try_init_lpis({span_of(lpi_lines), props.buffer()}, pending.buffer()); }
+  reloco::result<void> init_lpis() {
+    return drv->try_init_lpis({span_of(lpi_lines), props.buffer()}, pending.buffer());
+  }
 };
 
 TEST_F(Gicv3LpiTest, TablesAndConfiguration) {
   direct_lpi();
   ASSERT_TRUE(init(with_world(gic::world::non_secure)));
-  auto info = drv.probe();
+  auto info = drv->probe();
   ASSERT_TRUE(info);
   EXPECT_TRUE(info->lpis);
   EXPECT_EQ(info->id_bits, 16u);
@@ -1056,17 +1125,17 @@ TEST_F(Gicv3LpiTest, TablesAndConfiguration) {
   pending.bytes[7] = 0x55;
   ASSERT_TRUE(init_lpis());
   const std::uint32_t cached = (7u << gic::gicr::baser_inner_cache_shift) | (1u << gic::gicr::baser_shareability_shift);
-  EXPECT_EQ(hw.at(gicr + gic::gicr::propbaser), 0x4000'0000u | 13u | cached);
-  EXPECT_EQ(hw.at(gicr + gic::gicr::pendbaser), 0x4010'0000u | cached);
-  EXPECT_EQ(hw.at(gicr + gic::gicr::pendbaser + 4), 1u << 30); // PTZ
-  EXPECT_NE(hw.at(gicr + gic::gicr::ctlr) & gic::gicr::ctlr_enable_lpis, 0u);
+  EXPECT_EQ(hw->at(gicr + gic::gicr::propbaser), 0x4000'0000u | 13u | cached);
+  EXPECT_EQ(hw->at(gicr + gic::gicr::pendbaser), 0x4010'0000u | cached);
+  EXPECT_EQ(hw->at(gicr + gic::gicr::pendbaser + 4), 1u << 30); // PTZ
+  EXPECT_NE(hw->at(gicr + gic::gicr::ctlr) & gic::gicr::ctlr_enable_lpis, 0u);
   EXPECT_EQ(pending.bytes[7], 0u);
   EXPECT_EQ(props.bytes[0], gic::gicr::lpi_property(0xA0, false));
   EXPECT_EQ(props.bytes[8191], gic::gicr::lpi_property(0xA0, false));
-  EXPECT_EQ(cpus[0].pending_table, 0x4010'0000u);
-  EXPECT_EQ(drv.lpi_count(), 64u);
+  EXPECT_EQ((*cpus)[0].pending_table, 0x4010'0000u);
+  EXPECT_EQ(drv->lpi_count(), 64u);
 
-  irqc_ref pic(drv);
+  irqc_ref pic(*drv);
   auto src = pic.map_intr(irq_map_data::from_msi(5));
   ASSERT_TRUE(src);
   EXPECT_EQ(src->get().irq(), 8197u);
@@ -1074,17 +1143,17 @@ TEST_F(Gicv3LpiTest, TablesAndConfiguration) {
   EXPECT_EQ(pic.setup_intr(*src, level, on_irq).error(), reloco::error::invalid_argument);
   ASSERT_TRUE(pic.setup_intr(*src, edge, on_irq));
   EXPECT_EQ(props.bytes[5], gic::gicr::lpi_property(0xA0, true));
-  ASSERT_GE(hw.invlpir.count, 1u);
-  EXPECT_EQ(hw.invlpir.values[hw.invlpir.count - 1], 8197u);
-  EXPECT_FALSE(drv.routable(8197));
-  EXPECT_EQ(drv.set_target(8197, 0).error(), reloco::error::unsupported_operation);
-  ASSERT_TRUE(drv.set_pending(8197, true));
-  EXPECT_EQ(hw.setlpir.values[0], 8197u);
+  ASSERT_GE(hw->invlpir.count, 1u);
+  EXPECT_EQ(hw->invlpir.values[hw->invlpir.count - 1], 8197u);
+  EXPECT_FALSE(drv->routable(8197));
+  EXPECT_EQ(drv->set_target(8197, 0).error(), reloco::error::unsupported_operation);
+  ASSERT_TRUE(drv->set_pending(8197, true));
+  EXPECT_EQ(hw->setlpir.values[0], 8197u);
 
-  icc.iar1[icc.iar1_count++] = 8197;
-  EXPECT_EQ(drv.dispatch().handled, 1u);
+  icc->iar1[icc->iar1_count++] = 8197;
+  EXPECT_EQ(drv->dispatch().handled, 1u);
   EXPECT_EQ(handled_intid, 8197);
-  EXPECT_EQ(icc.eoir1.values[0], 8197u);
+  EXPECT_EQ(icc->eoir1.values[0], 8197u);
   auto caps = pic.capabilities();
   ASSERT_TRUE(caps);
   EXPECT_TRUE(caps->supports_msi_mapping);
@@ -1103,28 +1172,28 @@ TEST_F(Gicv3LpiTest, WithoutDirectLpiTheInvalidatorIsCalled) {
   ASSERT_TRUE(init(with_world(gic::world::non_secure)));
   ASSERT_TRUE(init_lpis());
   invalidation_counter counter;
-  drv.link_lpi_invalidator(counter);
-  ASSERT_TRUE(drv.set_priority(8200, 0x30));
+  drv->link_lpi_invalidator(counter);
+  ASSERT_TRUE(drv->set_priority(8200, 0x30));
   EXPECT_EQ(counter.invalidations.get(), 1);
   EXPECT_EQ(props.bytes[8], gic::gicr::lpi_property(0x30, false));
-  EXPECT_EQ(drv.set_pending(8200, true).error(), reloco::error::unsupported_operation);
-  EXPECT_EQ(hw.invlpir.count, 0u);
+  EXPECT_EQ(drv->set_pending(8200, true).error(), reloco::error::unsupported_operation);
+  EXPECT_EQ(hw->invlpir.count, 0u);
 }
 
 TEST_F(Gicv3LpiTest, RefusesWhatItCannotDo) {
   ASSERT_TRUE(init(with_world(gic::world::non_secure)));
   dma_memory<2048> misaligned{0x4010'1000};
-  EXPECT_EQ(drv.try_init_lpis({span_of(lpi_lines), props.buffer()}, misaligned.buffer()).error(),
+  EXPECT_EQ(drv->try_init_lpis({span_of(lpi_lines), props.buffer()}, misaligned.buffer()).error(),
             reloco::error::invalid_argument);
   dma_memory<4096> small{0x4000'0000};
-  EXPECT_EQ(drv.try_init_lpis({span_of(lpi_lines), small.buffer()}, pending.buffer()).error(),
+  EXPECT_EQ(drv->try_init_lpis({span_of(lpi_lines), small.buffer()}, pending.buffer()).error(),
             reloco::error::invalid_argument);
-  hw.preset(gicr + gic::gicr::ctlr, gic::gicr::ctlr_enable_lpis);
+  hw->preset(gicr + gic::gicr::ctlr, gic::gicr::ctlr_enable_lpis);
   EXPECT_EQ(init_lpis().error(), reloco::error::busy);
 }
 
 TEST_F(Gicv3LpiTest, SecureWorldHasNoLpis) {
-  icc.level = gic::exception_level::el3;
+  icc->level = gic::exception_level::el3;
   ASSERT_TRUE(init(with_world(gic::world::secure)));
   EXPECT_EQ(init_lpis().error(), reloco::error::permission_denied);
 }
@@ -1133,15 +1202,15 @@ TEST_F(Gicv3LpiTest, RestoringACpuReenablesItsLpisKeepingPendingState) {
   ASSERT_TRUE(init(with_world(gic::world::non_secure)));
   ASSERT_TRUE(init_lpis());
   reloco::array<std::uint32_t, 14> cpu{};
-  ASSERT_TRUE(drv.save_cpu(span_of(cpu)));
-  hw.preset(gicr + gic::gicr::ctlr, 0); // Power lost.
-  hw.preset(gicr + gic::gicr::pendbaser, 0);
-  hw.preset(gicr + gic::gicr::pendbaser + 4, 0);
+  ASSERT_TRUE(drv->save_cpu(span_of(cpu)));
+  hw->preset(gicr + gic::gicr::ctlr, 0); // Power lost.
+  hw->preset(gicr + gic::gicr::pendbaser, 0);
+  hw->preset(gicr + gic::gicr::pendbaser + 4, 0);
   pending.bytes[100] = 0x10; // An LPI pending when it went down.
-  ASSERT_TRUE(drv.restore_cpu(reloco::span<const std::uint32_t>(cpu.data(), cpu.size())));
-  EXPECT_NE(hw.at(gicr + gic::gicr::ctlr) & gic::gicr::ctlr_enable_lpis, 0u);
-  EXPECT_EQ(hw.at(gicr + gic::gicr::pendbaser) & ~0xFFFu, 0x4010'0000u);
-  EXPECT_EQ(hw.at(gicr + gic::gicr::pendbaser + 4), 0u); // No PTZ: the table is kept.
+  ASSERT_TRUE(drv->restore_cpu(reloco::span<const std::uint32_t>(cpu.data(), cpu.size())));
+  EXPECT_NE(hw->at(gicr + gic::gicr::ctlr) & gic::gicr::ctlr_enable_lpis, 0u);
+  EXPECT_EQ(hw->at(gicr + gic::gicr::pendbaser) & ~0xFFFu, 0x4010'0000u);
+  EXPECT_EQ(hw->at(gicr + gic::gicr::pendbaser + 4), 0u); // No PTZ: the table is kept.
   EXPECT_EQ(pending.bytes[100], 0x10u);
 }
 
@@ -1149,7 +1218,7 @@ TEST_F(Gicv3LpiTest, RestoringACpuReenablesItsLpisKeepingPendingState) {
 // GICv3 ITS
 // ============================================================================
 
-struct Gicv3ItsTest : Gicv3LpiTest {
+struct RELOCO_OWNER Gicv3ItsTest : Gicv3LpiTest {
   dma_memory<4096> commands{0x5000'0000};
   dma_memory<4096> devices{0x5001'0000};
   dma_memory<4096> collections{0x5002'0000};
@@ -1159,20 +1228,22 @@ struct Gicv3ItsTest : Gicv3LpiTest {
 
   void SetUp() override {
     Gicv3LpiTest::SetUp();
-    hw.preset(gits + gic::gits::pidr2, 0x3B);
-    hw.preset(gits + gic::gits::typer, 1u | (7u << gic::gits::typer_itt_entry_size_shift) |
-                                           (15u << gic::gits::typer_id_bits_shift) |
-                                           (15u << gic::gits::typer_dev_bits_shift));
-    hw.preset(gits + gic::gits::baser + 4, (gic::gits::baser_type_devices << 24) | (7u << 16));
-    hw.preset(gits + gic::gits::baser + 8 + 4, (gic::gits::baser_type_collections << 24) | (7u << 16));
-    hw.its_queue = span_of(commands.bytes);
+    hw->preset(gits + gic::gits::pidr2, 0x3B);
+    hw->preset(gits + gic::gits::typer, 1u | (7u << gic::gits::typer_itt_entry_size_shift) |
+                                            (15u << gic::gits::typer_id_bits_shift) |
+                                            (15u << gic::gits::typer_dev_bits_shift));
+    hw->preset(gits + gic::gits::baser + 4, (gic::gits::baser_type_devices << 24) | (7u << 16));
+    hw->preset(gits + gic::gits::baser + 8 + 4, (gic::gits::baser_type_collections << 24) | (7u << 16));
+    hw->its_queue = span_of(commands.bytes);
     ASSERT_TRUE(init(with_world(gic::world::non_secure)));
     ASSERT_TRUE(init_lpis());
   }
   reloco::result<void> init_its() {
-    return its.try_init(drv, {commands.buffer(), devices.buffer(), collections.buffer(), span_of(targets)});
+    return its.try_init(*drv, {commands.buffer(), devices.buffer(), collections.buffer(), span_of(targets)});
   }
-  [[nodiscard]] const its_command &last(std::size_t back = 0) const { return hw.its_log[hw.its_count - 1 - back]; }
+  [[nodiscard]] const its_command &last(std::size_t back = 0) const RELOCO_LIFETIMEBOUND {
+    return hw->its_log[hw->its_count - 1 - back];
+  }
 };
 
 TEST_F(Gicv3ItsTest, ProbesAndInitializes) {
@@ -1187,17 +1258,17 @@ TEST_F(Gicv3ItsTest, ProbesAndInitializes) {
 
   ASSERT_TRUE(init_its());
   const std::uint32_t shared = 1u << gic::gicr::baser_shareability_shift;
-  EXPECT_EQ(hw.at(gits + gic::gits::cbaser), 0x5000'0000u | shared);
-  EXPECT_NE(hw.at(gits + gic::gits::cbaser + 4) & (1u << 31), 0u);
-  EXPECT_EQ(hw.at(gits + gic::gits::baser), 0x5001'0000u | shared);
-  EXPECT_EQ(hw.at(gits + gic::gits::baser + 4) >> 24, 0x80u | gic::gits::baser_type_devices | (7u << 3));
-  EXPECT_EQ(hw.at(gits + gic::gits::baser + 8), 0x5002'0000u | shared);
-  EXPECT_NE(hw.at(gits + gic::gits::ctlr) & gic::gits::ctlr_enabled, 0u);
+  EXPECT_EQ(hw->at(gits + gic::gits::cbaser), 0x5000'0000u | shared);
+  EXPECT_NE(hw->at(gits + gic::gits::cbaser + 4) & (1u << 31), 0u);
+  EXPECT_EQ(hw->at(gits + gic::gits::baser), 0x5001'0000u | shared);
+  EXPECT_EQ(hw->at(gits + gic::gits::baser + 4) >> 24, 0x80u | gic::gits::baser_type_devices | (7u << 3));
+  EXPECT_EQ(hw->at(gits + gic::gits::baser + 8), 0x5002'0000u | shared);
+  EXPECT_NE(hw->at(gits + gic::gits::ctlr) & gic::gits::ctlr_enabled, 0u);
   EXPECT_EQ(its.device_capacity(), 512u);
-  ASSERT_EQ(hw.its_count, 2u); // MAPC for CPU 0, then SYNC.
-  EXPECT_EQ(hw.its_log[0][0], gic::gits::cmd::mapc);
-  EXPECT_EQ(hw.its_log[0][2], (1ull << 63) | (0ull << 16) | 0u);
-  EXPECT_EQ(hw.its_log[1][0], gic::gits::cmd::sync);
+  ASSERT_EQ(hw->its_count, 2u); // MAPC for CPU 0, then SYNC.
+  EXPECT_EQ(hw->its_log[0][0], gic::gits::cmd::mapc);
+  EXPECT_EQ(hw->its_log[0][2], (1ull << 63) | (0ull << 16) | 0u);
+  EXPECT_EQ(hw->its_log[1][0], gic::gits::cmd::sync);
   EXPECT_EQ(its.doorbell(), 0x0800'0000u + gits + 0x1'0040u);
 }
 
@@ -1220,7 +1291,7 @@ TEST_F(Gicv3ItsTest, MapsDevicesAndEventsAndRaisesThem) {
   EXPECT_EQ(last(1)[0], gic::gits::cmd::int_ | (7ull << 32));
   EXPECT_EQ(last(1)[1], 3u);
 
-  ASSERT_TRUE(drv.set_enabled(8197, true)); // Through the ITS's invalidator: INVALL per collection.
+  ASSERT_TRUE(drv->set_enabled(8197, true)); // Through the ITS's invalidator: INVALL per collection.
   EXPECT_EQ(last(1)[0], gic::gits::cmd::invall);
   EXPECT_EQ(last(1)[2], 0u);
 
@@ -1240,12 +1311,12 @@ TEST_F(Gicv3ItsTest, MapsDevicesAndEventsAndRaisesThem) {
 
 TEST_F(Gicv3ItsTest, AStalledQueueIsAnError) {
   ASSERT_TRUE(init_its());
-  hw.its_stall = true;
+  hw->its_stall = true;
   EXPECT_EQ(its.trigger(1, 0).error(), reloco::error::io_error);
 }
 
 TEST_F(Gicv3ItsTest, NeedsLpis) {
-  gicv3_t other(regs, gicd, gicr, fake_icc(&icc));
+  gicv3_t other(regs, gicd, gicr, fake_icc(&*icc));
   its_t lonely(regs, gits);
   EXPECT_EQ(
       lonely.try_init(other, {commands.buffer(), devices.buffer(), collections.buffer(), span_of(targets)}).error(),
@@ -1259,14 +1330,15 @@ TEST_F(Gicv3ItsTest, ContextSurvivesPowerLoss) {
   ASSERT_TRUE(its.save(ctx));
   for (std::uint64_t a = gits; a < gits + 0x200; a += 4)
     if (a != gits + gic::gits::typer && a != gits + gic::gits::typer + 4)
-      hw.preset(a, a == gits + gic::gits::baser + 4 || a == gits + gic::gits::baser + 12 ? hw.at(a) & 0x071F'0000u : 0);
-  const std::size_t before = hw.its_count;
+      hw->preset(a,
+                 a == gits + gic::gits::baser + 4 || a == gits + gic::gits::baser + 12 ? hw->at(a) & 0x071F'0000u : 0);
+  const std::size_t before = hw->its_count;
   ASSERT_TRUE(its.restore(ctx));
-  EXPECT_EQ(hw.at(gits + gic::gits::cbaser), 0x5000'0000u | (1u << gic::gicr::baser_shareability_shift));
-  EXPECT_EQ(hw.at(gits + gic::gits::baser) & ~0xFFFu, 0x5001'0000u);
-  EXPECT_NE(hw.at(gits + gic::gits::ctlr) & gic::gits::ctlr_enabled, 0u);
-  ASSERT_EQ(hw.its_count, before + 2); // Collections mapped again.
-  EXPECT_EQ(hw.its_log[before][0], gic::gits::cmd::mapc);
+  EXPECT_EQ(hw->at(gits + gic::gits::cbaser), 0x5000'0000u | (1u << gic::gicr::baser_shareability_shift));
+  EXPECT_EQ(hw->at(gits + gic::gits::baser) & ~0xFFFu, 0x5001'0000u);
+  EXPECT_NE(hw->at(gits + gic::gits::ctlr) & gic::gits::ctlr_enabled, 0u);
+  ASSERT_EQ(hw->its_count, before + 2); // Collections mapped again.
+  EXPECT_EQ(hw->its_log[before][0], gic::gits::cmd::mapc);
   ASSERT_TRUE(its.trigger(7, 0)); // The queue runs from its start again.
 }
 
@@ -1358,27 +1430,55 @@ struct ich_state {
 
 class fake_ich {
 public:
-  explicit fake_ich(ich_state *s = nullptr) noexcept : s_(s) {}
-  std::uint64_t read_hcr() const noexcept { return s_->hcr; }
-  void write_hcr(std::uint64_t v) noexcept { s_->hcr = v; }
-  std::uint64_t read_vtr() const noexcept { return s_->vtr; }
-  std::uint64_t read_vmcr() const noexcept { return s_->vmcr; }
-  void write_vmcr(std::uint64_t v) noexcept { s_->vmcr = v; }
-  std::uint64_t read_misr() const noexcept { return s_->misr; }
-  std::uint64_t read_eisr() const noexcept { return s_->eisr; }
-  std::uint64_t read_elrsr() const noexcept {
-    std::uint64_t empty = 0;
-    for (std::uint32_t n = 0; n < 16; ++n)
-      if ((s_->lr[n] >> gic::ich::lr_state_shift) == 0)
-        empty |= std::uint64_t{1} << n;
-    return empty;
+  explicit fake_ich(ich_state *s RELOCO_LIFETIMEBOUND = nullptr) noexcept : s_(s) {}
+  std::uint64_t read_hcr() const noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { return s_->hcr; }
   }
-  std::uint32_t read_ap0r(std::uint32_t n) const noexcept { return s_->ap0r[n]; }
-  void write_ap0r(std::uint32_t n, std::uint32_t v) noexcept { s_->ap0r[n] = v; }
-  std::uint32_t read_ap1r(std::uint32_t n) const noexcept { return s_->ap1r[n]; }
-  void write_ap1r(std::uint32_t n, std::uint32_t v) noexcept { s_->ap1r[n] = v; }
-  std::uint64_t read_lr(std::uint32_t n) const noexcept { return s_->lr[n]; }
-  void write_lr(std::uint32_t n, std::uint64_t v) noexcept { s_->lr[n] = v; }
+  void write_hcr(std::uint64_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->hcr = v; }
+  }
+  std::uint64_t read_vtr() const noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { return s_->vtr; }
+  }
+  std::uint64_t read_vmcr() const noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { return s_->vmcr; }
+  }
+  void write_vmcr(std::uint64_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->vmcr = v; }
+  }
+  std::uint64_t read_misr() const noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { return s_->misr; }
+  }
+  std::uint64_t read_eisr() const noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { return s_->eisr; }
+  }
+  std::uint64_t read_elrsr() const noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") {
+      std::uint64_t empty = 0;
+      for (std::uint32_t n = 0; n < 16; ++n)
+        if ((s_->lr[n] >> gic::ich::lr_state_shift) == 0)
+          empty |= std::uint64_t{1} << n;
+      return empty;
+    }
+  }
+  std::uint32_t read_ap0r(std::uint32_t n) const noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { return s_->ap0r[n]; }
+  }
+  void write_ap0r(std::uint32_t n, std::uint32_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->ap0r[n] = v; }
+  }
+  std::uint32_t read_ap1r(std::uint32_t n) const noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { return s_->ap1r[n]; }
+  }
+  void write_ap1r(std::uint32_t n, std::uint32_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->ap1r[n] = v; }
+  }
+  std::uint64_t read_lr(std::uint32_t n) const noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { return s_->lr[n]; }
+  }
+  void write_lr(std::uint32_t n, std::uint64_t v) noexcept {
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") { s_->lr[n] = v; }
+  }
 
 private:
   ich_state *s_;

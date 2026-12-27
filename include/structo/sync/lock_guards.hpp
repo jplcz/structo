@@ -92,26 +92,26 @@ template <typename Node> struct RELOCO_POINTER guard_node_slot<Node, true> {
 /** @brief Acquire/release policy for exclusive locks (`lock()`/`unlock()`, optionally with a node). */
 template <typename L> struct exclusive_ops {
   static constexpr bool uses_node = spin_lock_uses_node_v<L>;
-  static void acquire(L &l) noexcept { l.lock(); }
-  static void acquire(L &l, spin_lock_node_t<L> &n) noexcept { l.lock(n); }
-  static void release(L &l) noexcept { l.unlock(); }
-  static void release(L &l, spin_lock_node_t<L> &n) noexcept { l.unlock(n); }
+  static void acquire(const L &l) noexcept { l.lock(); }
+  static void acquire(const L &l, spin_lock_node_t<L> &n) noexcept { l.lock(n); }
+  static void release(const L &l) noexcept { l.unlock(); }
+  static void release(const L &l, spin_lock_node_t<L> &n) noexcept { l.unlock(n); }
 };
 
 /** @brief Acquire/release policy for the shared (reader) side; readers never take a node. */
 template <typename L> struct read_ops {
   static constexpr bool uses_node = false;
-  static void acquire(L &l) noexcept { l.read_lock(); }
-  static void release(L &l) noexcept { l.read_unlock(); }
+  static void acquire(const L &l) noexcept { l.read_lock(); }
+  static void release(const L &l) noexcept { l.read_unlock(); }
 };
 
 /** @brief Acquire/release policy for the writer side of a reader/writer lock (node only if the lock has one). */
 template <typename L> struct write_ops {
   static constexpr bool uses_node = spin_lock_uses_node_v<L>;
-  static void acquire(L &l) noexcept { l.write_lock(); }
-  static void acquire(L &l, spin_lock_node_t<L> &n) noexcept { l.write_lock(n); }
-  static void release(L &l) noexcept { l.write_unlock(); }
-  static void release(L &l, spin_lock_node_t<L> &n) noexcept { l.write_unlock(n); }
+  static void acquire(const L &l) noexcept { l.write_lock(); }
+  static void acquire(const L &l, spin_lock_node_t<L> &n) noexcept { l.write_lock(n); }
+  static void release(const L &l) noexcept { l.write_unlock(); }
+  static void release(const L &l, spin_lock_node_t<L> &n) noexcept { l.write_unlock(n); }
 };
 
 } // namespace detail
@@ -137,13 +137,14 @@ public:
 
   /** @brief Acquires `lock` (lock types without a queue node). */
   template <bool B = uses_node, std::enable_if_t<!B, int> = 0>
-  explicit basic_spin_guard(Lock &lock RELOCO_LIFETIMEBOUND) noexcept : m_lock(lock) {
+  explicit basic_spin_guard(const Lock &lock RELOCO_LIFETIMEBOUND) noexcept : m_lock(lock) {
     ops::acquire(m_lock);
   }
 
   /** @brief Acquires `lock` enqueuing caller-owned node `n` (queue-based locks). */
   template <bool B = uses_node, std::enable_if_t<B, int> = 0>
-  basic_spin_guard(Lock &lock RELOCO_LIFETIMEBOUND, node &n RELOCO_LIFETIMEBOUND) noexcept : m_lock(lock), m_slot{n} {
+  basic_spin_guard(const Lock &lock RELOCO_LIFETIMEBOUND, node &n RELOCO_LIFETIMEBOUND) noexcept
+      : m_lock(lock), m_slot{n} {
     ops::acquire(m_lock, n);
   }
 
@@ -164,7 +165,7 @@ public:
   [[nodiscard]] lock_held_token token() const noexcept { return lock_held_token{lock_held_token::private_tag{}}; }
 
 private:
-  Lock &m_lock;
+  const Lock &m_lock;
   detail::guard_node_slot<node, uses_node> m_slot;
 };
 

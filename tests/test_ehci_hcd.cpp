@@ -11,12 +11,14 @@
 #include <gtest/gtest.h>
 
 #include "bootldr_test_reactor.hpp"
+#include "test_cell.hpp"
 #include <structo/bootldr/usb_stack.hpp>
 #include <structo/hw/ehci_hcd.hpp>
 #include <structo/usb/usb_host.hpp>
 
-#include <reloco/cell.hpp>
 #include <reloco/array.hpp>
+#include <reloco/cell.hpp>
+#include <reloco/optional.hpp>
 #include <reloco/span.hpp>
 
 #include "usb_hcd_sim.hpp"
@@ -41,12 +43,10 @@ public:
     if (off + size > mem_.size())
       return {};
     used_ = off + size;
-    usb_dma_buffer b;
-    b.virt = at_off<std::uint8_t>(off, size);
-    b.phys = base + off;
-    b.size = size;
     ++allocs;
-    return b;
+    RELOCO_UNSAFE("the block is inside the arena, which outlives the driver") {
+      return usb_dma_buffer{mem_.as_span().subspan(off, size).data(), base + off, size};
+    }
   }
 
   void release(const usb_dma_buffer &b) noexcept {
@@ -71,17 +71,24 @@ public:
     return false;
   }
 
-  template <typename T> [[nodiscard]] T *at(std::uint32_t phys) noexcept { return at_off<T>(phys - base, sizeof(T)); }
+  // The object of type T at bus address @p phys, as the controller reads and writes it (little endian host).
+  template <typename T> [[nodiscard]] T load(std::uint32_t phys) const noexcept {
+    static_assert(std::is_trivially_copyable_v<T>);
+    const reloco::span<const std::uint8_t> from = mem_.as_span().subspan(phys - base, sizeof(T));
+    T v{};
+    RELOCO_UNSAFE("T is trivially copyable, and from has its size") { std::memcpy(&v, from.data(), sizeof(T)); }
+    return v;
+  }
+  template <typename T> void store(std::uint32_t phys, const T &v) noexcept {
+    static_assert(std::is_trivially_copyable_v<T>);
+    const reloco::span<std::uint8_t> to = mem_.as_span().subspan(phys - base, sizeof(T));
+    RELOCO_UNSAFE("T is trivially copyable, and to has its size") { std::memcpy(to.data(), &v, sizeof(T)); }
+  }
 
   unsigned allocs = 0;
   unsigned frees = 0;
 
 private:
-  template <typename T> [[nodiscard]] T *at_off(std::size_t off, std::size_t n) noexcept {
-    const reloco::span<std::uint8_t> whole = mem_.as_span();
-    (void)whole.subspan(off, n);
-    return reinterpret_cast<T *>(reinterpret_cast<std::uintptr_t>(mem_.data()) + off);
-  }
   struct range {
     std::uint32_t begin = 0;
     std::uint32_t end = 0;
@@ -98,15 +105,15 @@ private:
 // ---------------------------------------------------------------------------------------------
 
 struct raw_qtd {
-  reloco::array<std::uint32_t, 8> d; // 0 next, 1 alt next, 2 token, 3..7 buffer pointers
+  reloco::array<std::uint32_t, 8> d{}; // 0 next, 1 alt next, 2 token, 3..7 buffer pointers
 };
 struct raw_qh {
-  reloco::array<std::uint32_t, 12> d; // 0 horizontal, 1 ep char, 2 ep caps, 3 current qTD, 4..11 overlay qTD
+  reloco::array<std::uint32_t, 12> d{}; // 0 horizontal, 1 ep char, 2 ep caps, 3 current qTD, 4..11 overlay qTD
 };
 
 enum class speed_kind { high, full, low };
 
-class ehci_model {
+class RELOCO_POINTER ehci_model {
 public:
   static constexpr unsigned n_ports = 4;
   static constexpr std::uint32_t cap_length = 0x20;
@@ -123,7 +130,9 @@ public:
     bool pp = false;
   };
 
-  ehci_model(arena &mem, usb_sim::device &dev) noexcept : mem_(&mem), dev_(&dev) {}
+  ehci_model(const test_cell<arena> &mem RELOCO_LIFETIMEBOUND,
+             const test_cell<usb_sim::device> &dev RELOCO_LIFETIMEBOUND) noexcept
+      : mem_(mem), dev_(dev) {}
 
   // ---- knobs and observations for the tests ----
   bool stuck_hcreset = false;
@@ -228,7 +237,7 @@ public:
       break;
     }
     if (o >= 0x44 && o < 0x44 + 4 * n_ports)
-      write_port(ports[(o - 0x44) / 4], v);
+      write_port((o - 0x44) / 4, v);
   }
 
   // ---- events from the test ----
@@ -261,24 +270,26 @@ public:
     do {
       if (!mem_->valid(a, sizeof(raw_qh)) || ++n > 64)
         return n;
-      a = mem_->at<raw_qh>(a)->d[0] & ~0x1Fu;
+      const raw_qh q = mem_->load<raw_qh>(a);
+      a = q.d[0] & ~0x1Fu;
     } while (a != asynclistaddr);
     return n;
   }
   /// Number of queue heads on the periodic chain of frame 0 (including the dummy).
   [[nodiscard]] std::size_t periodic_chain_length() noexcept {
     std::size_t n = 0;
-    std::uint32_t link = *mem_->at<std::uint32_t>(periodiclistbase);
+    std::uint32_t link = mem_->load<std::uint32_t>(periodiclistbase);
     while (!(link & 1) && n < 64) {
       ++n;
-      link = mem_->at<raw_qh>(link & ~0x1Fu)->d[0];
+      const raw_qh q = mem_->load<raw_qh>(link & ~0x1Fu);
+      link = q.d[0];
     }
     return n;
   }
   [[nodiscard]] std::uint32_t frame_list_entry(std::size_t i) noexcept {
-    return *mem_->at<std::uint32_t>(periodiclistbase + static_cast<std::uint32_t>(4 * i));
+    return mem_->load<std::uint32_t>(periodiclistbase + static_cast<std::uint32_t>(4 * i));
   }
-  [[nodiscard]] const raw_qh &async_head() noexcept { return *mem_->at<raw_qh>(asynclistaddr); }
+  [[nodiscard]] raw_qh async_head() const noexcept { return mem_->load<raw_qh>(asynclistaddr); }
 
   /// One 1 ms frame passes (FRINDEX += 8): the periodic list is visited once (first micro-frame) and the
   /// async list once (each queue head gets up to `async_budget` transactions).
@@ -375,7 +386,8 @@ private:
     return v;
   }
 
-  void write_port(port &p, std::uint32_t v) noexcept {
+  void write_port(std::size_t idx, std::uint32_t v) noexcept {
+    port &p = ports[idx];
     if (v & (1u << 1))
       p.csc = false;
     if (!(v & (1u << 2)))
@@ -399,13 +411,18 @@ private:
 
   // ---- schedule walking ----
 
+  [[nodiscard]] std::uint32_t ep_char(std::uint32_t qh) const noexcept {
+    const raw_qh q = mem_->load<raw_qh>(qh);
+    return q.d[1];
+  }
+
   /// Checks a queue head address; false (and a flag) if the controller must not walk it.
   [[nodiscard]] bool qh_ok(std::uint32_t addr) noexcept {
     if (!mem_->valid(addr, sizeof(raw_qh)) || (addr & 0x1F)) {
       ++bad_dma;
       return false;
     }
-    if (mem_->freed(addr, sizeof(raw_qh)) || mem_->at<raw_qh>(addr)->d[1] == 0) {
+    if (mem_->freed(addr, sizeof(raw_qh)) || ep_char(addr) == 0) {
       ++freed_qh_walks;
       return false;
     }
@@ -418,9 +435,10 @@ private:
     for (unsigned visits = 0; visits < 64; ++visits) {
       if (!qh_ok(addr))
         return;
-      raw_qh *q = mem_->at<raw_qh>(addr);
-      process_qh(*q, async_budget);
-      const std::uint32_t next = q->d[0];
+      raw_qh q = mem_->load<raw_qh>(addr);
+      process_qh(q, async_budget);
+      mem_->store(addr, q);
+      const std::uint32_t next = q.d[0];
       if ((next & 1) || ((next >> 1) & 3) != 1) {
         ++bad_links;
         return;
@@ -443,10 +461,12 @@ private:
       const std::uint32_t addr = link & ~0x1Fu;
       if (!qh_ok(addr))
         return;
-      raw_qh *q = mem_->at<raw_qh>(addr);
-      if (q->d[2] & 0x01) // S-mask: micro-frame 0
-        process_qh(*q, 1);
-      link = q->d[0];
+      raw_qh q = mem_->load<raw_qh>(addr);
+      if (q.d[2] & 0x01) { // S-mask: micro-frame 0
+        process_qh(q, 1);
+        mem_->store(addr, q);
+      }
+      link = q.d[0];
     }
   }
 
@@ -466,9 +486,9 @@ private:
           ++bad_dma;
           return;
         }
-        const raw_qtd *t = mem_->at<raw_qtd>(qa);
+        const raw_qtd t = mem_->load<raw_qtd>(qa);
         for (std::size_t k = 0; k < 8; ++k)
-          q.d[4 + k] = t->d[k];
+          q.d[4 + k] = t.d[k];
         q.d[3] = qa;
         tok = q.d[6];
         if (!(tok & 0x80))
@@ -506,7 +526,7 @@ private:
     return true;
   }
 
-  std::uint8_t &buf_byte(const raw_qh &q, std::size_t i) noexcept { return *mem_->at<std::uint8_t>(buf_addr(q, i)); }
+  std::uint8_t buf_byte(const raw_qh &q, std::size_t i) noexcept { return mem_->load<std::uint8_t>(buf_addr(q, i)); }
 
   static void set_bytes(raw_qh &q, std::uint32_t total) noexcept {
     q.d[6] = (q.d[6] & ~(0x7FFFu << 16)) | (total << 16);
@@ -528,10 +548,11 @@ private:
       ++bad_dma;
       return;
     }
-    raw_qtd *t = mem_->at<raw_qtd>(qa);
-    t->d[2] = q.d[6];
+    raw_qtd t = mem_->load<raw_qtd>(qa);
+    t.d[2] = q.d[6];
     for (std::size_t k = 3; k < 8; ++k)
-      t->d[k] = q.d[4 + k];
+      t.d[k] = q.d[4 + k];
+    mem_->store(qa, t);
   }
 
   // The qTD finished normally. `short_packet`: follow the alternate pointer.
@@ -651,7 +672,7 @@ private:
     if (!buf_ok(q, n))
       return halt(q, 0x20), txn::stop;
     for (std::size_t i = 0; i < n; ++i)
-      buf_byte(q, i) = buf[i];
+      mem_->store(buf_addr(q, i), buf[i]);
     advance(q, n);
     set_bytes(q, static_cast<std::uint32_t>(total - n));
     q.d[6] ^= 1u << 31;
@@ -662,17 +683,19 @@ private:
     return txn::progress;
   }
 
-  arena *mem_;
-  usb_sim::device *dev_;
+  const test_cell<arena> &mem_;
+  const test_cell<usb_sim::device> &dev_;
 };
 
 // ---------------------------------------------------------------------------------------------
 // Env backed by the arena and the model.
 // ---------------------------------------------------------------------------------------------
 
-class test_env {
+class RELOCO_POINTER test_env {
 public:
-  test_env(arena &mem, ehci_model &hw) noexcept : mem_(&mem), hw_(&hw) {}
+  test_env(const test_cell<arena> &mem RELOCO_LIFETIMEBOUND,
+           const test_cell<ehci_model> &hw RELOCO_LIFETIMEBOUND) noexcept
+      : mem_(mem), hw_(hw) {}
 
   std::uint32_t read32(std::size_t off) const noexcept { return hw_->read32(off); }
   void write32(std::size_t off, std::uint32_t v) const noexcept { hw_->write32(off, v); }
@@ -690,8 +713,8 @@ public:
   reloco::cell<unsigned> delayed{0};
 
 private:
-  arena *mem_;
-  ehci_model *hw_;
+  const test_cell<arena> &mem_;
+  const test_cell<ehci_model> &hw_;
 };
 
 // A transfer whose result the tests can look at.
@@ -699,7 +722,11 @@ struct test_xfer : usb_transfer {
   test_xfer() noexcept {
     done_hook = reloco::function_ref<void(usb_transfer &)>(&on_done);
   }
-  static void on_done(usb_transfer &t) noexcept { ++static_cast<test_xfer &>(t).completions; }
+  static void on_done(usb_transfer &t) noexcept {
+    RELOCO_UNSAFE("the hook is set by test_xfer's constructor, so t is a test_xfer") {
+      ++static_cast<test_xfer &>(t).completions;
+    }
+  }
   [[nodiscard]] bool finished() const noexcept { return state_.load() == done; }
   [[nodiscard]] usb_completion result() const noexcept { return result_; }
   unsigned completions = 0;
@@ -717,36 +744,43 @@ usb_pipe make_pipe(std::uint8_t addr, std::uint8_t ep, usb_direction dir, usb_tr
   return p;
 }
 
-void fill(test_xfer &x, const usb_pipe &p, void *data, std::size_t len) noexcept {
+void fill(test_xfer &x, const usb_pipe &p, reloco::span<std::uint8_t> data RELOCO_LIFETIME_CAPTURE_BY(x)) noexcept {
   x.pipe = p;
-  x.buffer = reloco::span<std::uint8_t>(static_cast<std::uint8_t *>(data), len);
+  x.buffer = data;
 }
 
 template <std::size_t N> class rig {
 public:
-  usb_sim::device dev;
-  arena mem;
-  ehci_model model{mem, dev};
-  test_env env{mem, model};
-  ehci_hcd<test_env, N> hcd{env};
-  usb_host_controller_ref ref{hcd};
+  const test_cell<usb_sim::device> dev{};
+  const test_cell<arena> mem{};
+  const test_cell<ehci_model> model{mem, dev};
+  const test_env env{mem, model};
+  const test_cell<ehci_hcd<test_env, N>> hcd{env};
+  const usb_host_controller_ref ref{*hcd};
 
-  rig() { dev.bulk_mps = 512; }
+  rig() { dev->bulk_mps = 512; }
 
-  void tick() noexcept {
-    model.step();
-    hcd.poll();
+  // Submits @p x, which the test waits for or cancels (or stops the driver) before it ends.
+  reloco::result<void> submit(test_xfer &x) const {
+    RELOCO_UNSAFE("every test finishes or cancels its transfers before they are destroyed") {
+      return hcd->submit(test_pin(x));
+    }
   }
-  void ticks(int n) noexcept {
+
+  void tick() const noexcept {
+    model->step();
+    hcd->poll();
+  }
+  void ticks(int n) const noexcept {
     for (int i = 0; i < n; ++i)
       tick();
   }
-  bool wait(const test_xfer &x, int max_ticks = 400) noexcept {
+  bool wait(const test_xfer &x, int max_ticks = 400) const noexcept {
     for (int i = 0; i < max_ticks && !x.finished(); ++i)
       tick();
     return x.finished();
   }
-  template <typename T> reloco::result<T> run(reloco::local_task<T> t) {
+  template <typename T> reloco::result<T> run(reloco::local_task<T> t) const {
     t.resume();
     for (int i = 0; i < 5000 && !t.done(); ++i)
       tick();
@@ -755,21 +789,21 @@ public:
   }
 
   // Starts the controller, plugs a high-speed device into port 0 and resets the port.
-  void bring_up() {
-    ASSERT_TRUE(hcd.start().has_value());
-    model.plug(speed_kind::high);
-    auto st = hcd.port_status(0);
+  void bring_up() const {
+    ASSERT_TRUE(hcd->start().has_value());
+    model->plug(speed_kind::high);
+    auto st = hcd->port_status(0);
     ASSERT_TRUE(st.has_value() && st->connected);
-    auto r = run(hcd.reset_port(0));
+    auto r = run(hcd->reset_port(0));
     ASSERT_TRUE(r.has_value());
   }
 
   void check_invariants() const {
-    EXPECT_EQ(model.freed_qh_walks, 0u);
-    EXPECT_EQ(model.freed_buffer_accesses, 0u);
-    EXPECT_EQ(model.bad_links, 0u);
-    EXPECT_EQ(model.bad_dma, 0u);
-    EXPECT_EQ(dev.toggle_errors, 0u);
+    EXPECT_EQ(model->freed_qh_walks, 0u);
+    EXPECT_EQ(model->freed_buffer_accesses, 0u);
+    EXPECT_EQ(model->bad_links, 0u);
+    EXPECT_EQ(model->bad_dma, 0u);
+    EXPECT_EQ(dev->toggle_errors, 0u);
   }
 };
 
@@ -785,10 +819,10 @@ protected:
   }
 
   // Runs a bulk OUT of `n` bytes from tx_ and waits for it.
-  bool send(std::size_t n, usb_completion *c = nullptr) {
+  bool send(std::size_t n, reloco::optional<usb_completion &> c = {}) const {
     test_xfer x;
-    fill(x, bulk_out(), tx_.data(), n);
-    if (!r.hcd.submit(x) || !r.wait(x))
+    fill(x, bulk_out(), tx_->as_span().first(n));
+    if (!r.submit(x) || !r.wait(x))
       return false;
     if (c)
       *c = x.result();
@@ -796,31 +830,31 @@ protected:
   }
 
   // Control transfer helper; `data` is the data stage buffer.
-  usb_completion control(const usb_setup_packet &s, reloco::span<std::uint8_t> data, std::uint16_t mps = 64) {
+  usb_completion control(const usb_setup_packet &s, reloco::span<std::uint8_t> data, std::uint16_t mps = 64) const {
     test_xfer x;
-    fill(x, ctl(mps), data.data(), data.size());
+    fill(x, ctl(mps), data);
     x.setup = s;
-    EXPECT_TRUE(r.hcd.submit(x).has_value());
+    EXPECT_TRUE(r.submit(x).has_value());
     EXPECT_TRUE(r.wait(x));
     EXPECT_EQ(x.completions, 1u);
     return x.result();
   }
 
-  void pattern(std::size_t n) {
+  void pattern(std::size_t n) const {
     for (std::size_t i = 0; i < n; ++i)
-      tx_[i] = static_cast<std::uint8_t>(i * 7 + 3);
+      (*tx_)[i] = static_cast<std::uint8_t>(i * 7 + 3);
   }
 
-  rig<16> r;
-  reloco::array<std::uint8_t, 65536> tx_{};
-  reloco::array<std::uint8_t, 65536> rx_{};
+  const rig<16> r;
+  const test_cell<reloco::array<std::uint8_t, 65536>> tx_{};
+  const test_cell<reloco::array<std::uint8_t, 65536>> rx_{};
 };
 
 class EhciSmallTest : public ::testing::Test {
 protected:
   void TearDown() override { r.check_invariants(); }
-  rig<2> r;
-  reloco::array<std::uint8_t, 512> buf_{};
+  const rig<2> r;
+  const test_cell<reloco::array<std::uint8_t, 512>> buf_{};
 };
 
 } // namespace
@@ -830,85 +864,85 @@ protected:
 // ---------------------------------------------------------------------------------------------
 
 TEST_F(EhciTest, StartProgramsController) {
-  ASSERT_TRUE(r.hcd.start().has_value());
-  EXPECT_TRUE(r.hcd.started());
-  EXPECT_EQ(r.model.hcreset_count, 1u);
-  EXPECT_EQ(r.model.usbcmd & 0x31u, 0x31u); // RS | PSE | ASE
-  EXPECT_EQ(r.model.configflag, 1u);
-  EXPECT_EQ(r.model.ctrldssegment, 0u);
-  EXPECT_EQ(r.model.periodiclistbase & 0xFFF, 0u);
-  EXPECT_NE(r.model.periodiclistbase, 0u);
-  EXPECT_EQ(r.model.asynclistaddr & 0x1F, 0u);
-  EXPECT_NE(r.model.asynclistaddr, 0u);
-  EXPECT_EQ(r.model.usbintr & 0x37u, 0x37u); // USBINT, USBERRINT, PCD, HSE, IAA
-  for (const auto &p : r.model.ports)
+  ASSERT_TRUE(r.hcd->start().has_value());
+  EXPECT_TRUE(r.hcd->started());
+  EXPECT_EQ(r.model->hcreset_count, 1u);
+  EXPECT_EQ(r.model->usbcmd & 0x31u, 0x31u); // RS | PSE | ASE
+  EXPECT_EQ(r.model->configflag, 1u);
+  EXPECT_EQ(r.model->ctrldssegment, 0u);
+  EXPECT_EQ(r.model->periodiclistbase & 0xFFF, 0u);
+  EXPECT_NE(r.model->periodiclistbase, 0u);
+  EXPECT_EQ(r.model->asynclistaddr & 0x1F, 0u);
+  EXPECT_NE(r.model->asynclistaddr, 0u);
+  EXPECT_EQ(r.model->usbintr & 0x37u, 0x37u); // USBINT, USBERRINT, PCD, HSE, IAA
+  for (const auto &p : r.model->ports)
     EXPECT_TRUE(p.pp && !p.owner);
 
   // Async list: one self-linked dummy head with the H bit; periodic list: every slot reaches a QH.
-  const raw_qh &head = r.model.async_head();
-  EXPECT_EQ(head.d[0] & ~0x1Fu, r.model.asynclistaddr);
+  const raw_qh head = r.model->async_head();
+  EXPECT_EQ(head.d[0] & ~0x1Fu, r.model->asynclistaddr);
   EXPECT_TRUE(head.d[1] & (1u << 15));
-  EXPECT_EQ(r.model.async_ring_length(), 1u);
+  EXPECT_EQ(r.model->async_ring_length(), 1u);
   for (std::size_t i = 0; i < 1024; ++i)
-    ASSERT_EQ(r.model.frame_list_entry(i) & 7u, 2u); // QH, not terminated
-  EXPECT_EQ(r.model.periodic_chain_length(), 1u);
+    ASSERT_EQ(r.model->frame_list_entry(i) & 7u, 2u); // QH, not terminated
+  EXPECT_EQ(r.model->periodic_chain_length(), 1u);
 
-  EXPECT_EQ(r.hcd.port_count(), 4u);
-  EXPECT_EQ(r.hcd.companion_controllers(), 2u);
-  EXPECT_EQ(r.hcd.ports_per_companion(), 2u);
-  EXPECT_TRUE(r.hcd.addressing_64());
-  EXPECT_EQ(r.hcd.eecp(), 0xA0u);
-  EXPECT_EQ(r.hcd.start().error(), reloco::error::invalid_state);
+  EXPECT_EQ(r.hcd->port_count(), 4u);
+  EXPECT_EQ(r.hcd->companion_controllers(), 2u);
+  EXPECT_EQ(r.hcd->ports_per_companion(), 2u);
+  EXPECT_TRUE(r.hcd->addressing_64());
+  EXPECT_EQ(r.hcd->eecp(), 0xA0u);
+  EXPECT_EQ(r.hcd->start().error(), reloco::error::invalid_state);
 }
 
 TEST_F(EhciTest, StartFailsBoundedWhenResetNeverClears) {
-  r.model.stuck_hcreset = true;
-  auto st = r.hcd.start();
+  r.model->stuck_hcreset = true;
+  auto st = r.hcd->start();
   ASSERT_FALSE(st.has_value());
   EXPECT_EQ(st.error(), reloco::error::timed_out);
-  EXPECT_FALSE(r.hcd.started());
-  EXPECT_EQ(r.mem.allocs, 0u);
-  EXPECT_FALSE(r.hcd.port_status(0).has_value());
+  EXPECT_FALSE(r.hcd->started());
+  EXPECT_EQ(r.mem->allocs, 0u);
+  EXPECT_FALSE(r.hcd->port_status(0).has_value());
 }
 
 TEST_F(EhciTest, StartReportsAllocationFailure) {
   r.env.fail_alloc.set(true);
-  auto st = r.hcd.start();
+  auto st = r.hcd->start();
   ASSERT_FALSE(st.has_value());
   EXPECT_EQ(st.error(), reloco::error::allocation_failed);
-  EXPECT_FALSE(r.hcd.started());
+  EXPECT_FALSE(r.hcd->started());
 }
 
 TEST_F(EhciTest, StopCompletesPendingAndReleasesMemory) {
   r.bring_up();
   test_xfer x;
-  fill(x, bulk_in(), rx_.data(), 512);
-  ASSERT_TRUE(r.hcd.submit(x).has_value());
+  fill(x, bulk_in(), rx_->as_span().first(512));
+  ASSERT_TRUE(r.submit(x).has_value());
   r.ticks(3);
   EXPECT_FALSE(x.finished());
-  r.hcd.stop();
+  r.hcd->stop();
   ASSERT_TRUE(x.finished());
   EXPECT_EQ(x.completions, 1u);
   EXPECT_EQ(x.result().status, usb_status::cancelled);
-  EXPECT_FALSE(r.model.running());
-  EXPECT_EQ(r.model.configflag, 0u);
-  EXPECT_EQ(r.mem.allocs, r.mem.frees);
-  EXPECT_FALSE(r.hcd.submit(x).has_value());
+  EXPECT_FALSE(r.model->running());
+  EXPECT_EQ(r.model->configflag, 0u);
+  EXPECT_EQ(r.mem->allocs, r.mem->frees);
+  EXPECT_FALSE(r.submit(x).has_value());
 }
 
 TEST_F(EhciTest, HostSystemErrorFailsTransfersAndController) {
   r.bring_up();
   test_xfer x;
-  fill(x, bulk_in(), rx_.data(), 512);
-  ASSERT_TRUE(r.hcd.submit(x).has_value());
-  r.model.inject_hse = true;
+  fill(x, bulk_in(), rx_->as_span().first(512));
+  ASSERT_TRUE(r.submit(x).has_value());
+  r.model->inject_hse = true;
   r.tick();
-  EXPECT_TRUE(r.hcd.failed());
+  EXPECT_TRUE(r.hcd->failed());
   ASSERT_TRUE(x.finished());
   EXPECT_EQ(x.result().status, usb_status::bus_error);
   test_xfer y;
-  fill(y, bulk_in(), rx_.data(), 512);
-  EXPECT_EQ(r.hcd.submit(y).error(), reloco::error::io_error);
+  fill(y, bulk_in(), rx_->as_span().first(512));
+  EXPECT_EQ(r.submit(y).error(), reloco::error::io_error);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -916,81 +950,81 @@ TEST_F(EhciTest, HostSystemErrorFailsTransfersAndController) {
 // ---------------------------------------------------------------------------------------------
 
 TEST_F(EhciTest, PortConnectIsReportedOnceAndResetEnablesIt) {
-  ASSERT_TRUE(r.hcd.start().has_value());
-  auto st = r.hcd.port_status(0);
+  ASSERT_TRUE(r.hcd->start().has_value());
+  auto st = r.hcd->port_status(0);
   ASSERT_TRUE(st.has_value());
   EXPECT_FALSE(st->connected);
   EXPECT_FALSE(st->changed);
-  EXPECT_FALSE(r.hcd.port_status(9).has_value());
+  EXPECT_FALSE(r.hcd->port_status(9).has_value());
 
-  r.model.plug(speed_kind::high);
-  st = r.hcd.port_status(0);
+  r.model->plug(speed_kind::high);
+  st = r.hcd->port_status(0);
   ASSERT_TRUE(st.has_value());
   EXPECT_TRUE(st->connected);
   EXPECT_FALSE(st->enabled);
   EXPECT_TRUE(st->changed);
-  st = r.hcd.port_status(0);
+  st = r.hcd->port_status(0);
   EXPECT_FALSE(st->changed);
 
-  auto rr = r.run(r.hcd.reset_port(0));
+  auto rr = r.run(r.hcd->reset_port(0));
   ASSERT_TRUE(rr.has_value());
   EXPECT_GE(r.env.delayed.get(), 60u); // 50 ms reset + 10 ms recovery
-  EXPECT_FALSE(r.model.ports[0].pr);
-  st = r.hcd.port_status(0);
+  EXPECT_FALSE(r.model->ports[0].pr);
+  st = r.hcd->port_status(0);
   EXPECT_TRUE(st->connected && st->enabled);
   EXPECT_FALSE(st->changed); // the reset is not a connect change
   EXPECT_EQ(st->speed, usb_speed::high);
 }
 
 TEST_F(EhciTest, PortChangeInterruptLatchesChangedFlag) {
-  ASSERT_TRUE(r.hcd.start().has_value());
-  r.model.plug(speed_kind::high);
-  r.hcd.irq(); // PCD: the driver acknowledges CSC and remembers the change
-  EXPECT_FALSE(r.model.ports[0].csc);
-  auto st = r.hcd.port_status(0);
+  ASSERT_TRUE(r.hcd->start().has_value());
+  r.model->plug(speed_kind::high);
+  r.hcd->irq(); // PCD: the driver acknowledges CSC and remembers the change
+  EXPECT_FALSE(r.model->ports[0].csc);
+  auto st = r.hcd->port_status(0);
   ASSERT_TRUE(st.has_value());
   EXPECT_TRUE(st->connected && st->changed);
-  EXPECT_FALSE(r.hcd.port_status(0).value().changed);
+  EXPECT_FALSE(r.hcd->port_status(0).value().changed);
 
-  r.model.unplug();
-  st = r.hcd.port_status(0);
+  r.model->unplug();
+  st = r.hcd->port_status(0);
   EXPECT_FALSE(st->connected);
   EXPECT_TRUE(st->changed);
 }
 
 TEST_F(EhciTest, LowSpeedDeviceIsHandedToCompanionImmediately) {
-  ASSERT_TRUE(r.hcd.start().has_value());
-  r.model.plug(speed_kind::low);
-  auto st = r.hcd.port_status(0);
+  ASSERT_TRUE(r.hcd->start().has_value());
+  r.model->plug(speed_kind::low);
+  auto st = r.hcd->port_status(0);
   ASSERT_TRUE(st.has_value());
   EXPECT_FALSE(st->connected);
-  EXPECT_TRUE(r.model.ports[0].owner);
-  r.model.unplug();
-  EXPECT_FALSE(r.model.ports[0].owner); // a disconnect gives the port back to EHCI
-  r.model.plug(speed_kind::low);
-  r.hcd.irq();
-  EXPECT_TRUE(r.model.ports[0].owner);
+  EXPECT_TRUE(r.model->ports[0].owner);
+  r.model->unplug();
+  EXPECT_FALSE(r.model->ports[0].owner); // a disconnect gives the port back to EHCI
+  r.model->plug(speed_kind::low);
+  r.hcd->irq();
+  EXPECT_TRUE(r.model->ports[0].owner);
 }
 
 TEST_F(EhciTest, FullSpeedDeviceIsReleasedAfterFailedReset) {
-  ASSERT_TRUE(r.hcd.start().has_value());
-  r.model.plug(speed_kind::full);
-  auto st = r.hcd.port_status(0);
+  ASSERT_TRUE(r.hcd->start().has_value());
+  r.model->plug(speed_kind::full);
+  auto st = r.hcd->port_status(0);
   ASSERT_TRUE(st.has_value());
   EXPECT_TRUE(st->connected); // looks like J state: only the reset tells full from high speed
-  EXPECT_FALSE(r.model.ports[0].owner);
-  auto rr = r.run(r.hcd.reset_port(0));
+  EXPECT_FALSE(r.model->ports[0].owner);
+  auto rr = r.run(r.hcd->reset_port(0));
   ASSERT_FALSE(rr.has_value());
   EXPECT_EQ(rr.error(), reloco::error::unsupported_operation);
-  EXPECT_TRUE(r.model.ports[0].owner);
-  EXPECT_FALSE(r.hcd.port_status(0).value().connected);
+  EXPECT_TRUE(r.model->ports[0].owner);
+  EXPECT_FALSE(r.hcd->port_status(0).value().connected);
 }
 
 TEST_F(EhciTest, ResetFailsBoundedWhenPortStaysInReset) {
-  ASSERT_TRUE(r.hcd.start().has_value());
-  r.model.plug(speed_kind::high);
-  r.model.stuck_port_reset = true;
-  auto rr = r.run(r.hcd.reset_port(0));
+  ASSERT_TRUE(r.hcd->start().has_value());
+  r.model->plug(speed_kind::high);
+  r.model->stuck_port_reset = true;
+  auto rr = r.run(r.hcd->reset_port(0));
   ASSERT_FALSE(rr.has_value());
   EXPECT_EQ(rr.error(), reloco::error::timed_out);
 }
@@ -1000,36 +1034,36 @@ TEST_F(EhciTest, ResetFailsBoundedWhenPortStaysInReset) {
 // ---------------------------------------------------------------------------------------------
 
 TEST_F(EhciTest, EnumerationThroughUsbHost) {
-  ASSERT_TRUE(r.hcd.start().has_value());
-  r.model.plug(speed_kind::high);
+  ASSERT_TRUE(r.hcd->start().has_value());
+  r.model->plug(speed_kind::high);
   usb::usb_host host{r.ref};
   reloco::array<std::uint8_t, 512> cfg{};
   usb::usb_device dev{r.ref, cfg.as_span()};
   auto rr = r.run(host.enumerate(0, dev));
   ASSERT_TRUE(rr.has_value());
   EXPECT_EQ(dev.address(), 1);
-  EXPECT_EQ(r.dev.address, 1);
-  EXPECT_EQ(r.dev.config, 1);
+  EXPECT_EQ(r.dev->address, 1);
+  EXPECT_EQ(r.dev->config, 1);
   EXPECT_EQ(dev.speed(), usb_speed::high);
   EXPECT_EQ(dev.descriptor().vendor_id, 0x1234);
   EXPECT_EQ(dev.descriptor().product_id, 0x5678);
-  EXPECT_EQ(r.hcd.active_count(), 0u);
+  EXPECT_EQ(r.hcd->active_count(), 0u);
 
-  r.model.recycle = true;
+  r.model->recycle = true;
   const usb_pipe out = make_pipe(1, 1, usb_direction::out, usb_transfer_type::bulk, 512);
   const usb_pipe in = make_pipe(1, 1, usb_direction::in, usb_transfer_type::bulk, 512);
   pattern(700);
   test_xfer a;
-  fill(a, out, tx_.data(), 700);
-  ASSERT_TRUE(r.hcd.submit(a).has_value());
+  fill(a, out, tx_->as_span().first(700));
+  ASSERT_TRUE(r.submit(a).has_value());
   ASSERT_TRUE(r.wait(a));
   test_xfer b;
-  fill(b, in, rx_.data(), 700);
-  ASSERT_TRUE(r.hcd.submit(b).has_value());
+  fill(b, in, rx_->as_span().first(700));
+  ASSERT_TRUE(r.submit(b).has_value());
   ASSERT_TRUE(r.wait(b));
   EXPECT_EQ(b.result().actual, 700u);
   for (std::size_t i = 0; i < 700; ++i)
-    ASSERT_EQ(rx_[i], tx_[i]);
+    ASSERT_EQ((*rx_)[i], (*tx_)[i]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1039,12 +1073,12 @@ TEST_F(EhciTest, EnumerationThroughUsbHost) {
 TEST_F(EhciTest, ControlInDataStageAndShortPacket) {
   r.bring_up();
   const usb_setup_packet get_dev{0x80, 6, 0x0100, 0, 64};
-  const usb_completion c = control(get_dev, rx_.as_span().subspan(0, 64));
+  const usb_completion c = control(get_dev, rx_->as_span().subspan(0, 64));
   ASSERT_TRUE(c.ok());
   EXPECT_EQ(c.actual, 18u);
-  EXPECT_EQ(rx_[0], 18);
-  EXPECT_EQ(rx_[1], 1);
-  EXPECT_EQ(r.hcd.active_count(), 0u);
+  EXPECT_EQ((*rx_)[0], 18);
+  EXPECT_EQ((*rx_)[1], 1);
+  EXPECT_EQ(r.hcd->active_count(), 0u);
 }
 
 TEST_F(EhciTest, ControlOutDataStage) {
@@ -1053,9 +1087,9 @@ TEST_F(EhciTest, ControlOutDataStage) {
   const usb_setup_packet set_line{0x21, 0x20, 0, 0, 7};
   const usb_completion c = control(set_line, payload.as_span());
   ASSERT_TRUE(c.ok());
-  ASSERT_EQ(r.dev.last_ctl_out_len, 7u);
+  ASSERT_EQ(r.dev->last_ctl_out_len, 7u);
   for (std::size_t i = 0; i < 7; ++i)
-    EXPECT_EQ(r.dev.last_ctl_out[i], payload[i]);
+    EXPECT_EQ(r.dev->last_ctl_out[i], payload[i]);
 }
 
 TEST_F(EhciTest, ControlWithoutDataStage) {
@@ -1069,7 +1103,7 @@ TEST_F(EhciTest, ControlStallIsReported) {
   r.bring_up();
   const usb_completion c = control(usb_setup_packet{0x80, 0x99, 0, 0, 0}, {});
   EXPECT_EQ(c.status, usb_status::stall);
-  EXPECT_EQ(r.hcd.active_count(), 0u);
+  EXPECT_EQ(r.hcd->active_count(), 0u);
   EXPECT_TRUE(control(usb_setup_packet{0x00, 9, 1, 0, 0}, {}).ok());
 }
 
@@ -1079,49 +1113,50 @@ TEST_F(EhciTest, ControlStallIsReported) {
 
 TEST_F(EhciTest, BulkLoopbackAllSizes) {
   r.bring_up();
-  r.model.recycle = true; // lets the sim device loop back more than its small FIFO
+  r.model->recycle = true; // lets the sim device loop back more than its small FIFO
   const reloco::array<std::size_t, 7> sizes{0, 1, 511, 512, 513, 1000, 30000};
   for (const std::size_t n : sizes) {
     SCOPED_TRACE(n);
-    r.model.reset_capture();
+    r.model->reset_capture();
     pattern(n);
     usb_completion c;
-    ASSERT_TRUE(send(n, &c));
+    ASSERT_TRUE(send(n, c));
     EXPECT_EQ(c.actual, n);
     if (n == 0)
       continue; // the device never answers a zero-length IN
     for (std::size_t i = 0; i < n; ++i)
-      rx_[i] = 0xEE;
+      (*rx_)[i] = 0xEE;
     test_xfer x;
-    fill(x, bulk_in(), rx_.data(), n);
-    ASSERT_TRUE(r.hcd.submit(x).has_value());
+    fill(x, bulk_in(), rx_->as_span().first(n));
+    ASSERT_TRUE(r.submit(x).has_value());
     ASSERT_TRUE(r.wait(x));
     ASSERT_TRUE(x.result().ok());
     EXPECT_EQ(x.result().actual, n);
     for (std::size_t i = 0; i < n; ++i)
-      ASSERT_EQ(rx_[i], tx_[i]) << "byte " << i;
+      ASSERT_EQ((*rx_)[i], (*tx_)[i]) << "byte " << i;
   }
-  EXPECT_EQ(r.hcd.active_count(), 0u);
-  EXPECT_EQ(r.model.toggle_mismatches, 0u);
+  EXPECT_EQ(r.hcd->active_count(), 0u);
+  EXPECT_EQ(r.model->toggle_mismatches, 0u);
 }
 
 TEST_F(EhciTest, BulkTooLargeForQtdPoolIsRejected) {
   r.bring_up();
   test_xfer x;
-  fill(x, bulk_out(), tx_.data(), 20480 * 16 + 1);
-  EXPECT_FALSE(r.hcd.submit(x).has_value());
-  EXPECT_EQ(r.hcd.active_count(), 0u);
+  std::vector<std::uint8_t> big(20480 * 16 + 1);
+  fill(x, bulk_out(), reloco::span<std::uint8_t>(big));
+  EXPECT_FALSE(r.submit(x).has_value());
+  EXPECT_EQ(r.hcd->active_count(), 0u);
 }
 
 TEST_F(EhciTest, BulkInNakThenDataOnALaterStep) {
   r.bring_up();
   test_xfer in;
-  fill(in, bulk_in(), rx_.data(), 512);
-  ASSERT_TRUE(r.hcd.submit(in).has_value());
+  fill(in, bulk_in(), rx_->as_span().first(512));
+  ASSERT_TRUE(r.submit(in).has_value());
   r.ticks(5);
   EXPECT_FALSE(in.finished());
-  EXPECT_GT(r.model.naks, 0u);
-  EXPECT_EQ(r.hcd.active_count(), 1u);
+  EXPECT_GT(r.model->naks, 0u);
+  EXPECT_EQ(r.hcd->active_count(), 1u);
 
   pattern(100);
   ASSERT_TRUE(send(100));
@@ -1130,43 +1165,43 @@ TEST_F(EhciTest, BulkInNakThenDataOnALaterStep) {
   ASSERT_TRUE(in.result().ok());
   EXPECT_EQ(in.result().actual, 100u);
   for (std::size_t i = 0; i < 100; ++i)
-    ASSERT_EQ(rx_[i], tx_[i]);
+    ASSERT_EQ((*rx_)[i], (*tx_)[i]);
 }
 
 TEST_F(EhciTest, BulkInShortPackets) {
   r.bring_up();
-  r.model.recycle = true;
+  r.model->recycle = true;
   const reloco::array<std::size_t, 4> have{700, 5, 1000, 30000};
   const reloco::array<std::size_t, 4> ask{2000, 512, 4096, 50000};
   for (std::size_t k = 0; k < have.size(); ++k) {
     SCOPED_TRACE(have[k]);
-    r.model.reset_capture();
+    r.model->reset_capture();
     pattern(have[k]);
     ASSERT_TRUE(send(have[k]));
     test_xfer x;
-    fill(x, bulk_in(), rx_.data(), ask[k]);
-    ASSERT_TRUE(r.hcd.submit(x).has_value());
+    fill(x, bulk_in(), rx_->as_span().first(ask[k]));
+    ASSERT_TRUE(r.submit(x).has_value());
     ASSERT_TRUE(r.wait(x));
     ASSERT_TRUE(x.result().ok());
     EXPECT_EQ(x.result().actual, have[k]);
     for (std::size_t i = 0; i < have[k]; ++i)
-      ASSERT_EQ(rx_[i], tx_[i]);
+      ASSERT_EQ((*rx_)[i], (*tx_)[i]);
   }
 }
 
 TEST_F(EhciTest, BulkStallOnHaltedEndpoint) {
   r.bring_up();
   test_xfer in;
-  fill(in, make_pipe(0, 3, usb_direction::in, usb_transfer_type::bulk, 512), rx_.data(), 64);
-  ASSERT_TRUE(r.hcd.submit(in).has_value());
+  fill(in, make_pipe(0, 3, usb_direction::in, usb_transfer_type::bulk, 512), rx_->as_span().first(64));
+  ASSERT_TRUE(r.submit(in).has_value());
   ASSERT_TRUE(r.wait(in));
   EXPECT_EQ(in.result().status, usb_status::stall);
   test_xfer out;
-  fill(out, make_pipe(0, 3, usb_direction::out, usb_transfer_type::bulk, 512), tx_.data(), 64);
-  ASSERT_TRUE(r.hcd.submit(out).has_value());
+  fill(out, make_pipe(0, 3, usb_direction::out, usb_transfer_type::bulk, 512), tx_->as_span().first(64));
+  ASSERT_TRUE(r.submit(out).has_value());
   ASSERT_TRUE(r.wait(out));
   EXPECT_EQ(out.result().status, usb_status::stall);
-  EXPECT_EQ(r.hcd.active_count(), 0u);
+  EXPECT_EQ(r.hcd->active_count(), 0u);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1177,26 +1212,26 @@ TEST_F(EhciTest, ResetDataToggleRestartsAtData0) {
   r.bring_up();
   pattern(1);
   ASSERT_TRUE(send(1));  // DATA0; the next one would be DATA1
-  r.dev.reset_toggles(); // the device side restarts at DATA0
-  r.hcd.reset_data_toggle(bulk_out());
+  r.dev->reset_toggles(); // the device side restarts at DATA0
+  r.hcd->reset_data_toggle(bulk_out());
   ASSERT_TRUE(send(1));
   ASSERT_TRUE(send(1));
-  EXPECT_EQ(r.dev.toggle_errors, 0u);
+  EXPECT_EQ(r.dev->toggle_errors, 0u);
 }
 
 TEST_F(EhciTest, ClearHaltAndSetConfigurationControlsResetToggles) {
   r.bring_up();
   pattern(1);
   ASSERT_TRUE(send(1));
-  r.dev.reset_toggles();
+  r.dev->reset_toggles();
   ASSERT_TRUE(control(usb_setup_packet{0x02, 1, 0, 0x01, 0}, {}).ok()); // CLEAR_FEATURE(HALT), endpoint 1 OUT
   ASSERT_TRUE(send(1));
-  EXPECT_EQ(r.dev.toggle_errors, 0u);
+  EXPECT_EQ(r.dev->toggle_errors, 0u);
 
-  r.dev.reset_toggles();
+  r.dev->reset_toggles();
   ASSERT_TRUE(control(usb_setup_packet{0x00, 9, 1, 0, 0}, {}).ok());
   ASSERT_TRUE(send(1));
-  EXPECT_EQ(r.dev.toggle_errors, 0u);
+  EXPECT_EQ(r.dev->toggle_errors, 0u);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1205,30 +1240,30 @@ TEST_F(EhciTest, ClearHaltAndSetConfigurationControlsResetToggles) {
 
 TEST_F(EhciTest, InterruptInThroughPeriodicSchedule) {
   r.bring_up();
-  r.dev.arm_interrupt();
+  r.dev->arm_interrupt();
   test_xfer x;
-  fill(x, int_in(), rx_.data(), 8);
-  ASSERT_TRUE(r.hcd.submit(x).has_value());
-  EXPECT_EQ(r.model.periodic_chain_length(), 2u); // dummy + the interrupt QH
+  fill(x, int_in(), rx_->as_span().first(8));
+  ASSERT_TRUE(r.submit(x).has_value());
+  EXPECT_EQ(r.model->periodic_chain_length(), 2u); // dummy + the interrupt QH
   ASSERT_TRUE(r.wait(x));
   ASSERT_TRUE(x.result().ok());
   EXPECT_EQ(x.result().actual, 8u);
   for (std::size_t i = 0; i < 8; ++i)
-    EXPECT_EQ(rx_[i], i + 1);
+    EXPECT_EQ((*rx_)[i], i + 1);
   EXPECT_EQ(x.completions, 1u);
-  EXPECT_EQ(r.model.periodic_chain_length(), 1u);
+  EXPECT_EQ(r.model->periodic_chain_length(), 1u);
   r.ticks(2);
-  EXPECT_EQ(r.hcd.zombie_count(), 0u);
+  EXPECT_EQ(r.hcd->zombie_count(), 0u);
 
   test_xfer y;
-  fill(y, int_in(), rx_.data(), 8);
-  ASSERT_TRUE(r.hcd.submit(y).has_value());
+  fill(y, int_in(), rx_->as_span().first(8));
+  ASSERT_TRUE(r.submit(y).has_value());
   r.ticks(5);
   EXPECT_FALSE(y.finished());
-  r.dev.arm_interrupt();
+  r.dev->arm_interrupt();
   ASSERT_TRUE(r.wait(y));
   EXPECT_TRUE(y.result().ok());
-  EXPECT_EQ(r.dev.toggle_errors, 0u);
+  EXPECT_EQ(r.dev->toggle_errors, 0u);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1238,32 +1273,32 @@ TEST_F(EhciTest, InterruptInThroughPeriodicSchedule) {
 TEST_F(EhciTest, CancelAsyncWaitsForAsyncAdvanceBeforeFreeing) {
   r.bring_up();
   test_xfer x;
-  fill(x, bulk_in(), rx_.data(), 512);
-  ASSERT_TRUE(r.hcd.submit(x).has_value());
+  fill(x, bulk_in(), rx_->as_span().first(512));
+  ASSERT_TRUE(r.submit(x).has_value());
   r.ticks(3);
-  EXPECT_EQ(r.model.async_ring_length(), 2u);
-  const unsigned frees_before = r.mem.frees;
+  EXPECT_EQ(r.model->async_ring_length(), 2u);
+  const unsigned frees_before = r.mem->frees;
 
-  r.hcd.cancel(x);
-  EXPECT_EQ(r.model.async_ring_length(), 1u);
-  EXPECT_EQ(r.hcd.active_count(), 0u);
-  EXPECT_EQ(r.hcd.zombie_count(), 1u);
-  EXPECT_EQ(r.model.iaad_rings, 1u);
-  EXPECT_EQ(r.mem.frees, frees_before);
-  r.hcd.poll();
-  EXPECT_EQ(r.hcd.zombie_count(), 1u);
+  r.hcd->cancel(x);
+  EXPECT_EQ(r.model->async_ring_length(), 1u);
+  EXPECT_EQ(r.hcd->active_count(), 0u);
+  EXPECT_EQ(r.hcd->zombie_count(), 1u);
+  EXPECT_EQ(r.model->iaad_rings, 1u);
+  EXPECT_EQ(r.mem->frees, frees_before);
+  r.hcd->poll();
+  EXPECT_EQ(r.hcd->zombie_count(), 1u);
 
   r.tick(); // the model raises Interrupt on Async Advance
-  EXPECT_EQ(r.hcd.zombie_count(), 0u);
-  EXPECT_GT(r.mem.frees, frees_before);
+  EXPECT_EQ(r.hcd->zombie_count(), 0u);
+  EXPECT_GT(r.mem->frees, frees_before);
   r.ticks(5);
   EXPECT_FALSE(x.finished());
   EXPECT_EQ(x.completions, 0u);
 
   pattern(10);
   test_xfer y;
-  fill(y, bulk_in(), rx_.data(), 512);
-  ASSERT_TRUE(r.hcd.submit(y).has_value());
+  fill(y, bulk_in(), rx_->as_span().first(512));
+  ASSERT_TRUE(r.submit(y).has_value());
   ASSERT_TRUE(send(10));
   ASSERT_TRUE(r.wait(y));
   EXPECT_EQ(y.result().actual, 10u);
@@ -1272,37 +1307,37 @@ TEST_F(EhciTest, CancelAsyncWaitsForAsyncAdvanceBeforeFreeing) {
 TEST_F(EhciTest, CancelsOverlappingTheDoorbellAreFreedInTwoRounds) {
   r.bring_up();
   test_xfer a;
-  fill(a, bulk_in(), rx_.data(), 512);
-  ASSERT_TRUE(r.hcd.submit(a).has_value());
-  r.hcd.cancel(a);
+  fill(a, bulk_in(), rx_->as_span().first(512));
+  ASSERT_TRUE(r.submit(a).has_value());
+  r.hcd->cancel(a);
   test_xfer b;
-  fill(b, bulk_in(), rx_.data(), 512);
-  ASSERT_TRUE(r.hcd.submit(b).has_value());
-  r.hcd.cancel(b);
-  EXPECT_EQ(r.hcd.zombie_count(), 2u);
-  EXPECT_EQ(r.model.iaad_rings, 1u);
+  fill(b, bulk_in(), rx_->as_span().first(512));
+  ASSERT_TRUE(r.submit(b).has_value());
+  r.hcd->cancel(b);
+  EXPECT_EQ(r.hcd->zombie_count(), 2u);
+  EXPECT_EQ(r.model->iaad_rings, 1u);
   r.tick();
-  EXPECT_EQ(r.hcd.zombie_count(), 1u);
-  EXPECT_EQ(r.model.iaad_rings, 2u);
+  EXPECT_EQ(r.hcd->zombie_count(), 1u);
+  EXPECT_EQ(r.model->iaad_rings, 2u);
   r.tick();
-  EXPECT_EQ(r.hcd.zombie_count(), 0u);
+  EXPECT_EQ(r.hcd->zombie_count(), 0u);
   r.ticks(3);
 }
 
 TEST_F(EhciTest, CancelPeriodicWaitsOneFrame) {
   r.bring_up();
   test_xfer x;
-  fill(x, int_in(), rx_.data(), 8);
-  ASSERT_TRUE(r.hcd.submit(x).has_value());
+  fill(x, int_in(), rx_->as_span().first(8));
+  ASSERT_TRUE(r.submit(x).has_value());
   r.ticks(3);
-  EXPECT_EQ(r.model.periodic_chain_length(), 2u);
-  r.hcd.cancel(x);
-  EXPECT_EQ(r.model.periodic_chain_length(), 1u);
-  EXPECT_EQ(r.hcd.zombie_count(), 1u);
-  r.hcd.poll(); // same frame
-  EXPECT_EQ(r.hcd.zombie_count(), 1u);
+  EXPECT_EQ(r.model->periodic_chain_length(), 2u);
+  r.hcd->cancel(x);
+  EXPECT_EQ(r.model->periodic_chain_length(), 1u);
+  EXPECT_EQ(r.hcd->zombie_count(), 1u);
+  r.hcd->poll(); // same frame
+  EXPECT_EQ(r.hcd->zombie_count(), 1u);
   r.tick(); // frame number advanced
-  EXPECT_EQ(r.hcd.zombie_count(), 0u);
+  EXPECT_EQ(r.hcd->zombie_count(), 0u);
   r.ticks(4);
   EXPECT_EQ(x.completions, 0u);
 }
@@ -1312,45 +1347,45 @@ TEST_F(EhciTest, CancelAfterCompletionIsHarmless) {
   pattern(4);
   ASSERT_TRUE(send(4));
   test_xfer x;
-  fill(x, bulk_in(), rx_.data(), 4);
-  ASSERT_TRUE(r.hcd.submit(x).has_value());
+  fill(x, bulk_in(), rx_->as_span().first(4));
+  ASSERT_TRUE(r.submit(x).has_value());
   ASSERT_TRUE(r.wait(x));
-  r.hcd.cancel(x);
+  r.hcd->cancel(x);
   EXPECT_EQ(x.completions, 1u);
 }
 
 TEST_F(EhciTest, UnplugWithPendingTransferFailsItWithABusError) {
   r.bring_up();
   test_xfer x;
-  fill(x, bulk_in(), rx_.data(), 512);
-  ASSERT_TRUE(r.hcd.submit(x).has_value());
+  fill(x, bulk_in(), rx_->as_span().first(512));
+  ASSERT_TRUE(r.submit(x).has_value());
   r.ticks(2);
-  r.model.unplug();
+  r.model->unplug();
   ASSERT_TRUE(r.wait(x, 20)); // three retries, then the queue halts with XactErr
   EXPECT_EQ(x.completions, 1u);
   EXPECT_EQ(x.result().status, usb_status::bus_error);
-  auto st = r.hcd.port_status(0);
+  auto st = r.hcd->port_status(0);
   ASSERT_TRUE(st.has_value());
   EXPECT_FALSE(st->connected);
   EXPECT_TRUE(st->changed);
   r.ticks(3);
-  EXPECT_EQ(r.hcd.zombie_count(), 0u);
+  EXPECT_EQ(r.hcd->zombie_count(), 0u);
 }
 
 TEST_F(EhciTest, UnplugThenCancelFreesEverything) {
   r.bring_up();
   test_xfer x;
-  fill(x, int_in(), rx_.data(), 8);
+  fill(x, int_in(), rx_->as_span().first(8));
   test_xfer y;
-  fill(y, bulk_in(), rx_.data(), 512);
-  ASSERT_TRUE(r.hcd.submit(x).has_value());
-  ASSERT_TRUE(r.hcd.submit(y).has_value());
-  r.model.unplug();
-  r.hcd.cancel(x);
-  r.hcd.cancel(y);
+  fill(y, bulk_in(), rx_->as_span().first(512));
+  ASSERT_TRUE(r.submit(x).has_value());
+  ASSERT_TRUE(r.submit(y).has_value());
+  r.model->unplug();
+  r.hcd->cancel(x);
+  r.hcd->cancel(y);
   r.ticks(4);
-  EXPECT_EQ(r.hcd.zombie_count(), 0u);
-  EXPECT_EQ(r.hcd.active_count(), 0u);
+  EXPECT_EQ(r.hcd->zombie_count(), 0u);
+  EXPECT_EQ(r.hcd->active_count(), 0u);
   EXPECT_EQ(x.completions + y.completions, 0u);
 }
 
@@ -1359,49 +1394,49 @@ TEST_F(EhciTest, UnplugThenCancelFreesEverything) {
 // ---------------------------------------------------------------------------------------------
 
 TEST_F(EhciSmallTest, SubmitBeyondMaxTransfersFailsCleanly) {
-  ASSERT_TRUE(r.hcd.start().has_value());
-  r.model.plug(speed_kind::high);
-  ASSERT_TRUE(r.run(r.hcd.reset_port(0)).has_value());
+  ASSERT_TRUE(r.hcd->start().has_value());
+  r.model->plug(speed_kind::high);
+  ASSERT_TRUE(r.run(r.hcd->reset_port(0)).has_value());
   test_xfer a;
-  fill(a, make_pipe(0, 1, usb_direction::in, usb_transfer_type::bulk, 512), buf_.data(), 512);
+  fill(a, make_pipe(0, 1, usb_direction::in, usb_transfer_type::bulk, 512), buf_->as_span().first(512));
   test_xfer b;
-  fill(b, make_pipe(0, 2, usb_direction::in, usb_transfer_type::interrupt, 8), buf_.data(), 8);
+  fill(b, make_pipe(0, 2, usb_direction::in, usb_transfer_type::interrupt, 8), buf_->as_span().first(8));
   test_xfer c;
-  fill(c, make_pipe(0, 5, usb_direction::in, usb_transfer_type::bulk, 512), buf_.data(), 512);
-  ASSERT_TRUE(r.hcd.submit(a).has_value());
-  ASSERT_TRUE(r.hcd.submit(b).has_value());
-  auto third = r.hcd.submit(c);
+  fill(c, make_pipe(0, 5, usb_direction::in, usb_transfer_type::bulk, 512), buf_->as_span().first(512));
+  ASSERT_TRUE(r.submit(a).has_value());
+  ASSERT_TRUE(r.submit(b).has_value());
+  auto third = r.submit(c);
   ASSERT_FALSE(third.has_value());
   EXPECT_EQ(third.error(), reloco::error::try_again);
-  EXPECT_EQ(r.hcd.active_count(), 2u);
+  EXPECT_EQ(r.hcd->active_count(), 2u);
 
   test_xfer dup;
-  fill(dup, make_pipe(0, 1, usb_direction::in, usb_transfer_type::bulk, 512), buf_.data(), 512);
-  r.hcd.cancel(b);
-  EXPECT_FALSE(r.hcd.submit(dup).has_value()); // same endpoint as `a`: busy
+  fill(dup, make_pipe(0, 1, usb_direction::in, usb_transfer_type::bulk, 512), buf_->as_span().first(512));
+  r.hcd->cancel(b);
+  EXPECT_FALSE(r.submit(dup).has_value()); // same endpoint as `a`: busy
 
-  EXPECT_EQ(r.hcd.zombie_count(), 1u);
-  ASSERT_TRUE(r.hcd.submit(c).has_value());
-  r.hcd.cancel(a);
-  r.hcd.cancel(c);
+  EXPECT_EQ(r.hcd->zombie_count(), 1u);
+  ASSERT_TRUE(r.submit(c).has_value());
+  r.hcd->cancel(a);
+  r.hcd->cancel(c);
   r.ticks(4);
-  EXPECT_EQ(r.hcd.zombie_count(), 0u);
+  EXPECT_EQ(r.hcd->zombie_count(), 0u);
 }
 
 TEST_F(EhciTest, SubmitRejectsUnsupportedRequests) {
   r.bring_up();
   test_xfer x;
-  fill(x, make_pipe(0, 1, usb_direction::in, usb_transfer_type::isochronous, 512), rx_.data(), 8);
-  EXPECT_EQ(r.hcd.submit(x).error(), reloco::error::unsupported_operation);
+  fill(x, make_pipe(0, 1, usb_direction::in, usb_transfer_type::isochronous, 512), rx_->as_span().first(8));
+  EXPECT_EQ(r.submit(x).error(), reloco::error::unsupported_operation);
   usb_pipe full = bulk_in();
   full.speed = usb_speed::full;
-  fill(x, full, rx_.data(), 8);
-  EXPECT_EQ(r.hcd.submit(x).error(), reloco::error::unsupported_operation);
+  fill(x, full, rx_->as_span().first(8));
+  EXPECT_EQ(r.submit(x).error(), reloco::error::unsupported_operation);
   usb_pipe bad = bulk_in();
   bad.address = 200;
-  fill(x, bad, rx_.data(), 8);
-  EXPECT_EQ(r.hcd.submit(x).error(), reloco::error::invalid_argument);
-  EXPECT_EQ(r.hcd.active_count(), 0u);
+  fill(x, bad, rx_->as_span().first(8));
+  EXPECT_EQ(r.submit(x).error(), reloco::error::invalid_argument);
+  EXPECT_EQ(r.hcd->active_count(), 0u);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1412,10 +1447,10 @@ namespace {
 
 class EhciStackTest : public ::testing::Test {
 public:
-  EhciStackTest() : stack(io.r, r.ref, config()) {
-    EXPECT_TRUE(stack.poll_with([this]() noexcept { service(this); }).has_value());
-    stack.on_event<&on_event>(*this);
-    EXPECT_TRUE(r.hcd.start().has_value());
+  EhciStackTest() : stack(io->r, r.ref, config()) {
+    EXPECT_TRUE(stack->poll_with([this]() noexcept { service(); }).has_value());
+    stack->on_event<&on_event>(*this);
+    EXPECT_TRUE(r.hcd->start().has_value());
   }
   void TearDown() override { r.check_invariants(); }
 
@@ -1426,98 +1461,94 @@ public:
     c.max_config_bytes = 1024;
     return c;
   }
-  static std::uint64_t clock(void *c) noexcept { return static_cast<EhciStackTest *>(c)->now; }
-  static void service(void *c) noexcept {
-    auto *t = static_cast<EhciStackTest *>(c);
-    t->now += 10;
-    t->io.advance_ms(10);
-    t->r.tick();
+  void service() const noexcept {
+    io->advance_ms(10);
+    r.tick();
   }
-  static void on_event(EhciStackTest &t, bootldr::usb_event_kind k, unsigned,
+  static void on_event(const EhciStackTest &t, bootldr::usb_event_kind k, unsigned,
                        reloco::optional<const bootldr::usb_attached_device &>, const reloco::result<void> &) noexcept {
     switch (k) {
     case bootldr::usb_event_kind::attached:
-      ++t.attached;
+      t.attached.set(t.attached.get() + 1);
       break;
     case bootldr::usb_event_kind::unclaimed:
-      ++t.unclaimed;
+      t.unclaimed.set(t.unclaimed.get() + 1);
       break;
     case bootldr::usb_event_kind::detached:
-      ++t.detached;
+      t.detached.set(t.detached.get() + 1);
       break;
     case bootldr::usb_event_kind::enumeration_failed:
-      ++t.failed;
+      t.failed.set(t.failed.get() + 1);
       break;
     }
   }
-  void rounds(int n) {
+  void rounds(int n) const {
     for (int i = 0; i < n; ++i)
-      (void)io.r.poll();
+      (void)io->r.poll();
   }
 
-  rig<16> r;
-  std::uint64_t now = 0;
-  bootldr_test::loop io;
-  bootldr::usb_stack stack;
-  unsigned attached = 0;
-  unsigned unclaimed = 0;
-  unsigned detached = 0;
-  unsigned failed = 0;
-  unsigned started = 0;
-  unsigned cleaned = 0;
-  usb_status last_status = usb_status::ok;
+  const rig<16> r;
+  const test_cell<bootldr_test::loop> io{};
+  const test_cell<bootldr::usb_stack> stack;
+  reloco::cell<unsigned> attached{0};
+  reloco::cell<unsigned> unclaimed{0};
+  reloco::cell<unsigned> detached{0};
+  reloco::cell<unsigned> failed{0};
+  reloco::cell<unsigned> started{0};
+  reloco::cell<unsigned> cleaned{0};
+  reloco::cell<usb_status> last_status{usb_status::ok};
 };
 
 bool match_any(const EhciStackTest &, const usb::usb_device &) noexcept { return true; }
 
 // Parks on a bulk IN the device never answers; unplugging must fail it.
-reloco::local_task<void> parked_driver(EhciStackTest &t, const bootldr::usb_stack &stack,
+reloco::local_task<void> parked_driver(const EhciStackTest &t, const bootldr::usb_stack &stack,
                                        bootldr::usb_device_ptr dev) noexcept {
-  ++t.started;
+  t.started.set(t.started.get() + 1);
   const usb_pipe in{dev->device().address(), 1, usb_direction::in, usb_transfer_type::bulk, 512, usb_speed::high, 0};
   reloco::array<std::uint8_t, 512> buf{};
   const usb_completion c = co_await dev->device().controller().in(in, reloco::span<std::uint8_t>(buf));
-  t.last_status = c.status;
+  t.last_status.set(c.status);
   (void)co_await reloco::io::wait_event(stack.io(), dev->gone_event());
-  ++t.cleaned;
+  t.cleaned.set(t.cleaned.get() + 1);
 }
 
 } // namespace
 
 TEST_F(EhciStackTest, HotPlugEnumeratesAndUnplugCancelsTransfers) {
-  ASSERT_TRUE(stack.add_driver(bootldr::usb_driver::bind<&match_any, &parked_driver>(*this)).has_value());
-  ASSERT_TRUE(stack.start().has_value());
+  ASSERT_TRUE(stack->add_driver(bootldr::usb_driver::bind<&match_any, &parked_driver>(*this)).has_value());
+  ASSERT_TRUE(stack->start().has_value());
   rounds(5);
-  EXPECT_EQ(started, 0u);
+  EXPECT_EQ(started.get(), 0u);
 
-  r.model.plug(speed_kind::high);
+  r.model->plug(speed_kind::high);
   rounds(30);
-  EXPECT_EQ(attached, 1u);
-  EXPECT_EQ(started, 1u);
-  EXPECT_EQ(r.hcd.active_count(), 1u); // the driver is parked on its IN transfer
-  EXPECT_EQ(r.dev.address, 1);
+  EXPECT_EQ(attached.get(), 1u);
+  EXPECT_EQ(started.get(), 1u);
+  EXPECT_EQ(r.hcd->active_count(), 1u); // the driver is parked on its IN transfer
+  EXPECT_EQ(r.dev->address, 1);
 
-  r.model.unplug();
+  r.model->unplug();
   rounds(40);
-  EXPECT_EQ(detached, 1u);
+  EXPECT_EQ(detached.get(), 1u);
   // The controller errors the transfer (bus error) before the stack gets to cancel it; either is a failure.
-  EXPECT_TRUE(last_status == usb_status::disconnected || last_status == usb_status::bus_error);
-  EXPECT_EQ(cleaned, 1u);
-  EXPECT_EQ(r.hcd.active_count(), 0u);
-  EXPECT_EQ(r.hcd.zombie_count(), 0u);
+  EXPECT_TRUE(last_status.get() == usb_status::disconnected || last_status.get() == usb_status::bus_error);
+  EXPECT_EQ(cleaned.get(), 1u);
+  EXPECT_EQ(r.hcd->active_count(), 0u);
+  EXPECT_EQ(r.hcd->zombie_count(), 0u);
 
   // The next device reuses address 1 with a clean toggle state.
-  r.model.plug(speed_kind::high);
+  r.model->plug(speed_kind::high);
   rounds(30);
-  EXPECT_EQ(attached, 2u);
-  EXPECT_EQ(started, 2u);
-  EXPECT_EQ(r.dev.address, 1);
+  EXPECT_EQ(attached.get(), 2u);
+  EXPECT_EQ(started.get(), 2u);
+  EXPECT_EQ(r.dev->address, 1);
 }
 
 TEST_F(EhciStackTest, LowSpeedDeviceStaysWithTheCompanion) {
-  ASSERT_TRUE(stack.start().has_value());
-  r.model.plug(speed_kind::low);
+  ASSERT_TRUE(stack->start().has_value());
+  r.model->plug(speed_kind::low);
   rounds(20);
-  EXPECT_EQ(unclaimed + attached + failed, 0u);
-  EXPECT_TRUE(r.model.ports[0].owner);
+  EXPECT_EQ(unclaimed.get() + attached.get() + failed.get(), 0u);
+  EXPECT_TRUE(r.model->ports[0].owner);
 }

@@ -14,6 +14,7 @@
 #include <structo/sync/rw_spin_lock.hpp>
 #include <structo/sync/ticket_spin_lock.hpp>
 
+#include <atomic>
 #include <cstdint>
 
 using namespace structo::sync;
@@ -27,7 +28,7 @@ struct owner_traits {
 
 struct irq_traits {
   using flags_type = int;
-  static inline int depth = 0;
+  static inline std::atomic<int> depth{0};
   static flags_type hw_save_irqs() noexcept { return depth++; }
   static void hw_restore_irqs(flags_type f) noexcept { depth = f; }
 };

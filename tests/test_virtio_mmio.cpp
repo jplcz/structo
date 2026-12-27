@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
+
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <reloco/array.hpp>
@@ -73,19 +75,19 @@ class VirtioMmioTest : public ::testing::Test {
 protected:
   void SetUp() override { ref_ = hypervisor::mmio_device_ref(dev_); }
 
-  std::uint32_t rd(std::uint64_t off) {
+  std::uint32_t rd(std::uint64_t off) const {
     reloco::array<std::byte, 4> b{};
     EXPECT_TRUE(ref_.try_read(off, b.as_span()).has_value());
     return load_le<std::uint32_t>(b.as_span());
   }
-  void wr(std::uint64_t off, std::uint32_t v) {
+  void wr(std::uint64_t off, std::uint32_t v) const {
     reloco::array<std::byte, 4> b{};
     store_le<std::uint32_t>(b.as_span(), v);
     EXPECT_TRUE(ref_.try_write(off, reloco::span<const std::byte>(b.data(), 4)).has_value());
   }
 
   // Returns whether the device kept FEATURES_OK.
-  bool negotiate(std::uint64_t f) {
+  bool negotiate(std::uint64_t f) const {
     wr(reg::status, 0);
     wr(reg::status, reg::status_acknowledge | reg::status_driver);
     wr(reg::driver_features_sel, 0);
@@ -98,7 +100,7 @@ protected:
 
   static std::uint64_t bit(unsigned b) { return std::uint64_t{1} << b; }
 
-  void program_queue(std::uint32_t qi, std::uint64_t desc, std::uint64_t drv_area, std::uint64_t dev_area) {
+  void program_queue(std::uint32_t qi, std::uint64_t desc, std::uint64_t drv_area, std::uint64_t dev_area) const {
     wr(reg::queue_sel, qi);
     wr(reg::queue_num, kQ);
     wr(reg::queue_desc_low, static_cast<std::uint32_t>(desc));
@@ -110,7 +112,7 @@ protected:
     wr(reg::queue_ready, 1);
   }
 
-  template <bool Packed, bool EventIdx, bool Indirect> void run_echo() {
+  template <bool Packed, bool EventIdx, bool Indirect> void run_echo() const {
     std::uint64_t f = bit(feature_version_1);
     if (EventIdx)
       f |= bit(feature_ring_event_idx);
@@ -121,9 +123,9 @@ protected:
     ASSERT_TRUE(negotiate(f));
 
     using drv_t = std::conditional_t<Packed, packed_drv, split_drv>;
+    const test_cell<reloco::array<reloco::array<split_driver_slot, kQ>, 2>> ssl{};
+    const test_cell<reloco::array<reloco::array<packed_driver_slot, kQ>, 2>> psl{};
     reloco::array<reloco::optional<drv_t>, 2> drivers{};
-    reloco::array<reloco::array<split_driver_slot, kQ>, 2> ssl{};
-    reloco::array<reloco::array<packed_driver_slot, kQ>, 2> psl{};
 
     for (std::uint32_t qi = 0; qi < 2; ++qi) {
       const gaddr base{kBase + qi * kQueueStride};
@@ -133,7 +135,7 @@ protected:
         auto a = packed_ring_addrs<guest_space>::try_from_contiguous(base, *layout);
         ASSERT_TRUE(a.has_value());
         program_queue(qi, a->desc.value, a->driver_event.value, a->device_event.value);
-        auto d = packed_drv::try_create(mem_, *a, kQ, psl[qi].as_span(), EventIdx);
+        auto d = packed_drv::try_create(mem_, *a, kQ, (*psl)[qi].as_span(), EventIdx);
         ASSERT_TRUE(d.has_value());
         drivers[qi].emplace(*d);
       } else {
@@ -142,7 +144,7 @@ protected:
         auto a = split_ring_addrs<guest_space>::try_from_contiguous(base, *layout);
         ASSERT_TRUE(a.has_value());
         program_queue(qi, a->desc.value, a->avail.value, a->used.value);
-        auto d = split_drv::try_create(mem_, *a, kQ, ssl[qi].as_span(), EventIdx);
+        auto d = split_drv::try_create(mem_, *a, kQ, (*ssl)[qi].as_span(), EventIdx);
         ASSERT_TRUE(d.has_value());
         drivers[qi].emplace(*d);
       }

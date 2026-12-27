@@ -12,8 +12,11 @@
 
 #include <gtest/gtest.h>
 
+#include "test_global.hpp"
+
 #include <reloco/array.hpp>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -27,15 +30,19 @@ namespace sa = structo::arch;
 // Fakes: one control register, two status registers and a bank, all recording into one log.
 // ---------------------------------------------------------------------------
 
-std::string events;
+const test_global<std::string> events;
 
 struct fake_control {
   std::uint32_t raw{0};
-  static inline std::uint32_t hw = 0;
-  static fake_control read() noexcept { return fake_control{hw}; }
+  static inline const test_global<std::atomic<std::uint32_t>> hw;
+  static fake_control read() noexcept {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { return fake_control{hw.get()}; }
+  }
   void write() const noexcept {
-    hw = raw;
-    events += "C";
+    RELOCO_UNSAFE("only this thread uses the mock registers") {
+      hw.get() = raw;
+      events.get() += "C";
+    }
   }
 };
 using fake_enable_field = sa::pte_bit_field<4, 2, std::uint32_t>;
@@ -43,14 +50,18 @@ using fake_gate = sa::fp_field_gate<fake_control, fake_enable_field, 0b11U, 0b00
 
 template <char Name> struct fake_status {
   std::uint32_t raw{0};
-  static inline std::uint32_t hw = 0;
+  static inline const test_global<std::atomic<std::uint32_t>> hw;
   static fake_status read() noexcept {
-    events += static_cast<char>(Name - 'A' + 'a'); // lower case: read
-    return fake_status{hw};
+    RELOCO_UNSAFE("only this thread uses the mock registers") {
+      events.get() += static_cast<char>(Name - 'A' + 'a'); // lower case: read
+      return fake_status{hw.get()};
+    }
   }
   void write() const noexcept {
-    hw = raw;
-    events += Name; // upper case: written
+    RELOCO_UNSAFE("only this thread uses the mock registers") {
+      hw.get() = raw;
+      events.get() += Name; // upper case: written
+    }
   }
 };
 using fake_status_set = sa::fp_sysreg_set<fake_status<'S'>, fake_status<'T'>>;
@@ -61,25 +72,31 @@ struct fake_lanes {
 
 struct fake_bank {
   using state_type = fake_lanes;
-  static inline state_type hw{};
+  static inline const test_global<state_type> hw;
   static void save(state_type &s) noexcept {
-    s = hw;
-    events += "b";
+    RELOCO_UNSAFE("only this thread uses the mock registers") {
+      s = hw.get();
+      events.get() += "b";
+    }
   }
   static void restore(const state_type &s) noexcept {
-    hw = s;
-    events += "B";
+    RELOCO_UNSAFE("only this thread uses the mock registers") {
+      hw.get() = s;
+      events.get() += "B";
+    }
   }
 };
 
 using fake_regs = sa::fp_regs<fake_gate, fake_bank, fake_status_set>;
 
 void reset_fakes() noexcept {
-  events.clear();
-  fake_control::hw = 0;
-  fake_status<'S'>::hw = 0;
-  fake_status<'T'>::hw = 0;
-  fake_bank::hw = {};
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    events.get().clear();
+    fake_control::hw.get() = 0;
+    fake_status<'S'>::hw.get() = 0;
+    fake_status<'T'>::hw.get() = 0;
+    fake_bank::hw.get() = {};
+  }
 }
 
 class FpContextTest : public ::testing::Test {
@@ -124,14 +141,16 @@ TEST(FpGate, ArmFpexcEnIsBit30) {
 }
 
 TEST_F(FpContextTest, GateReadsModifiesAndWritesItsRegister) {
-  fake_control::hw = 0x101;
-  EXPECT_FALSE(fake_gate::is_enabled());
-  fake_gate::enable();
-  EXPECT_EQ(fake_control::hw, 0x101u | (0b11u << 4));
-  EXPECT_TRUE(fake_gate::is_enabled());
-  fake_gate::disable();
-  EXPECT_EQ(fake_control::hw, 0x101u);
-  EXPECT_EQ(events, "CC");
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    fake_control::hw.get() = 0x101;
+    EXPECT_FALSE(fake_gate::is_enabled());
+    fake_gate::enable();
+    EXPECT_EQ(fake_control::hw.get(), 0x101u | (0b11u << 4));
+    EXPECT_TRUE(fake_gate::is_enabled());
+    fake_gate::disable();
+    EXPECT_EQ(fake_control::hw.get(), 0x101u);
+    EXPECT_EQ(events.get(), "CC");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -150,31 +169,35 @@ TEST(FpBank, LayoutsMatchTheRegisterFiles) {
 // ---------------------------------------------------------------------------
 
 TEST_F(FpContextTest, StatusSetSavesAndRestoresEachRegisterInOrder) {
-  fake_status<'S'>::hw = 5;
-  fake_status<'T'>::hw = 7;
-  fake_status_set::state_type st{};
-  fake_status_set::save(st);
-  EXPECT_EQ(std::get<0>(st).raw, 5u);
-  EXPECT_EQ(std::get<1>(st).raw, 7u);
-  fake_status<'S'>::hw = fake_status<'T'>::hw = 0;
-  fake_status_set::restore(st);
-  EXPECT_EQ(fake_status<'S'>::hw, 5u);
-  EXPECT_EQ(fake_status<'T'>::hw, 7u);
-  EXPECT_EQ(events, "stST");
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    fake_status<'S'>::hw.get() = 5;
+    fake_status<'T'>::hw.get() = 7;
+    fake_status_set::state_type st{};
+    fake_status_set::save(st);
+    EXPECT_EQ(std::get<0>(st).raw, 5u);
+    EXPECT_EQ(std::get<1>(st).raw, 7u);
+    fake_status<'S'>::hw.get() = fake_status<'T'>::hw.get() = 0;
+    fake_status_set::restore(st);
+    EXPECT_EQ(fake_status<'S'>::hw.get(), 5u);
+    EXPECT_EQ(fake_status<'T'>::hw.get(), 7u);
+    EXPECT_EQ(events.get(), "stST");
+  }
 }
 
 TEST_F(FpContextTest, RegsMoveTheBankBeforeTheStatusRegisters) {
-  fake_bank::hw = {{1, 2}};
-  fake_status<'S'>::hw = 3;
-  fake_regs::state_type st{};
-  fake_regs::save_context(st);
-  EXPECT_EQ(events, "bst");
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    fake_bank::hw.get() = {{1, 2}};
+    fake_status<'S'>::hw.get() = 3;
+    fake_regs::state_type st{};
+    fake_regs::save_context(st);
+    EXPECT_EQ(events.get(), "bst");
 
-  reset_fakes();
-  fake_regs::restore_context(st);
-  EXPECT_EQ(events, "BST"); // the status registers are the last word
-  EXPECT_EQ(fake_bank::hw.lanes[1], 2u);
-  EXPECT_EQ(fake_status<'S'>::hw, 3u);
+    reset_fakes();
+    fake_regs::restore_context(st);
+    EXPECT_EQ(events.get(), "BST"); // the status registers are the last word
+    EXPECT_EQ(fake_bank::hw.get().lanes[1], 2u);
+    EXPECT_EQ(fake_status<'S'>::hw.get(), 3u);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -191,42 +214,48 @@ using fake_switcher = structo::arch::lazy_context_switcher<fake_fp_traits>;
 } // namespace
 
 TEST_F(FpContextTest, LazySwitcherOpensTheGateAndLoadsTheContextOnFirstTrap) {
-  fake_switcher::context_type ctx;
-  ctx.state().bank.lanes[0] = 42;
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    fake_switcher::context_type ctx;
+    ctx.state().bank.lanes[0] = 42;
 
-  auto r = fake_switcher::on_trap(ctx, trap_frame{}, std::size_t{0});
+    auto r = fake_switcher::on_trap(ctx, trap_frame{}, std::size_t{0});
 
-  ASSERT_TRUE(r);
-  EXPECT_TRUE(*r);
-  EXPECT_TRUE(fake_gate::is_enabled());
-  EXPECT_EQ(fake_bank::hw.lanes[0], 42u);
-  EXPECT_EQ(events.substr(0, 1), "C"); // the gate opens before any register moves
-  fake_switcher::on_thread_leave(ctx, 0);
-  EXPECT_FALSE(fake_gate::is_enabled());
+    ASSERT_TRUE(r);
+    EXPECT_TRUE(*r);
+    EXPECT_TRUE(fake_gate::is_enabled());
+    EXPECT_EQ(fake_bank::hw.get().lanes[0], 42u);
+    EXPECT_EQ(events.get().substr(0, 1), "C"); // the gate opens before any register moves
+    fake_switcher::on_thread_leave(ctx, 0);
+    EXPECT_FALSE(fake_gate::is_enabled());
+  }
 }
 
 TEST_F(FpContextTest, LazySwitcherSavesWhatTheThreadLeftInTheRegisters) {
-  fake_switcher::context_type ctx;
-  ASSERT_TRUE(fake_switcher::on_trap(ctx, trap_frame{}, std::size_t{0}));
-  fake_bank::hw = {{9, 8}};
-  fake_status<'T'>::hw = 6;
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    fake_switcher::context_type ctx;
+    ASSERT_TRUE(fake_switcher::on_trap(ctx, trap_frame{}, std::size_t{0}));
+    fake_bank::hw.get() = {{9, 8}};
+    fake_status<'T'>::hw.get() = 6;
 
-  fake_switcher::on_thread_leave(ctx, 0); // saves the resident registers, then closes the gate
+    fake_switcher::on_thread_leave(ctx, 0); // saves the resident registers, then closes the gate
 
-  EXPECT_EQ(ctx.state().bank.lanes[0], 9u);
-  EXPECT_EQ(std::get<1>(ctx.state().status).raw, 6u);
+    EXPECT_EQ(ctx.state().bank.lanes[0], 9u);
+    EXPECT_EQ(std::get<1>(ctx.state().status).raw, 6u);
+  }
 }
 
 TEST_F(FpContextTest, VcpuGuardSwitchesGuestAndHostThroughTheSameBlocks) {
-  using traits = structo::arch::fp_vcpu_traits<fake_regs>;
-  fake_bank::hw = {{1, 1}}; // host
-  traits::state_type guest{};
-  guest.bank.lanes[0] = 7;
-  {
-    structo::hypervisor::vcpu_entry_guard<traits> g(guest);
-    EXPECT_EQ(fake_bank::hw.lanes[0], 7u); // guest loaded
-    fake_bank::hw.lanes[0] = 8;            // guest runs
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    using traits = structo::arch::fp_vcpu_traits<fake_regs>;
+    fake_bank::hw.get() = {{1, 1}}; // host
+    traits::state_type guest{};
+    guest.bank.lanes[0] = 7;
+    {
+      structo::hypervisor::vcpu_entry_guard<traits> g(guest);
+      EXPECT_EQ(fake_bank::hw.get().lanes[0], 7u); // guest loaded
+      fake_bank::hw.get().lanes[0] = 8;            // guest runs
+    }
+    EXPECT_EQ(guest.bank.lanes[0], 8u);          // guest saved
+    EXPECT_EQ(fake_bank::hw.get().lanes[0], 1u); // host back
   }
-  EXPECT_EQ(guest.bank.lanes[0], 8u);    // guest saved
-  EXPECT_EQ(fake_bank::hw.lanes[0], 1u); // host back
 }

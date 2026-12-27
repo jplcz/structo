@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include "test_cell.hpp"
+#include <reloco/lifetime.hpp>
 #include <structo/arch/arm/recursive_format.hpp>
 #include <structo/arch/arm64/recursive_format.hpp>
 #include <structo/arch/mair.hpp>
@@ -13,6 +15,7 @@
 
 #include <vector>
 
+#include <atomic>
 
 namespace {
 
@@ -20,8 +23,8 @@ using namespace structo::arch;
 using reloco::error;
 
 struct rec_tlb {
-  static inline int flushes = 0;
-  static inline int completes = 0;
+  static inline std::atomic<int> flushes{0};
+  static inline std::atomic<int> completes{0};
   static void flush(std::uint64_t, std::uint64_t) noexcept { ++flushes; }
   static void complete() noexcept { ++completes; }
   static void reset() noexcept { flushes = completes = 0; }
@@ -35,12 +38,14 @@ template <typename Format> struct sim_window {
   std::uint64_t expected_va{0};
   int *bad_accesses{nullptr};
 
-  reloco::span<word> operator()(std::uint64_t va, std::size_t count) const noexcept {
-    if (va != expected_va || count != Format::entry_count) {
-      ++*bad_accesses;
-      return {};
+  reloco::span<word> operator()(std::uint64_t va, std::size_t count) const noexcept RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("mem and bad_accesses are the rig's own, which outlives the window") {
+      if (va != expected_va || count != Format::entry_count) {
+        ++*bad_accesses;
+        return {};
+      }
+      return reloco::span<word>(mem->data(), mem->size());
     }
-    return reloco::span<word>(mem->data(), mem->size());
   }
 };
 
@@ -69,61 +74,63 @@ template <typename Format, std::uint64_t Base = 0x4000'0000ull> struct rig {
 
 // Behaviour every format must share.
 template <typename Format> void exercise_common() {
-  rig<Format> r;
-  using phys = typename Format::phys_type;
-  const std::uint64_t pg = Format::page_size;
-  auto &m = *r.m;
+  RELOCO_UNSAFE("the tables are the test's own memory, and each entry points at one of them") {
+    const test_cell<rig<Format>> r{};
+    using phys = typename Format::phys_type;
+    const std::uint64_t pg = Format::page_size;
+    auto &m = *r->m;
 
-  // Initialization cleared the table and installed only the self entry, which maps the table itself.
-  for (std::size_t i = 0; i < Format::entry_count; ++i) {
-    EXPECT_EQ(Format::is_present(r.mem[i]), i == r.self);
+    // Initialization cleared the table and installed only the self entry, which maps the table itself.
+    for (std::size_t i = 0; i < Format::entry_count; ++i) {
+      EXPECT_EQ(Format::is_present(r->mem.at(i)), i == r->self);
+    }
+    EXPECT_EQ(Format::frame_addr(r->mem.at(r->self)).value, r->table_phys);
+    EXPECT_EQ(m.window_va(), r->va(r->self));
+
+    // Map 4 pages, query inside the second one.
+    ASSERT_TRUE(m.try_map(r->va(8), phys{0x2000'0000}, 4 * pg, protection::kernel_data()));
+    auto q = m.query(r->va(9) + 0x10);
+    ASSERT_TRUE(q.has_value());
+    const auto info = *q;
+    EXPECT_EQ(info.size, pg);
+    EXPECT_EQ(info.virt_base, r->va(9));
+    EXPECT_EQ(info.physical.value, 0x2000'0000u + pg + 0x10);
+    EXPECT_TRUE(info.prot.kernel_write());
+    EXPECT_FALSE(info.prot.is_user_visible());
+    EXPECT_EQ(m.query(r->va(7)).error(), error::not_found);
+
+    // Overlap is rejected unless `replace`.
+    EXPECT_EQ(m.try_map(r->va(10), phys{0x3000'0000}, pg, protection::kernel_data()).error(), error::already_exists);
+    ASSERT_TRUE(m.try_map(r->va(10), phys{0x3000'0000}, pg, protection::kernel_rodata(), map_flags::replace));
+    auto t = m.translate(r->va(10));
+    ASSERT_TRUE(t.has_value());
+    EXPECT_EQ((*t).value, 0x3000'0000u);
+
+    // Protect keeps frames.
+    ASSERT_TRUE(m.try_protect(r->va(8), 4 * pg, protection::kernel_text()));
+    auto p = m.query(r->va(11));
+    ASSERT_TRUE(p.has_value());
+    EXPECT_EQ((*p).physical.value, 0x2000'0000u + 3 * pg);
+    EXPECT_TRUE((*p).prot.kernel_exec());
+    EXPECT_FALSE((*p).prot.kernel_write());
+    EXPECT_EQ(m.try_protect(r->va(7), 2 * pg, protection::kernel_data()).error(), error::not_found);
+
+    // Unmap ignores holes.
+    ASSERT_TRUE(m.try_unmap(r->va(6), 10 * pg));
+    EXPECT_EQ(m.query(r->va(8)).error(), error::not_found);
+
+    // Range validation: reserved window slot, outside the span, unaligned, empty.
+    const phys pa{0x2000'0000};
+    EXPECT_EQ(m.try_map(m.window_va(), pa, pg, protection::kernel_data()).error(), error::invalid_argument);
+    EXPECT_EQ(m.try_map(r->va(1) - pg * 0, pa, 3 * pg, protection::kernel_data()).error(), error::invalid_argument);
+    EXPECT_EQ(m.try_map(r->va(Format::entry_count - 1), pa, 2 * pg, protection::kernel_data()).error(),
+              error::invalid_argument);
+    EXPECT_EQ(m.try_map(r->va(0) - pg, pa, pg, protection::kernel_data()).error(), error::invalid_argument);
+    EXPECT_EQ(m.try_map(r->va(8) + 1, pa, pg, protection::kernel_data()).error(), error::invalid_argument);
+    EXPECT_EQ(m.try_map(r->va(8), pa, 0, protection::kernel_data()).error(), error::invalid_argument);
+    EXPECT_EQ(m.try_map(r->va(8), pa, pg, protection{}).error(), error::invalid_argument);
+    EXPECT_EQ(r->bad, 0);
   }
-  EXPECT_EQ(Format::frame_addr(r.mem[r.self]).value, r.table_phys);
-  EXPECT_EQ(m.window_va(), r.va(r.self));
-
-  // Map 4 pages, query inside the second one.
-  ASSERT_TRUE(m.try_map(r.va(8), phys{0x2000'0000}, 4 * pg, protection::kernel_data()));
-  auto q = m.query(r.va(9) + 0x10);
-  ASSERT_TRUE(q.has_value());
-  const auto info = *q;
-  EXPECT_EQ(info.size, pg);
-  EXPECT_EQ(info.virt_base, r.va(9));
-  EXPECT_EQ(info.physical.value, 0x2000'0000u + pg + 0x10);
-  EXPECT_TRUE(info.prot.kernel_write());
-  EXPECT_FALSE(info.prot.is_user_visible());
-  EXPECT_EQ(m.query(r.va(7)).error(), error::not_found);
-
-  // Overlap is rejected unless `replace`.
-  EXPECT_EQ(m.try_map(r.va(10), phys{0x3000'0000}, pg, protection::kernel_data()).error(), error::already_exists);
-  ASSERT_TRUE(m.try_map(r.va(10), phys{0x3000'0000}, pg, protection::kernel_rodata(), map_flags::replace));
-  auto t = m.translate(r.va(10));
-  ASSERT_TRUE(t.has_value());
-  EXPECT_EQ((*t).value, 0x3000'0000u);
-
-  // Protect keeps frames.
-  ASSERT_TRUE(m.try_protect(r.va(8), 4 * pg, protection::kernel_text()));
-  auto p = m.query(r.va(11));
-  ASSERT_TRUE(p.has_value());
-  EXPECT_EQ((*p).physical.value, 0x2000'0000u + 3 * pg);
-  EXPECT_TRUE((*p).prot.kernel_exec());
-  EXPECT_FALSE((*p).prot.kernel_write());
-  EXPECT_EQ(m.try_protect(r.va(7), 2 * pg, protection::kernel_data()).error(), error::not_found);
-
-  // Unmap ignores holes.
-  ASSERT_TRUE(m.try_unmap(r.va(6), 10 * pg));
-  EXPECT_EQ(m.query(r.va(8)).error(), error::not_found);
-
-  // Range validation: reserved window slot, outside the span, unaligned, empty.
-  const phys pa{0x2000'0000};
-  EXPECT_EQ(m.try_map(m.window_va(), pa, pg, protection::kernel_data()).error(), error::invalid_argument);
-  EXPECT_EQ(m.try_map(r.va(1) - pg * 0, pa, 3 * pg, protection::kernel_data()).error(), error::invalid_argument);
-  EXPECT_EQ(m.try_map(r.va(Format::entry_count - 1), pa, 2 * pg, protection::kernel_data()).error(),
-            error::invalid_argument);
-  EXPECT_EQ(m.try_map(r.va(0) - pg, pa, pg, protection::kernel_data()).error(), error::invalid_argument);
-  EXPECT_EQ(m.try_map(r.va(8) + 1, pa, pg, protection::kernel_data()).error(), error::invalid_argument);
-  EXPECT_EQ(m.try_map(r.va(8), pa, 0, protection::kernel_data()).error(), error::invalid_argument);
-  EXPECT_EQ(m.try_map(r.va(8), pa, pg, protection{}).error(), error::invalid_argument);
-  EXPECT_EQ(r.bad, 0);
 }
 
 class RecursiveRemapper : public ::testing::Test {};
@@ -267,20 +274,22 @@ TEST_F(RecursiveRemapper, Arm64SecureTagUsesNsBit) {
 }
 
 TEST_F(RecursiveRemapper, Arm64BreakBeforeMakeOnlyWhenNeeded) {
-  rig<vmsa4k> r;
-  auto &m = *r.m;
-  ASSERT_TRUE(m.try_map(r.va(8), vmsa4k::phys_type{0x8000'0000}, 4096, protection::kernel_data()));
-  rec_tlb::reset();
-  // Permission-only change: one invalidation, no barrier between store and flush.
-  ASSERT_TRUE(m.try_protect(r.va(8), 4096, protection::kernel_rodata()));
-  EXPECT_EQ(rec_tlb::flushes, 1);
-  const int completes = rec_tlb::completes;
-  // Memory-type change: break (flush + barrier) before make.
-  ASSERT_TRUE(m.try_protect(r.va(8), 4096, protection::kernel_rodata().with_cache(cache_mode::device)));
-  EXPECT_EQ(rec_tlb::flushes, 2);
-  EXPECT_GE(rec_tlb::completes, completes + 2);
-  auto q = m.query(r.va(8));
-  EXPECT_EQ((*q).prot.cache(), cache_mode::device);
+  RELOCO_UNSAFE("the tables are the test's own memory, and each entry points at one of them") {
+    const test_cell<rig<vmsa4k>> r{};
+    auto &m = *r->m;
+    ASSERT_TRUE(m.try_map(r->va(8), vmsa4k::phys_type{0x8000'0000}, 4096, protection::kernel_data()));
+    rec_tlb::reset();
+    // Permission-only change: one invalidation, no barrier between store and flush.
+    ASSERT_TRUE(m.try_protect(r->va(8), 4096, protection::kernel_rodata()));
+    EXPECT_EQ(rec_tlb::flushes, 1);
+    const int completes = rec_tlb::completes;
+    // Memory-type change: break (flush + barrier) before make.
+    ASSERT_TRUE(m.try_protect(r->va(8), 4096, protection::kernel_rodata().with_cache(cache_mode::device)));
+    EXPECT_EQ(rec_tlb::flushes, 2);
+    EXPECT_GE(rec_tlb::completes, completes + 2);
+    auto q = m.query(r->va(8));
+    EXPECT_EQ((*q).prot.cache(), cache_mode::device);
+  }
 }
 
 TEST_F(RecursiveRemapper, LpaeSingleXnBlocksBothPrivileges) {
@@ -360,10 +369,12 @@ TEST_F(RecursiveRemapper, RiscvEncodings) {
 }
 
 TEST_F(RecursiveRemapper, RiscvFlushesAfterValidating) {
-  rig<rv_fmt> r;
-  rec_tlb::reset();
-  ASSERT_TRUE(r.m->try_map(r.va(8), rv_fmt::phys_type{0x8000'0000}, 4096, protection::kernel_data()));
-  EXPECT_EQ(rec_tlb::flushes, 1);
+  RELOCO_UNSAFE("the tables are the test's own memory, and each entry points at one of them") {
+    const test_cell<rig<rv_fmt>> r{};
+    rec_tlb::reset();
+    ASSERT_TRUE(r->m->try_map(r->va(8), rv_fmt::phys_type{0x8000'0000}, 4096, protection::kernel_data()));
+    EXPECT_EQ(rec_tlb::flushes, 1);
+  }
 }
 
 TEST_F(RecursiveRemapper, MairBuilders) {

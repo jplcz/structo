@@ -6,6 +6,7 @@
 // memory_segment_os_traits, with 1 MiB hot-plug blocks that touch each other.
 
 #include <gtest/gtest.h>
+#include <reloco/mem.hpp>
 
 #include <structo/linear_memory_segment_map.hpp>
 #include <structo/memory_hotplug.hpp>
@@ -43,39 +44,55 @@ struct single_thread_traits {
 };
 
 using ihotplug = memory_hotplug<imap, single_thread_traits>;
-ihotplug g_hp;
+const ihotplug g_hp; // shared: every operation is const, and synchronized inside
 struct hp_provider {
-  static ihotplug &hotplug() noexcept { return g_hp; }
+  static const ihotplug &hotplug() noexcept {
+    RELOCO_UNSAFE("only this thread uses the global map; the pages are static") { return g_hp; }
+  }
 };
 using hp_lookup = memory_segment_lookup<hotplug_segment_source<hp_provider>>;
 
 struct hp_map_provider {
   static imap::map_type map() noexcept {
-    auto g = g_hp.read();
-    return g->view();
+    RELOCO_UNSAFE("only this thread uses the global map; the pages are static") {
+      auto g = g_hp.read();
+      return reloco::unsafe_unbound(g->view());
+    }
   }
 };
 struct ptr_traits : memory_segment_os_traits<ptr_traits, hp_map_provider, ipage, ipage *> {
-  static std::uint16_t buddy_order(os_page_type p) noexcept { return p->order; }
-  static void set_buddy_order(os_page_type p, std::uint16_t o) noexcept { p->order = o; }
-  static bool is_buddy_free(os_page_type p) noexcept { return p->is_free; }
-  static void set_buddy_free(os_page_type p, bool f) noexcept { p->is_free = f; }
+  static std::uint16_t buddy_order(os_page_type p) noexcept {
+    RELOCO_UNSAFE("only this thread uses the global map; the pages are static") { return p->order; }
+  }
+  static void set_buddy_order(os_page_type p, std::uint16_t o) noexcept {
+    RELOCO_UNSAFE("only this thread uses the global map; the pages are static") { p->order = o; }
+  }
+  static bool is_buddy_free(os_page_type p) noexcept {
+    RELOCO_UNSAFE("only this thread uses the global map; the pages are static") { return p->is_free; }
+  }
+  static void set_buddy_free(os_page_type p, bool f) noexcept {
+    RELOCO_UNSAFE("only this thread uses the global map; the pages are static") { p->is_free = f; }
+  }
 };
 
 class LinearIntegration : public ::testing::Test {
 protected:
   void SetUp() override {
-    // Two adjacent 1 MiB blocks (no section alignment needed) plus an odd-sized one.
-    ASSERT_TRUE(
-        g_hp.add({ipfn{0x1000}, k_block_pages, inode{0}, reloco::span<ipage>(a_.data(), a_.size())}).has_value());
-    ASSERT_TRUE(
-        g_hp.add({ipfn{0x1100}, k_block_pages, inode{1}, reloco::span<ipage>(b_.data(), b_.size())}).has_value());
-    ASSERT_TRUE(g_hp.add({ipfn{0x5003}, 5, inode{2}, reloco::span<ipage>(c_.data(), c_.size())}).has_value());
+    RELOCO_UNSAFE("only this thread uses the global map; the pages are static") {
+      // Two adjacent 1 MiB blocks (no section alignment needed) plus an odd-sized one.
+      ASSERT_TRUE(
+          g_hp.add({ipfn{0x1000}, k_block_pages, inode{0}, reloco::span<ipage>(a_.data(), a_.size())}).has_value());
+      ASSERT_TRUE(
+          g_hp.add({ipfn{0x1100}, k_block_pages, inode{1}, reloco::span<ipage>(b_.data(), b_.size())}).has_value());
+      ASSERT_TRUE(g_hp.add({ipfn{0x5003}, 5, inode{2}, reloco::span<ipage>(c_.data(), c_.size())}).has_value());
+    }
   }
   void TearDown() override {
-    (void)g_hp.remove(ipfn{0x1000}, [](const imap::segment &) {});
-    (void)g_hp.remove(ipfn{0x1100}, [](const imap::segment &) {});
-    (void)g_hp.remove(ipfn{0x5003}, [](const imap::segment &) {});
+    RELOCO_UNSAFE("only this thread uses the global map; the pages are static") {
+      (void)g_hp.remove(ipfn{0x1000}, [](const imap::segment &) {});
+      (void)g_hp.remove(ipfn{0x1100}, [](const imap::segment &) {});
+      (void)g_hp.remove(ipfn{0x5003}, [](const imap::segment &) {});
+    }
   }
   reloco::array<ipage, k_block_pages> a_{};
   reloco::array<ipage, k_block_pages> b_{};
@@ -96,26 +113,31 @@ TEST_F(LinearIntegration, LookupFindsAcrossAdjacentBlocks) {
 }
 
 TEST_F(LinearIntegration, HotRemoveQuiescesAndUnpublishes) {
-  bool called = false;
-  ASSERT_TRUE(g_hp.remove(ipfn{0x1100},
-                          [&](const imap::segment &s) {
-                            called = true;
-                            EXPECT_EQ(s.page_count, k_block_pages);
-                          })
-                  .has_value());
-  EXPECT_TRUE(called);
-  hp_lookup lk;
-  EXPECT_NE(lk.pfn_to_page(0x10ff), nullptr);
-  EXPECT_EQ(lk.pfn_to_page(0x1100), nullptr);
-  EXPECT_FALSE(g_hp.remove(ipfn{0x1100}, [](const imap::segment &) {}).has_value()); // already gone
-  // Re-add after removal (balloon in again).
-  ASSERT_TRUE(g_hp.add({ipfn{0x1100}, k_block_pages, inode{1}, reloco::span<ipage>(b_.data(), b_.size())}).has_value());
-  EXPECT_NE(lk.pfn_to_page(0x1100), nullptr);
+  RELOCO_UNSAFE("only this thread uses the global map; the pages are static") {
+    bool called = false;
+    ASSERT_TRUE(g_hp.remove(ipfn{0x1100},
+                            [&](const imap::segment &s) {
+                              called = true;
+                              EXPECT_EQ(s.page_count, k_block_pages);
+                            })
+                    .has_value());
+    EXPECT_TRUE(called);
+    hp_lookup lk;
+    EXPECT_NE(lk.pfn_to_page(0x10ff), nullptr);
+    EXPECT_EQ(lk.pfn_to_page(0x1100), nullptr);
+    EXPECT_FALSE(g_hp.remove(ipfn{0x1100}, [](const imap::segment &) {}).has_value()); // already gone
+    // Re-add after removal (balloon in again).
+    ASSERT_TRUE(
+        g_hp.add({ipfn{0x1100}, k_block_pages, inode{1}, reloco::span<ipage>(b_.data(), b_.size())}).has_value());
+    EXPECT_NE(lk.pfn_to_page(0x1100), nullptr);
+  }
 }
 
 TEST_F(LinearIntegration, OverlappingHotAddRejected) {
-  reloco::array<ipage, 16> extra{};
-  EXPECT_FALSE(g_hp.add({ipfn{0x10f8}, 16, inode{3}, reloco::span<ipage>(extra.data(), extra.size())}).has_value());
+  RELOCO_UNSAFE("only this thread uses the global map; the pages are static") {
+    reloco::array<ipage, 16> extra{};
+    EXPECT_FALSE(g_hp.add({ipfn{0x10f8}, 16, inode{3}, reloco::span<ipage>(extra.data(), extra.size())}).has_value());
+  }
 }
 
 TEST_F(LinearIntegration, OsTraitsSameZonePerBlock) {

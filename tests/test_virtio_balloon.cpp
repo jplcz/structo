@@ -4,6 +4,7 @@
 
 #include "virtio_mmio_fixture.hpp"
 
+#include <reloco/lifetime.hpp>
 #include <structo/virtio/virtio_balloon.hpp>
 
 namespace {
@@ -39,7 +40,7 @@ struct host_holder {
 class VirtioBalloonTest : private host_holder, public mmio_fixture<balloon_t, 2> {
 protected:
   VirtioBalloonTest() : mmio_fixture<balloon_t, 2>(host, std::uint64_t{1000}) {}
-  recording_host &hv() { return host; }
+  recording_host &hv() RELOCO_LIFETIMEBOUND { return host; }
 
   void send_pfns(std::uint32_t q, std::initializer_list<std::uint32_t> pfns, std::uint64_t off = 0) {
     std::size_t i = 0;
@@ -56,7 +57,7 @@ protected:
 
 TEST_F(VirtioBalloonTest, IdentityAndConfig) {
   EXPECT_EQ(rd(reg::device_id), 5u);
-  EXPECT_EQ(dev_.size(), reg::config + balloon::config_size);
+  EXPECT_EQ(dev_->size(), reg::config + balloon::config_size);
   fn_.set_target(256);
   EXPECT_EQ(rd(reg::config), 256u);
   EXPECT_EQ(rd(reg::config + 4), 0u);

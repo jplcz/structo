@@ -25,11 +25,13 @@ template <> struct structo::hw::uart_traits<fake_uart> {
   static reloco::result<bool> rx_ready(fake_uart &b) noexcept { return !b.rx.empty(); }
   static reloco::result<void> try_put_byte(fake_uart &, std::uint8_t) noexcept { return {}; }
   static reloco::result<std::uint8_t> try_get_byte(fake_uart &b) noexcept {
-    if (b.rx.empty())
-      return reloco::unexpected(reloco::error::try_again);
-    auto v = b.rx.front();
-    b.rx.pop_front();
-    return v;
+    RELOCO_UNSAFE("the bytes are within the text") {
+      if (b.rx.empty())
+        return reloco::unexpected(reloco::error::try_again);
+      auto v = b.rx.front();
+      b.rx.pop_front();
+      return v;
+    }
   }
 };
 
@@ -44,7 +46,9 @@ struct UartInputTest : ::testing::Test {
   uart_input decoder{uart_ref(port), cfg};
   input_device_ref dev{decoder};
 
-  void send(const std::string &s) { port.rx.insert(port.rx.end(), s.begin(), s.end()); }
+  void send(const std::string &s) {
+    RELOCO_UNSAFE("the bytes are within the text") { port.rx.insert(port.rx.end(), s.begin(), s.end()); }
+  }
 
   std::vector<input_event> events() {
     std::vector<input_event> v;
@@ -80,19 +84,19 @@ TEST_F(UartInputTest, PlainKeyIsPressReleaseSync) {
   send("a");
   auto ev = events();
   ASSERT_EQ(ev.size(), 3u);
-  EXPECT_EQ(ev[0], make_key_event(L('a'), input_key_state::pressed));
-  EXPECT_EQ(ev[1], make_key_event(L('a'), input_key_state::released));
-  EXPECT_EQ(ev[2].type, input_event_type::sync);
+  EXPECT_EQ(ev.at(0), make_key_event(L('a'), input_key_state::pressed));
+  EXPECT_EQ(ev.at(1), make_key_event(L('a'), input_key_state::released));
+  EXPECT_EQ(ev.at(2).type, input_event_type::sync);
 }
 
 TEST_F(UartInputTest, UppercaseAndSymbolsWrapInShift) {
   send("A");
   auto ev = events();
   ASSERT_EQ(ev.size(), 5u);
-  EXPECT_EQ(ev[0], make_key_event(K(hid_key::left_shift), input_key_state::pressed));
-  EXPECT_EQ(ev[1], make_key_event(L('a'), input_key_state::pressed));
-  EXPECT_EQ(ev[2], make_key_event(L('a'), input_key_state::released));
-  EXPECT_EQ(ev[3], make_key_event(K(hid_key::left_shift), input_key_state::released));
+  EXPECT_EQ(ev.at(0), make_key_event(K(hid_key::left_shift), input_key_state::pressed));
+  EXPECT_EQ(ev.at(1), make_key_event(L('a'), input_key_state::pressed));
+  EXPECT_EQ(ev.at(2), make_key_event(L('a'), input_key_state::released));
+  EXPECT_EQ(ev.at(3), make_key_event(K(hid_key::left_shift), input_key_state::released));
 
   send("!?");
   auto p = presses();
@@ -158,28 +162,30 @@ TEST_F(UartInputTest, SgrMouse) {
   send("\x1b[<0;11;6M"); // left press at column 11, row 6 (1-based)
   auto ev = events();
   ASSERT_EQ(ev.size(), 4u);
-  EXPECT_EQ(ev[0], make_abs_event(input_axis::x, 10));
-  EXPECT_EQ(ev[1], make_abs_event(input_axis::y, 5));
-  EXPECT_EQ(ev[2], make_button_event(input_button::left, true));
-  EXPECT_EQ(ev[3].type, input_event_type::sync);
+  EXPECT_EQ(ev.at(0), make_abs_event(input_axis::x, 10));
+  EXPECT_EQ(ev.at(1), make_abs_event(input_axis::y, 5));
+  EXPECT_EQ(ev.at(2), make_button_event(input_button::left, true));
+  EXPECT_EQ(ev.at(3).type, input_event_type::sync);
 
   send("\x1b[<0;11;6m");
   ev = events();
-  EXPECT_EQ(ev[2], make_button_event(input_button::left, false));
+  EXPECT_EQ(ev.at(2), make_button_event(input_button::left, false));
 
   send("\x1b[<64;1;1M"); // wheel up
   ev = events();
   ASSERT_EQ(ev.size(), 4u);
-  EXPECT_EQ(ev[2], make_rel_event(input_axis::wheel, 1));
+  EXPECT_EQ(ev.at(2), make_rel_event(input_axis::wheel, 1));
   send("\x1b[<65;1;1M"); // wheel down
   ev = events();
-  EXPECT_EQ(ev[2], make_rel_event(input_axis::wheel, -1));
+  EXPECT_EQ(ev.at(2), make_rel_event(input_axis::wheel, -1));
 }
 
 TEST_F(UartInputTest, UnknownSequencesAndHighBytesAreDropped) {
-  send("\x1b[99;99Z\xc3\xa9q");
-  // "ESC [ 99;99 Z" decodes as back-tab (Z ignores params); the UTF-8 bytes vanish; 'q' survives.
-  auto p = presses();
-  ASSERT_FALSE(p.empty());
-  EXPECT_EQ(p.back(), L('q'));
+  RELOCO_UNSAFE("the bytes are within the text") {
+    send("\x1b[99;99Z\xc3\xa9q");
+    // "ESC [ 99;99 Z" decodes as back-tab (Z ignores params); the UTF-8 bytes vanish; 'q' survives.
+    auto p = presses();
+    ASSERT_FALSE(p.empty());
+    EXPECT_EQ(p.back(), L('q'));
+  }
 }

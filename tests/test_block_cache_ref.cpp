@@ -33,7 +33,7 @@ struct counting_disk {
 
   counting_disk() {
     for (std::size_t i = 0; i < mem.size(); ++i)
-      mem[i] = static_cast<std::byte>(i * 7 + i / kBs);
+      mem.at(i) = static_cast<std::byte>(i * 7 + i / kBs);
   }
 };
 
@@ -43,16 +43,20 @@ template <> struct structo::hw::block_device_traits<counting_disk> {
   static std::size_t block_size(counting_disk &) noexcept { return kBs; }
   static std::uint64_t block_count(counting_disk &) noexcept { return kBlocks; }
   static reloco::result<void> try_read_blocks(counting_disk &d, std::uint64_t lba, span<std::byte> dst) noexcept {
-    ++d.reads;
-    std::memcpy(dst.data(), d.mem.data() + lba * kBs, dst.size());
-    return {};
+    RELOCO_UNSAFE("the cache reads whole blocks that are on the disk") {
+      ++d.reads;
+      std::memcpy(dst.data(), d.mem.data() + lba * kBs, dst.size());
+      return {};
+    }
   }
   static reloco::result<void> try_write_blocks(counting_disk &d, std::uint64_t lba,
                                                span<const std::byte> src) noexcept {
     if (d.fail_writes)
       return reloco::unexpected(error::io_error);
     ++d.writes;
-    std::memcpy(d.mem.data() + lba * kBs, src.data(), src.size());
+    RELOCO_UNSAFE("the library checks the range against the size the traits report") {
+      std::memcpy(d.mem.data() + lba * kBs, src.data(), src.size());
+    }
     return {};
   }
   static reloco::result<void> try_flush(counting_disk &d) noexcept {
@@ -78,7 +82,7 @@ protected:
     EXPECT_TRUE(c);
     return *c;
   }
-  std::byte expected(std::uint64_t lba, std::size_t i = 0) const { return disk.mem[lba * kBs + i]; }
+  std::byte expected(std::uint64_t lba, std::size_t i = 0) const { return disk.mem.at(lba * kBs + i); }
 };
 
 TEST_F(BlockCacheTest, CreateValidatesArguments) {
@@ -139,7 +143,7 @@ TEST_F(BlockCacheTest, WritesAreDeferredUntilFlush) {
   EXPECT_EQ(disk.writes, 1);
   EXPECT_EQ(disk.flushes, 1);
   EXPECT_EQ(c.dirty_count(), 0u);
-  EXPECT_EQ(disk.mem[7 * kBs], std::byte{0xAB});
+  EXPECT_EQ(disk.mem.at(7 * kBs), std::byte{0xAB});
   EXPECT_TRUE(c.try_invalidate());
 }
 
@@ -152,7 +156,7 @@ TEST_F(BlockCacheTest, EvictingDirtyBlockWritesItBack) {
   for (std::uint64_t l = 1; l <= 4; ++l) // 4 more blocks push block 0 out
     ASSERT_TRUE(c.try_read_blocks(l, span<std::byte>(sink)));
   EXPECT_EQ(disk.writes, 1);
-  EXPECT_EQ(disk.mem[0], std::byte{0x11});
+  EXPECT_EQ(disk.mem.at(0), std::byte{0x11});
 }
 
 TEST_F(BlockCacheTest, FailedWriteBackKeepsBlockDirty) {
@@ -175,7 +179,7 @@ TEST_F(BlockCacheTest, LargeRequestsBypassButStayCoherent) {
 
   std::vector<std::byte> big(kBs * 6); // > 4 slots
   ASSERT_TRUE(c.try_read_blocks(0, span<std::byte>(big)));
-  EXPECT_EQ(big[2 * kBs], std::byte{0x5A}); // saw the dirty data
+  EXPECT_EQ(big.at(2 * kBs), std::byte{0x5A}); // saw the dirty data
   EXPECT_EQ(c.dirty_count(), 0u);
 
   std::vector<std::byte> fill(kBs * 6, std::byte{0x77});
@@ -190,7 +194,7 @@ TEST_F(BlockCacheTest, ByteReadsSpanBlocks) {
   reloco::array<std::byte, 100> out{};
   ASSERT_TRUE(c.try_read_bytes(kBs - 10, span<std::byte>(out)));
   for (std::size_t i = 0; i < out.size(); ++i)
-    ASSERT_EQ(out[i], disk.mem[kBs - 10 + i]) << i;
+    ASSERT_EQ(out[i], disk.mem.at(kBs - 10 + i)) << i;
   EXPECT_EQ(c.try_read_bytes(kBs * kBlocks - 1, span<std::byte>(out)).error(), error::out_of_range);
 }
 

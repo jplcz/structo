@@ -7,6 +7,7 @@
 
 #include <cstring>
 
+#include <reloco/array.hpp>
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
@@ -22,7 +23,7 @@ namespace {
 // A fully scriptable fake MMIO device: a flat byte array plus toggleable read-only/availability flags and
 // a reset counter, mirroring test_block_device_ref.cpp's fake backend shape.
 struct fake_mmio_device {
-  std::byte storage[16] = {};
+  reloco::array<std::byte, 16> storage = {};
   bool read_only = false;
   bool available = true;
   int reset_count = 0;
@@ -37,12 +38,12 @@ template <> struct structo::hypervisor::mmio_device_traits<fake_mmio_device> {
   static result<void> try_read(fake_mmio_device &d, std::uint64_t offset, span<std::byte> dst) noexcept {
     if (!d.next_read_error)
       return reloco::unexpected(d.next_read_error.error());
-    std::memcpy(dst.data(), d.storage + offset, dst.size());
+    dst.copy_from(d.storage.as_span().subspan(static_cast<std::size_t>(offset), dst.size()));
     return {};
   }
 
   static result<void> try_write(fake_mmio_device &d, std::uint64_t offset, span<const std::byte> src) noexcept {
-    std::memcpy(d.storage + offset, src.data(), src.size());
+    d.storage.as_span().subspan(static_cast<std::size_t>(offset), src.size()).copy_from(src);
     return {};
   }
 
@@ -51,7 +52,7 @@ template <> struct structo::hypervisor::mmio_device_traits<fake_mmio_device> {
 
   static result<void> try_reset(fake_mmio_device &d) noexcept {
     ++d.reset_count;
-    std::memset(d.storage, 0, sizeof(d.storage));
+    d.storage = {};
     return {};
   }
 };
@@ -61,7 +62,7 @@ namespace {
 // A minimal read-only-by-construction backend: no try_write at all, exercising the "no write support
 // whatsoever" path distinct from the runtime is_read_only() probe above.
 struct fake_rom_device {
-  std::byte storage[8] = {};
+  reloco::array<std::byte, 8> storage = {};
 };
 
 } // namespace
@@ -70,7 +71,7 @@ template <> struct structo::hypervisor::mmio_device_traits<fake_rom_device> {
   static std::size_t size(fake_rom_device &d) noexcept { return sizeof(d.storage); }
 
   static result<void> try_read(fake_rom_device &d, std::uint64_t offset, span<std::byte> dst) noexcept {
-    std::memcpy(dst.data(), d.storage + offset, dst.size());
+    dst.copy_from(d.storage.as_span().subspan(static_cast<std::size_t>(offset), dst.size()));
     return {};
   }
 };
@@ -88,12 +89,12 @@ TEST(MmioDeviceRefUnboundTest, EveryOperationFailsWithUnsupportedOperationWhenUn
   EXPECT_FALSE(ref.is_available());
   EXPECT_TRUE(ref.is_read_only());
 
-  std::byte buf[4] = {};
-  auto read = ref.try_read(0, span<std::byte>(buf, 4));
+  reloco::array<std::byte, 4> buf = {};
+  auto read = ref.try_read(0, span<std::byte>(buf));
   ASSERT_FALSE(read.has_value());
   EXPECT_EQ(read.error(), error::unsupported_operation);
 
-  auto write = ref.try_write(0, span<const std::byte>(buf, 4));
+  auto write = ref.try_write(0, span<const std::byte>(buf));
   ASSERT_FALSE(write.has_value());
   EXPECT_EQ(write.error(), error::unsupported_operation);
 
@@ -105,24 +106,26 @@ TEST(MmioDeviceRefUnboundTest, EveryOperationFailsWithUnsupportedOperationWhenUn
 TEST_F(MmioDeviceRefTest, SizeReportsBackendWindow) { EXPECT_EQ(ref_.size(), 16u); }
 
 TEST_F(MmioDeviceRefTest, WriteThenReadRoundTrips) {
-  const std::uint32_t value = 0xDEADBEEFu;
-  ASSERT_TRUE(ref_.try_write(4, span<const std::byte>(reinterpret_cast<const std::byte *>(&value), 4)).has_value());
+  RELOCO_UNSAFE("the bytes are the test's own trivially copyable values") {
+    const std::uint32_t value = 0xDEADBEEFu;
+    ASSERT_TRUE(ref_.try_write(4, span<const std::byte>(reinterpret_cast<const std::byte *>(&value), 4)).has_value());
 
-  std::uint32_t readback = 0;
-  ASSERT_TRUE(ref_.try_read(4, span<std::byte>(reinterpret_cast<std::byte *>(&readback), 4)).has_value());
-  EXPECT_EQ(readback, value);
+    std::uint32_t readback = 0;
+    ASSERT_TRUE(ref_.try_read(4, span<std::byte>(reinterpret_cast<std::byte *>(&readback), 4)).has_value());
+    EXPECT_EQ(readback, value);
+  }
 }
 
 TEST_F(MmioDeviceRefTest, ReadPastWindowFailsWithOutOfRange) {
-  std::byte buf[4] = {};
-  auto read = ref_.try_read(14, span<std::byte>(buf, 4)); // [14, 18) overruns the 16-byte window
+  reloco::array<std::byte, 4> buf = {};
+  auto read = ref_.try_read(14, span<std::byte>(buf)); // [14, 18) overruns the 16-byte window
   ASSERT_FALSE(read.has_value());
   EXPECT_EQ(read.error(), error::out_of_range);
 }
 
 TEST_F(MmioDeviceRefTest, WritePastWindowFailsWithOutOfRange) {
-  std::byte buf[4] = {};
-  auto write = ref_.try_write(16, span<const std::byte>(buf, 1)); // offset == size() with nonzero length
+  reloco::array<std::byte, 4> buf = {};
+  auto write = ref_.try_write(16, span<const std::byte>(buf).first(1)); // offset == size() with nonzero length
   ASSERT_FALSE(write.has_value());
   EXPECT_EQ(write.error(), error::out_of_range);
 }
@@ -141,8 +144,8 @@ TEST_F(MmioDeviceRefTest, RuntimeReadOnlyFlagRejectsWritesWithPermissionDenied) 
   dev_.read_only = true;
   EXPECT_TRUE(ref_.is_read_only());
 
-  std::byte buf[4] = {};
-  auto write = ref_.try_write(0, span<const std::byte>(buf, 4));
+  reloco::array<std::byte, 4> buf = {};
+  auto write = ref_.try_write(0, span<const std::byte>(buf));
   ASSERT_FALSE(write.has_value());
   EXPECT_EQ(write.error(), error::permission_denied);
 }
@@ -155,22 +158,24 @@ TEST_F(MmioDeviceRefTest, IsAvailableReflectsBackend) {
 
 TEST_F(MmioDeviceRefTest, ReadFailurePropagatesFromBackend) {
   dev_.next_read_error = reloco::unexpected(error::io_error);
-  std::byte buf[4] = {};
-  auto read = ref_.try_read(0, span<std::byte>(buf, 4));
+  reloco::array<std::byte, 4> buf = {};
+  auto read = ref_.try_read(0, span<std::byte>(buf));
   ASSERT_FALSE(read.has_value());
   EXPECT_EQ(read.error(), error::io_error);
 }
 
 TEST_F(MmioDeviceRefTest, TryResetClearsBackendStateAndCounts) {
-  const std::uint32_t value = 0x11223344u;
-  ASSERT_TRUE(ref_.try_write(0, span<const std::byte>(reinterpret_cast<const std::byte *>(&value), 4)).has_value());
+  RELOCO_UNSAFE("the bytes are the test's own trivially copyable values") {
+    const std::uint32_t value = 0x11223344u;
+    ASSERT_TRUE(ref_.try_write(0, span<const std::byte>(reinterpret_cast<const std::byte *>(&value), 4)).has_value());
 
-  ASSERT_TRUE(ref_.try_reset().has_value());
-  EXPECT_EQ(dev_.reset_count, 1);
+    ASSERT_TRUE(ref_.try_reset().has_value());
+    EXPECT_EQ(dev_.reset_count, 1);
 
-  std::uint32_t readback = 0xFFFFFFFFu;
-  ASSERT_TRUE(ref_.try_read(0, span<std::byte>(reinterpret_cast<std::byte *>(&readback), 4)).has_value());
-  EXPECT_EQ(readback, 0u);
+    std::uint32_t readback = 0xFFFFFFFFu;
+    ASSERT_TRUE(ref_.try_read(0, span<std::byte>(reinterpret_cast<std::byte *>(&readback), 4)).has_value());
+    EXPECT_EQ(readback, 0u);
+  }
 }
 
 TEST(MmioDeviceRefRomTest, NoWriteTraitMeansHardWiredReadOnly) {
@@ -178,8 +183,8 @@ TEST(MmioDeviceRefRomTest, NoWriteTraitMeansHardWiredReadOnly) {
   mmio_device_ref ref(dev);
   EXPECT_TRUE(ref.is_read_only());
 
-  std::byte buf[4] = {};
-  auto write = ref.try_write(0, span<const std::byte>(buf, 4));
+  reloco::array<std::byte, 4> buf = {};
+  auto write = ref.try_write(0, span<const std::byte>(buf));
   ASSERT_FALSE(write.has_value());
   EXPECT_EQ(write.error(), error::unsupported_operation);
 

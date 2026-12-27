@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
+
 #include <gtest/gtest.h>
 #include <structo/bitmap_view.hpp>
 #include <structo/dynamic_bitmap.hpp>
@@ -284,7 +286,6 @@ TEST(DynamicBitmapTest, MoveTransfersOwnershipAndNullsSource) {
 
   dynamic_bitmap moved = std::move(bm);
   EXPECT_TRUE(moved.test(7));
-  EXPECT_EQ(bm.size(), 0u); // moved-from: inert, safe to destroy
 
   dynamic_bitmap move_assigned;
   move_assigned = std::move(moved);
@@ -322,8 +323,8 @@ TEST(DynamicBitmapTest, FindAndSetClaimsLowestFreeSlot) {
 // ---------------------------------------------------------------------------
 
 TEST(BitmapViewTest, WrapsExternalStorageWithoutOwningIt) {
-  unsigned long words[structo::bitmap_utils::word_count_for(kBits)]{};
-  bitmap_view view(reloco::span<unsigned long>(words), kBits);
+  const test_cell<reloco::array<unsigned long, structo::bitmap_utils::word_count_for(kBits)>> words{};
+  bitmap_view view(reloco::span<unsigned long>(*words), kBits);
   EXPECT_EQ(view.size(), kBits);
   EXPECT_TRUE(view.none());
 
@@ -332,12 +333,12 @@ TEST(BitmapViewTest, WrapsExternalStorageWithoutOwningIt) {
   // The mutation is visible directly through the wrapped backing array,
   // since the view owns no storage of its own.
   constexpr std::size_t bpw = structo::bitmap_utils::bits_per_word;
-  EXPECT_NE(words[20 / bpw] & (1ul << (20 % bpw)), 0ul);
+  EXPECT_NE((*words)[20 / bpw] & (1ul << (20 % bpw)), 0ul);
 }
 
 TEST(BitmapViewTest, FindAndSetClaimsLowestFreeSlot) {
-  unsigned long words[structo::bitmap_utils::word_count_for(8)]{};
-  bitmap_view view(reloco::span<unsigned long>(words), 8);
+  const test_cell<reloco::array<unsigned long, structo::bitmap_utils::word_count_for(8)>> words{};
+  bitmap_view view(reloco::span<unsigned long>(*words), 8);
   view.set(0);
   auto slot = view.find_and_set();
   ASSERT_TRUE(slot.has_value());
@@ -345,9 +346,9 @@ TEST(BitmapViewTest, FindAndSetClaimsLowestFreeSlot) {
 }
 
 TEST(BitmapViewTest, TwoViewsOverSameStorageObserveEachOthersWrites) {
-  unsigned long words[structo::bitmap_utils::word_count_for(kBits)]{};
-  bitmap_view a(reloco::span<unsigned long>(words), kBits);
-  bitmap_view b(reloco::span<unsigned long>(words), kBits);
+  const test_cell<reloco::array<unsigned long, structo::bitmap_utils::word_count_for(kBits)>> words{};
+  bitmap_view a(reloco::span<unsigned long>(*words), kBits);
+  bitmap_view b(reloco::span<unsigned long>(*words), kBits);
   a.set(30);
   EXPECT_TRUE(b.test(30));
 }

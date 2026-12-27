@@ -2,6 +2,9 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
+
+#include <reloco/lifetime.hpp>
 #include <structo/log_ring_sink.hpp>
 
 #include <reloco/cell.hpp>
@@ -21,7 +24,7 @@ using microfmt::log::extended_log_msg;
 using microfmt::log::level;
 using sink_t = log_ring_sink<reloco::spin_lock>;
 
-extended_log_msg make_msg(const char *text, bool can_wait, level lvl = level::info) {
+extended_log_msg make_msg(const char *text RELOCO_LIFETIMEBOUND, bool can_wait, level lvl = level::info) {
   extended_log_msg m;
   m.logger_name = "kern";
   m.loc = reloco::call_location_ref::current();
@@ -234,14 +237,14 @@ TEST_F(LogRingSink, WorksThroughExtendedLogSink) {
 }
 
 TEST_F(LogRingSink, CorruptWrittenTagIsCountedAndSkipped) {
-  reloco::inline_ring_buffer<char, 512> ring;
-  sink_t sink(ring);
+  const test_cell<reloco::inline_ring_buffer<char, 512>> ring{};
+  sink_t sink(*ring);
   sink.log_impl(make_msg("a", false));
   sink.log_impl(make_msg("b", false));
   // Flip the first frame's written tag (right after its packed header).
-  const auto tag_at = ring.find('W');
+  const auto tag_at = ring->find('W');
   ASSERT_TRUE(tag_at.has_value());
-  ring[*tag_at] = 0;
+  (*ring)[*tag_at] = 0;
 
   drained d;
   ASSERT_TRUE(pop(sink, d) == false); // corrupt frame consumed, not delivered

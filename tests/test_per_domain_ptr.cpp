@@ -3,11 +3,16 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "test_global.hpp"
+#include <reloco/mem.hpp>
 #include <structo/arch/per_domain_ptr.hpp>
 
+#include <atomic>
 #include <cstddef>
 #include <type_traits>
 
+#include <reloco/array.hpp>
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
@@ -21,18 +26,26 @@ namespace {
 // on Arm RME World IDs (root / secure / realm / normal).
 struct array_backed_tag {
   static inline constexpr std::size_t max_domains = 4;
-  static inline void *slots[max_domains]{nullptr};
-  static inline std::size_t current_domain = 0;
+  static inline const test_global<reloco::array<void *, max_domains>> slots;
+  static inline std::atomic<std::size_t> current_domain{0};
 
   static void reset() noexcept {
-    for (auto &slot : slots) {
-      slot = nullptr;
+    RELOCO_UNSAFE("only this thread uses the slots.get()") {
+      for (auto &slot : slots.get()) {
+        slot = nullptr;
+      }
+      current_domain = 0;
     }
-    current_domain = 0;
   }
 
-  static void *get_ptr(std::size_t domain) noexcept { return slots[domain]; }
-  static void set_ptr(std::size_t domain, void *ptr) noexcept { slots[domain] = ptr; }
+  static void *get_ptr(std::size_t domain) noexcept {
+    RELOCO_UNSAFE("only this thread uses the slots.get()") { return slots.get()[domain]; }
+  }
+  static void set_ptr(std::size_t domain, void *ptr) noexcept {
+    RELOCO_UNSAFE("only this thread uses the slots; the pointee outlives them") {
+      slots.get()[domain] = reloco::unsafe_unbound(ptr);
+    }
+  }
 
   static std::size_t current() noexcept { return current_domain; }
 };
@@ -45,30 +58,42 @@ struct fast_path_tag {
   using domain_id_type = int;
 
   static inline constexpr std::size_t max_domains = 4;
-  static inline void *slots[max_domains]{nullptr};
+  static inline const test_global<reloco::array<void *, max_domains>> slots;
   static inline void *current_slot = nullptr;
-  static inline int get_current_calls = 0;
-  static inline int set_current_calls = 0;
+  static inline std::atomic<int> get_current_calls{0};
+  static inline std::atomic<int> set_current_calls{0};
 
   static void reset() noexcept {
-    for (auto &slot : slots) {
-      slot = nullptr;
+    RELOCO_UNSAFE("only this thread uses the slots.get()") {
+      for (auto &slot : slots.get()) {
+        slot = nullptr;
+      }
+      current_slot = nullptr;
+      get_current_calls = 0;
+      set_current_calls = 0;
     }
-    current_slot = nullptr;
-    get_current_calls = 0;
-    set_current_calls = 0;
   }
 
-  static void *get_ptr(int domain) noexcept { return slots[static_cast<std::size_t>(domain)]; }
-  static void set_ptr(int domain, void *ptr) noexcept { slots[static_cast<std::size_t>(domain)] = ptr; }
+  static void *get_ptr(int domain) noexcept {
+    RELOCO_UNSAFE("only this thread uses the slots.get()") { return slots.get()[static_cast<std::size_t>(domain)]; }
+  }
+  static void set_ptr(int domain, void *ptr) noexcept {
+    RELOCO_UNSAFE("only this thread uses the slots; the pointee outlives them") {
+      slots.get()[static_cast<std::size_t>(domain)] = reloco::unsafe_unbound(ptr);
+    }
+  }
 
   static void *get_current_ptr() noexcept {
-    ++get_current_calls;
-    return current_slot;
+    RELOCO_UNSAFE("only this thread uses the slots.get()") {
+      ++get_current_calls;
+      return current_slot;
+    }
   }
   static void set_current_ptr(void *ptr) noexcept {
-    ++set_current_calls;
-    current_slot = ptr;
+    RELOCO_UNSAFE("only this thread uses the slots.get()") {
+      ++set_current_calls;
+      current_slot = reloco::unsafe_unbound(ptr);
+    }
   }
 };
 
@@ -89,13 +114,15 @@ protected:
 } // namespace
 
 TEST_F(PerDomainPtrArrayBackedTest, ExplicitDomainGetSetRoundTripsThroughTagStorage) {
-  using ptr = per_domain_ptr<array_backed_tag, int>;
-  int value = 42;
+  RELOCO_UNSAFE("only this thread uses the slots.get()") {
+    using ptr = per_domain_ptr<array_backed_tag, int>;
+    int value = 42;
 
-  EXPECT_EQ(ptr::get(2), nullptr);
-  ptr::set(2, &value);
-  EXPECT_EQ(ptr::get(2), &value);
-  EXPECT_EQ(array_backed_tag::slots[2], &value);
+    EXPECT_EQ(ptr::get(2), nullptr);
+    ptr::set(2, &value);
+    EXPECT_EQ(ptr::get(2), &value);
+    EXPECT_EQ(array_backed_tag::slots.get()[2], &value);
+  }
 }
 
 TEST_F(PerDomainPtrArrayBackedTest, ExplicitDomainSlotsAreIndependent) {
@@ -111,17 +138,19 @@ TEST_F(PerDomainPtrArrayBackedTest, ExplicitDomainSlotsAreIndependent) {
 }
 
 TEST_F(PerDomainPtrArrayBackedTest, CurrentDomainAccessorsFallBackToTagCurrentWhenNoFastPathExists) {
-  using ptr = per_domain_ptr<array_backed_tag, int>;
-  int value = 7;
+  RELOCO_UNSAFE("only this thread uses the slots.get()") {
+    using ptr = per_domain_ptr<array_backed_tag, int>;
+    int value = 7;
 
-  array_backed_tag::current_domain = 3;
-  ptr::set(&value);
+    array_backed_tag::current_domain = 3;
+    ptr::set(&value);
 
-  EXPECT_EQ(array_backed_tag::slots[3], &value);
-  EXPECT_EQ(ptr::get(), &value);
+    EXPECT_EQ(array_backed_tag::slots.get()[3], &value);
+    EXPECT_EQ(ptr::get(), &value);
 
-  array_backed_tag::current_domain = 0;
-  EXPECT_EQ(ptr::get(), nullptr); // a different "current" domain has its own, still-empty slot
+    array_backed_tag::current_domain = 0;
+    EXPECT_EQ(ptr::get(), nullptr); // a different "current" domain has its own, still-empty slot
+  }
 }
 
 TEST_F(PerDomainPtrArrayBackedTest, SettingNullptrClearsASlot) {
@@ -136,32 +165,36 @@ TEST_F(PerDomainPtrArrayBackedTest, SettingNullptrClearsASlot) {
 }
 
 TEST_F(PerDomainPtrFastPathTest, CurrentDomainAccessorsPreferTagsFastPathOverCurrentPlusGetPtr) {
-  using ptr = per_domain_ptr<fast_path_tag, int>;
-  int value = 11;
+  RELOCO_UNSAFE("only this thread uses the slots.get()") {
+    using ptr = per_domain_ptr<fast_path_tag, int>;
+    int value = 11;
 
-  ptr::set(&value);
+    ptr::set(&value);
 
-  EXPECT_EQ(fast_path_tag::set_current_calls, 1);
-  EXPECT_EQ(fast_path_tag::current_slot, &value);
-  // The regular per-domain slots must be untouched: the fast path bypasses them entirely.
-  for (const auto &slot : fast_path_tag::slots) {
-    EXPECT_EQ(slot, nullptr);
+    EXPECT_EQ(fast_path_tag::set_current_calls, 1);
+    EXPECT_EQ(fast_path_tag::current_slot, &value);
+    // The regular per-domain slots must be untouched: the fast path bypasses them entirely.
+    for (const auto &slot : fast_path_tag::slots.get()) {
+      EXPECT_EQ(slot, nullptr);
+    }
+
+    EXPECT_EQ(ptr::get(), &value);
+    EXPECT_EQ(fast_path_tag::get_current_calls, 1);
   }
-
-  EXPECT_EQ(ptr::get(), &value);
-  EXPECT_EQ(fast_path_tag::get_current_calls, 1);
 }
 
 TEST_F(PerDomainPtrFastPathTest, ExplicitDomainAccessorsStillUseGetPtrSetPtrRegardlessOfFastPath) {
-  using ptr = per_domain_ptr<fast_path_tag, int>;
-  int value = 13;
+  RELOCO_UNSAFE("only this thread uses the slots.get()") {
+    using ptr = per_domain_ptr<fast_path_tag, int>;
+    int value = 13;
 
-  ptr::set(2, &value);
+    ptr::set(2, &value);
 
-  EXPECT_EQ(fast_path_tag::set_current_calls, 0);
-  EXPECT_EQ(fast_path_tag::slots[2], &value);
-  EXPECT_EQ(ptr::get(2), &value);
-  EXPECT_EQ(fast_path_tag::get_current_calls, 0);
+    EXPECT_EQ(fast_path_tag::set_current_calls, 0);
+    EXPECT_EQ(fast_path_tag::slots.get()[2], &value);
+    EXPECT_EQ(ptr::get(2), &value);
+    EXPECT_EQ(fast_path_tag::get_current_calls, 0);
+  }
 }
 
 TEST_F(PerDomainPtrFastPathTest, CustomDomainIdTypeFromTagIsHonored) {

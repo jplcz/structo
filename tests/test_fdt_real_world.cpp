@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 #include <reloco/array.hpp>
 #include <reloco/external_vector.hpp>
+#include <reloco/lifetime.hpp>
 #include <structo/fdt_index.hpp>
 #include <structo/fdt_reader.hpp>
 
@@ -26,7 +27,6 @@ using structo::fdt::fdt_index_node;
 using structo::fdt::fdt_index_phandle_entry;
 using structo::fdt::fdt_reader;
 using structo::fdt::test::qemu_virt_dtb;
-using structo::fdt::test::qemu_virt_dtb_size;
 using build_frame = structo::fdt::detail::fdt_index_build_frame;
 
 namespace {
@@ -40,7 +40,7 @@ struct real_world_index_storage {
   array<fdt_index_phandle_entry, 32> phandles{};
   array<build_frame, 16> stack{};
 
-  [[nodiscard]] reloco::result<index_type> build(const fdt_reader &reader) {
+  [[nodiscard]] reloco::result<index_type> build(const fdt_reader &reader) RELOCO_LIFETIMEBOUND {
     return index_type::try_build(
         reader, external_vector<fdt_index_node>(span<fdt_index_node>(nodes.data(), nodes.size())),
         external_vector<fdt_index_phandle_entry>(span<fdt_index_phandle_entry>(phandles.data(), phandles.size())),
@@ -51,7 +51,7 @@ struct real_world_index_storage {
 } // namespace
 
 TEST(FdtRealWorldTest, ReaderDecodesQemuVirtDtbWithoutError) {
-  auto made = fdt_reader::try_create(span<const std::byte>(qemu_virt_dtb, qemu_virt_dtb_size));
+  auto made = fdt_reader::try_create(span<const std::byte>(qemu_virt_dtb));
   ASSERT_TRUE(made);
   auto reader = std::move(made).value();
 
@@ -78,7 +78,7 @@ TEST(FdtRealWorldTest, ReaderDecodesQemuVirtDtbWithoutError) {
 }
 
 TEST(FdtRealWorldTest, IndexBuildsAndCountsMatchQemuVirtLayout) {
-  auto made_reader = fdt_reader::try_create(span<const std::byte>(qemu_virt_dtb, qemu_virt_dtb_size));
+  auto made_reader = fdt_reader::try_create(span<const std::byte>(qemu_virt_dtb));
   ASSERT_TRUE(made_reader);
   auto reader = std::move(made_reader).value();
 
@@ -97,7 +97,7 @@ TEST(FdtRealWorldTest, IndexBuildsAndCountsMatchQemuVirtLayout) {
 }
 
 TEST(FdtRealWorldTest, FindByPathNavigatesQemuVirtLayout) {
-  auto made_reader = fdt_reader::try_create(span<const std::byte>(qemu_virt_dtb, qemu_virt_dtb_size));
+  auto made_reader = fdt_reader::try_create(span<const std::byte>(qemu_virt_dtb));
   ASSERT_TRUE(made_reader);
   auto reader = std::move(made_reader).value();
 
@@ -133,7 +133,7 @@ TEST(FdtRealWorldTest, FindByPathNavigatesQemuVirtLayout) {
 }
 
 TEST(FdtRealWorldTest, EveryPhandleRoundTripsThroughFindByPhandle) {
-  auto made_reader = fdt_reader::try_create(span<const std::byte>(qemu_virt_dtb, qemu_virt_dtb_size));
+  auto made_reader = fdt_reader::try_create(span<const std::byte>(qemu_virt_dtb));
   ASSERT_TRUE(made_reader);
   auto reader = std::move(made_reader).value();
 
@@ -155,7 +155,7 @@ TEST(FdtRealWorldTest, EveryPhandleRoundTripsThroughFindByPhandle) {
 }
 
 TEST(FdtRealWorldTest, EveryPropertyOfEveryNodeDecodesWithoutError) {
-  auto made_reader = fdt_reader::try_create(span<const std::byte>(qemu_virt_dtb, qemu_virt_dtb_size));
+  auto made_reader = fdt_reader::try_create(span<const std::byte>(qemu_virt_dtb));
   ASSERT_TRUE(made_reader);
   auto reader = std::move(made_reader).value();
 

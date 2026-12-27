@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "scoped_threads.hpp"
 #include <structo/sync/lock_striping.hpp>
 
 #include <reloco/mutex.hpp>
@@ -163,11 +165,11 @@ TEST_F(LockStripingTest, AlignedKeysDoNotAllCollideOnOneStripe) {
   // allocator alignment) and confirm they are not all forced onto
   // whichever stripe key[0] lands on.
   lock_striping<64> table;
-  alignas(64) int keys[8][16]{};
+  alignas(64) const reloco::array<reloco::array<int, 16>, 8> keys{};
 
   auto guard0 = table.lock_for(&keys[0]);
   int busy_count = 0;
-  for (int i = 1; i < 8; ++i) {
+  for (std::size_t i = 1; i < keys.size(); ++i) {
     auto r = table.try_lock_for(&keys[i]);
     if (!r.has_value())
       ++busy_count;
@@ -184,13 +186,14 @@ TEST_F(LockStripingTest, DistinctKeysCanHashToDifferentStripesAndLockConcurrentl
   int key_a = 0;
   int key_b = 0;
 
-  std::thread t([&] {
-    auto guard = table.lock_for(&key_b);
-    std::this_thread::yield();
+  with_threads([&](scoped_threads &threads) {
+    threads.spawn([&]() noexcept {
+      auto guard = table.lock_for(&key_b);
+      std::this_thread::yield();
+    });
+    {
+      auto guard = table.lock_for(&key_a);
+      std::this_thread::yield();
+    }
   });
-  {
-    auto guard = table.lock_for(&key_a);
-    std::this_thread::yield();
-  }
-  t.join();
 }

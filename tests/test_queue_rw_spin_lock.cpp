@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "scoped_threads.hpp"
 #include <reloco/lifetime.hpp>
 #include <structo/sync/queue_rw_spin_lock.hpp>
 #include <structo/sync/softlock_detector.hpp>
@@ -21,7 +23,7 @@ namespace {
 struct fake_owner_traits {
   using owner_type = std::uintptr_t;
 
-  static inline owner_type current = 1;
+  static inline std::atomic<owner_type> current{1};
 
   static owner_type current_owner() noexcept { return current; }
 };
@@ -36,7 +38,7 @@ struct fake_owner_traits_low_softlock_limit {
 
   static constexpr structo::sync::softlock_detector::counter_type softlock_limit = 4;
 
-  static inline owner_type current = 1;
+  static inline std::atomic<owner_type> current{1};
 
   static owner_type current_owner() noexcept { return current; }
 };
@@ -230,23 +232,24 @@ TEST(QueueRwSpinLockConcurrencyTest, WriterWaitingBlocksNewReadersUntilDrained) 
   lock.read_lock();
 
   std::atomic<bool> writer_done{false};
-  std::thread writer([&] {
-    queue_rw_spin_lock<thread_owner_traits>::node n;
-    lock.write_lock(n);
-    writer_done.store(true, std::memory_order_release);
-    lock.write_unlock(n);
+  with_threads([&](scoped_threads &threads) {
+    threads.spawn([&]() noexcept {
+      queue_rw_spin_lock<thread_owner_traits>::node n;
+      lock.write_lock(n);
+      writer_done.store(true, std::memory_order_release);
+      lock.write_unlock(n);
+    });
+
+    // Give the writer a moment to win admission and announce intent (set
+    // the waiting bit); not required for correctness below, just makes the
+    // "blocks new readers" assertion meaningful rather than a lucky race.
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+    EXPECT_FALSE(writer_done.load(std::memory_order_acquire));
+    EXPECT_FALSE(lock.try_read_lock()) << "a new reader must be refused once a writer is waiting";
+
+    lock.read_unlock();
   });
-
-  // Give the writer a moment to win admission and announce intent (set
-  // the waiting bit); not required for correctness below, just makes the
-  // "blocks new readers" assertion meaningful rather than a lucky race.
-  std::this_thread::sleep_for(std::chrono::milliseconds(20));
-
-  EXPECT_FALSE(writer_done.load(std::memory_order_acquire));
-  EXPECT_FALSE(lock.try_read_lock()) << "a new reader must be refused once a writer is waiting";
-
-  lock.read_unlock();
-  writer.join();
   EXPECT_TRUE(writer_done.load(std::memory_order_acquire));
 }
 
@@ -264,8 +267,8 @@ TEST(QueueRwSpinLockConcurrencyTest, MutualExclusionHoldsAcrossConcurrentReaders
   // Two halves of a value that must always be observed equal by any
   // reader: a writer-side bug (missing exclusion) would eventually let a
   // reader observe them out of sync.
-  int first = 0;
-  int second = 0;
+  std::atomic<int> first{0};
+  std::atomic<int> second{0};
 
   constexpr int num_writers = 4;
   constexpr int num_readers = 4;
@@ -274,39 +277,36 @@ TEST(QueueRwSpinLockConcurrencyTest, MutualExclusionHoldsAcrossConcurrentReaders
   std::atomic<int> mismatches{0};
   std::atomic<int> total_writes{0};
 
-  std::vector<std::thread> threads;
-  threads.reserve(num_writers + num_readers);
-  for (int i = 0; i < num_writers; ++i) {
-    threads.emplace_back([&] {
-      queue_rw_spin_lock<thread_owner_traits>::node n;
-      for (int j = 0; j < writes_per_thread; ++j) {
-        lock.write_lock(n);
-        ++first;
-        ++second;
-        lock.write_unlock(n);
-        total_writes.fetch_add(1, std::memory_order_relaxed);
+  with_threads([&](scoped_threads &writers) {
+    with_threads([&](scoped_threads &readers) {
+      for (int i = 0; i < num_writers; ++i) {
+        writers.spawn([&]() noexcept {
+          queue_rw_spin_lock<thread_owner_traits>::node n;
+          for (int j = 0; j < writes_per_thread; ++j) {
+            lock.write_lock(n);
+            first.store(first.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+            second.store(second.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+            lock.write_unlock(n);
+            total_writes.fetch_add(1, std::memory_order_relaxed);
+          }
+        });
       }
-    });
-  }
-  for (int i = 0; i < num_readers; ++i) {
-    threads.emplace_back([&] {
-      while (!stop.load(std::memory_order_acquire)) {
-        lock.read_lock();
-        if (first != second) {
-          mismatches.fetch_add(1, std::memory_order_relaxed);
-        }
-        lock.read_unlock();
+      for (int i = 0; i < num_readers; ++i) {
+        readers.spawn([&]() noexcept {
+          while (!stop.load(std::memory_order_acquire)) {
+            lock.read_lock();
+            if (first.load(std::memory_order_relaxed) != second.load(std::memory_order_relaxed)) {
+              mismatches.fetch_add(1, std::memory_order_relaxed);
+            }
+            lock.read_unlock();
+          }
+        });
       }
-    });
-  }
 
-  for (int i = 0; i < num_writers; ++i) {
-    threads[static_cast<std::size_t>(i)].join();
-  }
-  stop.store(true, std::memory_order_release);
-  for (int i = num_writers; i < num_writers + num_readers; ++i) {
-    threads[static_cast<std::size_t>(i)].join();
-  }
+      writers.join();
+      stop.store(true, std::memory_order_release);
+    });
+  });
 
   EXPECT_EQ(mismatches.load(std::memory_order_relaxed), 0);
   EXPECT_EQ(total_writes.load(std::memory_order_relaxed), num_writers * writes_per_thread);

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/lifetime.hpp>
 #include <structo/bootldr/xmodem.hpp>
 
 #include <deque>
@@ -29,9 +30,11 @@ template <> struct structo::hw::uart_traits<fake_uart> {
     return {};
   }
   static reloco::result<std::uint8_t> try_get_byte(fake_uart &b) noexcept {
-    auto v = b.rx.front();
-    b.rx.pop_front();
-    return v;
+    RELOCO_UNSAFE("the queue is not empty: checked above") {
+      auto v = b.rx.front();
+      b.rx.pop_front();
+      return v;
+    }
   }
 };
 
@@ -40,11 +43,11 @@ namespace {
 std::vector<std::uint8_t> make_image(std::size_t n) {
   std::vector<std::uint8_t> v(n);
   for (std::size_t i = 0; i < n; ++i)
-    v[i] = static_cast<std::uint8_t>(i * 7 + 3);
+    v.at(i) = static_cast<std::uint8_t>(i * 7 + 3);
   return v;
 }
 
-span<const std::uint8_t> view(const std::vector<std::uint8_t> &v) { return {v.data(), v.size()}; }
+span<const std::uint8_t> view(const std::vector<std::uint8_t> &v RELOCO_LIFETIMEBOUND) { return {v.data(), v.size()}; }
 
 std::uint8_t rep(const xmodem_receiver &rx) {
   auto r = rx.reply();
@@ -81,7 +84,7 @@ loopback_result run_loopback(const std::vector<std::uint8_t> &image, const xmode
   for (int guard = 0; guard < 10000 && tev == xmodem_event::transmit; ++guard) {
     std::vector<std::uint8_t> wire = pkt_vec(tx);
     if (pkt_index == corrupt_packet && wire.size() > 10)
-      wire[10] ^= 0x55;
+      wire.at(10) ^= 0x55;
     ++pkt_index;
 
     xmodem_event rev = xmodem_event::none;
@@ -90,7 +93,8 @@ loopback_result run_loopback(const std::vector<std::uint8_t> &image, const xmode
       rev = rx.on_byte(b);
       if (rev == xmodem_event::block) {
         auto blk = rx.block();
-        out.data.insert(out.data.end(), blk.begin(), blk.end());
+        for (const auto byte : blk)
+          out.data.push_back(byte);
       }
       if (!rx.reply().empty())
         resp = rep(rx);
@@ -105,8 +109,10 @@ loopback_result run_loopback(const std::vector<std::uint8_t> &image, const xmode
 class XmodemTest : public ::testing::Test {};
 
 TEST_F(XmodemTest, Crc16KnownVector) {
-  const char *s = "123456789";
-  EXPECT_EQ(xmodem_crc16({reinterpret_cast<const std::uint8_t *>(s), 9}), 0x31C3);
+  RELOCO_UNSAFE("the literal has nine characters") {
+    const char *s = "123456789";
+    EXPECT_EQ(xmodem_crc16({reinterpret_cast<const std::uint8_t *>(s), 9}), 0x31C3);
+  }
 }
 
 TEST_F(XmodemTest, LoopbackCrc1k) {
@@ -117,7 +123,7 @@ TEST_F(XmodemTest, LoopbackCrc1k) {
   ASSERT_GE(r.data.size(), img.size());
   EXPECT_TRUE(std::equal(img.begin(), img.end(), r.data.begin()));
   for (std::size_t i = img.size(); i < r.data.size(); ++i)
-    EXPECT_EQ(r.data[i], xmodem_ctl::sub);
+    EXPECT_EQ(r.data.at(i), xmodem_ctl::sub);
 }
 
 TEST_F(XmodemTest, LoopbackChecksumMode) {
@@ -225,46 +231,50 @@ TEST_F(XmodemTest, BlockNumberWrapsAt256) {
 }
 
 TEST_F(XmodemTest, UartDriversRoundTrip) {
-  auto img = make_image(3000);
+  RELOCO_UNSAFE("the script and the image are in range of the loops over them") {
+    auto img = make_image(3000);
 
-  // Record the sender's wire output over a scripted receiver.
-  fake_uart tx_dev;
-  tx_dev.rx.push_back('C');
-  for (int i = 0; i < 16; ++i)
-    tx_dev.rx.push_back(xmodem_ctl::ack);
-  ASSERT_TRUE(send(hw::uart_ref(tx_dev), view(img)).has_value());
+    // Record the sender's wire output over a scripted receiver.
+    fake_uart tx_dev;
+    tx_dev.rx.push_back('C');
+    for (int i = 0; i < 16; ++i)
+      tx_dev.rx.push_back(xmodem_ctl::ack);
+    ASSERT_TRUE(send(hw::uart_ref(tx_dev), view(img)).has_value());
 
-  // Replay it into the receiver driver.
-  fake_uart rx_dev;
-  rx_dev.rx.assign(tx_dev.tx.begin(), tx_dev.tx.end());
-  std::vector<std::uint8_t> got;
-  auto sink = [&](span<const std::uint8_t> p) {
-    got.insert(got.end(), p.begin(), p.end());
-    return true;
-  };
-  auto r = receive(hw::uart_ref(rx_dev), function_ref<bool(span<const std::uint8_t>)>(sink));
-  ASSERT_TRUE(r.has_value());
-  EXPECT_EQ(r.value(), 3u);
-  ASSERT_GE(got.size(), img.size());
-  EXPECT_TRUE(std::equal(img.begin(), img.end(), got.begin()));
-  EXPECT_EQ(rx_dev.tx.front(), 'C');
+    // Replay it into the receiver driver.
+    fake_uart rx_dev;
+    rx_dev.rx.assign(tx_dev.tx.begin(), tx_dev.tx.end());
+    std::vector<std::uint8_t> got;
+    auto sink = [&](span<const std::uint8_t> p) {
+      got.insert(got.end(), p.begin(), p.end());
+      return true;
+    };
+    auto r = receive(hw::uart_ref(rx_dev), function_ref<bool(span<const std::uint8_t>)>(sink));
+    ASSERT_TRUE(r.has_value());
+    EXPECT_EQ(r.value(), 3u);
+    ASSERT_GE(got.size(), img.size());
+    EXPECT_TRUE(std::equal(img.begin(), img.end(), got.begin()));
+    EXPECT_EQ(rx_dev.tx.front(), 'C');
+  }
 }
 
 TEST_F(XmodemTest, ReceiveAbortsWhenSinkRefuses) {
-  auto img = make_image(200);
-  fake_uart tx_dev;
-  tx_dev.rx.push_back('C');
-  for (int i = 0; i < 4; ++i)
-    tx_dev.rx.push_back(xmodem_ctl::ack);
-  ASSERT_TRUE(send(hw::uart_ref(tx_dev), view(img)).has_value());
+  RELOCO_UNSAFE("the script and the image are in range of the loops over them") {
+    auto img = make_image(200);
+    fake_uart tx_dev;
+    tx_dev.rx.push_back('C');
+    for (int i = 0; i < 4; ++i)
+      tx_dev.rx.push_back(xmodem_ctl::ack);
+    ASSERT_TRUE(send(hw::uart_ref(tx_dev), view(img)).has_value());
 
-  fake_uart rx_dev;
-  rx_dev.rx.assign(tx_dev.tx.begin(), tx_dev.tx.end());
-  auto sink = [](span<const std::uint8_t>) { return false; };
-  auto r = receive(hw::uart_ref(rx_dev), function_ref<bool(span<const std::uint8_t>)>(sink));
-  ASSERT_FALSE(r.has_value());
-  EXPECT_EQ(r.error(), error::capacity_exceeded);
-  EXPECT_EQ(rx_dev.tx.back(), xmodem_ctl::can);
+    fake_uart rx_dev;
+    rx_dev.rx.assign(tx_dev.tx.begin(), tx_dev.tx.end());
+    auto sink = [](span<const std::uint8_t>) { return false; };
+    auto r = receive(hw::uart_ref(rx_dev), function_ref<bool(span<const std::uint8_t>)>(sink));
+    ASSERT_FALSE(r.has_value());
+    EXPECT_EQ(r.error(), error::capacity_exceeded);
+    EXPECT_EQ(rx_dev.tx.back(), xmodem_ctl::can);
+  }
 }
 
 } // namespace

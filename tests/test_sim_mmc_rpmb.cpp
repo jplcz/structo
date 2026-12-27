@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 #include <mbedtls/md.h>
+#include <reloco/array.hpp>
 #include <structo/sim/rpmb/mmc_rpmb.hpp>
 
 #include <vector>
@@ -15,18 +16,20 @@ namespace {
 using bytes = std::vector<std::uint8_t>;
 
 bytes hmac(const bytes &key, const rpmb_frame &f) {
-  bytes out(32);
-  auto h = f.hashed();
-  EXPECT_EQ(mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), key.data(), key.size(), h.data(), h.size(),
-                            out.data()),
-            0);
-  return out;
+  RELOCO_UNSAFE("the lengths are those of the key and the data; out holds the 32 bytes of a SHA-256 MAC") {
+    bytes out(32);
+    auto h = f.hashed();
+    EXPECT_EQ(mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), key.data(), key.size(), h.data(), h.size(),
+                              out.data()),
+              0);
+    return out;
+  }
 }
 
 struct mmc_fixture : ::testing::Test {
+  bytes backing = bytes(16 * 1024);
   rpmb core;
   bytes key = bytes(32, 0x42);
-  bytes backing = bytes(16 * 1024);
   std::vector<rpmb_frame> reply = std::vector<rpmb_frame>(4);
   mmc_rpmb card{core, reply};
 
@@ -125,7 +128,7 @@ TEST_F(mmc_fixture, ProgramKeyAndReadCounter) {
   const auto mac = r.key_mac();
   const bytes expect = hmac(key, r);
   for (std::size_t i = 0; i < 32; ++i)
-    EXPECT_EQ(mac[i], expect[i]);
+    EXPECT_EQ(mac[i], expect.at(i));
 }
 
 TEST_F(mmc_fixture, WriteReadThroughCommands) {
@@ -171,9 +174,9 @@ TEST_F(mmc_fixture, ReadBlockCountMismatch) {
   rpmb_frame q;
   q.set_req_resp(rpmb_req::read_counter);
   (void)send(q);
-  rpmb_frame two[2];
+  reloco::array<rpmb_frame, 2> two;
   EXPECT_EQ(cmd(mmc_cmd::set_block_count, 2) & mmc_status::error_mask, 0u);
-  EXPECT_NE(cmd(mmc_cmd::read_multiple, 0, {}, reloco::span<rpmb_frame>(two, 2)) & mmc_status::block_len_error, 0u);
+  EXPECT_NE(cmd(mmc_cmd::read_multiple, 0, {}, reloco::span<rpmb_frame>(two)) & mmc_status::block_len_error, 0u);
 }
 
 TEST_F(mmc_fixture, SendStatusReturnsAndClearsSticky) {

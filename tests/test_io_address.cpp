@@ -37,13 +37,15 @@ TEST(IoAddressTest, CustomIntegerTypeForPortIoSpace) {
 }
 
 TEST(IoAddressTest, TagAndTypeCasting) {
-  io_address<void, device_io_space> void_addr(0x4000);
+  RELOCO_UNSAFE("the cast addresses are compared, never accessed") {
+    io_address<void, device_io_space> void_addr(0x4000);
 
-  auto reg_addr = void_addr.cast_type<mmio_regs>();
-  EXPECT_EQ(reg_addr.value, 0x4000u);
+    auto reg_addr = void_addr.cast_type<mmio_regs>();
+    EXPECT_EQ(reg_addr.value, 0x4000u);
 
-  auto secure_addr = reg_addr.cast_space<secure_io_space>();
-  EXPECT_EQ(secure_addr.value, 0x4000u);
+    auto secure_addr = reg_addr.cast_space<secure_io_space>();
+    EXPECT_EQ(secure_addr.value, 0x4000u);
+  }
 }
 
 TEST(IoAddressTest, ComparisonOperators) {

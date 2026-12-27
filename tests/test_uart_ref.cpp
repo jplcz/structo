@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
 #include <gtest/gtest.h>
 #include <structo/hw/uart_ref.hpp>
 
@@ -43,11 +44,13 @@ template <> struct structo::hw::uart_traits<fake_uart> {
     return {};
   }
   static reloco::result<std::uint8_t> try_get_byte(fake_uart &b) noexcept {
-    if (b.rx.empty())
-      return reloco::unexpected(reloco::error::try_again);
-    auto v = b.rx.front();
-    b.rx.pop_front();
-    return v;
+    RELOCO_UNSAFE("the bytes are within the buffers") {
+      if (b.rx.empty())
+        return reloco::unexpected(reloco::error::try_again);
+      auto v = b.rx.front();
+      b.rx.pop_front();
+      return v;
+    }
   }
 };
 
@@ -92,14 +95,14 @@ TEST(UartRefTest, UnboundRefFailsEveryOperation) {
 }
 
 TEST(UartRefTest, BoundRefReportsTrue) {
-  fake_uart dev;
-  uart_ref ref(dev);
+  const test_cell<fake_uart> dev{};
+  uart_ref ref(*dev);
   EXPECT_TRUE(static_cast<bool>(ref));
 }
 
 TEST(UartRefTest, ConfigureAndReadBackCurrentConfig) {
-  fake_uart dev;
-  uart_ref ref(dev);
+  const test_cell<fake_uart> dev{};
+  uart_ref ref(*dev);
 
   uart_config cfg;
   cfg.baud_rate = 9600;
@@ -125,23 +128,25 @@ TEST(UartRefTest, DefaultConfigIs115200_8N1NoFlowControl) {
 }
 
 TEST(UartRefTest, PutByteAndGetByteRoundTrip) {
-  fake_uart dev;
-  uart_ref ref(dev);
+  RELOCO_UNSAFE("the bytes are within the buffers") {
+    const test_cell<fake_uart> dev{};
+    uart_ref ref(*dev);
 
-  ASSERT_TRUE(ref.put_byte(std::uint8_t('A')).has_value());
-  ASSERT_FALSE(dev.tx.empty());
-  EXPECT_EQ(dev.tx.back(), 'A');
+    ASSERT_TRUE(ref.put_byte(std::uint8_t('A')).has_value());
+    ASSERT_FALSE(dev->tx.empty());
+    EXPECT_EQ(dev->tx.back(), 'A');
 
-  dev.rx.push_back('Z');
-  auto b = ref.get_byte();
-  ASSERT_TRUE(b.has_value());
-  EXPECT_EQ(b.value(), 'Z');
+    dev->rx.push_back('Z');
+    auto b = ref.get_byte();
+    ASSERT_TRUE(b.has_value());
+    EXPECT_EQ(b.value(), 'Z');
+  }
 }
 
 TEST(UartRefTest, PutByteTimesOutWhenNeverReady) {
-  fake_uart dev;
-  uart_ref ref(dev);
-  dev.tx_busy = true;
+  const test_cell<fake_uart> dev{};
+  uart_ref ref(*dev);
+  dev->tx_busy = true;
 
   auto r = ref.put_byte(std::uint8_t('Q'), 10);
   ASSERT_FALSE(r.has_value());
@@ -149,8 +154,8 @@ TEST(UartRefTest, PutByteTimesOutWhenNeverReady) {
 }
 
 TEST(UartRefTest, GetByteTimesOutWhenNeverReady) {
-  fake_uart dev;
-  uart_ref ref(dev);
+  const test_cell<fake_uart> dev{};
+  uart_ref ref(*dev);
 
   auto r = ref.get_byte(10);
   ASSERT_FALSE(r.has_value());
@@ -158,68 +163,68 @@ TEST(UartRefTest, GetByteTimesOutWhenNeverReady) {
 }
 
 TEST(UartRefTest, WriteSendsEveryByteInOrder) {
-  fake_uart dev;
-  uart_ref ref(dev);
+  const test_cell<fake_uart> dev{};
+  uart_ref ref(*dev);
 
   std::array<std::uint8_t, 3> data{'a', 'b', 'c'};
   ASSERT_TRUE(ref.write(span<const std::uint8_t>(data.data(), data.size())).has_value());
-  ASSERT_EQ(dev.tx.size(), 3u);
-  EXPECT_EQ(dev.tx[0], 'a');
-  EXPECT_EQ(dev.tx[1], 'b');
-  EXPECT_EQ(dev.tx[2], 'c');
+  ASSERT_EQ(dev->tx.size(), 3u);
+  EXPECT_EQ(dev->tx.at(0), 'a');
+  EXPECT_EQ(dev->tx.at(1), 'b');
+  EXPECT_EQ(dev->tx.at(2), 'c');
 }
 
 TEST(UartRefTest, WriteStopsAtFirstFailure) {
-  fake_uart dev;
-  uart_ref ref(dev);
-  dev.tx_busy = true;
+  const test_cell<fake_uart> dev{};
+  uart_ref ref(*dev);
+  dev->tx_busy = true;
 
   std::array<std::uint8_t, 3> data{'a', 'b', 'c'};
   auto r = ref.write(span<const std::uint8_t>(data.data(), data.size()), 5);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), error::timed_out);
-  EXPECT_TRUE(dev.tx.empty());
+  EXPECT_TRUE(dev->tx.empty());
 }
 
 TEST(UartRefTest, WriteStringTranslatesNewlinesToCrlf) {
-  fake_uart dev;
-  uart_ref ref(dev);
+  const test_cell<fake_uart> dev{};
+  uart_ref ref(*dev);
 
   ASSERT_TRUE(ref.write_string("hi\n").has_value());
   std::string got;
-  for (auto c : dev.tx)
+  for (auto c : dev->tx)
     got.push_back(static_cast<char>(c));
   EXPECT_EQ(got, "hi\r\n");
 }
 
 TEST(UartRefTest, WriteStringWithoutNewlinesIsUnchanged) {
-  fake_uart dev;
-  uart_ref ref(dev);
+  const test_cell<fake_uart> dev{};
+  uart_ref ref(*dev);
 
   ASSERT_TRUE(ref.write_string("boot").has_value());
   std::string got;
-  for (auto c : dev.tx)
+  for (auto c : dev->tx)
     got.push_back(static_cast<char>(c));
   EXPECT_EQ(got, "boot");
 }
 
 TEST(UartRefTest, ReadAvailableDrainsOnlyWhatIsReady) {
-  fake_uart dev;
-  uart_ref ref(dev);
-  dev.rx.push_back('x');
-  dev.rx.push_back('y');
+  const test_cell<fake_uart> dev{};
+  uart_ref ref(*dev);
+  dev->rx.push_back('x');
+  dev->rx.push_back('y');
 
   std::array<std::uint8_t, 8> dst{};
   auto n = ref.read_available(span<std::uint8_t>(dst.data(), dst.size()));
   ASSERT_TRUE(n.has_value());
   EXPECT_EQ(n.value(), 2u);
-  EXPECT_EQ(dst[0], 'x');
-  EXPECT_EQ(dst[1], 'y');
+  EXPECT_EQ(dst.at(0), 'x');
+  EXPECT_EQ(dst.at(1), 'y');
 }
 
 TEST(UartRefTest, ReadAvailableReturnsZeroWhenNothingReady) {
-  fake_uart dev;
-  uart_ref ref(dev);
+  const test_cell<fake_uart> dev{};
+  uart_ref ref(*dev);
 
   std::array<std::uint8_t, 8> dst{};
   auto n = ref.read_available(span<std::uint8_t>(dst.data(), dst.size()));
@@ -228,17 +233,17 @@ TEST(UartRefTest, ReadAvailableReturnsZeroWhenNothingReady) {
 }
 
 TEST(UartRefTest, ReadAvailableStopsEarlyWhenDestinationFillsUp) {
-  fake_uart dev;
-  uart_ref ref(dev);
-  dev.rx.push_back('1');
-  dev.rx.push_back('2');
-  dev.rx.push_back('3');
+  const test_cell<fake_uart> dev{};
+  uart_ref ref(*dev);
+  dev->rx.push_back('1');
+  dev->rx.push_back('2');
+  dev->rx.push_back('3');
 
   std::array<std::uint8_t, 2> dst{};
   auto n = ref.read_available(span<std::uint8_t>(dst.data(), dst.size()));
   ASSERT_TRUE(n.has_value());
   EXPECT_EQ(n.value(), 2u);
-  EXPECT_EQ(dev.rx.size(), 1u); // one byte still buffered in the backend
+  EXPECT_EQ(dev->rx.size(), 1u); // one byte still buffered in the backend
 }
 
 TEST(UartRefTest, CurrentConfigUnsupportedOnBareBackend) {
@@ -251,9 +256,9 @@ TEST(UartRefTest, CurrentConfigUnsupportedOnBareBackend) {
 }
 
 TEST(UartRefTest, TryPutByteAndTryGetByteReportTryAgainWhenNotReady) {
-  fake_uart dev;
-  uart_ref ref(dev);
-  dev.tx_busy = true;
+  const test_cell<fake_uart> dev{};
+  uart_ref ref(*dev);
+  dev->tx_busy = true;
 
   auto w = ref.try_put_byte(std::uint8_t('x'));
   ASSERT_FALSE(w.has_value());

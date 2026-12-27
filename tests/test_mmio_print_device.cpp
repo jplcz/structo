@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/array.hpp>
 #include <structo/hypervisor/mmio_print_device.hpp>
 
 #include <string>
@@ -75,8 +76,8 @@ TEST_F(MmioPrintDeviceTest, ReadingAlwaysReturnsTheProbeMagic) {
 }
 
 TEST_F(MmioPrintDeviceTest, OutOfRangeAccessIsRejectedBeforeReachingTheDevice) {
-  std::byte buf[2] = {};
-  auto write = ref_.try_write(0, span<const std::byte>(buf, 2)); // wider than the 1-byte window
+  reloco::array<std::byte, 2> buf = {};
+  auto write = ref_.try_write(0, span<const std::byte>(buf)); // wider than the 1-byte window
   ASSERT_FALSE(write.has_value());
   EXPECT_EQ(write.error(), error::out_of_range);
 }

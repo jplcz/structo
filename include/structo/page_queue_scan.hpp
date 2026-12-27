@@ -37,7 +37,8 @@
  *
  * // Typical daemon pass: 'marker' is a per-daemon (or per-queue-and-daemon) descriptor allocated once.
  * structo::page_queue_scan scan(ops, queue_lock, marker, decay_scan_count(...));   // 4th arg: max_visits
- * for (auto page : scan) {                                  // queue lock is NOT held in the body
+ * while (const auto next = scan.next()) {                   // queue lock is NOT held in the body
+ *   const auto page = *next;
  *   scan.locked([&] {                                       // re-take it to validate and to move the page
  *     if (!still_on_active_queue(page)) return;             // freed / moved / re-queued meanwhile: skip
  *     age_or_demote(page);                                  // e.g. page_decay<>::step + queue_move
@@ -258,7 +259,8 @@ private:
  * // 'queue': the page_queue being scanned; 'queue_lock': its lock; 'marker': per-daemon cursor descriptor;
  * // 32: process at most 32 pages that were NOT requeued; 256: never examine more than 256 pages in total.
  * structo::page_queue_requeue_scan scan(ops, queue, queue_lock, marker, 32, 256);
- * for (auto page : scan) {                          // queue lock NOT held here
+ * while (const auto next = scan.next()) {           // queue lock NOT held here
+ *   const auto page = *next;
  *   lock_cache_of(page);                            // caller's own locks first (lock order: cache, then queue)
  *   if (!still_in_expected_state(page)) { unlock_cache_of(page); continue; }
  *   if (is_busy(page) || is_wired(page)) {

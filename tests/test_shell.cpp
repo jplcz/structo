@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include "bootldr_test_reactor.hpp"
+#include "test_cell.hpp"
 #include <structo/bootldr/shell.hpp>
 #include <structo/bootldr/shell_commands.hpp>
 #include <structo/bootldr/text_editor.hpp>
@@ -13,6 +14,8 @@
 #include <reloco/inline_string.hpp>
 
 #include <reloco/lifetime.hpp>
+
+#include <atomic>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
 
@@ -71,29 +74,31 @@ reloco::local_task<void> cmd_slow(command_call &call) noexcept {
 }
 
 reloco::local_task<void> cmd_ctx(command_call &call) noexcept {
-  ++*static_cast<int *>(call.ctx());
-  co_return;
+  RELOCO_UNSAFE("the context is the int the command was added with") {
+    ++*static_cast<int *>(call.ctx());
+    co_return;
+  }
 }
 
 class Shell : public ::testing::Test {
 protected:
-  fake_uart dev;
-  bootldr_test::loop io;
-  shell sh{io.r, hw::uart_ref(dev)};
-  shell_command sum{"sum", "sum <a> <b>: add two numbers", cmd_sum};
-  shell_command slow{"slow", "wait a few rounds", cmd_slow};
+  const test_cell<fake_uart> dev{};
+  const test_cell<bootldr_test::loop> io{};
+  const test_cell<shell> sh{io->r, hw::uart_ref(*dev)};
+  const test_cell<shell_command> sum{"sum", "sum <a> <b>: add two numbers", cmd_sum};
+  const test_cell<shell_command> slow{"slow", "wait a few rounds", cmd_slow};
 
   void SetUp() override {
-    ASSERT_TRUE(sh.add(sum).has_value());
-    ASSERT_TRUE(sh.add(slow).has_value());
-    ASSERT_TRUE(sh.start().has_value());
+    ASSERT_TRUE(sh->add(*sum).has_value());
+    ASSERT_TRUE(sh->add(*slow).has_value());
+    ASSERT_TRUE(sh->start().has_value());
   }
 
-  void run(unsigned rounds = 80) {
+  void run(unsigned rounds = 80) const {
     for (unsigned i = 0; i < rounds; ++i)
-      (void)io.r.poll();
+      (void)io->r.poll();
   }
-  bool out_has(reloco::string_view s) const { return dev.tx.contains(s); }
+  bool out_has(reloco::string_view s) const { return dev->tx.contains(s); }
 };
 
 } // namespace
@@ -101,20 +106,20 @@ protected:
 TEST_F(Shell, PrintsPromptAndRunsCommand) {
   run(2);
   EXPECT_TRUE(out_has("> "));
-  dev.type("sum 0x10 5\r");
+  dev->type("sum 0x10 5\r");
   run();
   EXPECT_TRUE(out_has("sum 0x10 5\r\n")); // echo
   EXPECT_TRUE(out_has("21\r\n"));
 }
 
 TEST_F(Shell, EmptyLinesAndStatementsAreIgnored) {
-  dev.type("\r   \r;;\rsum 1 2;\r");
+  dev->type("\r   \r;;\rsum 1 2;\r");
   run();
   EXPECT_TRUE(out_has("3\r\n"));
 }
 
 TEST_F(Shell, HelpListsRegisteredCommands) {
-  dev.type("help\r");
+  dev->type("help\r");
   run();
   EXPECT_TRUE(out_has("help  help [command]: list the commands or show one"));
   EXPECT_TRUE(out_has("sum  sum <a> <b>: add two numbers"));
@@ -122,34 +127,34 @@ TEST_F(Shell, HelpListsRegisteredCommands) {
 }
 
 TEST_F(Shell, ReportsUnknownCommandSyntaxErrorAndCommandFailure) {
-  dev.type("bogus 1\r");
+  dev->type("bogus 1\r");
   run();
   EXPECT_TRUE(out_has("unknown command: bogus\r\n"));
-  dev.type("sum \"x\r");
+  dev->type("sum \"x\r");
   run();
   EXPECT_TRUE(out_has("syntax error\r\n"));
-  dev.type("sum 1\r");
+  dev->type("sum 1\r");
   run();
   EXPECT_TRUE(out_has("error: "));
 }
 
 TEST_F(Shell, EditingKeys) {
-  dev.type("sumx");
-  dev.rxbuf[dev.rx_tail++] = 0x7f; // DEL
-  dev.type(" 1 2\r");
+  dev->type("sumx");
+  dev->rxbuf[dev->rx_tail++] = 0x7f; // DEL
+  dev->type(" 1 2\r");
   run();
   EXPECT_TRUE(out_has("\b \b"));
   EXPECT_TRUE(out_has("3\r\n"));
 
-  dev.type("garbage");
-  dev.rxbuf[dev.rx_tail++] = 0x15; // Ctrl-U
-  dev.type("sum 2 2\r");
+  dev->type("garbage");
+  dev->rxbuf[dev->rx_tail++] = 0x15; // Ctrl-U
+  dev->type("sum 2 2\r");
   run();
   EXPECT_TRUE(out_has("4\r\n"));
 
-  dev.type("sum 9 9");
-  dev.rxbuf[dev.rx_tail++] = 0x03; // Ctrl-C drops the line
-  dev.type("sum 1 1\r");
+  dev->type("sum 9 9");
+  dev->rxbuf[dev->rx_tail++] = 0x03; // Ctrl-C drops the line
+  dev->type("sum 1 1\r");
   run();
   EXPECT_TRUE(out_has("^C\r\n"));
   EXPECT_TRUE(out_has("2\r\n"));
@@ -157,7 +162,7 @@ TEST_F(Shell, EditingKeys) {
 }
 
 TEST_F(Shell, CrLfIsOneLineEnd) {
-  dev.type("sum 1 1\r\nsum 2 2\n");
+  dev->type("sum 1 1\r\nsum 2 2\n");
   run();
   EXPECT_TRUE(out_has("2\r\n"));
   EXPECT_TRUE(out_has("4\r\n"));
@@ -174,9 +179,9 @@ TEST_F(Shell, CommandsAreCoroutinesAndOtherTasksKeepRunning) {
       }
     }
   };
-  task_handle<> tick(io.r); // ends the ticker with the test
-  ASSERT_TRUE(tick.spawn(ticker::run(io.r, ticks)).has_value());
-  dev.type("slow\r");
+  task_handle<> tick(io->r); // ends the ticker with the test
+  ASSERT_TRUE(tick.spawn(ticker::run(io->r, ticks)).has_value());
+  dev->type("slow\r");
   run();
   EXPECT_TRUE(out_has("done\r\n"));
   EXPECT_GT(ticks, 10);
@@ -184,8 +189,8 @@ TEST_F(Shell, CommandsAreCoroutinesAndOtherTasksKeepRunning) {
 
 TEST_F(Shell, LineLengthIsBounded) {
   for (std::size_t i = 0; i < shell::line_capacity + 10; ++i)
-    dev.type("a");
-  dev.type("\r");
+    dev->type("a");
+  dev->type("\r");
   run(shell::line_capacity * 2 + 100);
   EXPECT_TRUE(out_has("\a")); // bell once the line buffer is full
   EXPECT_TRUE(out_has("unknown command: "));
@@ -194,21 +199,21 @@ TEST_F(Shell, LineLengthIsBounded) {
 TEST_F(Shell, RegistrationRules) {
   int hits = 0;
   shell_command dup{"sum", "dup", cmd_ctx, &hits};
-  EXPECT_EQ(sh.add(dup).error(), reloco::error::already_exists);
-  EXPECT_EQ(sh.add(sum).error(), reloco::error::invalid_state);
+  EXPECT_EQ(sh->add(dup).error(), reloco::error::already_exists);
+  EXPECT_EQ(sh->add(*sum).error(), reloco::error::invalid_state);
   shell_command empty{"", "x", cmd_ctx};
-  EXPECT_EQ(sh.add(empty).error(), reloco::error::invalid_argument);
+  EXPECT_EQ(sh->add(empty).error(), reloco::error::invalid_argument);
   shell_command blank{"two words", "x", cmd_ctx};
-  EXPECT_EQ(sh.add(blank).error(), reloco::error::invalid_argument);
+  EXPECT_EQ(sh->add(blank).error(), reloco::error::invalid_argument);
 
   shell_command c{"hit", "count calls", cmd_ctx, &hits};
-  ASSERT_TRUE(sh.add(c).has_value());
-  dev.type("hit\rhit\r");
+  ASSERT_TRUE(sh->add(c).has_value());
+  dev->type("hit\rhit\r");
   run();
   EXPECT_EQ(hits, 2);
 
-  sh.remove(c); // unregistered: unknown again
-  dev.type("hit\r");
+  sh->remove(c); // unregistered: unknown again
+  dev->type("hit\r");
   run();
   EXPECT_EQ(hits, 2);
   EXPECT_TRUE(out_has("unknown command: hit"));
@@ -217,109 +222,109 @@ TEST_F(Shell, RegistrationRules) {
 TEST_F(Shell, CommandUnregistersWhenDestroyed) {
   {
     shell_command tmp{"tmp", "temporary", cmd_ctx};
-    ASSERT_TRUE(sh.add(tmp).has_value());
-    EXPECT_TRUE(sh.find("tmp").has_value());
+    ASSERT_TRUE(sh->add(tmp).has_value());
+    EXPECT_TRUE(sh->find("tmp").has_value());
   }
-  EXPECT_FALSE(sh.find("tmp").has_value());
+  EXPECT_FALSE(sh->find("tmp").has_value());
 }
 
 TEST_F(Shell, VariablesAreExpandedIntoArguments) {
-  ASSERT_TRUE(sh.context().set("a", "16").has_value());
-  dev.type("sum $a ${a}\r");
+  ASSERT_TRUE(sh->context().set("a", "16").has_value());
+  dev->type("sum $a ${a}\r");
   run();
   EXPECT_TRUE(out_has("32\r\n"));
 
-  dev.type("set big \"x y\"\r");
-  dev.type("echo2 $big\r"); // unknown command is reported with the expanded name only for argv[0]
+  dev->type("set big \"x y\"\r");
+  dev->type("echo2 $big\r"); // unknown command is reported with the expanded name only for argv[0]
   run();
-  const auto big = sh.context().get("big");
+  const auto big = sh->context().get("big");
   ASSERT_TRUE(big.has_value());
   EXPECT_EQ(*big, "x y");
 
-  dev.type("set big\r");
+  dev->type("set big\r");
   run();
   EXPECT_TRUE(out_has("x y\r\n"));
-  dev.type("set\r");
+  dev->type("set\r");
   run();
   EXPECT_TRUE(out_has("a=16\r\n"));
 
   // Single quotes and backslashes suppress expansion; unknown variables are empty.
-  dev.type("bogus '$a' \\$a $nope\r");
+  dev->type("bogus '$a' \\$a $nope\r");
   run();
   EXPECT_TRUE(out_has("unknown command: bogus\r\n"));
-  dev.type("$a\r");
+  dev->type("$a\r");
   run();
   EXPECT_TRUE(out_has("unknown command: 16\r\n"));
 
-  dev.type("unset a\r");
+  dev->type("unset a\r");
   run();
-  EXPECT_FALSE(sh.context().get("a").has_value());
-  EXPECT_EQ(sh.context().unset("a").error(), reloco::error::not_found);
-  EXPECT_EQ(sh.context().set("1bad", "x").error(), reloco::error::invalid_argument);
+  EXPECT_FALSE(sh->context().get("a").has_value());
+  EXPECT_EQ(sh->context().unset("a").error(), reloco::error::not_found);
+  EXPECT_EQ(sh->context().set("1bad", "x").error(), reloco::error::invalid_argument);
 }
 
 TEST_F(Shell, ExpressionsAreEvaluatedInArguments) {
-  ASSERT_TRUE(sh.context().set("base", "0x10").has_value());
-  dev.type("sum $((base * 2 + 1)) $(( (1 << 4) | 3 ))\r"); // 33 + 19
+  ASSERT_TRUE(sh->context().set("base", "0x10").has_value());
+  dev->type("sum $((base * 2 + 1)) $(( (1 << 4) | 3 ))\r"); // 33 + 19
   run();
   EXPECT_TRUE(out_has("52\r\n"));
-  dev.type("sum $((7 / 0)) 1\r");
+  dev->type("sum $((7 / 0)) 1\r");
   run();
   EXPECT_TRUE(out_has("error: "));
-  dev.type("sum '$((1+1))' 1\r"); // single quotes: literal
+  dev->type("sum '$((1+1))' 1\r"); // single quotes: literal
   run();
   EXPECT_TRUE(out_has("error: "));
 }
 
 TEST_F(Shell, FunctionsRunWithPositionalParameters) {
-  dev.type("function addv 'sum $1 $2'\r");
-  dev.type("function cnt 'sum $# 0; sum $0 0'\r"); // $0 is not a number: second statement fails
-  dev.type("addv 3 4\r");
+  dev->type("function addv 'sum $1 $2'\r");
+  dev->type("function cnt 'sum $# 0; sum $0 0'\r"); // $0 is not a number: second statement fails
+  dev->type("addv 3 4\r");
   run();
   EXPECT_TRUE(out_has("7\r\n"));
-  dev.type("cnt a b c\r");
+  dev->type("cnt a b c\r");
   run();
   EXPECT_TRUE(out_has("3\r\n"));
   EXPECT_TRUE(out_has("error: "));
-  dev.type("function sum 'x'\r"); // would hide a command
+  dev->type("function sum 'x'\r"); // would hide a command
   run();
-  EXPECT_FALSE(sh.context().function_body("sum").has_value());
-  dev.type("unfunction addv\r");
+  EXPECT_FALSE(sh->context().function_body("sum").has_value());
+  dev->type("unfunction addv\r");
   run();
-  EXPECT_FALSE(sh.context().function_body("addv").has_value());
+  EXPECT_FALSE(sh->context().function_body("addv").has_value());
 }
 
 TEST_F(Shell, FunctionsHaveTheirOwnDynamicScope) {
-  ASSERT_TRUE(sh.context().set("x", "1").has_value());
-  dev.type("function g 'sum $x 0'\r");
-  dev.type("function f 'set x 2; set y 5; sum $x $x; g; set -g z 7'\r");
-  dev.type("f\r");
+  ASSERT_TRUE(sh->context().set("x", "1").has_value());
+  dev->type("function g 'sum $x 0'\r");
+  dev->type("function f 'set x 2; set y 5; sum $x $x; g; set -g z 7'\r");
+  dev->type("f\r");
   run(200);
   EXPECT_TRUE(out_has("4\r\n")); // f sees its own x
   EXPECT_TRUE(out_has("2\r\n")); // g, called by f, sees f's x (dynamic scope)
-  const auto x = sh.context().get("x");
+  const auto x = sh->context().get("x");
   ASSERT_TRUE(x.has_value());
   EXPECT_EQ(*x, "1");                              // the caller's x is untouched
-  EXPECT_FALSE(sh.context().get("y").has_value()); // locals vanish on return
-  EXPECT_TRUE(sh.context().get("z").has_value());  // set -g is global
-  dev.type("g\r");
+  EXPECT_FALSE(sh->context().get("y").has_value()); // locals vanish on return
+  EXPECT_TRUE(sh->context().get("z").has_value());  // set -g is global
+  dev->type("g\r");
   run();
   EXPECT_TRUE(out_has("1\r\n"));
 }
 
 TEST_F(Shell, FunctionRecursionIsBounded) {
-  dev.type("function again again\r");
-  dev.type("again\r");
+  dev->type("function again again\r");
+  dev->type("again\r");
   run(500);
   EXPECT_TRUE(out_has("error: "));
-  dev.type("sum 1 1\r"); // the shell is still alive and the scope chain unwound
+  dev->type("sum 1 1\r"); // the shell is still alive and the scope chain unwound
   run();
   EXPECT_TRUE(out_has("2\r\n"));
-  EXPECT_EQ(sh.context().positional_count(), 0u);
+  EXPECT_EQ(sh->context().positional_count(), 0u);
 }
 
 TEST_F(Shell, NativeAndBuiltinFunctionsInExpressions) {
-  ASSERT_TRUE(sh.context()
+  ASSERT_TRUE(sh->context()
                   .add_function(
                       "twice",
                       +[](void *, reloco::span<const std::uint64_t> a) noexcept -> reloco::result<std::uint64_t> {
@@ -327,13 +332,13 @@ TEST_F(Shell, NativeAndBuiltinFunctionsInExpressions) {
                                              : reloco::unexpected(reloco::error::invalid_argument);
                       })
                   .has_value());
-  dev.type("sum $((twice(4) + min(3, 9))) 0\r");
+  dev->type("sum $((twice(4) + min(3, 9))) 0\r");
   run();
   EXPECT_TRUE(out_has("11\r\n"));
-  dev.type("sum $((align_up(0x1001, 0x1000))) 0\r");
+  dev->type("sum $((align_up(0x1001, 0x1000))) 0\r");
   run();
   EXPECT_TRUE(out_has("8192\r\n"));
-  dev.type("sum $((nope(1))) 0\r");
+  dev->type("sum $((nope(1))) 0\r");
   run();
   EXPECT_TRUE(out_has("error: "));
 }
@@ -361,28 +366,28 @@ TEST(Expression, Evaluates) {
 }
 
 TEST_F(Shell, ExecuteRunsALineWithoutTheConsole) {
-  sh.stop(); // no interactive loop
+  sh->stop(); // no interactive loop
   const reloco::string_view line = "sum 40 2";
-  auto t = shell::execute(sh, line);
-  ASSERT_TRUE(reloco::io::spawn(io.r, std::move(t)).has_value());
+  auto t = shell::execute(*sh, line);
+  ASSERT_TRUE(reloco::io::spawn(io->r, std::move(t)).has_value());
   run(5);
   EXPECT_TRUE(out_has("42\r\n"));
 }
 
 namespace {
 
-int g_resets = 0;
-std::uint64_t g_go = 0;
+std::atomic<int> g_resets{0};
+std::atomic<std::uint64_t> g_go{0};
 
 class ShellCmds : public ::testing::Test {
 protected:
   generic_commands_hooks hooks = make_hooks();
-  generic_commands cmds{hooks}; // before the shell it is lent to
-  fake_uart dev;
-  bootldr_test::loop io;
-  shell sh{io.r, hw::uart_ref(dev)};
-  alignas(8) std::uint8_t mem[128]{};
-  alignas(8) std::uint8_t mem2[128]{};
+  const test_cell<generic_commands> cmds{hooks}; // before the shell it is lent to
+  const test_cell<fake_uart> dev{};
+  const test_cell<bootldr_test::loop> io{};
+  const test_cell<shell> sh{io->r, hw::uart_ref(*dev)};
+  alignas(8) const test_cell<reloco::array<std::uint8_t, 128>> mem{};
+  alignas(8) const test_cell<reloco::array<std::uint8_t, 128>> mem2{};
 
   static void count_reset() noexcept { ++g_resets; }
   static void record_go(std::uint64_t a) noexcept { g_go = a; }
@@ -396,23 +401,23 @@ protected:
   void SetUp() override {
     g_resets = 0;
     g_go = 0;
-    ASSERT_TRUE(cmds.add_all(sh).has_value());
-    ASSERT_TRUE(sh.start().has_value());
+    ASSERT_TRUE(cmds->add_all(*sh).has_value());
+    ASSERT_TRUE(sh->start().has_value());
   }
 
   static std::uint64_t addr(const void *p) { return reinterpret_cast<std::uintptr_t>(p); }
 
   // Types "<fmt>\r" with the arguments substituted and runs the reactor.
-  template <typename... A> void cmd(microfmt::string_view fmt, const A &...a) {
+  template <typename... A> void cmd(microfmt::string_view fmt, const A &...a) const {
     const auto line = microfmt::format<128>(fmt, a...);
-    dev.type(line.view());
-    dev.type("\r");
+    dev->type(line.view());
+    dev->type("\r");
     for (int i = 0; i < 600; ++i) {
-      io.advance_ms(1);
-      (void)io.r.poll();
+      io->advance_ms(1);
+      (void)io->r.poll();
     }
   }
-  bool out_has(reloco::string_view s) const { return dev.tx.contains(s); }
+  bool out_has(reloco::string_view s) const { return dev->tx.contains(s); }
 };
 
 } // namespace
@@ -420,7 +425,7 @@ protected:
 TEST_F(ShellCmds, EchoUptimeSleep) {
   cmd("echo hello \"big world\"");
   EXPECT_TRUE(out_has("hello big world\r\n"));
-  io.advance_ms(5000);
+  io->advance_ms(5000);
   cmd("uptime");
   EXPECT_TRUE(out_has(" ms\r\n"));
   cmd("sleep 20");
@@ -428,26 +433,28 @@ TEST_F(ShellCmds, EchoUptimeSleep) {
 }
 
 TEST_F(ShellCmds, Crc32OfMemory) {
-  std::memcpy(mem, "123456789", 9);
-  cmd("crc32 {} 9 sum", addr(mem));
-  EXPECT_TRUE(out_has("0xcbf43926\r\n"));
-  EXPECT_EQ(sh.context().get("sum").value(), "0xcbf43926");
+  RELOCO_UNSAFE("the addresses are of the test's own buffers") {
+    std::memcpy(mem->data(), "123456789", 9);
+    cmd("crc32 {} 9 sum", addr(mem->data()));
+    EXPECT_TRUE(out_has("0xcbf43926\r\n"));
+    EXPECT_EQ(sh->context().get("sum").value(), "0xcbf43926");
+  }
 }
 
 TEST_F(ShellCmds, FindListsMatches) {
-  mem[3] = 0x7e;
-  mem[40] = 0x7e;
-  cmd("find {} 64 0x7e", addr(mem));
-  const auto line_a = microfmt::format<32>("{:#x}\r\n", addr(mem) + 3);
+  (*mem)[3] = 0x7e;
+  (*mem)[40] = 0x7e;
+  cmd("find {} 64 0x7e", addr(mem->data()));
+  const auto line_a = microfmt::format<32>("{:#x}\r\n", addr(mem->data()) + 3);
   EXPECT_TRUE(out_has(line_a.view()));
-  const auto line_b = microfmt::format<32>("{:#x}\r\n", addr(mem) + 40);
+  const auto line_b = microfmt::format<32>("{:#x}\r\n", addr(mem->data()) + 40);
   EXPECT_TRUE(out_has(line_b.view()));
-  const auto line_c = microfmt::format<32>("{:#x}\r\n", addr(mem) + 4);
+  const auto line_c = microfmt::format<32>("{:#x}\r\n", addr(mem->data()) + 4);
   EXPECT_FALSE(out_has(line_c.view()));
 }
 
 TEST_F(ShellCmds, MtestPassesOnGoodMemory) {
-  cmd("mtest {} 128", addr(mem));
+  cmd("mtest {} 128", addr(mem->data()));
   EXPECT_TRUE(out_has("ok\r\n"));
   EXPECT_FALSE(out_has("error"));
 }
@@ -467,7 +474,7 @@ TEST_F(ShellCmds, IfPicksABranch) {
   cmd("if abc == abd 'echo same' 'echo differ'");
   EXPECT_TRUE(out_has("differ\r\n"));
   cmd("if 1 == 2 'set z 1'");
-  EXPECT_FALSE(sh.context().get("z").has_value());
+  EXPECT_FALSE(sh->context().get("z").has_value());
   cmd("if abc < abd 'echo x'");
   EXPECT_TRUE(out_has("error"));
 }
@@ -483,80 +490,82 @@ TEST_F(ShellCmds, RepeatRunsWithCounter) {
 TEST_F(ShellCmds, SourceRunsAScriptFromMemory) {
   const reloco::string_view script = "set a 5\r\necho first; echo $a\n\n# comment\nfunction two 'echo $1 $1'\ntwo x";
   for (std::size_t i = 0; i < script.size(); ++i)
-    mem[i] = static_cast<std::uint8_t>(script[i]);
-  mem[script.size()] = 0; // NUL-terminated: no length needed
-  cmd("source {}", addr(mem));
+    (*mem)[i] = static_cast<std::uint8_t>(script[i]);
+  (*mem)[script.size()] = 0; // NUL-terminated: no length needed
+  cmd("source {}", addr(mem->data()));
   EXPECT_TRUE(out_has("first\r\n"));
   EXPECT_TRUE(out_has("5\r\n"));
   EXPECT_TRUE(out_has("x x\r\n"));
 
   const reloco::string_view bad = "echo ok\nnope\necho never";
   for (std::size_t i = 0; i < bad.size(); ++i)
-    mem2[i] = static_cast<std::uint8_t>(bad[i]);
-  cmd("source {} {}", addr(mem2), bad.size()); // stops at the unknown command
+    (*mem2)[i] = static_cast<std::uint8_t>(bad[i]);
+  cmd("source {} {}", addr(mem2->data()), bad.size()); // stops at the unknown command
   EXPECT_TRUE(out_has("ok\r\n"));
   EXPECT_TRUE(out_has("unknown command: nope\r\n"));
   EXPECT_FALSE(out_has("never"));
 }
 
 TEST_F(ShellCmds, ExecuteScriptWithoutTheConsole) {
-  sh.stop();
+  sh->stop();
   const reloco::string_view script = "set k 3\necho $((k * 2)); echo done";
-  ASSERT_TRUE(reloco::io::spawn(io.r, shell::execute_script(sh, script)).has_value());
+  ASSERT_TRUE(reloco::io::spawn(io->r, shell::execute_script(*sh, script)).has_value());
   for (int i = 0; i < 50; ++i)
-    (void)io.r.poll();
+    (void)io->r.poll();
   EXPECT_TRUE(out_has("6\r\n"));
   EXPECT_TRUE(out_has("done\r\n"));
 }
 
 TEST_F(ShellCmds, ExpressionFunctions) {
-  mem[0] = 0x01;
-  mem[1] = 0x02;
-  cmd("echo $((peek8({})))", addr(mem));
+  (*mem)[0] = 0x01;
+  (*mem)[1] = 0x02;
+  cmd("echo $((peek8({})))", addr(mem->data()));
   EXPECT_TRUE(out_has("1\r\n"));
-  cmd("echo $((peek16({}) == 0))", addr(mem)); // '==' is not supported: syntax error
+  cmd("echo $((peek16({}) == 0))", addr(mem->data())); // '==' is not supported: syntax error
   EXPECT_TRUE(out_has("error: "));
-  cmd("echo $((peek16({}) & 0xff00))", addr(mem));
+  cmd("echo $((peek16({}) & 0xff00))", addr(mem->data()));
   EXPECT_TRUE(out_has("512\r\n")); // little-endian host: 0x0201 & 0xff00
   cmd("echo $((bit(3) | mask(2)))");
   EXPECT_TRUE(out_has("11\r\n"));
   cmd("echo $((bit(64)))");
   EXPECT_TRUE(out_has("0\r\n"));
-  EXPECT_TRUE(sh.context().evaluate("peek8(1, 2)").error() == reloco::error::invalid_argument);
+  EXPECT_TRUE(sh->context().evaluate("peek8(1, 2)").error() == reloco::error::invalid_argument);
 }
 
 TEST_F(ShellCmds, MemoryWriteDumpFillCopy) {
-  cmd("mw {} 0x04030201", addr(mem));
-  EXPECT_EQ(mem[0], 1);
-  EXPECT_EQ(mem[3], 4);
-  cmd("mw {} 0xaa 1", addr(mem + 8));
-  EXPECT_EQ(mem[8], 0xaa);
-  cmd("mw {} 0x1122334455667788 8", addr(mem + 16));
-  EXPECT_EQ(mem[16], 0x88);
-  EXPECT_EQ(mem[23], 0x11);
+  RELOCO_UNSAFE("the addresses are of the test's own buffers") {
+    cmd("mw {} 0x04030201", addr(mem->data()));
+    EXPECT_EQ((*mem)[0], 1);
+    EXPECT_EQ((*mem)[3], 4);
+    cmd("mw {} 0xaa 1", addr(mem->data() + 8));
+    EXPECT_EQ((*mem)[8], 0xaa);
+    cmd("mw {} 0x1122334455667788 8", addr(mem->data() + 16));
+    EXPECT_EQ((*mem)[16], 0x88);
+    EXPECT_EQ((*mem)[23], 0x11);
 
-  cmd("fill {} 8 0x5a", addr(mem + 32));
-  for (int i = 32; i < 40; ++i)
-    EXPECT_EQ(mem[i], 0x5a);
-  EXPECT_EQ(mem[40], 0);
+    cmd("fill {} 8 0x5a", addr(mem->data() + 32));
+    for (std::size_t i = 32; i < 40; ++i)
+      EXPECT_EQ((*mem)[i], 0x5a);
+    EXPECT_EQ((*mem)[40], 0);
 
-  cmd("md {} 16", addr(mem));
-  EXPECT_TRUE(out_has("01 02 03 04"));
+    cmd("md {} 16", addr(mem->data()));
+    EXPECT_TRUE(out_has("01 02 03 04"));
 
-  cmd("cp {} {} 24", addr(mem2), addr(mem));
-  for (int i = 0; i < 24; ++i)
-    EXPECT_EQ(mem2[i], mem[i]);
-  // Overlapping copy towards higher addresses must behave like memmove.
-  cmd("cp {} {} 8", addr(mem + 2), addr(mem));
-  EXPECT_EQ(mem[2], 1);
-  EXPECT_EQ(mem[5], 4);
+    cmd("cp {} {} 24", addr(mem2->data()), addr(mem->data()));
+    for (std::size_t i = 0; i < 24; ++i)
+      EXPECT_EQ((*mem2)[i], (*mem)[i]);
+    // Overlapping copy towards higher addresses must behave like memmove.
+    cmd("cp {} {} 8", addr(mem->data() + 2), addr(mem->data()));
+    EXPECT_EQ((*mem)[2], 1);
+    EXPECT_EQ((*mem)[5], 4);
+  }
 }
 
 TEST_F(ShellCmds, CompareReportsDifference) {
-  cmd("cmp {} {} 32", addr(mem), addr(mem2));
+  cmd("cmp {} {} 32", addr(mem->data()), addr(mem2->data()));
   EXPECT_TRUE(out_has("equal (32 bytes)"));
-  mem2[9] = 0x77;
-  cmd("cmp {} {} 32", addr(mem), addr(mem2));
+  (*mem2)[9] = 0x77;
+  cmd("cmp {} {} 32", addr(mem->data()), addr(mem2->data()));
   EXPECT_TRUE(out_has("differ at offset 0x9"));
   EXPECT_TRUE(out_has("error: invalid_state"));
 }
@@ -565,9 +574,9 @@ TEST_F(ShellCmds, UsageErrorsAndErrorNames) {
   cmd("md");
   EXPECT_TRUE(out_has("usage: md <addr>"));
   EXPECT_TRUE(out_has("error: invalid_argument"));
-  cmd("mw {} 1 3", addr(mem));
+  cmd("mw {} 1 3", addr(mem->data()));
   EXPECT_TRUE(out_has("usage: mw"));
-  cmd("fill {} 4 300", addr(mem));
+  cmd("fill {} 4 300", addr(mem->data()));
   EXPECT_TRUE(out_has("usage: fill"));
 }
 
@@ -583,15 +592,15 @@ TEST_F(ShellCmds, HooksAndHelp) {
 }
 
 TEST(ShellCmdsRegistration, HookCommandsAreOptional) {
-  generic_commands cmds;
+  const test_cell<generic_commands> cmds{};
   fake_uart dev;
   bootldr_test::loop io;
-  shell sh{io.r, hw::uart_ref(dev)};
-  ASSERT_TRUE(cmds.add_all(sh).has_value());
-  EXPECT_TRUE(sh.find("md").has_value());
-  EXPECT_FALSE(sh.find("go").has_value());
-  EXPECT_FALSE(sh.find("reset").has_value());
-  EXPECT_EQ(cmds.add_all(sh).error(), reloco::error::invalid_state);
+  const test_cell<shell> sh{io.r, hw::uart_ref(dev)};
+  ASSERT_TRUE(cmds->add_all(*sh).has_value());
+  EXPECT_TRUE(sh->find("md").has_value());
+  EXPECT_FALSE(sh->find("go").has_value());
+  EXPECT_FALSE(sh->find("reset").has_value());
+  EXPECT_EQ(cmds->add_all(*sh).error(), reloco::error::invalid_state);
 }
 
 namespace {

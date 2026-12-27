@@ -43,6 +43,7 @@
 
 #include "early_rendezvous_barrier.h"
 #include <reloco/lifetime.hpp>
+#include <reloco/send_sync.hpp>
 
 #include <cstddef>
 #include <memory>
@@ -88,11 +89,12 @@ template <typename F> void early_rendezvous_on_spin_trampoline(std::size_t arriv
  * wave (the leader); `false` for every other participant.
  */
 template <typename Traits, typename F>
-bool early_rendezvous_wait(structo_early_rendezvous_state &state, std::size_t num_cores, F &&on_spin) noexcept {
+bool early_rendezvous_wait(const structo_early_rendezvous_state &state, std::size_t num_cores, F &&on_spin) noexcept {
   using callback_t = std::remove_reference_t<F>;
   RELOCO_UNSAFE("state is a live reference; user_data is the address of on_spin, of the type the trampoline casts it "
                 "back to, alive for the call (the trampoline never writes through a const callback_t)") {
-    return structo_early_rendezvous_wait(&state, num_cores, &detail::early_rendezvous_spin_wait_trampoline<Traits>,
+    return structo_early_rendezvous_wait(const_cast<structo_early_rendezvous_state *>(&state), num_cores,
+                                         &detail::early_rendezvous_spin_wait_trampoline<Traits>,
                                          &detail::early_rendezvous_on_spin_trampoline<callback_t>,
                                          const_cast<void *>(static_cast<const void *>(std::addressof(on_spin)))) != 0;
   }
@@ -100,11 +102,19 @@ bool early_rendezvous_wait(structo_early_rendezvous_state &state, std::size_t nu
 
 /** @brief `early_rendezvous_wait<Traits>(state, num_cores, on_spin)` with a no-op spin callback. */
 template <typename Traits>
-bool early_rendezvous_wait(structo_early_rendezvous_state &state, std::size_t num_cores) noexcept {
+bool early_rendezvous_wait(const structo_early_rendezvous_state &state, std::size_t num_cores) noexcept {
   RELOCO_UNSAFE("state is a live reference, and there is no on_spin callback") {
-    return structo_early_rendezvous_wait(&state, num_cores, &detail::early_rendezvous_spin_wait_trampoline<Traits>,
-                                         nullptr, nullptr) != 0;
+    return structo_early_rendezvous_wait(const_cast<structo_early_rendezvous_state *>(&state), num_cores,
+                                         &detail::early_rendezvous_spin_wait_trampoline<Traits>, nullptr, nullptr) != 0;
   }
 }
 
 } // namespace structo::sync
+
+namespace reloco {
+
+template <>
+struct RELOCO_UNSAFE("every participant changes the state only with atomic operations")
+    is_sync<structo_early_rendezvous_state> : std::true_type {};
+
+} // namespace reloco

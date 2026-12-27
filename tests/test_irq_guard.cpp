@@ -7,6 +7,8 @@
 
 #include <utility>
 
+#include <atomic>
+
 using structo::sync::irq_guard;
 using structo::sync::irq_locked;
 using structo::sync::with_irq_disabled;
@@ -19,10 +21,10 @@ namespace {
 struct fake_irq_traits {
   using flags_type = int;
 
-  static inline int depth = 0;
-  static inline int save_count = 0;
-  static inline int restore_count = 0;
-  static inline int last_restored_flags = -1;
+  static inline std::atomic<int> depth{0};
+  static inline std::atomic<int> save_count{0};
+  static inline std::atomic<int> restore_count{0};
+  static inline std::atomic<int> last_restored_flags{-1};
 
   static flags_type hw_save_irqs() noexcept {
     ++save_count;
@@ -83,10 +85,11 @@ TEST_F(IrqGuardTest, MoveConstructionTransfersOwnershipAndDisarmsSource) {
   irq_guard<fake_irq_traits> first;
   EXPECT_EQ(fake_irq_traits::save_count, 1);
 
+  const int flags = first.saved_flags();
+
   irq_guard<fake_irq_traits> second(std::move(first));
-  EXPECT_FALSE(first.is_armed());
   EXPECT_TRUE(second.is_armed());
-  EXPECT_EQ(second.saved_flags(), first.saved_flags());
+  EXPECT_EQ(second.saved_flags(), flags);
 
   // Destroying the moved-from guard must not restore (it is disarmed); only
   // the moved-to guard restores once, on its own destruction.

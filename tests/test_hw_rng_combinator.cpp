@@ -28,9 +28,11 @@ template <> struct structo::hw::hw_rng_traits<fake_rng> {
   static reloco::result<std::uint64_t> try_generate64(fake_rng &b) noexcept {
     if (b.draws.empty())
       return reloco::unexpected(reloco::error::try_again);
-    auto v = b.draws.front();
-    b.draws.pop_front();
-    return v;
+    RELOCO_UNSAFE("the queue is not empty") {
+      auto v = b.draws.front();
+      b.draws.pop_front();
+      return v;
+    }
   }
   static bool is_available(fake_rng &b) noexcept { return b.available; }
 };

@@ -2,7 +2,11 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_global.hpp"
+
 #include <gtest/gtest.h>
+
+#include <reloco/lifetime.hpp>
 #include <structo/arch/tlb_flush.hpp>
 
 #include <cstdint>
@@ -50,8 +54,10 @@ struct call_counts {
 };
 
 call_counts &counts() {
-  static call_counts c;
-  return c;
+  RELOCO_UNSAFE("only this thread uses the call log") {
+    static const test_global<call_counts> c;
+    return c.get();
+  }
 }
 
 struct last_args {
@@ -62,8 +68,10 @@ struct last_args {
 };
 
 last_args &args() {
-  static last_args a;
-  return a;
+  RELOCO_UNSAFE("only this thread uses the call log") {
+    static const test_global<last_args> a;
+    return a.get();
+  }
 }
 
 } // namespace

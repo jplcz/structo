@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <reloco/lifetime.hpp>
 #include <structo/fs/ext4.hpp>
 
 #include "ext4_test_images.hpp"
@@ -27,10 +28,8 @@ using structo::hw::block_device_ref;
 struct ram_disk {
   std::vector<std::byte> mem;
   ram_disk() = default;
-  ram_disk(const test_images::image_chunk *chunks, std::size_t n) : mem(test_images::ext4_image_size) {
-    for (std::size_t i = 0; i < n; ++i)
-      std::memcpy(mem.data() + chunks[i].offset, chunks[i].data, chunks[i].size);
-  }
+  explicit ram_disk(span<const test_images::image_chunk> chunks)
+      : mem(test_images::expand(test_images::ext4_image_size, chunks)) {}
 };
 
 } // namespace
@@ -39,7 +38,7 @@ template <> struct structo::hw::block_device_traits<ram_disk> {
   static std::size_t block_size(ram_disk &) noexcept { return 512; }
   static std::uint64_t block_count(ram_disk &d) noexcept { return d.mem.size() / 512; }
   static reloco::result<void> try_read_blocks(ram_disk &d, std::uint64_t lba, span<std::byte> dst) noexcept {
-    std::memcpy(dst.data(), d.mem.data() + lba * 512, dst.size());
+    dst.copy_from(span<const std::byte>(d.mem).subspan(static_cast<std::size_t>(lba) * 512, dst.size()));
     return {};
   }
 };
@@ -57,7 +56,7 @@ struct variant {
 std::vector<std::byte> kernel_bytes(std::size_t n) {
   std::vector<std::byte> v(n);
   for (std::size_t i = 0; i < v.size(); ++i)
-    v[i] = static_cast<std::byte>((i * 7 + i / 251) & 255);
+    v.at(i) = static_cast<std::byte>((i * 7 + i / 251) & 255);
   return v;
 }
 
@@ -65,18 +64,18 @@ std::vector<std::byte> kernel_bytes(std::size_t n) {
 std::vector<std::byte> sparse_bytes() {
   std::vector<std::byte> v(12 * 3072 + 500);
   for (std::size_t i = 0; i < v.size(); ++i)
-    v[i] = (i % 3072 < 1024 && i / 3072 < 12) ? static_cast<std::byte>('A' + i / 3072) : std::byte{0};
+    v.at(i) = (i % 3072 < 1024 && i / 3072 < 12) ? static_cast<std::byte>('A' + i / 3072) : std::byte{0};
   return v;
 }
 
 std::string str(const std::vector<std::byte> &v, std::size_t n) {
   std::string s;
   for (std::size_t i = 0; i < n; ++i)
-    s.push_back(static_cast<char>(v[i]));
+    s.push_back(static_cast<char>(v.at(i)));
   return s;
 }
 
-ext4_filesystem mount_or_die(block_device_ref dev, span<std::byte> scratch) {
+ext4_filesystem mount_or_die(block_device_ref dev RELOCO_LIFETIMEBOUND, span<std::byte> scratch RELOCO_LIFETIMEBOUND) {
   auto r = ext4_filesystem::try_mount(dev, scratch);
   if (!r)
     std::abort(); // fixtures only mount known-good images
@@ -90,17 +89,20 @@ struct mounted {
   ext4_filesystem ext;
   filesystem_ref fs;
 
-  explicit mounted(ram_disk &d) : dev(d), ext(mount_or_die(dev, span<std::byte>(scratch))), fs(ext) {}
+  explicit mounted(ram_disk &d RELOCO_LIFETIMEBOUND)
+      : dev(d), ext(mount_or_die(dev, span<std::byte>(scratch))), fs(ext) {}
+  mounted(const mounted &) = delete; // the volume borrows the scratch buffer beside it
+  mounted &operator=(const mounted &) = delete;
 };
 
 class Ext4Test : public ::testing::Test {
 protected:
   void SetUp() override {
     using namespace test_images;
-    vars.push_back({"a: 1k extents+journal", 1024, true, 40000, ram_disk(ext4_a, std::size(ext4_a))});
-    vars.push_back({"b: 4k extents", 4096, true, 40000, ram_disk(ext4_b, std::size(ext4_b))});
-    vars.push_back({"c: 1k block maps", 1024, false, 300000, ram_disk(ext4_c, std::size(ext4_c))});
-    vars.push_back({"d: 1k htree", 1024, true, 40000, ram_disk(ext4_d, std::size(ext4_d))});
+    vars.push_back({"a: 1k extents+journal", 1024, true, 40000, ram_disk(ext4_a)});
+    vars.push_back({"b: 4k extents", 4096, true, 40000, ram_disk(ext4_b)});
+    vars.push_back({"c: 1k block maps", 1024, false, 300000, ram_disk(ext4_c)});
+    vars.push_back({"d: 1k htree", 1024, true, 40000, ram_disk(ext4_d)});
   }
 
   std::vector<variant> vars;
@@ -108,28 +110,31 @@ protected:
   template <typename F> void for_each(F &&f) {
     for (auto &v : vars) {
       SCOPED_TRACE(v.name);
-      mounted m(v.disk);
+      ram_disk disk = v.disk; // a fresh copy: the volume borrows it while the test reads the variant
+      mounted m(disk);
       f(m, v);
     }
   }
 };
 
 std::vector<std::string> list(filesystem_ref fs, reloco::string_view path, std::vector<file_type> *types = nullptr) {
-  std::vector<std::string> names;
-  auto d = fs.try_open_dir(path);
-  EXPECT_TRUE(d);
-  if (!d)
+  RELOCO_UNSAFE("the names and data are within the buffers the filesystem filled") {
+    std::vector<std::string> names;
+    auto d = fs.try_open_dir(path);
+    EXPECT_TRUE(d);
+    if (!d)
+      return names;
+    auto it = d->entries();
+    for (auto e : it) {
+      EXPECT_TRUE(e);
+      if (!e)
+        break;
+      names.emplace_back(e->name_view().data(), e->name_view().size());
+      if (types)
+        types->push_back(e->type);
+    }
     return names;
-  auto it = d->entries();
-  for (auto e : it) {
-    EXPECT_TRUE(e);
-    if (!e)
-      break;
-    names.emplace_back(e->name_view().data(), e->name_view().size());
-    if (types)
-      types->push_back(e->type);
   }
-  return names;
 }
 
 bool has(const std::vector<std::string> &v, const std::string &s) {
@@ -140,10 +145,12 @@ bool has(const std::vector<std::string> &v, const std::string &s) {
 }
 
 std::string read_str(filesystem_ref fs, reloco::string_view path) {
-  std::vector<std::byte> buf(256);
-  auto n = fs.try_read_file(path, span<std::byte>(buf));
-  EXPECT_TRUE(n) << std::string(path.data(), path.size());
-  return n ? str(buf, *n) : std::string();
+  RELOCO_UNSAFE("the names and data are within the buffers the filesystem filled") {
+    std::vector<std::byte> buf(256);
+    auto n = fs.try_read_file(path, span<std::byte>(buf));
+    EXPECT_TRUE(n) << std::string(path.data(), path.size());
+    return n ? str(buf, *n) : std::string();
+  }
 }
 
 TEST_F(Ext4Test, MountReportsGeometry) {
@@ -168,33 +175,35 @@ TEST_F(Ext4Test, MountRejectsInvalidVolumes) {
   block_device_ref dev(blank);
   EXPECT_EQ(ext4_filesystem::try_mount(dev, span<std::byte>(scratch)).error(), error::invalid_argument);
 
-  ram_disk bad = vars[0].disk;
-  bad.mem[1024 + 56] = std::byte{0};
+  ram_disk bad = vars.at(0).disk;
+  bad.mem.at(1024 + 56) = std::byte{0};
   block_device_ref dev2(bad);
   EXPECT_EQ(ext4_filesystem::try_mount(dev2, span<std::byte>(scratch)).error(), error::invalid_argument);
 
-  ram_disk trunc = vars[0].disk;
+  ram_disk trunc = vars.at(0).disk;
   trunc.mem.resize(1 << 20); // smaller than the filesystem the superblock describes
   block_device_ref dev3(trunc);
   EXPECT_EQ(ext4_filesystem::try_mount(dev3, span<std::byte>(scratch)).error(), error::invalid_argument);
 
   std::vector<std::byte> tiny(100);
-  block_device_ref dev4(vars[0].disk);
+  block_device_ref dev4(vars.at(0).disk);
   EXPECT_FALSE(ext4_filesystem::try_mount(dev4, span<std::byte>(tiny)));
 }
 
 TEST_F(Ext4Test, MountRefusesUnsupportedFeaturesAndDirtyJournal) {
-  std::vector<std::byte> scratch(4096);
-  auto with_incompat = [&](std::uint8_t set_low, std::uint8_t set_high) {
-    ram_disk d = vars[0].disk;
-    d.mem[1024 + 96] = static_cast<std::byte>(static_cast<std::uint8_t>(d.mem[1024 + 96]) | set_low);
-    d.mem[1024 + 97] = static_cast<std::byte>(static_cast<std::uint8_t>(d.mem[1024 + 97]) | set_high);
-    block_device_ref dev(d);
-    return ext4_filesystem::try_mount(dev, span<std::byte>(scratch)).error();
-  };
-  EXPECT_EQ(with_incompat(0x04, 0), error::invalid_state);         // needs_recovery
-  EXPECT_EQ(with_incompat(0x10, 0), error::unsupported_operation); // meta_bg
-  EXPECT_EQ(with_incompat(0, 0x80), error::unsupported_operation); // inline_data
+  RELOCO_UNSAFE("the names and data are within the buffers the filesystem filled") {
+    std::vector<std::byte> scratch(4096);
+    auto with_incompat = [&](std::uint8_t set_low, std::uint8_t set_high) {
+      ram_disk d = vars.at(0).disk;
+      d.mem.at(1024 + 96) = static_cast<std::byte>(static_cast<std::uint8_t>(d.mem[1024 + 96]) | set_low);
+      d.mem.at(1024 + 97) = static_cast<std::byte>(static_cast<std::uint8_t>(d.mem[1024 + 97]) | set_high);
+      block_device_ref dev(d);
+      return ext4_filesystem::try_mount(dev, span<std::byte>(scratch)).error();
+    };
+    EXPECT_EQ(with_incompat(0x04, 0), error::invalid_state);         // needs_recovery
+    EXPECT_EQ(with_incompat(0x10, 0), error::unsupported_operation); // meta_bg
+    EXPECT_EQ(with_incompat(0, 0x80), error::unsupported_operation); // inline_data
+  }
 }
 
 TEST_F(Ext4Test, ReadsSmallFilesAndPaths) {
@@ -233,59 +242,63 @@ TEST_F(Ext4Test, SparseFileHolesReadAsZeros) {
 }
 
 TEST_F(Ext4Test, PositionalAndCursorReads) {
-  for_each([](mounted &m, variant &v) {
-    const auto want = kernel_bytes(v.kernel_size);
-    auto f = m.fs.try_open("/boot/Kernel-Image.bin");
-    ASSERT_TRUE(f);
-    std::vector<std::byte> buf(3000);
-    auto n = f->try_read(1500, span<std::byte>(buf));
-    ASSERT_TRUE(n);
-    EXPECT_EQ(*n, 3000u);
-    EXPECT_TRUE(std::equal(buf.begin(), buf.end(), want.begin() + 1500));
+  RELOCO_UNSAFE("the names and data are within the buffers the filesystem filled") {
+    for_each([](mounted &m, variant &v) {
+      const auto want = kernel_bytes(v.kernel_size);
+      auto f = m.fs.try_open("/boot/Kernel-Image.bin");
+      ASSERT_TRUE(f);
+      std::vector<std::byte> buf(3000);
+      auto n = f->try_read(1500, span<std::byte>(buf));
+      ASSERT_TRUE(n);
+      EXPECT_EQ(*n, 3000u);
+      EXPECT_TRUE(std::equal(buf.begin(), buf.end(), want.begin() + 1500));
 
-    n = f->try_read(7, span<std::byte>(buf));
-    ASSERT_TRUE(n);
-    EXPECT_TRUE(std::equal(buf.begin(), buf.begin() + static_cast<long>(*n), want.begin() + 7));
+      n = f->try_read(7, span<std::byte>(buf));
+      ASSERT_TRUE(n);
+      EXPECT_TRUE(std::equal(buf.begin(), buf.begin() + static_cast<long>(*n), want.begin() + 7));
 
-    std::vector<std::byte> all;
-    for (;;) {
-      auto r = f->try_read(span<std::byte>(buf));
-      ASSERT_TRUE(r);
-      if (*r == 0)
-        break;
-      all.insert(all.end(), buf.begin(), buf.begin() + static_cast<long>(*r));
-    }
-    EXPECT_EQ(all, want);
+      std::vector<std::byte> all;
+      for (;;) {
+        auto r = f->try_read(span<std::byte>(buf));
+        ASSERT_TRUE(r);
+        if (*r == 0)
+          break;
+        all.insert(all.end(), buf.begin(), buf.begin() + static_cast<long>(*r));
+      }
+      EXPECT_EQ(all, want);
 
-    n = f->try_read(v.kernel_size, span<std::byte>(buf));
-    ASSERT_TRUE(n);
-    EXPECT_EQ(*n, 0u);
-    n = f->try_read(v.kernel_size - 10, span<std::byte>(buf));
-    ASSERT_TRUE(n);
-    EXPECT_EQ(*n, 10u);
-  });
+      n = f->try_read(v.kernel_size, span<std::byte>(buf));
+      ASSERT_TRUE(n);
+      EXPECT_EQ(*n, 0u);
+      n = f->try_read(v.kernel_size - 10, span<std::byte>(buf));
+      ASSERT_TRUE(n);
+      EXPECT_EQ(*n, 10u);
+    });
+  }
 }
 
 TEST_F(Ext4Test, RootListingTypes) {
-  for_each([](mounted &m, variant &) {
-    std::vector<file_type> types;
-    auto names = list(m.fs, "/", &types);
-    for (const char *n : {"hello.txt", "boot", "many", "sparse.bin", "lost+found", "rel-link", "dirlink"})
-      EXPECT_TRUE(has(names, n)) << n;
-    for (std::size_t i = 0; i < names.size(); ++i) {
-      if (names[i] == "boot" || names[i] == "many" || names[i] == "lost+found") {
-        EXPECT_EQ(types[i], file_type::directory) << names[i];
+  RELOCO_UNSAFE("the names and data are within the buffers the filesystem filled") {
+    for_each([](mounted &m, variant &) {
+      std::vector<file_type> types;
+      auto names = list(m.fs, "/", &types);
+      for (const char *n : {"hello.txt", "boot", "many", "sparse.bin", "lost+found", "rel-link", "dirlink"})
+        EXPECT_TRUE(has(names, n)) << n;
+      for (std::size_t i = 0; i < names.size(); ++i) {
+        if (names.at(i) == "boot" || names[i] == "many" || names[i] == "lost+found") {
+          EXPECT_EQ(types.at(i), file_type::directory) << names[i];
+        }
+        if (names.at(i) == "hello.txt") {
+          EXPECT_EQ(types.at(i), file_type::regular);
+        }
+        if (names.at(i) == "rel-link") {
+          EXPECT_EQ(types.at(i), file_type::symlink);
+        }
       }
-      if (names[i] == "hello.txt") {
-        EXPECT_EQ(types[i], file_type::regular);
-      }
-      if (names[i] == "rel-link") {
-        EXPECT_EQ(types[i], file_type::symlink);
-      }
-    }
-    EXPECT_FALSE(has(names, "."));
-    EXPECT_FALSE(has(names, ".."));
-  });
+      EXPECT_FALSE(has(names, "."));
+      EXPECT_FALSE(has(names, ".."));
+    });
+  }
 }
 
 TEST_F(Ext4Test, LargeDirectory) {
@@ -373,31 +386,35 @@ TEST_F(Ext4Test, IsReadOnly) {
 }
 
 TEST_F(Ext4Test, OpenObjectTableLimit) {
-  for_each([](mounted &m, variant &) {
-    std::vector<directory> dirs;
-    for (std::size_t i = 0; i < ext4_filesystem::max_open_objects; ++i) {
-      auto d = m.fs.try_open_dir("/boot");
-      ASSERT_TRUE(d) << i;
-      dirs.push_back(std::move(*d));
-    }
-    EXPECT_EQ(m.fs.try_open_dir("/boot").error(), error::busy);
-    EXPECT_EQ(m.fs.try_open("/hello.txt").error(), error::busy);
-    dirs.pop_back();
-    EXPECT_TRUE(m.fs.try_open("/hello.txt"));
-    dirs.clear();
-    EXPECT_EQ(m.ext.open_count(), 0u);
-  });
+  RELOCO_UNSAFE("the names and data are within the buffers the filesystem filled") {
+    for_each([](mounted &m, variant &) {
+      std::vector<directory> dirs;
+      for (std::size_t i = 0; i < ext4_filesystem::max_open_objects; ++i) {
+        auto d = m.fs.try_open_dir("/boot");
+        ASSERT_TRUE(d) << i;
+        dirs.push_back(std::move(*d));
+      }
+      EXPECT_EQ(m.fs.try_open_dir("/boot").error(), error::busy);
+      EXPECT_EQ(m.fs.try_open("/hello.txt").error(), error::busy);
+      dirs.pop_back();
+      EXPECT_TRUE(m.fs.try_open("/hello.txt"));
+      dirs.clear();
+      EXPECT_EQ(m.ext.open_count(), 0u);
+    });
+  }
 }
 
 TEST_F(Ext4Test, CorruptMetadataReportsIoError) {
-  // After mounting, overwrite everything past the group descriptors: inodes and directories become garbage.
-  ram_disk disk = vars[0].disk;
-  mounted m(disk);
-  std::memset(disk.mem.data() + 4096, 0xFF, disk.mem.size() - 4096);
-  std::vector<std::byte> buf(64);
-  auto n = m.fs.try_read_file("/hello.txt", span<std::byte>(buf));
-  EXPECT_FALSE(n);
-  EXPECT_FALSE(m.fs.try_stat("/boot/deep.txt"));
+  RELOCO_UNSAFE("the names and data are within the buffers the filesystem filled") {
+    // After mounting, overwrite everything past the group descriptors: inodes and directories become garbage.
+    ram_disk disk = vars.at(0).disk;
+    mounted m(disk);
+    std::memset(disk.mem.data() + 4096, 0xFF, disk.mem.size() - 4096);
+    std::vector<std::byte> buf(64);
+    auto n = m.fs.try_read_file("/hello.txt", span<std::byte>(buf));
+    EXPECT_FALSE(n);
+    EXPECT_FALSE(m.fs.try_stat("/boot/deep.txt"));
+  }
 }
 
 } // namespace

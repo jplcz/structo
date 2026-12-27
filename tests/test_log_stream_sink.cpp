@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include <reloco/lifetime.hpp>
 #include <structo/log_stream_sink.hpp>
 
 #include <reloco/cell.hpp>
@@ -29,7 +30,7 @@ struct line_format {
 
 using sink_t = log_stream_sink<reloco::spin_lock, line_format>;
 
-extended_log_msg make_msg(const char *text, bool can_wait) {
+extended_log_msg make_msg(const char *text RELOCO_LIFETIMEBOUND, bool can_wait) {
   extended_log_msg m;
   m.logger_name = "k";
   m.payload = text;
@@ -114,7 +115,8 @@ TEST_F(LogStreamSink, WriterAsSinkFeedsMicrofmt) {
   {
     auto g = sink.lock();
     EXPECT_TRUE(out.try_resize(g->ring().size()).has_value());
-    EXPECT_TRUE(out.try_resize(g->read(reloco::span<char>(out.data(), out.size()))).has_value());
+    const std::size_t n = g->read(reloco::span<char>(out.data(), out.size()));
+    EXPECT_TRUE(out.try_resize(n).has_value());
   }
   EXPECT_EQ(out.view(), "[42] hi\n");
 }

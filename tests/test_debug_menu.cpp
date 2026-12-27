@@ -51,9 +51,11 @@ template <> struct structo::hw::uart_traits<fake_uart> {
 namespace {
 
 reloco::local_task<void> item_hello(menu_context &c) noexcept {
-  ++*static_cast<int *>(c.ctx());
-  (void)c.write("hello item\n");
-  co_return;
+  RELOCO_UNSAFE("the context is the int the item was bound with") {
+    ++*static_cast<int *>(c.ctx());
+    (void)c.write("hello item\n");
+    co_return;
+  }
 }
 
 reloco::local_task<void> item_fail(menu_context &) noexcept {

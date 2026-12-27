@@ -4,6 +4,10 @@
 
 #include <gtest/gtest.h>
 
+#include "test_cell.hpp"
+#include "test_global.hpp"
+
+#include <reloco/lifetime.hpp>
 #include <structo/buddy_allocator.hpp>
 #include <structo/memory_segment_map.hpp>
 #include <structo/memory_segment_os_traits.hpp>
@@ -31,16 +35,16 @@ struct node_tag {
 using map_t = fixed_memory_segment_map<page, node_tag, 6, 64, page_4k, default_phys_space, 4>;
 using pfn_t = map_t::pfn_type;
 
-class MemorySegmentMap : public ::testing::Test {
+class RELOCO_OWNER MemorySegmentMap : public ::testing::Test {
 protected:
-  std::vector<page> pool_[8];
+  const test_cell<reloco::array<std::vector<page>, 8>> pool_{};
 
-  map_t::segment make(std::size_t slot, std::uint64_t first, std::uint64_t count, std::uint8_t node) {
-    pool_[slot].assign(static_cast<std::size_t>(count), page{});
-    return map_t::segment{pfn_t{first}, count, node_tag{node}, reloco::span<page>(pool_[slot])};
+  map_t::segment make(std::size_t slot, std::uint64_t first, std::uint64_t count, std::uint8_t node) const {
+    (*pool_)[slot].assign(static_cast<std::size_t>(count), page{});
+    return map_t::segment{pfn_t{first}, count, node_tag{node}, reloco::span<page>((*pool_)[slot])};
   }
 
-  map_t add(const map_t &m, const map_t::segment &s) {
+  map_t add(const map_t &m, const map_t::segment &s) const {
     auto c = m.check_insert(s);
     EXPECT_TRUE(c.has_value());
     auto r = m.commit(*c);
@@ -57,23 +61,25 @@ TEST_F(MemorySegmentMap, EmptyFindsNothing) {
 }
 
 TEST_F(MemorySegmentMap, InsertAndLookup) {
-  map_t m;
-  m = add(m, make(0, 0x100, 40, 1)); // pfn 0x100..0x127: sections 0x10..0x12
-  auto h = m.find(pfn_t{0x110});
-  ASSERT_TRUE(h.has_value());
-  EXPECT_EQ(h->page_index, 0x10u);
-  EXPECT_EQ(m.tag_at(*h).node, 1);
-  m.page_at(*h).flags = 7;
-  EXPECT_EQ(pool_[0][0x10].flags, 7u);
+  RELOCO_UNSAFE("only this thread uses the global map; the pages outlive it") {
+    map_t m;
+    m = add(m, make(0, 0x100, 40, 1)); // pfn 0x100..0x127: sections 0x10..0x12
+    auto h = m.find(pfn_t{0x110});
+    ASSERT_TRUE(h.has_value());
+    EXPECT_EQ(h->page_index, 0x10u);
+    EXPECT_EQ(m.tag_at(*h).node, 1);
+    m.page_at(*h).flags = 7;
+    EXPECT_EQ((*pool_)[0][0x10].flags, 7u);
 
-  // Physical address overload: pfn 0x105 -> 0x105000.
-  auto h2 = m.find(map_t::phys_type{0x105000});
-  ASSERT_TRUE(h2.has_value());
-  EXPECT_EQ(h2->page_index, 5u);
+    // Physical address overload: pfn 0x105 -> 0x105000.
+    auto h2 = m.find(map_t::phys_type{0x105000});
+    ASSERT_TRUE(h2.has_value());
+    EXPECT_EQ(h2->page_index, 5u);
 
-  EXPECT_FALSE(m.find(pfn_t{0xFF}).has_value());
-  EXPECT_FALSE(m.find(pfn_t{0x128}).has_value()); // same section as the tail, past the end
-  EXPECT_FALSE(m.find(pfn_t{0x5000}).has_value());
+    EXPECT_FALSE(m.find(pfn_t{0xFF}).has_value());
+    EXPECT_FALSE(m.find(pfn_t{0x128}).has_value()); // same section as the tail, past the end
+    EXPECT_FALSE(m.find(pfn_t{0x5000}).has_value());
+  }
 }
 
 TEST_F(MemorySegmentMap, SortedAndMultiSegmentWithGap) {
@@ -189,10 +195,12 @@ struct bpage {
   bool is_free{false};
 };
 using bmap_t = fixed_memory_segment_map<bpage, node_tag, 4, 32, page_4k, default_phys_space, 8>;
-bmap_t g_bmap;
+const test_global<bmap_t> g_bmap;
 
 struct bmap_provider {
-  static bmap_t::map_type map() noexcept { return g_bmap.view(); }
+  static bmap_t::map_type map() noexcept {
+    RELOCO_UNSAFE("only this thread uses the global map; the pages outlive it") { return g_bmap.get().view(); }
+  }
 };
 
 // Handles are PFNs; descriptors are reached through the segment map.
@@ -205,10 +213,18 @@ struct bos_traits : memory_segment_os_traits<bos_traits, bmap_provider, bpage, s
 
 // Pointer handles: the descriptor address is the handle.
 struct pos_traits : memory_segment_os_traits<pos_traits, bmap_provider, bpage, bpage *> {
-  static std::uint16_t buddy_order(os_page_type p) noexcept { return p->order; }
-  static void set_buddy_order(os_page_type p, std::uint16_t o) noexcept { p->order = o; }
-  static bool is_buddy_free(os_page_type p) noexcept { return p->is_free; }
-  static void set_buddy_free(os_page_type p, bool f) noexcept { p->is_free = f; }
+  static std::uint16_t buddy_order(os_page_type p) noexcept {
+    RELOCO_UNSAFE("only this thread uses the global map; the pages outlive it") { return p->order; }
+  }
+  static void set_buddy_order(os_page_type p, std::uint16_t o) noexcept {
+    RELOCO_UNSAFE("only this thread uses the global map; the pages outlive it") { p->order = o; }
+  }
+  static bool is_buddy_free(os_page_type p) noexcept {
+    RELOCO_UNSAFE("only this thread uses the global map; the pages outlive it") { return p->is_free; }
+  }
+  static void set_buddy_free(os_page_type p, bool f) noexcept {
+    RELOCO_UNSAFE("only this thread uses the global map; the pages outlive it") { p->is_free = f; }
+  }
 };
 
 struct pfn_free_list {
@@ -263,16 +279,18 @@ protected:
   std::vector<bpage> ram1_ = std::vector<bpage>(256);
 
   void SetUp() override {
-    g_bmap = bmap_t{};
-    for (auto *r : {&ram0_, &ram1_}) {
-      r->assign(256, bpage{});
-    }
-    for (auto [vec, first] : {std::pair{&ram0_, 0x1000ull}, std::pair{&ram1_, 0x2000ull}}) {
-      auto c = g_bmap.check_insert({bmap_t::pfn_type{first}, 256, node_tag{}, reloco::span<bpage>(*vec)});
-      ASSERT_TRUE(c.has_value());
-      auto n = g_bmap.commit(*c);
-      ASSERT_TRUE(n.has_value());
-      g_bmap = *n;
+    RELOCO_UNSAFE("only this thread uses the global map; the pages outlive it") {
+      g_bmap.get() = bmap_t{};
+      for (auto *r : {&ram0_, &ram1_}) {
+        r->assign(256, bpage{});
+      }
+      for (auto [vec, first] : {std::pair{&ram0_, 0x1000ull}, std::pair{&ram1_, 0x2000ull}}) {
+        auto c = g_bmap.get().check_insert({bmap_t::pfn_type{first}, 256, node_tag{}, reloco::span<bpage>(*vec)});
+        ASSERT_TRUE(c.has_value());
+        auto n = g_bmap.get().commit(*c);
+        ASSERT_TRUE(n.has_value());
+        g_bmap.get() = *n;
+      }
     }
   }
 };
@@ -297,16 +315,18 @@ TEST_F(MemorySegmentMapOsTraits, PageViewMathByPfn) {
 }
 
 TEST_F(MemorySegmentMapOsTraits, PointerHandlesRoundTrip) {
-  using pv = page_view<page_4k, pos_traits>;
-  auto h = pos_traits::from_pfn(0x2005);
-  ASSERT_TRUE(h.has_value());
-  EXPECT_EQ(*h, &ram1_[5]);
-  pv p = pv::from_os_page(*h);
-  EXPECT_EQ(p.pfn(), 0x2005u);
-  auto b = p.try_get_buddy(0); // pfn ^ 1 = 0x2004
-  ASSERT_TRUE(b.has_value());
-  EXPECT_EQ(b->get_os_page(), &ram1_[4]);
-  EXPECT_TRUE(pos_traits::is_null(pos_traits::null_page()));
+  RELOCO_UNSAFE("only this thread uses the global map; the pages outlive it") {
+    using pv = page_view<page_4k, pos_traits>;
+    auto h = pos_traits::from_pfn(0x2005);
+    ASSERT_TRUE(h.has_value());
+    EXPECT_EQ(*h, &ram1_[5]);
+    pv p = pv::from_os_page(*h);
+    EXPECT_EQ(p.pfn(), 0x2005u);
+    auto b = p.try_get_buddy(0); // pfn ^ 1 = 0x2004
+    ASSERT_TRUE(b.has_value());
+    EXPECT_EQ(b->get_os_page(), &ram1_[4]);
+    EXPECT_TRUE(pos_traits::is_null(pos_traits::null_page()));
+  }
 }
 
 TEST_F(MemorySegmentMapOsTraits, BuddyAllocatorOverSegment) {

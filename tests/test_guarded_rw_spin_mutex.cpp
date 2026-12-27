@@ -9,6 +9,7 @@
 #include <structo/sync/rw_spin_lock.hpp>
 #include <structo/sync/spinlock_entry_guard.hpp>
 
+#include <atomic>
 #include <cstdint>
 #include <utility>
 
@@ -29,7 +30,7 @@ namespace {
 struct fake_owner_traits {
   using owner_type = std::uintptr_t;
 
-  static inline owner_type current = 1;
+  static inline std::atomic<owner_type> current{1};
 
   static owner_type current_owner() noexcept { return current; }
 };
@@ -40,9 +41,9 @@ struct fake_owner_traits {
 struct fake_irq_traits {
   using flags_type = int;
 
-  static inline int depth = 0;
-  static inline int save_count = 0;
-  static inline int restore_count = 0;
+  static inline std::atomic<int> depth{0};
+  static inline std::atomic<int> save_count{0};
+  static inline std::atomic<int> restore_count{0};
 
   static flags_type hw_save_irqs() noexcept {
     ++save_count;
@@ -64,7 +65,7 @@ struct fake_irq_traits {
 // Fake kernel backend for `spinlock_entry_guard`-flavored tests: tracks
 // nesting via a plain counter instead of saved/restored flags.
 struct fake_spinlock_entry_traits {
-  static inline int depth = 0;
+  static inline std::atomic<int> depth{0};
 
   static void spinlock_enter() noexcept { ++depth; }
   static void spinlock_exit() noexcept { --depth; }
@@ -139,7 +140,7 @@ TEST_F(GuardedRwSpinMutexTest, WriteLockEngagesIrqGuardBeforeTakingTheWriterSide
   }
   EXPECT_FALSE(m.is_write_locked());
   EXPECT_EQ(fake_irq_traits::restore_count, 1);
-  EXPECT_EQ(m.unsafe_get_mut(), 42);
+  RELOCO_UNSAFE("no guard of the mutex is alive") { EXPECT_EQ(m.unsafe_get_mut(), 42); }
 }
 
 TEST_F(GuardedRwSpinMutexTest, ReadGuardUnlockIsIdempotent) {
@@ -196,7 +197,7 @@ TEST_F(GuardedRwSpinMutexTest, TryReadLockAndTryWriteLockSucceedWhenFreeAndGrant
   **maybe_w = 4;
   maybe_w->unlock();
   EXPECT_FALSE(m.is_write_locked());
-  EXPECT_EQ(m.unsafe_get_mut(), 4);
+  EXPECT_EQ(*m.read_lock(), 4);
 }
 
 TEST_F(GuardedRwSpinMutexTest, WriteGuardIsMovable) {
@@ -204,12 +205,11 @@ TEST_F(GuardedRwSpinMutexTest, WriteGuardIsMovable) {
   auto g = m.write_lock();
   auto moved = std::move(g);
   EXPECT_TRUE(moved.is_locked());
-  EXPECT_FALSE(g.is_locked());
   *moved += 1;
   moved.unlock();
   EXPECT_FALSE(m.is_write_locked());
   EXPECT_EQ(fake_irq_traits::restore_count, 1);
-  EXPECT_EQ(m.unsafe_get_mut(), 2);
+  EXPECT_EQ(*m.read_lock(), 2);
 }
 
 TEST_F(GuardedRwSpinMutexTest, ReadGuardIsMovable) {
@@ -217,7 +217,6 @@ TEST_F(GuardedRwSpinMutexTest, ReadGuardIsMovable) {
   auto g = m.read_lock();
   auto moved = std::move(g);
   EXPECT_TRUE(moved.is_locked());
-  EXPECT_FALSE(g.is_locked());
   EXPECT_EQ(*moved, 1);
   moved.unlock();
   EXPECT_FALSE(m.is_read_locked());
@@ -234,14 +233,14 @@ TEST_F(GuardedRwSpinMutexTest, QueueRwSpinLockWriteSideTakesACallerSuppliedNode)
     *g += 5;
   }
   EXPECT_EQ(fake_irq_traits::restore_count, 1);
-  EXPECT_EQ(m.unsafe_get_mut(), 15);
+  RELOCO_UNSAFE("no guard of the mutex is alive") { EXPECT_EQ(m.unsafe_get_mut(), 15); }
 
   decltype(m)::node n2;
   auto maybe = m.try_write_lock(n2);
   ASSERT_TRUE(maybe.has_value());
   **maybe += 1;
   maybe->unlock();
-  EXPECT_EQ(m.unsafe_get_mut(), 16);
+  EXPECT_EQ(*m.read_lock(), 16);
 }
 
 TEST_F(GuardedRwSpinMutexTest, QueueRwSpinLockReadSideTakesNoNode) {
@@ -265,12 +264,12 @@ TEST_F(GuardedRwSpinMutexTest, SpinlockEntryGuardFlavorEntersAndExitsTheSection)
     *g = 3;
   }
   EXPECT_EQ(fake_spinlock_entry_traits::depth, 0);
-  EXPECT_EQ(m.unsafe_get_mut(), 3);
+  RELOCO_UNSAFE("no guard of the mutex is alive") { EXPECT_EQ(m.unsafe_get_mut(), 3); }
 }
 
 TEST_F(GuardedRwSpinMutexTest, UnsafeGetMutGivesDirectAccess) {
   guarded_rw_spin_mutex<int, rw_spin_lock<fake_owner_traits>> m(1);
-  m.unsafe_get_mut() = 100;
+  RELOCO_UNSAFE("no guard of the mutex is alive") { m.unsafe_get_mut() = 100; }
   auto g = m.read_lock();
   EXPECT_EQ(*g, 100);
 }

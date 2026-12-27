@@ -3,13 +3,14 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "scoped_threads.hpp"
 #include <structo/trace_buffer.hpp>
 
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace {
@@ -25,7 +26,9 @@ struct test_trace_traits {
 using test_buffer = structo::trace_buffer<test_trace_traits, 8>;
 
 void append(void *ctx, microfmt::string_view sv) noexcept {
-  static_cast<std::string *>(ctx)->append(sv.data(), sv.size());
+  RELOCO_UNSAFE("every sink here is made with the address of its string") {
+    static_cast<std::string *>(ctx)->append(sv.data(), sv.size());
+  }
 }
 
 std::string text_of(const structo::trace_record &r, reloco::span<const structo::trace_event_desc> events,
@@ -213,8 +216,8 @@ TEST_F(TraceTextTest, UnknownEventsShowTheirArgumentsInHex) {
 
 class TraceFileTest : public ::testing::Test {
 protected:
-  static reloco::span<const std::byte> bytes_of(const std::string &s) {
-    return reloco::span<const std::byte>(reinterpret_cast<const std::byte *>(s.data()), s.size());
+  static reloco::span<const std::byte> bytes_of(const std::string &s RELOCO_LIFETIMEBOUND) {
+    return reloco::span<const char>(s).as_bytes();
   }
 };
 
@@ -249,12 +252,13 @@ TEST_F(TraceFileTest, RoundTripsThroughBytes) {
 TEST_F(TraceFileTest, RejectsBadHeaders) {
   std::string file;
   structo::write_trace_file_header(microfmt::sink{&file, append}, 0, 1);
-  file[0] = 'X';
+  file.at(0) = 'X';
   auto bad_magic = structo::trace_file::parse(bytes_of(file));
   ASSERT_FALSE(bad_magic.has_value());
   EXPECT_EQ(bad_magic.error(), reloco::error::invalid_argument);
 
-  auto truncated = structo::trace_file::parse(bytes_of(file.substr(0, 20)));
+  const std::string head = file.substr(0, 20);
+  auto truncated = structo::trace_file::parse(bytes_of(head));
   ASSERT_FALSE(truncated.has_value());
   EXPECT_EQ(truncated.error(), reloco::error::out_of_bounds);
 }
@@ -269,43 +273,41 @@ TEST_F(TraceConcurrencyTest, ConcurrentWritersAndReaderNeverSeeTornRecords) {
   constexpr std::uint64_t per_writer = 20000;
   std::atomic<int> running{writers};
   structo::trace_merge_reader reader(buffer); // before any writer, so every overwrite is counted
-  std::vector<std::thread> threads;
-  for (int w = 0; w < writers; ++w) {
-    threads.emplace_back([w, &running]() {
-      test_trace_traits::cpu = static_cast<std::uint32_t>(w % 3); // CPUs 0-2, two writers each
-      for (std::uint64_t i = 0; i < per_writer; ++i) {
-        buffer.emit(ev_irq, w, i, i ^ 0x5a5a5a5aULL, ~i);
-      }
-      running.fetch_sub(1);
-    });
-  }
   std::uint64_t checked = 0;
   bool torn = false;
   bool out_of_order = false;
   reloco::array<std::uint64_t, writers> last_seen{};
   reloco::array<bool, writers> seen_any{};
-  structo::trace_record r;
-  for (;;) {
-    const bool done = running.load() == 0;
-    const structo::trace_read got = reader.next(r);
-    if (got == structo::trace_read::record) {
-      const std::size_t w = static_cast<std::size_t>(r.args[0]);
-      const std::uint64_t i = r.args[1];
-      torn = torn || w >= writers || r.args[2] != (i ^ 0x5a5a5a5aULL) || r.args[3] != ~i || r.arg_count != 4 ||
-             r.cpu != w % 3;
-      if (w < writers) {
-        out_of_order = out_of_order || (seen_any[w] && i <= last_seen[w]);
-        last_seen[w] = i;
-        seen_any[w] = true;
-      }
-      ++checked;
-    } else if (done && got == structo::trace_read::empty) {
-      break;
+  with_threads([&](scoped_threads &threads) {
+    for (int w = 0; w < writers; ++w) {
+      threads.spawn([w, &running]() noexcept {
+        test_trace_traits::cpu = static_cast<std::uint32_t>(w % 3); // CPUs 0-2, two writers each
+        for (std::uint64_t i = 0; i < per_writer; ++i) {
+          buffer.emit(ev_irq, w, i, i ^ 0x5a5a5a5aULL, ~i);
+        }
+        running.fetch_sub(1);
+      });
     }
-  }
-  for (auto &t : threads) {
-    t.join();
-  }
+    structo::trace_record r;
+    for (;;) {
+      const bool done = running.load() == 0;
+      const structo::trace_read got = reader.next(r);
+      if (got == structo::trace_read::record) {
+        const std::size_t w = static_cast<std::size_t>(r.args[0]);
+        const std::uint64_t i = r.args[1];
+        torn = torn || w >= writers || r.args[2] != (i ^ 0x5a5a5a5aULL) || r.args[3] != ~i || r.arg_count != 4 ||
+               r.cpu != w % 3;
+        if (w < writers) {
+          out_of_order = out_of_order || (seen_any[w] && i <= last_seen[w]);
+          last_seen[w] = i;
+          seen_any[w] = true;
+        }
+        ++checked;
+      } else if (done && got == structo::trace_read::empty) {
+        break;
+      }
+    }
+  });
   EXPECT_FALSE(torn);
   EXPECT_FALSE(out_of_order);
   EXPECT_GT(checked, 0U);

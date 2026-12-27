@@ -61,7 +61,7 @@ TEST(ReadOnlyRamDiskTest, ReadsSucceedWritesFail) {
 
   std::array<std::byte, 512> readback{};
   ASSERT_TRUE(ref.try_read_blocks(0, readback).has_value());
-  EXPECT_EQ(readback[0], std::byte{0x42});
+  EXPECT_EQ(readback.at(0), std::byte{0x42});
 
   std::array<std::byte, 512> zeros{};
   auto w = ref.try_write_blocks(0, zeros);

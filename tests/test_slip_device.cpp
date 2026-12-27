@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
 #include <gtest/gtest.h>
 #include <structo/hw/polled_net_device.hpp>
 #include <structo/hw/slip_device.hpp>
@@ -85,23 +86,23 @@ TEST_F(Slip, DecoderRoundTripAndEdgeCases) {
 }
 
 TEST_F(SlipDevice, SendQueuesAndDrainsWithBackpressure) {
-  fake_uart u;
-  u.tx_budget = 3;
-  slip_device<16> dev{uart_ref{u}};
+  const test_cell<fake_uart> u{};
+  u->tx_budget = 3;
+  slip_device<16> dev{uart_ref{*u}};
   const bytes f = make_bytes({1, 2, 3, 4});
   ASSERT_TRUE(dev.try_send(f).has_value());
-  EXPECT_EQ(u.tx.size(), 3u);
+  EXPECT_EQ(u->tx.size(), 3u);
   EXPECT_EQ(dev.try_send(f).error(), reloco::error::try_again); // still draining
-  u.tx_budget = 100;
+  u->tx_budget = 100;
   ASSERT_TRUE(dev.try_send(f).has_value()); // first drains, second queued
-  EXPECT_TRUE(bytes_equal(u.tx, make_bytes({slip_end, 1, 2, 3, 4, slip_end, slip_end, 1, 2, 3, 4, slip_end})));
+  EXPECT_TRUE(bytes_equal(u->tx, make_bytes({slip_end, 1, 2, 3, 4, slip_end, slip_end, 1, 2, 3, 4, slip_end})));
   const bytes big = make_bytes(17, 0);
   EXPECT_EQ(dev.try_send(big).error(), reloco::error::out_of_range);
 }
 
 TEST_F(SlipDevice, ReceiveOverCoroutineInterface) {
-  fake_uart u;
-  slip_device<32> dev{uart_ref{u}};
+  const test_cell<fake_uart> u{};
+  slip_device<32> dev{uart_ref{*u}};
   polled_net_device<slip_device<32>> pnd{dev};
   net_device_ref nic{pnd};
   EXPECT_EQ(nic.mtu(), 32u);
@@ -112,9 +113,9 @@ TEST_F(SlipDevice, ReceiveOverCoroutineInterface) {
   t.resume();
   EXPECT_FALSE(t.done());
 
-  feed(u, make_bytes({slip_end, 9, slip_esc})); // partial frame
+  feed(*u, make_bytes({slip_end, 9, slip_esc})); // partial frame
   EXPECT_EQ(pnd.poll(), 0u);
-  feed(u, make_bytes({slip_esc_end, 8, slip_end}));
+  feed(*u, make_bytes({slip_esc_end, 8, slip_end}));
   EXPECT_EQ(pnd.poll(), 1u);
   ASSERT_TRUE(t.done());
   EXPECT_EQ(t.take().value(), 3u);

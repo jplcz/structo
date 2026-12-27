@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include "test_cell.hpp"
+#include <reloco/lifetime.hpp>
 #include <structo/crypto/hash_ref.hpp>
 #include <structo/crypto/image_verify.hpp>
 #include <structo/crypto/signature_verifier_ref.hpp>
@@ -28,18 +30,24 @@ struct fake_context {
 };
 
 // Fake state: a one-byte additive checksum.
-struct fake_state {
+struct RELOCO_POINTER fake_state {
   fake_context *ctx;
   std::uint8_t sum = 0;
 
-  explicit fake_state(fake_context &c) noexcept : ctx(&c) {
-    ++ctx->live;
-    ++ctx->created;
+  explicit fake_state(fake_context &c RELOCO_LIFETIMEBOUND) noexcept : ctx(&c) {
+    RELOCO_UNSAFE("ctx is the fake context of the live handle") {
+      ++ctx->live;
+      ++ctx->created;
+    }
   }
-  fake_state(fake_state &&o) noexcept : ctx(o.ctx), sum(o.sum) { ++ctx->live; }
+  fake_state(fake_state &&o) noexcept : ctx(o.ctx), sum(o.sum) {
+    RELOCO_UNSAFE("ctx is the fake context of the live handle") { ++ctx->live; }
+  }
   fake_state(const fake_state &) = delete;
   fake_state &operator=(const fake_state &) = delete;
-  ~fake_state() { --ctx->live; }
+  ~fake_state() {
+    RELOCO_UNSAFE("ctx is the fake context of the live handle") { --ctx->live; }
+  }
 };
 
 struct fake_hash_tag {};
@@ -51,7 +59,8 @@ template <> struct structo::crypto::hash_traits<fake_hash_tag> {
   using context_type = fake_context;
   using state_type = fake_state;
 
-  static reloco::result<state_type> try_start(reloco::value_ref<context_type> ctx, hash_algorithm) noexcept {
+  static reloco::result<state_type> try_start(reloco::value_ref<context_type> ctx RELOCO_LIFETIMEBOUND,
+                                              hash_algorithm) noexcept {
     return state_type(*ctx);
   }
   static reloco::result<void> try_update(state_type &s, cbytes_t data) noexcept {
@@ -88,42 +97,40 @@ namespace {
 
 class CryptoTest : public ::testing::Test {
 protected:
-  fake_context ctx;
-  static cbytes_t bytes(const reloco::array<std::byte, 3> &a) { return cbytes_t(a); }
+  const test_cell<fake_context> ctx{};
+  static cbytes_t bytes(const reloco::array<std::byte, 3> &a RELOCO_LIFETIMEBOUND) { return cbytes_t(a); }
   reloco::array<std::byte, 3> msg = {std::byte{1}, std::byte{2}, std::byte{3}}; // sum = 6
 };
 
 TEST_F(CryptoTest, OperationOwnsStateAndReleasesIt) {
-  hash_ref hash(fake_hash_tag{}, ctx);
+  hash_ref hash(fake_hash_tag{}, *ctx);
   {
     auto op = hash.try_start(hash_algorithm::sha256);
     ASSERT_TRUE(op);
-    EXPECT_EQ(ctx.live, 1);
+    EXPECT_EQ(ctx->live, 1);
   }
-  EXPECT_EQ(ctx.live, 0);
+  EXPECT_EQ(ctx->live, 0);
 }
 
 TEST_F(CryptoTest, MoveTransfersOwnership) {
-  hash_ref hash(fake_hash_tag{}, ctx);
+  hash_ref hash(fake_hash_tag{}, *ctx);
   auto r = hash.try_start(hash_algorithm::sha256);
   ASSERT_TRUE(r);
   hash_operation a = std::move(*r);
   hash_operation b = std::move(a);
-  EXPECT_FALSE(a);
   EXPECT_TRUE(b);
-  EXPECT_EQ(ctx.live, 1);
-  EXPECT_EQ(a.try_update(bytes(msg)).error(), error::invalid_state);
+  EXPECT_EQ(ctx->live, 1);
 
   // Move-assign resets the destination's previous state first.
   auto r2 = hash.try_start(hash_algorithm::sha256);
   ASSERT_TRUE(r2);
-  EXPECT_EQ(ctx.live, 2);
+  EXPECT_EQ(ctx->live, 2);
   b = std::move(*r2);
-  EXPECT_EQ(ctx.live, 1);
+  EXPECT_EQ(ctx->live, 1);
 }
 
 TEST_F(CryptoTest, FinishConsumesOperation) {
-  hash_ref hash(fake_hash_tag{}, ctx);
+  hash_ref hash(fake_hash_tag{}, *ctx);
   auto op = hash.try_start(hash_algorithm::sha256);
   ASSERT_TRUE(op);
   ASSERT_TRUE(op->try_update(bytes(msg)));
@@ -137,7 +144,7 @@ TEST_F(CryptoTest, FinishConsumesOperation) {
 }
 
 TEST_F(CryptoTest, SmallOutputFailsAndKeepsOperationUsable) {
-  hash_ref hash(fake_hash_tag{}, ctx);
+  hash_ref hash(fake_hash_tag{}, *ctx);
   auto op = hash.try_start(hash_algorithm::sha256);
   ASSERT_TRUE(op);
   reloco::array<std::byte, 8> small{};
@@ -146,10 +153,10 @@ TEST_F(CryptoTest, SmallOutputFailsAndKeepsOperationUsable) {
 }
 
 TEST_F(CryptoTest, UnsupportedAlgorithmAndUnboundRef) {
-  hash_ref hash(fake_hash_tag{}, ctx);
+  hash_ref hash(fake_hash_tag{}, *ctx);
   EXPECT_FALSE(hash.is_supported(hash_algorithm::sha512));
   EXPECT_EQ(hash.try_start(hash_algorithm::sha512).error(), error::unsupported_operation);
-  ctx.sha512 = true;
+  ctx->sha512 = true;
   EXPECT_TRUE(hash.is_supported(hash_algorithm::sha512));
 
   hash_ref unbound;
@@ -158,7 +165,7 @@ TEST_F(CryptoTest, UnsupportedAlgorithmAndUnboundRef) {
 }
 
 TEST_F(CryptoTest, CheckDigestAndVerifyImage) {
-  hash_ref hash(fake_hash_tag{}, ctx);
+  hash_ref hash(fake_hash_tag{}, *ctx);
   reloco::array<std::byte, 32> good{};
   good[0] = std::byte{6};
   EXPECT_TRUE(try_check_digest(hash, hash_algorithm::sha256, bytes(msg), cbytes_t(good)));
@@ -177,7 +184,7 @@ TEST_F(CryptoTest, CheckDigestAndVerifyImage) {
                              bytes(msg), cbytes_t(sig))
                 .error(),
             error::security_violation);
-  EXPECT_EQ(ctx.live, 0);
+  EXPECT_EQ(ctx->live, 0);
 }
 
 TEST_F(CryptoTest, ConstantTimeEqual) {

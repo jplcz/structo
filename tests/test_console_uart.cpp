@@ -45,11 +45,13 @@ template <> struct structo::hw::input_traits<fake_keyboard> {
   }
   static result<bool> event_ready(fake_keyboard &b) noexcept { return !b.events.empty(); }
   static result<input_event> try_read_event(fake_keyboard &b) noexcept {
-    if (b.events.empty())
-      return reloco::unexpected(reloco::error::try_again);
-    auto e = b.events.front();
-    b.events.pop_front();
-    return e;
+    RELOCO_UNSAFE("the queue is not empty: checked above") {
+      if (b.events.empty())
+        return reloco::unexpected(reloco::error::try_again);
+      auto e = b.events.front();
+      b.events.pop_front();
+      return e;
+    }
   }
   static result<void> set_leds(fake_keyboard &b, std::uint8_t m) noexcept {
     b.leds = m;
@@ -78,15 +80,17 @@ struct ConsoleUartTest : ::testing::Test {
 
   // Drains every translated byte currently available.
   std::string drain() {
-    std::string s;
-    reloco::array<std::uint8_t, 16> buf{};
-    for (;;) {
-      auto n = uart.read_available(reloco::span<std::uint8_t>(buf.data(), buf.size()));
-      if (!n || n.value() == 0)
-        break;
-      s.append(reinterpret_cast<const char *>(buf.data()), n.value());
+    RELOCO_UNSAFE("n bytes of buf were just filled") {
+      std::string s;
+      reloco::array<std::uint8_t, 16> buf{};
+      for (;;) {
+        auto n = uart.read_available(reloco::span<std::uint8_t>(buf.data(), buf.size()));
+        if (!n || n.value() == 0)
+          break;
+        s.append(reinterpret_cast<const char *>(buf.data()), n.value());
+      }
+      return s;
     }
-    return s;
   }
 
   char cell(std::size_t x, std::size_t y) const { return screen.cells[y * kCols + x].ch; }

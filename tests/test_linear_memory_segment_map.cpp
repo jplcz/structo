@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include "test_cell.hpp"
+#include <reloco/lifetime.hpp>
 #include <structo/linear_memory_segment_map.hpp>
 
 #include <reloco/array.hpp>
@@ -25,17 +27,18 @@ struct node_tag {
 using map_t = fixed_linear_memory_segment_map<page, node_tag, 4>;
 using pfn_t = map_t::pfn_type;
 
-class LinearMemorySegmentMap : public ::testing::Test {
+class RELOCO_OWNER LinearMemorySegmentMap : public ::testing::Test {
 protected:
-  reloco::array<reloco::array<page, 256>, 8> pool_{};
+  const test_cell<reloco::array<reloco::array<page, 256>, 8>> pool_{};
 
-  map_t::segment make(std::size_t slot, std::uint64_t first, std::uint64_t count, std::uint8_t node) {
-    auto &arr = pool_[slot];
+  map_t::segment make(std::size_t slot, std::uint64_t first, std::uint64_t count,
+                      std::uint8_t node) const RELOCO_LIFETIMEBOUND {
+    auto &arr = (*pool_)[slot];
     return map_t::segment{pfn_t{first}, count, node_tag{node},
                           reloco::span<page>(arr.data(), static_cast<std::size_t>(count))};
   }
 
-  map_t add(const map_t &m, const map_t::segment &s) {
+  map_t add(const map_t &m, const map_t::segment &s) const {
     auto c = m.check_insert(s);
     EXPECT_TRUE(c.has_value());
     auto r = m.commit(*c);

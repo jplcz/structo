@@ -11,20 +11,16 @@
 //   "/zażółć gęślą.txt" "unicode"; /small.txt "x"; /hole2.bin (1500 B of 'h'); /frag.bin (3000 B, (i*13+5)&255,
 //   fragmented across a freed hole); /many/file1.txt .. file40.txt "x" (directory spanning several clusters).
 
+#include "test_images.hpp"
+
+#include <reloco/array.hpp>
+
 #include <cstddef>
 
 namespace test_images {
 
-#ifndef STRUCTO_TEST_IMAGE_CHUNK_DEFINED
-#define STRUCTO_TEST_IMAGE_CHUNK_DEFINED
-struct image_chunk {
-  std::size_t offset;
-  const unsigned char *data;
-  std::size_t size;
-};
-#endif
 constexpr std::size_t fat12_image_size = 2097152;
-inline constexpr unsigned char fat12_image_0[] = {
+inline constexpr reloco::array<unsigned char, 1024> fat12_image_0 = {
     235, 60,  144, 109, 107, 102, 115, 46,  102, 97,  116, 0,   2,   1,   1,   0,   2,   0,   2,   0,   16,  248, 12,
     0,   16,  0,   2,   0,   0,   0,   0,   0,   0,   0,   0,   0,   128, 0,   41,  155, 83,  131, 239, 84,  69,  83,
     84,  86,  79,  76,  32,  32,  32,  32,  70,  65,  84,  49,  50,  32,  32,  32,  14,  31,  190, 91,  124, 172, 34,
@@ -70,7 +66,7 @@ inline constexpr unsigned char fat12_image_0[] = {
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0};
-inline constexpr unsigned char fat12_image_1[] = {
+inline constexpr reloco::array<unsigned char, 512> fat12_image_1 = {
     248, 255, 255, 255, 255, 255, 255, 191, 2,   7,   128, 0,   9,   160, 0,   11,  192, 0,   13,  224, 0,   15,  240,
     255, 255, 255, 255, 19,  64,  1,   25,  240, 255, 23,  128, 1,   255, 175, 1,   27,  240, 255, 255, 255, 255, 255,
     255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 207, 3,   255, 255, 255,
@@ -94,7 +90,7 @@ inline constexpr unsigned char fat12_image_1[] = {
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0};
-inline constexpr unsigned char fat12_image_2[] = {
+inline constexpr reloco::array<unsigned char, 512> fat12_image_2 = {
     84,  69,  83,  84,  86,  79,  76,  32,  32,  32,  32,  8,   0,   0,   208, 170, 73,  93,  73,  93,  0,   0,   208,
     170, 73,  93,  0,   0,   0,   0,   0,   0,   72,  69,  76,  76,  79,  32,  32,  32,  84,  88,  84,  32,  0,   0,
     213, 170, 73,  93,  73,  93,  0,   0,   213, 170, 73,  93,  2,   0,   9,   0,   0,   0,   66,  79,  79,  84,  32,
@@ -118,7 +114,7 @@ inline constexpr unsigned char fat12_image_2[] = {
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0};
-inline constexpr unsigned char fat12_image_3[] = {
+inline constexpr reloco::array<unsigned char, 34816> fat12_image_3 = {
     104, 101, 108, 108, 111, 32,  102, 97,  116, 0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
@@ -1633,14 +1629,14 @@ inline constexpr unsigned char fat12_image_3[] = {
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0};
-inline constexpr image_chunk fat12_image[] = {
-    {0, fat12_image_0, sizeof(fat12_image_0)},
-    {6656, fat12_image_1, sizeof(fat12_image_1)},
-    {12800, fat12_image_2, sizeof(fat12_image_2)},
-    {29184, fat12_image_3, sizeof(fat12_image_3)},
-};
+inline constexpr reloco::array<image_chunk, 4> fat12_image = {{
+    {0, fat12_image_0},
+    {6656, fat12_image_1},
+    {12800, fat12_image_2},
+    {29184, fat12_image_3},
+}};
 constexpr std::size_t fat16_image_size = 20971520;
-inline constexpr unsigned char fat16_image_0[] = {
+inline constexpr reloco::array<unsigned char, 1024> fat16_image_0 = {
     235, 60,  144, 109, 107, 102, 115, 46,  102, 97,  116, 0,   2,   1,   1,   0,   2,   0,   2,   0,   160, 248, 159,
     0,   32,  0,   4,   0,   0,   0,   0,   0,   0,   0,   0,   0,   128, 0,   41,  226, 104, 131, 239, 84,  69,  83,
     84,  86,  79,  76,  32,  32,  32,  32,  70,  65,  84,  49,  54,  32,  32,  32,  14,  31,  190, 91,  124, 172, 34,
@@ -1686,7 +1682,7 @@ inline constexpr unsigned char fat16_image_0[] = {
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0};
-inline constexpr unsigned char fat16_image_1[] = {
+inline constexpr reloco::array<unsigned char, 512> fat16_image_1 = {
     248, 255, 255, 255, 255, 255, 255, 255, 255, 255, 43,  0,   7,   0,   8,   0,   9,   0,   10,  0,   11,  0,   12,
     0,   13,  0,   14,  0,   15,  0,   255, 255, 255, 255, 255, 255, 19,  0,   20,  0,   25,  0,   255, 255, 23,  0,
     24,  0,   255, 255, 26,  0,   27,  0,   255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
@@ -1710,7 +1706,7 @@ inline constexpr unsigned char fat16_image_1[] = {
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0};
-inline constexpr unsigned char fat16_image_2[] = {
+inline constexpr reloco::array<unsigned char, 512> fat16_image_2 = {
     84,  69,  83,  84,  86,  79,  76,  32,  32,  32,  32,  8,   0,   0,   208, 170, 73,  93,  73,  93,  0,   0,   208,
     170, 73,  93,  0,   0,   0,   0,   0,   0,   72,  69,  76,  76,  79,  32,  32,  32,  84,  88,  84,  32,  0,   0,
     213, 170, 73,  93,  73,  93,  0,   0,   213, 170, 73,  93,  2,   0,   9,   0,   0,   0,   66,  79,  79,  84,  32,
@@ -1734,7 +1730,7 @@ inline constexpr unsigned char fat16_image_2[] = {
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0};
-inline constexpr unsigned char fat16_image_3[] = {
+inline constexpr reloco::array<unsigned char, 34816> fat16_image_3 = {
     104, 101, 108, 108, 111, 32,  102, 97,  116, 0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
@@ -3249,14 +3245,14 @@ inline constexpr unsigned char fat16_image_3[] = {
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0};
-inline constexpr image_chunk fat16_image[] = {
-    {0, fat16_image_0, sizeof(fat16_image_0)},
-    {81920, fat16_image_1, sizeof(fat16_image_1)},
-    {163328, fat16_image_2, sizeof(fat16_image_2)},
-    {179712, fat16_image_3, sizeof(fat16_image_3)},
-};
+inline constexpr reloco::array<image_chunk, 4> fat16_image = {{
+    {0, fat16_image_0},
+    {81920, fat16_image_1},
+    {163328, fat16_image_2},
+    {179712, fat16_image_3},
+}};
 constexpr std::size_t fat32_image_size = 41943040;
-inline constexpr unsigned char fat32_image_0[] = {
+inline constexpr reloco::array<unsigned char, 1024> fat32_image_0 = {
     235, 88,  144, 109, 107, 102, 115, 46,  102, 97,  116, 0,   2,   1,   32,  0,   2,   0,   0,   0,   0,   248, 0,
     0,   32,  0,   8,   0,   0,   0,   0,   0,   0,   64,  1,   0,   118, 2,   0,   0,   0,   0,   0,   0,   2,   0,
     0,   0,   1,   0,   6,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   128, 0,   41,  158, 123,
@@ -3302,7 +3298,7 @@ inline constexpr unsigned char fat32_image_0[] = {
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   114, 114, 65,  97,  175, 58,  1,   0,   73,  0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   85,  170};
-inline constexpr unsigned char fat32_image_1[] = {
+inline constexpr reloco::array<unsigned char, 1024> fat32_image_1 = {
     235, 88,  144, 109, 107, 102, 115, 46,  102, 97,  116, 0,   2,   1,   32,  0,   2,   0,   0,   0,   0,   248, 0,
     0,   32,  0,   8,   0,   0,   0,   0,   0,   0,   64,  1,   0,   118, 2,   0,   0,   0,   0,   0,   0,   2,   0,
     0,   0,   1,   0,   6,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   128, 0,   41,  158, 123,
@@ -3348,7 +3344,7 @@ inline constexpr unsigned char fat32_image_1[] = {
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   114, 114, 65,  97,  243, 58,  1,   0,   2,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   85,  170};
-inline constexpr unsigned char fat32_image_2[] = {
+inline constexpr reloco::array<unsigned char, 512> fat32_image_2 = {
     248, 255, 255, 15, 255, 255, 255, 15, 248, 255, 255, 15, 255, 255, 255, 15, 255, 255, 255, 15, 255, 255, 255, 15,
     47,  0,   0,   0,  8,   0,   0,   0,  9,   0,   0,   0,  10,  0,   0,   0,  11,  0,   0,   0,  12,  0,   0,   0,
     13,  0,   0,   0,  14,  0,   0,   0,  15,  0,   0,   0,  16,  0,   0,   0,  255, 255, 255, 15, 255, 255, 255, 15,
@@ -3371,7 +3367,7 @@ inline constexpr unsigned char fat32_image_2[] = {
     0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,
     0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,
     0,   0,   0,   0,  0,   0,   0,   0};
-inline constexpr unsigned char fat32_image_3[] = {
+inline constexpr reloco::array<unsigned char, 512> fat32_image_3 = {
     248, 255, 255, 15, 255, 255, 255, 15, 248, 255, 255, 15, 255, 255, 255, 15, 255, 255, 255, 15, 255, 255, 255, 15,
     47,  0,   0,   0,  8,   0,   0,   0,  9,   0,   0,   0,  10,  0,   0,   0,  11,  0,   0,   0,  12,  0,   0,   0,
     13,  0,   0,   0,  14,  0,   0,   0,  15,  0,   0,   0,  16,  0,   0,   0,  255, 255, 255, 15, 255, 255, 255, 15,
@@ -3394,7 +3390,7 @@ inline constexpr unsigned char fat32_image_3[] = {
     0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,
     0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,  0,   0,   0,   0,
     0,   0,   0,   0,  0,   0,   0,   0};
-inline constexpr unsigned char fat32_image_4[] = {
+inline constexpr reloco::array<unsigned char, 36864> fat32_image_4 = {
     84,  69,  83,  84,  86,  79,  76,  32,  32,  32,  32,  8,   0,   0,   208, 170, 73,  93,  73,  93,  0,   0,   208,
     170, 73,  93,  0,   0,   0,   0,   0,   0,   72,  69,  76,  76,  79,  32,  32,  32,  84,  88,  84,  32,  0,   0,
     213, 170, 73,  93,  73,  93,  0,   0,   213, 170, 73,  93,  3,   0,   9,   0,   0,   0,   66,  79,  79,  84,  32,
@@ -4998,9 +4994,11 @@ inline constexpr unsigned char fat32_image_4[] = {
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0};
-inline constexpr image_chunk fat32_image[] = {
-    {0, fat32_image_0, sizeof(fat32_image_0)},      {3072, fat32_image_1, sizeof(fat32_image_1)},
-    {16384, fat32_image_2, sizeof(fat32_image_2)},  {338944, fat32_image_3, sizeof(fat32_image_3)},
-    {661504, fat32_image_4, sizeof(fat32_image_4)},
-};
+inline constexpr reloco::array<image_chunk, 5> fat32_image = {{
+    {0, fat32_image_0},
+    {3072, fat32_image_1},
+    {16384, fat32_image_2},
+    {338944, fat32_image_3},
+    {661504, fat32_image_4},
+}};
 } // namespace test_images

@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 #include <reloco/array.hpp>
+#include <reloco/lifetime.hpp>
 #include <structo/virtio/split_ring.hpp>
 
 namespace {
@@ -44,9 +45,15 @@ protected:
     device_.emplace(*dv);
   }
 
-  static reloco::span<const sg_t> view(const reloco::array<sg_t, 1> &a) { return {a.data(), a.size()}; }
-  static reloco::span<const sg_t> view(const reloco::array<sg_t, 2> &a) { return {a.data(), a.size()}; }
-  static reloco::span<const sg_t> view(const reloco::array<sg_t, 3> &a) { return {a.data(), a.size()}; }
+  static reloco::span<const sg_t> view(const reloco::array<sg_t, 1> &a RELOCO_LIFETIMEBOUND) {
+    return {a.data(), a.size()};
+  }
+  static reloco::span<const sg_t> view(const reloco::array<sg_t, 2> &a RELOCO_LIFETIMEBOUND) {
+    return {a.data(), a.size()};
+  }
+  static reloco::span<const sg_t> view(const reloco::array<sg_t, 3> &a RELOCO_LIFETIMEBOUND) {
+    return {a.data(), a.size()};
+  }
   static reloco::span<const sg_t> none() { return {}; }
   static sg_t sg(std::uint64_t off, std::uint64_t len) { return sg_t{buf_addr{kBufBase + off}, len}; }
 

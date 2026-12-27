@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include <reloco/lifetime.hpp>
 #include <structo/log_line_buffer.hpp>
 
 #include <gtest/gtest.h>
@@ -35,7 +36,7 @@ struct records {
 
   bool empty() const noexcept { return count == 0; }
   std::size_t size() const noexcept { return count; }
-  const rec &operator[](std::size_t i) const noexcept { return items[i]; }
+  const rec &operator[](std::size_t i) const noexcept RELOCO_LIFETIMEBOUND { return items[i]; }
 };
 
 // An extended sink is shared by every writer (Sync): the records sit behind a lock, the flush count is an atomic.
@@ -150,7 +151,7 @@ struct LogLineBufferRef : ::testing::Test {};
 
 TEST_F(LogLineBufferOutline, UsesCallerCArray) {
   collector col;
-  char storage[4];
+  RELOCO_UNSAFE("the C array the constructor under test takes") char storage[4]{};
   outline_log_line_buffer lb(storage, microfmt::log::extended_log_sink(collector_tag{}, col));
   EXPECT_EQ(lb.capacity(), 4U);
   lb.write("abcdef\n");
@@ -163,7 +164,7 @@ TEST_F(LogLineBufferRef, ErasesInlineAndOutline) {
   collector col;
   const microfmt::log::extended_log_sink up(collector_tag{}, col);
   log_line_buffer<16> inl(up);
-  char storage[16];
+  RELOCO_UNSAFE("the C array the constructor under test takes") char storage[16]{};
   outline_log_line_buffer out(storage, up);
 
   log_line_buffer_ref ref;

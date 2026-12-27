@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "scoped_threads.hpp"
+#include "test_cell.hpp"
 #include <gtest/gtest.h>
 #include <structo/hw/clock_ref.hpp>
 
@@ -45,8 +47,8 @@ TEST(ClockRefTest, UnboundFails) {
 }
 
 TEST(ClockRefTest, ReadMasksToWidthAndDefaultsTo64) {
-  fake_clock f{0x12345};
-  clock_ref c{f};
+  const test_cell<fake_clock> f{fake_clock{0x12345}};
+  clock_ref c{*f};
   EXPECT_EQ(c.read().value().raw(), 0x2345u);
   EXPECT_EQ(c.counter_bits().value(), 16u);
   EXPECT_EQ(c.max_value().value().raw(), 0xFFFFu);
@@ -59,21 +61,21 @@ TEST(ClockRefTest, ReadMasksToWidthAndDefaultsTo64) {
 }
 
 TEST(ClockRefTest, DeltaHandlesWrap) {
-  fake_clock f;
-  clock_ref c{f};
+  const test_cell<fake_clock> f{};
+  clock_ref c{*f};
   EXPECT_EQ(c.delta(cycles{0xFFF0}, cycles{0x0010}).value().raw(), 0x20u);
   EXPECT_EQ(c.delta(cycles{5}, cycles{9}).value().raw(), 4u);
 }
 
 TEST(ClockRefTest, ToDuration) {
-  fake_clock f;
-  clock_ref c{f};
+  const test_cell<fake_clock> f{};
+  clock_ref c{*f};
   EXPECT_EQ(c.to_duration(cycles{1500}).value(), reloco::duration::from_millis(1500));
 }
 
 TEST(ClockReaderTest, FirstStepPrimes) {
-  fake_clock f{100};
-  clock_reader r{clock_ref{f}};
+  const test_cell<fake_clock> f{fake_clock{100}};
+  clock_reader r{clock_ref{*f}};
   auto s = r.step().value();
   EXPECT_FALSE(s.glitch);
   EXPECT_EQ(s.elapsed.raw(), 0u);
@@ -81,48 +83,48 @@ TEST(ClockReaderTest, FirstStepPrimes) {
 }
 
 TEST(ClockReaderTest, ForwardAndWrap) {
-  fake_clock f{0xFFF0};
-  clock_reader r{clock_ref{f}};
+  const test_cell<fake_clock> f{fake_clock{0xFFF0}};
+  clock_reader r{clock_ref{*f}};
   ASSERT_TRUE(r.reset());
-  f.value = 0x0010; // wrapped
+  f->value = 0x0010; // wrapped
   auto s = r.step().value();
   EXPECT_FALSE(s.glitch);
   EXPECT_EQ(s.elapsed.raw(), 0x20u);
 }
 
 TEST(ClockReaderTest, BackstepIsGlitchAndRebases) {
-  fake_clock f{1000};
-  clock_reader r{clock_ref{f}};
+  const test_cell<fake_clock> f{fake_clock{1000}};
+  clock_reader r{clock_ref{*f}};
   ASSERT_TRUE(r.reset());
-  f.value = 900;
+  f->value = 900;
   auto s = r.step().value();
   EXPECT_TRUE(s.glitch);
   EXPECT_EQ(s.elapsed.raw(), 0u);
-  f.value = 950; // relative to the new value
+  f->value = 950; // relative to the new value
   s = r.step().value();
   EXPECT_FALSE(s.glitch);
   EXPECT_EQ(s.elapsed.raw(), 50u);
 }
 
 TEST(ClockReaderTest, OversizedStepIsGlitch) {
-  fake_clock f{0};
-  clock_reader r{clock_ref{f}, cycles{100}};
+  const test_cell<fake_clock> f{fake_clock{0}};
+  clock_reader r{clock_ref{*f}, cycles{100}};
   ASSERT_TRUE(r.reset());
-  f.value = 100;
+  f->value = 100;
   EXPECT_FALSE(r.step().value().glitch);
-  f.value = 301;
+  f->value = 301;
   EXPECT_TRUE(r.step().value().glitch);
-  f.value = 310;
+  f->value = 310;
   auto s = r.step().value();
   EXPECT_FALSE(s.glitch);
   EXPECT_EQ(s.elapsed.raw(), 9u);
 }
 
 TEST(ClockReaderTest, StepDuration) {
-  fake_clock f{0};
-  clock_reader r{clock_ref{f}};
+  const test_cell<fake_clock> f{fake_clock{0}};
+  clock_reader r{clock_ref{*f}};
   ASSERT_TRUE(r.reset());
-  f.value = 250;
+  f->value = 250;
   bool glitch = true;
   EXPECT_EQ(r.step_duration(glitch).value(), reloco::duration::from_millis(250));
   EXPECT_FALSE(glitch);
@@ -134,19 +136,19 @@ TEST(ClockReaderTest, UnboundReaderFails) {
 }
 
 TEST(ClockReaderTest, InstantAccumulatesAcrossWrapsAndSkipsGlitches) {
-  fake_clock f{0xFFF0};
-  clock_reader r{clock_ref{f}, reloco::duration::from_millis(100)};
+  const test_cell<fake_clock> f{fake_clock{0xFFF0}};
+  clock_reader r{clock_ref{*f}, reloco::duration::from_millis(100)};
   ASSERT_TRUE(r.reset());
-  f.value = 0x0010; // wrapped, 32 ms
+  f->value = 0x0010; // wrapped, 32 ms
   auto t1 = r.now().value();
   EXPECT_EQ(t1 - reloco::instant{}, reloco::duration::from_millis(32));
-  f.value = 0x0000; // backstep: glitch, instant unchanged
+  f->value = 0x0000; // backstep: glitch, instant unchanged
   EXPECT_EQ(r.now().value(), t1);
-  f.value = 0x0040; // 64 ms after the rebase
+  f->value = 0x0040; // 64 ms after the rebase
   auto t2 = r.now().value();
   EXPECT_EQ(t2 - t1, reloco::duration::from_millis(64));
   EXPECT_EQ(r.total().raw(), 96u);
-  f.value = 0x0040 + 500; // above the 100 ms limit: glitch
+  f->value = 0x0040 + 500; // above the 100 ms limit: glitch
   EXPECT_EQ(r.now().value(), t2);
 }
 
@@ -163,48 +165,58 @@ template <> struct structo::hw::clock_traits<shared_clock> {
   static unsigned counter_bits(shared_clock &) noexcept { return 16; }
 };
 
+namespace {
+struct shared_reader {
+  atomic_clock_reader reader;
+};
+} // namespace
+
+template <>
+struct RELOCO_UNSAFE("it reads a shared_clock, whose counter is an atomic") reloco::is_sync<shared_reader>
+    : std::true_type {};
+
 TEST(AtomicClockReaderTest, NotInitializedBeforeReset) {
-  fake_clock f;
-  atomic_clock_reader r{clock_ref{f}};
+  const test_cell<fake_clock> f{};
+  atomic_clock_reader r{clock_ref{*f}};
   EXPECT_FALSE(r.primed());
   EXPECT_EQ(r.step().error(), error::not_initialized);
 }
 
 TEST(AtomicClockReaderTest, WrapGlitchAndInstant) {
-  fake_clock f{0xFFF0};
-  atomic_clock_reader r{clock_ref{f}, reloco::duration::from_millis(100)};
+  const test_cell<fake_clock> f{fake_clock{0xFFF0}};
+  atomic_clock_reader r{clock_ref{*f}, reloco::duration::from_millis(100)};
   ASSERT_TRUE(r.reset());
-  f.value = 0x0010;
+  f->value = 0x0010;
   auto t1 = r.now().value();
   EXPECT_EQ(t1 - reloco::instant{}, reloco::duration::from_millis(32));
-  f.value = 0x0000; // backstep
+  f->value = 0x0000; // backstep
   EXPECT_EQ(r.now().value(), t1);
   EXPECT_EQ(r.glitch_count(), 1u);
-  f.value = 0x0040;
+  f->value = 0x0040;
   EXPECT_EQ(r.now().value() - t1, reloco::duration::from_millis(64));
 }
 
 TEST(AtomicClockReaderTest, ConcurrentStepsCountEveryCycleOnce) {
   shared_clock c;
-  atomic_clock_reader r{clock_ref{c}};
+  const shared_reader shared{atomic_clock_reader{clock_ref{c}}};
+  const atomic_clock_reader &r = shared.reader;
   ASSERT_TRUE(r.reset());
   constexpr int ticks = 20000;
   std::atomic<bool> done{false};
   std::atomic<std::uint64_t> sum{0};
-  std::vector<std::thread> th;
-  for (int i = 0; i < 4; ++i)
-    th.emplace_back([&] {
-      while (!done.load())
-        sum += r.step().value().elapsed.raw();
-    });
-  for (int i = 0; i < ticks; ++i) {
-    c.value.fetch_add(1);
-    if (i % 64 == 0)
-      std::this_thread::yield();
-  }
-  done = true;
-  for (auto &t : th)
-    t.join();
+  with_threads([&](scoped_threads &threads) {
+    for (int i = 0; i < 4; ++i)
+      threads.spawn([&done, &sum, &shared]() noexcept {
+        while (!done.load())
+          sum += shared.reader.step().value().elapsed.raw();
+      });
+    for (int i = 0; i < ticks; ++i) {
+      c.value.fetch_add(1);
+      if (i % 64 == 0)
+        std::this_thread::yield();
+    }
+    done = true;
+  });
   sum += r.step().value().elapsed.raw();
   EXPECT_EQ(r.glitch_count(), 0u);
   EXPECT_EQ(sum.load(), static_cast<std::uint64_t>(ticks));
@@ -212,8 +224,8 @@ TEST(AtomicClockReaderTest, ConcurrentStepsCountEveryCycleOnce) {
 }
 
 TEST(AtomicClockReaderTest, InvalidateUnprimes) {
-  fake_clock f{0};
-  atomic_clock_reader r{clock_ref{f}};
+  const test_cell<fake_clock> f{fake_clock{0}};
+  atomic_clock_reader r{clock_ref{*f}};
   ASSERT_TRUE(r.reset()); // raw 0 is a valid primed sample
   EXPECT_TRUE(r.primed());
   r.invalidate();

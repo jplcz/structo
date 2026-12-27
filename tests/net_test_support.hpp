@@ -12,9 +12,9 @@
 #include <reloco/vector.hpp>
 
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+#include <iomanip>
 
 #include <reloco/lifetime.hpp>
 
@@ -38,7 +38,9 @@ inline void require(const reloco::result<void> &r) {
 } // namespace detail
 
 // vector::data() asserts on an empty vector, so empty buffers need an explicit span.
-inline byte_span as_span(const bytes &b) { return b.empty() ? byte_span() : byte_span(b.data(), b.size()); }
+inline byte_span as_span(const bytes &b RELOCO_LIFETIMEBOUND) {
+  return b.empty() ? byte_span() : byte_span(b.data(), b.size());
+}
 
 inline void append(bytes &b, byte_span s) {
   detail::require(b.try_reserve(b.size() + s.size()));
@@ -72,17 +74,14 @@ inline ::testing::AssertionResult bytes_equal(byte_span a, byte_span b) {
   }
   auto fail = ::testing::AssertionFailure();
   fail << "byte sequences differ\n";
-  const byte_span both[2] = {a, b};
-  const char *names[2] = {"  lhs (", "  rhs ("};
-  for (int k = 0; k < 2; ++k) {
-    fail << names[k] << both[k].size() << " bytes):";
-    for (std::size_t i = 0; i < both[k].size(); ++i) {
-      char hex[4];
-      std::snprintf(hex, sizeof hex, "%02x", static_cast<unsigned>(both[k][i]));
-      fail << ' ' << hex;
-    }
+  auto print = [&fail](const char *name, byte_span v) {
+    fail << name << v.size() << " bytes):";
+    for (const std::uint8_t x : v)
+      fail << ' ' << std::hex << std::setw(2) << std::setfill('0') << static_cast<unsigned>(x) << std::dec;
     fail << '\n';
-  }
+  };
+  print("  lhs (", a);
+  print("  rhs (", b);
   return fail;
 }
 

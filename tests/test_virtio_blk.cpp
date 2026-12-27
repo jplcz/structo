@@ -61,12 +61,12 @@ protected:
     ref_ = hypervisor::mmio_device_ref(dev_);
   }
 
-  std::uint32_t rd(std::uint64_t off) {
+  std::uint32_t rd(std::uint64_t off) const {
     reloco::array<std::byte, 4> b{};
     EXPECT_TRUE(ref_.try_read(off, b.as_span()).has_value());
     return load_le<std::uint32_t>(b.as_span());
   }
-  void wr(std::uint64_t off, std::uint32_t v) {
+  void wr(std::uint64_t off, std::uint32_t v) const {
     reloco::array<std::byte, 4> b{};
     store_le<std::uint32_t>(b.as_span(), v);
     EXPECT_TRUE(ref_.try_write(off, reloco::span<const std::byte>(b.data(), 4)).has_value());
@@ -105,13 +105,17 @@ protected:
   }
 
   void put(std::uint64_t off, const void *src, std::size_t n) {
-    auto r = gtraits::try_write(mem_, gaddr{kBuf + off},
-                                reloco::span<const std::byte>(static_cast<const std::byte *>(src), n));
-    ASSERT_TRUE(r.has_value());
+    RELOCO_UNSAFE("callers pass a trivially copyable object of n bytes") {
+      auto r = gtraits::try_write(mem_, gaddr{kBuf + off},
+                                  reloco::span<const std::byte>(static_cast<const std::byte *>(src), n));
+      ASSERT_TRUE(r.has_value());
+    }
   }
   void get_bytes(std::uint64_t off, void *dst, std::size_t n) {
-    auto r = gtraits::try_read(mem_, gaddr{kBuf + off}, reloco::span<std::byte>(static_cast<std::byte *>(dst), n));
-    ASSERT_TRUE(r.has_value());
+    RELOCO_UNSAFE("callers pass a trivially copyable object of n bytes") {
+      auto r = gtraits::try_read(mem_, gaddr{kBuf + off}, reloco::span<std::byte>(static_cast<std::byte *>(dst), n));
+      ASSERT_TRUE(r.has_value());
+    }
   }
 
   // Submits header@0, optional data at 0x100, status at 0x1000; returns status byte.
@@ -145,7 +149,7 @@ protected:
     auto done = drv_->try_get_used();
     EXPECT_TRUE(done.has_value() && done->has_value());
     if (used_len && done && done->has_value())
-      *used_len = (*done)->len;
+      RELOCO_UNSAFE("a used_len that is not null is the caller's local") { *used_len = (*done)->len; }
     std::uint8_t st = 0xff;
     get_bytes(0x1000, &st, 1);
     return st;

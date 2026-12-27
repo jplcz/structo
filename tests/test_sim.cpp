@@ -6,6 +6,7 @@
 #include <reloco/array.hpp>
 #include <reloco/cell.hpp>
 
+#include "test_cell.hpp"
 #include <functional>
 #include <structo/sim/bus.hpp>
 #include <structo/sim/irq.hpp>
@@ -173,64 +174,64 @@ protected:
   block blk_a_, blk_b_;
   const reg_bank<NREGS> &regs_a_ = blk_a_.regs;
   const reg_bank<NREGS> &regs_b_ = blk_b_.regs;
-  bus<4, 2> fabric_;
-  filter_state fs_;
+  const test_cell<bus<4, 2>> fabric_{};
+  const test_cell<filter_state> fs_{};
   // Filter: only secure initiators reach the guarded mapping.
   std::function<bool(const txn &, std::size_t)> secure_only_ = [this](const txn &t, std::size_t mapping) {
-    return mapping != fs_.guarded || t.state == security_state::secure;
+    return mapping != fs_->guarded || t.state == security_state::secure;
   };
   std::function<void(const txn &, bus_status)> on_fault_ = [this](const txn &, bus_status st) {
-    ++fs_.faults;
-    fs_.last = st;
+    ++fs_->faults;
+    fs_->last = st;
   };
 
   void SetUp() override {
-    ASSERT_TRUE(fabric_.try_map(0x1000, device(blk_a_, 0x100, "a")).has_value());
-    const auto b = fabric_.try_map(0x2000, device(blk_b_, 0x100, "b"));
+    ASSERT_TRUE(fabric_->try_map(0x1000, device(blk_a_, 0x100, "a")).has_value());
+    const auto b = fabric_->try_map(0x2000, device(blk_b_, 0x100, "b"));
     ASSERT_TRUE(b.has_value());
-    fs_.guarded = *b;
-    ASSERT_TRUE(fabric_.try_add_filter(secure_only_).has_value());
-    fabric_.set_fault_hook(on_fault_);
+    fs_->guarded = *b;
+    ASSERT_TRUE(fabric_->try_add_filter(secure_only_).has_value());
+    fabric_->set_fault_hook(on_fault_);
   }
 };
 
 } // namespace
 
 TEST_F(BusTest, RoutesByAddress) {
-  EXPECT_EQ(fabric_.write(0x1004, 4, 0x55), bus_status::ok);
-  EXPECT_EQ(fabric_.read(0x1004, 4).value, 0x55u);
+  EXPECT_EQ(fabric_->write(0x1004, 4, 0x55), bus_status::ok);
+  EXPECT_EQ(fabric_->read(0x1004, 4).value, 0x55u);
   EXPECT_EQ(regs_b_.value(CTRL), 0u);
-  EXPECT_EQ(fabric_.write(0x2004, 4, 0x66), bus_status::ok);
+  EXPECT_EQ(fabric_->write(0x2004, 4, 0x66), bus_status::ok);
   EXPECT_EQ(regs_b_.value(CTRL), 0x66u);
 }
 
 TEST_F(BusTest, FilterDeniesNonSecureAndFaultHookFires) {
-  EXPECT_EQ(fabric_.read(0x2000, 4, security_state::non_secure).status, bus_status::denied);
-  EXPECT_EQ(fs_.faults, 1);
-  EXPECT_EQ(fs_.last, bus_status::denied);
-  EXPECT_EQ(fabric_.read(0x1000, 4, security_state::non_secure).status, bus_status::ok);
+  EXPECT_EQ(fabric_->read(0x2000, 4, security_state::non_secure).status, bus_status::denied);
+  EXPECT_EQ(fs_->faults, 1);
+  EXPECT_EQ(fs_->last, bus_status::denied);
+  EXPECT_EQ(fabric_->read(0x1000, 4, security_state::non_secure).status, bus_status::ok);
   EXPECT_EQ(blk_b_.reads.get(), 0u);
 }
 
 TEST_F(BusTest, DecodeAndAccessErrors) {
-  EXPECT_EQ(fabric_.read(0x3000, 4).status, bus_status::decode_error);
-  EXPECT_EQ(fabric_.read(0x10fe, 4).status, bus_status::bad_access); // misaligned
-  EXPECT_EQ(fabric_.read(0x10fc, 8).status, bus_status::bad_access); // 8-byte needs natural alignment on the bus
-  EXPECT_EQ(fabric_.read(0x1000, 3).status, bus_status::bad_access);
-  EXPECT_EQ(fabric_.read(0x1100, 4).status, bus_status::decode_error); // just past the window
-  EXPECT_EQ(fs_.faults, 5);
+  EXPECT_EQ(fabric_->read(0x3000, 4).status, bus_status::decode_error);
+  EXPECT_EQ(fabric_->read(0x10fe, 4).status, bus_status::bad_access); // misaligned
+  EXPECT_EQ(fabric_->read(0x10fc, 8).status, bus_status::bad_access); // 8-byte needs natural alignment on the bus
+  EXPECT_EQ(fabric_->read(0x1000, 3).status, bus_status::bad_access);
+  EXPECT_EQ(fabric_->read(0x1100, 4).status, bus_status::decode_error); // just past the window
+  EXPECT_EQ(fs_->faults, 5);
 }
 
 TEST_F(BusTest, MappingValidation) {
-  EXPECT_EQ(fabric_.try_map(0x1080, 0x100, device(blk_a_, 0x100)).error(), error::already_exists);
-  EXPECT_EQ(fabric_.try_map(0x5000, 0, device(blk_a_, 0x100)).error(), error::invalid_argument);
-  EXPECT_EQ(fabric_.try_map(0x5000, 0x10, device{}).error(), error::invalid_argument);
-  EXPECT_EQ(fabric_.try_map(UINT64_MAX, 0x10, device(blk_a_, 0x100)).error(), error::out_of_range);
-  EXPECT_TRUE(fabric_.try_map(0x4000, 0x10, device(blk_a_, 0x100)).has_value());
-  EXPECT_TRUE(fabric_.try_map(0x5000, 0x10, device(blk_a_, 0x100)).has_value());
-  EXPECT_EQ(fabric_.try_map(0x6000, 0x10, device(blk_a_, 0x100)).error(), error::capacity_exceeded);
-  EXPECT_TRUE(fabric_.try_add_filter(secure_only_).has_value());
-  EXPECT_EQ(fabric_.try_add_filter(secure_only_).error(), error::capacity_exceeded);
+  EXPECT_EQ(fabric_->try_map(0x1080, 0x100, device(blk_a_, 0x100)).error(), error::already_exists);
+  EXPECT_EQ(fabric_->try_map(0x5000, 0, device(blk_a_, 0x100)).error(), error::invalid_argument);
+  EXPECT_EQ(fabric_->try_map(0x5000, 0x10, device{}).error(), error::invalid_argument);
+  EXPECT_EQ(fabric_->try_map(UINT64_MAX, 0x10, device(blk_a_, 0x100)).error(), error::out_of_range);
+  EXPECT_TRUE(fabric_->try_map(0x4000, 0x10, device(blk_a_, 0x100)).has_value());
+  EXPECT_TRUE(fabric_->try_map(0x5000, 0x10, device(blk_a_, 0x100)).has_value());
+  EXPECT_EQ(fabric_->try_map(0x6000, 0x10, device(blk_a_, 0x100)).error(), error::capacity_exceeded);
+  EXPECT_TRUE(fabric_->try_add_filter(secure_only_).has_value());
+  EXPECT_EQ(fabric_->try_add_filter(secure_only_).error(), error::capacity_exceeded);
 }
 
 TEST_F(BusTest, ResetResetsDevicesAndNestedBusesRelativeDecode) {
@@ -247,27 +248,28 @@ TEST_F(BusTest, ResetResetsDevicesAndNestedBusesRelativeDecode) {
 
 TEST(IrqOut, ReportsChangesOnly) {
   struct rec {
-    int calls = 0;
-    bool last = false;
-  } r;
+    reloco::cell<int> calls{0};
+    reloco::cell<bool> last{false};
+  };
+  const rec r;
   irq_out line;
   line.set(true);
   auto sink = [&r](bool l) noexcept {
-    ++r.calls;
-    r.last = l;
+    r.calls.set(r.calls.get() + 1);
+    r.last.set(l);
   };
   line.connect(sink);
-  EXPECT_EQ(r.calls, 1); // connect replays a high level
+  EXPECT_EQ(r.calls.get(), 1); // connect replays a high level
   line.set(true);
-  EXPECT_EQ(r.calls, 1);
+  EXPECT_EQ(r.calls.get(), 1);
   line.set(false);
-  EXPECT_EQ(r.calls, 2);
+  EXPECT_EQ(r.calls.get(), 2);
   line.pulse();
-  EXPECT_EQ(r.calls, 4);
+  EXPECT_EQ(r.calls.get(), 4);
   EXPECT_FALSE(line.level());
   line.disconnect();
   line.set(true);
-  EXPECT_EQ(r.calls, 4);
+  EXPECT_EQ(r.calls.get(), 4);
 }
 
 namespace {
@@ -288,50 +290,50 @@ struct tick_ctx {
 
 class TimerTest : public ::testing::Test {
 protected:
-  timer_queue<3> q_;
-  tick_log log_;
-  tick_ctx a_{log_, 1}, b_{log_, 2}, c_{log_, 3};
+  const test_cell<timer_queue<3>> q_{};
+  const test_cell<tick_log> log_{};
+  tick_ctx a_{*log_, 1}, b_{*log_, 2}, c_{*log_, 3};
 };
 
 } // namespace
 
 TEST_F(TimerTest, FiresInDeadlineOrderWithTiesInScheduleOrder) {
-  ASSERT_TRUE(q_.try_schedule(30, a_).has_value());
-  ASSERT_TRUE(q_.try_schedule(10, b_).has_value());
-  ASSERT_TRUE(q_.try_schedule(10, c_).has_value());
-  EXPECT_EQ(q_.try_next_deadline().value(), 10u);
-  EXPECT_EQ(q_.advance(20), 2u);
-  EXPECT_EQ(q_.now(), 20u);
-  EXPECT_EQ(log_.ids[0], 2);
-  EXPECT_EQ(log_.ids[1], 3);
-  EXPECT_EQ(q_.advance(10), 1u);
-  EXPECT_EQ(log_.at[2], 30u);
-  EXPECT_EQ(q_.pending_count(), 0u);
-  EXPECT_EQ(q_.try_next_deadline().error(), error::not_found);
+  ASSERT_TRUE(q_->try_schedule(30, a_).has_value());
+  ASSERT_TRUE(q_->try_schedule(10, b_).has_value());
+  ASSERT_TRUE(q_->try_schedule(10, c_).has_value());
+  EXPECT_EQ(q_->try_next_deadline().value(), 10u);
+  EXPECT_EQ(q_->advance(20), 2u);
+  EXPECT_EQ(q_->now(), 20u);
+  EXPECT_EQ(log_->ids[0], 2);
+  EXPECT_EQ(log_->ids[1], 3);
+  EXPECT_EQ(q_->advance(10), 1u);
+  EXPECT_EQ(log_->at[2], 30u);
+  EXPECT_EQ(q_->pending_count(), 0u);
+  EXPECT_EQ(q_->try_next_deadline().error(), error::not_found);
 }
 
 TEST_F(TimerTest, PeriodicAndCancel) {
-  const auto h = q_.try_schedule(10, a_, 10);
+  const auto h = q_->try_schedule(10, a_, 10);
   ASSERT_TRUE(h.has_value());
-  EXPECT_EQ(q_.advance(35), 3u);
-  EXPECT_EQ(log_.at[2], 30u);
-  EXPECT_TRUE(q_.cancel(*h).has_value());
-  EXPECT_EQ(q_.cancel(*h).error(), error::not_found); // stale
-  EXPECT_FALSE(q_.pending(*h));
-  EXPECT_EQ(q_.advance(100), 0u);
+  EXPECT_EQ(q_->advance(35), 3u);
+  EXPECT_EQ(log_->at[2], 30u);
+  EXPECT_TRUE(q_->cancel(*h).has_value());
+  EXPECT_EQ(q_->cancel(*h).error(), error::not_found); // stale
+  EXPECT_FALSE(q_->pending(*h));
+  EXPECT_EQ(q_->advance(100), 0u);
 }
 
 TEST_F(TimerTest, CapacityAndStaleHandleDoesNotAliasReusedSlot) {
-  const auto h1 = q_.try_schedule(5, a_);
+  const auto h1 = q_->try_schedule(5, a_);
   ASSERT_TRUE(h1.has_value());
-  ASSERT_TRUE(q_.try_schedule(5, a_).has_value());
-  ASSERT_TRUE(q_.try_schedule(5, a_).has_value());
-  EXPECT_EQ(q_.try_schedule(5, a_).error(), error::capacity_exceeded);
-  (void)q_.advance(5);
-  const auto h2 = q_.try_schedule(5, b_);
+  ASSERT_TRUE(q_->try_schedule(5, a_).has_value());
+  ASSERT_TRUE(q_->try_schedule(5, a_).has_value());
+  EXPECT_EQ(q_->try_schedule(5, a_).error(), error::capacity_exceeded);
+  (void)q_->advance(5);
+  const auto h2 = q_->try_schedule(5, b_);
   ASSERT_TRUE(h2.has_value());
-  EXPECT_EQ(q_.cancel(*h1).error(), error::not_found);
-  EXPECT_TRUE(q_.pending(*h2));
+  EXPECT_EQ(q_->cancel(*h1).error(), error::not_found);
+  EXPECT_TRUE(q_->pending(*h2));
 }
 
 namespace {
@@ -340,7 +342,9 @@ struct chain {
   int fired = 0;
   void operator()(std::uint64_t) noexcept {
     if (++fired < 3)
-      (void)q.try_schedule(10, timer_fn(*this));
+      RELOCO_UNSAFE("the test drains the queue before the chain goes") {
+        (void)q.try_schedule(10, timer_fn(test_pin(*this)));
+      }
   }
 };
 } // namespace
@@ -348,7 +352,7 @@ struct chain {
 TEST(TimerReentrancy, CallbackMayScheduleWithinSameAdvance) {
   timer_queue<2> q;
   chain ch{q};
-  ASSERT_TRUE(q.try_schedule(10, timer_fn(ch)).has_value());
+  RELOCO_UNSAFE("the queue is drained below") { ASSERT_TRUE(q.try_schedule(10, timer_fn(test_pin(ch))).has_value()); }
   EXPECT_EQ(q.advance(100), 3u);
   EXPECT_EQ(ch.fired, 3);
   EXPECT_EQ(q.step(), 0u);

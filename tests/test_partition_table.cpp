@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include "test_cell.hpp"
+#include <reloco/lifetime.hpp>
 #include <structo/hw/block_cache_ref.hpp>
 #include <structo/hw/partition_table.hpp>
 
@@ -23,18 +25,16 @@ using reloco::error;
 using reloco::span;
 
 // RAM disk with a runtime block size so one fake covers several geometries.
-struct ram_disk {
+struct RELOCO_OWNER ram_disk {
   std::vector<std::byte> mem;
   std::size_t bs = 512;
   bool read_only = false;
   int reads = 0;
 
-  explicit ram_disk(const test_images::image_chunk *chunks, std::size_t n) : mem(test_images::image_size) {
-    for (std::size_t i = 0; i < n; ++i)
-      std::memcpy(mem.data() + chunks[i].offset, chunks[i].data, chunks[i].size);
-  }
+  explicit ram_disk(span<const test_images::image_chunk> chunks)
+      : mem(test_images::expand(test_images::image_size, chunks)) {}
   explicit ram_disk(std::size_t bytes) : mem(bytes) {}
-  std::byte &at(std::size_t off) { return mem[off]; }
+  std::byte &at(std::size_t off) RELOCO_LIFETIMEBOUND { return mem.at(off); }
 };
 
 } // namespace
@@ -44,11 +44,11 @@ template <> struct structo::hw::block_device_traits<ram_disk> {
   static std::uint64_t block_count(ram_disk &d) noexcept { return d.mem.size() / d.bs; }
   static reloco::result<void> try_read_blocks(ram_disk &d, std::uint64_t lba, span<std::byte> dst) noexcept {
     ++d.reads;
-    std::memcpy(dst.data(), d.mem.data() + lba * d.bs, dst.size());
+    dst.copy_from(span<const std::byte>(d.mem).subspan(static_cast<std::size_t>(lba) * d.bs, dst.size()));
     return {};
   }
   static reloco::result<void> try_write_blocks(ram_disk &d, std::uint64_t lba, span<const std::byte> src) noexcept {
-    std::memcpy(d.mem.data() + lba * d.bs, src.data(), src.size());
+    span<std::byte>(d.mem).subspan(static_cast<std::size_t>(lba) * d.bs, src.size()).copy_from(src);
     return {};
   }
   static bool is_read_only(ram_disk &d) noexcept { return d.read_only; }
@@ -68,8 +68,8 @@ partition_info ok(reloco::result<partition_info> r) {
 
 class PartitionTableTest : public ::testing::Test {
 protected:
-  ram_disk gpt{test_images::gpt_image, std::size(test_images::gpt_image)};
-  ram_disk mbr{test_images::mbr_image, std::size(test_images::mbr_image)};
+  const test_cell<ram_disk> gpt{test_images::gpt_image};
+  const test_cell<ram_disk> mbr{test_images::mbr_image};
 
   static std::size_t count(const partition_table &t) {
     std::size_t n = 0;
@@ -94,7 +94,7 @@ TEST_F(PartitionTableTest, GuidParserMatchesKnownTypes) {
 }
 
 TEST_F(PartitionTableTest, GptEnumeratesPartitions) {
-  block_device_ref dev(gpt);
+  block_device_ref dev(*gpt);
   auto t = partition_table::try_open(dev);
   ASSERT_TRUE(t);
   EXPECT_EQ(t->scheme(), partition_scheme::gpt);
@@ -123,7 +123,7 @@ TEST_F(PartitionTableTest, GptEnumeratesPartitions) {
 }
 
 TEST_F(PartitionTableTest, GptLookups) {
-  auto t = partition_table::try_open(block_device_ref(gpt));
+  auto t = partition_table::try_open(block_device_ref(*gpt));
   ASSERT_TRUE(t);
   EXPECT_EQ(ok(t->find_by_type_guid(gpt_types::linux_filesystem)).number, 2u);
   EXPECT_EQ(ok(t->find_by_unique_guid(parse_guid("AAAAAAAA-0000-0000-0000-000000000004"))).number, 4u);
@@ -134,7 +134,7 @@ TEST_F(PartitionTableTest, GptLookups) {
 }
 
 TEST_F(PartitionTableTest, PartitionBecomesBlockDevice) {
-  block_device_ref dev(gpt);
+  block_device_ref dev(*gpt);
   auto t = partition_table::try_open(dev);
   ASSERT_TRUE(t);
   auto part = t->try_open_partition(2);
@@ -146,7 +146,7 @@ TEST_F(PartitionTableTest, PartitionBecomesBlockDevice) {
   reloco::array<std::byte, kSector> buf{};
   buf[0] = std::byte{0x5A};
   ASSERT_TRUE(pdev.try_write_blocks(3, span<const std::byte>(buf)));
-  EXPECT_EQ(gpt.at((2560 + 3) * kSector), std::byte{0x5A}); // LBA is shifted by the partition start
+  EXPECT_EQ(gpt->at((2560 + 3) * kSector), std::byte{0x5A}); // LBA is shifted by the partition start
 
   reloco::array<std::byte, kSector> back{};
   ASSERT_TRUE(pdev.try_read_blocks(3, span<std::byte>(back)));
@@ -157,7 +157,7 @@ TEST_F(PartitionTableTest, PartitionBecomesBlockDevice) {
 }
 
 TEST_F(PartitionTableTest, PartitionDeviceValidation) {
-  block_device_ref dev(gpt);
+  block_device_ref dev(*gpt);
   EXPECT_EQ(partition_device::try_create(block_device_ref{}, 0, 1).error(), error::unsupported_operation);
   EXPECT_EQ(partition_device::try_create(dev, 4000, 200).error(), error::out_of_range);
   auto ro = partition_device::try_create(dev, 0, 16, true);
@@ -169,8 +169,8 @@ TEST_F(PartitionTableTest, PartitionDeviceValidation) {
 }
 
 TEST_F(PartitionTableTest, GptFallsBackToBackupHeader) {
-  gpt.at(kSector + 16) ^= std::byte{0xFF}; // damage the primary header's CRC field
-  auto t = partition_table::try_open(block_device_ref(gpt));
+  gpt->at(kSector + 16) ^= std::byte{0xFF}; // damage the primary header's CRC field
+  auto t = partition_table::try_open(block_device_ref(*gpt));
   ASSERT_TRUE(t);
   EXPECT_TRUE(t->used_backup_header());
   EXPECT_EQ(count(*t), 3u);
@@ -178,30 +178,30 @@ TEST_F(PartitionTableTest, GptFallsBackToBackupHeader) {
 }
 
 TEST_F(PartitionTableTest, GptEntryArrayCrcMismatchUsesBackup) {
-  gpt.at(2 * kSector + 3) ^= std::byte{0x01}; // primary entry array, first entry
-  auto t = partition_table::try_open(block_device_ref(gpt));
+  gpt->at(2 * kSector + 3) ^= std::byte{0x01}; // primary entry array, first entry
+  auto t = partition_table::try_open(block_device_ref(*gpt));
   ASSERT_TRUE(t);
   EXPECT_TRUE(t->used_backup_header());
   EXPECT_EQ(ok(t->try_get(1)).type_guid, gpt_types::efi_system);
 }
 
 TEST_F(PartitionTableTest, GptBothHeadersDamaged) {
-  gpt.at(kSector + 16) ^= std::byte{0xFF};
-  gpt.at(4095 * kSector + 16) ^= std::byte{0xFF};
+  gpt->at(kSector + 16) ^= std::byte{0xFF};
+  gpt->at(4095 * kSector + 16) ^= std::byte{0xFF};
   // A protective MBR says a GPT should be here, so a corrupt one is an error rather than "no table".
-  EXPECT_EQ(partition_table::try_open(block_device_ref(gpt)).error(), error::invalid_argument);
-  EXPECT_EQ(partition_table::try_open_gpt(block_device_ref(gpt)).error(), error::invalid_argument);
+  EXPECT_EQ(partition_table::try_open(block_device_ref(*gpt)).error(), error::invalid_argument);
+  EXPECT_EQ(partition_table::try_open_gpt(block_device_ref(*gpt)).error(), error::invalid_argument);
 }
 
 TEST_F(PartitionTableTest, ProtectiveMbrIsRecognised) {
-  auto m = partition_table::try_open_mbr(block_device_ref(gpt));
+  auto m = partition_table::try_open_mbr(block_device_ref(*gpt));
   ASSERT_TRUE(m);
   EXPECT_TRUE(m->has_protective_entry());
   EXPECT_EQ(ok(m->try_get(1)).mbr_type, mbr_types::gpt_protective);
 }
 
 TEST_F(PartitionTableTest, MbrEnumeratesPrimaryAndLogical) {
-  auto t = partition_table::try_open(block_device_ref(mbr));
+  auto t = partition_table::try_open(block_device_ref(*mbr));
   ASSERT_TRUE(t);
   EXPECT_EQ(t->scheme(), partition_scheme::mbr);
   EXPECT_EQ(count(*t), 5u);
@@ -244,13 +244,13 @@ TEST_F(PartitionTableTest, MbrEnumeratesPrimaryAndLogical) {
 }
 
 TEST_F(PartitionTableTest, MbrLogicalPartitionIsABlockDevice) {
-  auto t = partition_table::try_open(block_device_ref(mbr));
+  auto t = partition_table::try_open(block_device_ref(*mbr));
   ASSERT_TRUE(t);
   auto part = t->try_open_partition(6);
   ASSERT_TRUE(part);
   block_device_ref pdev = part->as_block_device();
   EXPECT_EQ(pdev.block_count(), 512u);
-  mbr.at(1400 * kSector + 7) = std::byte{0x42};
+  mbr->at(1400 * kSector + 7) = std::byte{0x42};
   reloco::array<std::byte, kSector> buf{};
   ASSERT_TRUE(pdev.try_read_blocks(0, span<std::byte>(buf)));
   EXPECT_EQ(buf[7], std::byte{0x42});
@@ -259,8 +259,8 @@ TEST_F(PartitionTableTest, MbrLogicalPartitionIsABlockDevice) {
 TEST_F(PartitionTableTest, MbrEbrLoopIsRejected) {
   // Make the first EBR's link point at itself (relative start 0 -> next == this EBR).
   for (std::size_t i = 0; i < 4; ++i)
-    mbr.at(1024 * kSector + 446 + 16 + 8 + i) = std::byte{0};
-  auto t = partition_table::try_open(block_device_ref(mbr));
+    mbr->at(1024 * kSector + 446 + 16 + 8 + i) = std::byte{0};
+  auto t = partition_table::try_open(block_device_ref(*mbr));
   ASSERT_TRUE(t);
   EXPECT_EQ(t->try_get(5).error(), error::invalid_argument);
   EXPECT_EQ(ok(t->try_get(1)).number, 1u); // primaries still resolve
@@ -284,7 +284,7 @@ TEST_F(PartitionTableTest, NonPartitionedDisksAreRejected) {
 }
 
 TEST_F(PartitionTableTest, ReadsThroughBlockCache) {
-  block_device_ref raw(gpt);
+  block_device_ref raw(*gpt);
   reloco::array<std::byte, 16 + 48 * (24 + kSector)> storage{};
   auto cache = block_cache_ref::try_create(raw, span<std::byte>(storage));
   ASSERT_TRUE(cache);
@@ -292,13 +292,13 @@ TEST_F(PartitionTableTest, ReadsThroughBlockCache) {
 
   auto t = partition_table::try_open(cached);
   ASSERT_TRUE(t);
-  const int first_open_reads = gpt.reads;
+  const int first_open_reads = gpt->reads;
   ASSERT_EQ(count(*t), 3u);
   ASSERT_EQ(count(*t), 3u);
   // Enumerating again is served from the cache.
-  const int before = gpt.reads;
+  const int before = gpt->reads;
   ASSERT_EQ(count(*t), 3u);
-  EXPECT_EQ(gpt.reads, before);
+  EXPECT_EQ(gpt->reads, before);
   EXPECT_GT(first_open_reads, 0);
 }
 

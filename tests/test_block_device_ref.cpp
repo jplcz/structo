@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
 #include <gtest/gtest.h>
 #include <structo/hw/block_device_ref.hpp>
 
@@ -41,15 +42,19 @@ template <> struct structo::hw::block_device_traits<fake_disk> {
   static std::uint64_t block_count(fake_disk &) noexcept { return kBlockCount; }
 
   static reloco::result<void> try_read_blocks(fake_disk &b, std::uint64_t lba, reloco::span<std::byte> dst) noexcept {
-    if (b.next_read_fails)
-      return reloco::unexpected(reloco::error::io_error);
-    std::memcpy(dst.data(), b.mem.data() + lba * kBlockSize, dst.size());
-    return {};
+    RELOCO_UNSAFE("the copies are bounded by the disk, whose block numbers the library checks") {
+      if (b.next_read_fails)
+        return reloco::unexpected(reloco::error::io_error);
+      std::memcpy(dst.data(), b.mem.data() + lba * kBlockSize, dst.size());
+      return {};
+    }
   }
 
   static reloco::result<void> try_write_blocks(fake_disk &b, std::uint64_t lba,
                                                reloco::span<const std::byte> src) noexcept {
-    std::memcpy(b.mem.data() + lba * kBlockSize, src.data(), src.size());
+    RELOCO_UNSAFE("the library checks the range against the size the traits report") {
+      std::memcpy(b.mem.data() + lba * kBlockSize, src.data(), src.size());
+    }
     return {};
   }
 
@@ -74,8 +79,10 @@ template <> struct structo::hw::block_device_traits<bare_disk> {
   static std::size_t block_size(bare_disk &) noexcept { return kBlockSize; }
   static std::uint64_t block_count(bare_disk &) noexcept { return kBlockCount; }
   static reloco::result<void> try_read_blocks(bare_disk &b, std::uint64_t lba, reloco::span<std::byte> dst) noexcept {
-    std::memcpy(dst.data(), b.mem.data() + lba * kBlockSize, dst.size());
-    return {};
+    RELOCO_UNSAFE("the copies are bounded by the disk, whose block numbers the library checks") {
+      std::memcpy(dst.data(), b.mem.data() + lba * kBlockSize, dst.size());
+      return {};
+    }
   }
 };
 
@@ -105,32 +112,32 @@ TEST(BlockDeviceRefTest, UnboundRefFailsEveryOperation) {
 }
 
 TEST(BlockDeviceRefTest, BoundRefReportsSizesAndAvailability) {
-  fake_disk dev;
-  block_device_ref ref(dev);
+  const test_cell<fake_disk> dev{};
+  block_device_ref ref(*dev);
   EXPECT_TRUE(static_cast<bool>(ref));
   EXPECT_EQ(ref.block_size(), kBlockSize);
   EXPECT_EQ(ref.block_count(), kBlockCount);
   EXPECT_EQ(ref.size_bytes(), kBlockSize * kBlockCount);
 
-  dev.available = true;
+  dev->available = true;
   EXPECT_TRUE(ref.is_available());
-  dev.available = false;
+  dev->available = false;
   EXPECT_FALSE(ref.is_available());
 }
 
 TEST(BlockDeviceRefTest, IsAvailableAssumedTrueWithoutOptionalProbe) {
-  bare_disk dev;
-  block_device_ref ref(dev);
+  const test_cell<bare_disk> dev{};
+  block_device_ref ref(*dev);
   EXPECT_TRUE(ref.is_available());
 }
 
 TEST(BlockDeviceRefTest, TryWriteThenReadBackSucceeds) {
-  fake_disk dev;
-  block_device_ref ref(dev);
+  const test_cell<fake_disk> dev{};
+  block_device_ref ref(*dev);
 
   std::vector<std::byte> pattern(kBlockSize * 2);
   for (std::size_t i = 0; i < pattern.size(); ++i)
-    pattern[i] = std::byte(i & 0xFF);
+    pattern.at(i) = std::byte(i & 0xFF);
 
   auto w = ref.try_write_blocks(1, pattern);
   ASSERT_TRUE(w.has_value());
@@ -142,8 +149,8 @@ TEST(BlockDeviceRefTest, TryWriteThenReadBackSucceeds) {
 }
 
 TEST(BlockDeviceRefTest, TryReadBlocksRejectsMisalignedSize) {
-  fake_disk dev;
-  block_device_ref ref(dev);
+  const test_cell<fake_disk> dev{};
+  block_device_ref ref(*dev);
 
   std::array<std::byte, kBlockSize - 1> buf{};
   auto r = ref.try_read_blocks(0, buf);
@@ -152,8 +159,8 @@ TEST(BlockDeviceRefTest, TryReadBlocksRejectsMisalignedSize) {
 }
 
 TEST(BlockDeviceRefTest, TryReadBlocksOutOfRangeFails) {
-  fake_disk dev;
-  block_device_ref ref(dev);
+  const test_cell<fake_disk> dev{};
+  block_device_ref ref(*dev);
 
   std::array<std::byte, kBlockSize * 2> buf{};
   auto r = ref.try_read_blocks(kBlockCount - 1, buf);
@@ -162,8 +169,8 @@ TEST(BlockDeviceRefTest, TryReadBlocksOutOfRangeFails) {
 }
 
 TEST(BlockDeviceRefTest, TryWriteBlocksOutOfRangeFails) {
-  fake_disk dev;
-  block_device_ref ref(dev);
+  const test_cell<fake_disk> dev{};
+  block_device_ref ref(*dev);
 
   std::array<std::byte, kBlockSize> buf{};
   auto w = ref.try_write_blocks(kBlockCount, buf);
@@ -172,9 +179,9 @@ TEST(BlockDeviceRefTest, TryWriteBlocksOutOfRangeFails) {
 }
 
 TEST(BlockDeviceRefTest, TryReadBlocksPropagatesBackendError) {
-  fake_disk dev;
-  dev.next_read_fails = true;
-  block_device_ref ref(dev);
+  const test_cell<fake_disk> dev{};
+  dev->next_read_fails = true;
+  block_device_ref ref(*dev);
 
   std::array<std::byte, kBlockSize> buf{};
   auto r = ref.try_read_blocks(0, buf);
@@ -183,9 +190,9 @@ TEST(BlockDeviceRefTest, TryReadBlocksPropagatesBackendError) {
 }
 
 TEST(BlockDeviceRefTest, TryWriteBlocksFailsWithPermissionDeniedWhenReadOnly) {
-  fake_disk dev;
-  dev.read_only = true;
-  block_device_ref ref(dev);
+  const test_cell<fake_disk> dev{};
+  dev->read_only = true;
+  block_device_ref ref(*dev);
   EXPECT_TRUE(ref.is_read_only());
 
   std::array<std::byte, kBlockSize> buf{};
@@ -195,8 +202,8 @@ TEST(BlockDeviceRefTest, TryWriteBlocksFailsWithPermissionDeniedWhenReadOnly) {
 }
 
 TEST(BlockDeviceRefTest, WriteSupportAbsentReportsReadOnlyAndUnsupported) {
-  bare_disk dev;
-  block_device_ref ref(dev);
+  const test_cell<bare_disk> dev{};
+  block_device_ref ref(*dev);
   EXPECT_TRUE(ref.is_read_only());
 
   std::array<std::byte, kBlockSize> buf{};
@@ -206,35 +213,37 @@ TEST(BlockDeviceRefTest, WriteSupportAbsentReportsReadOnlyAndUnsupported) {
 }
 
 TEST(BlockDeviceRefTest, TryFlushFallsBackToSuccessWithoutOptionalProbe) {
-  bare_disk dev;
-  block_device_ref ref(dev);
+  const test_cell<bare_disk> dev{};
+  block_device_ref ref(*dev);
   auto f = ref.try_flush();
   EXPECT_TRUE(f.has_value());
 }
 
 TEST(BlockDeviceRefTest, TryReadBytesHandlesUnalignedOffsetAndSize) {
-  fake_disk dev;
-  block_device_ref ref(dev);
+  RELOCO_UNSAFE("the patterns compared are as long as the device") {
+    const test_cell<fake_disk> dev{};
+    block_device_ref ref(*dev);
 
-  // Fill the whole device with a recognizable byte pattern.
-  std::vector<std::byte> pattern(kBlockSize * kBlockCount);
-  for (std::size_t i = 0; i < pattern.size(); ++i)
-    pattern[i] = std::byte(i & 0xFF);
-  ASSERT_TRUE(ref.try_write_blocks(0, pattern).has_value());
+    // Fill the whole device with a recognizable byte pattern.
+    std::vector<std::byte> pattern(kBlockSize * kBlockCount);
+    for (std::size_t i = 0; i < pattern.size(); ++i)
+      pattern.at(i) = std::byte(i & 0xFF);
+    ASSERT_TRUE(ref.try_write_blocks(0, pattern).has_value());
 
-  // Read a range that starts and ends mid-block, spanning 3 blocks.
-  const std::uint64_t offset = kBlockSize - 10;
-  const std::size_t len = kBlockSize + 20;
-  std::vector<std::byte> dst(len);
-  std::vector<std::byte> scratch(kBlockSize);
-  auto r = ref.try_read_bytes(offset, dst, scratch);
-  ASSERT_TRUE(r.has_value());
-  EXPECT_EQ(std::vector<std::byte>(pattern.begin() + offset, pattern.begin() + offset + len), dst);
+    // Read a range that starts and ends mid-block, spanning 3 blocks.
+    const std::uint64_t offset = kBlockSize - 10;
+    const std::size_t len = kBlockSize + 20;
+    std::vector<std::byte> dst(len);
+    std::vector<std::byte> scratch(kBlockSize);
+    auto r = ref.try_read_bytes(offset, dst, scratch);
+    ASSERT_TRUE(r.has_value());
+    EXPECT_EQ(std::vector<std::byte>(pattern.begin() + offset, pattern.begin() + offset + len), dst);
+  }
 }
 
 TEST(BlockDeviceRefTest, TryReadBytesFailsWhenScratchTooSmall) {
-  fake_disk dev;
-  block_device_ref ref(dev);
+  const test_cell<fake_disk> dev{};
+  block_device_ref ref(*dev);
 
   std::vector<std::byte> dst(kBlockSize + 1);
   std::vector<std::byte> scratch(kBlockSize - 1);
@@ -244,8 +253,8 @@ TEST(BlockDeviceRefTest, TryReadBytesFailsWhenScratchTooSmall) {
 }
 
 TEST(BlockDeviceRefTest, TryReadBytesOutOfRangePropagatesError) {
-  fake_disk dev;
-  block_device_ref ref(dev);
+  const test_cell<fake_disk> dev{};
+  block_device_ref ref(*dev);
 
   std::vector<std::byte> dst(kBlockSize);
   std::vector<std::byte> scratch(kBlockSize);

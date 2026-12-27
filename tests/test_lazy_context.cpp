@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include <structo/arch/lazy_context.hpp>
 
+#include <atomic>
 #include <cstddef>
 
 #include <reloco/allocator.hpp>
@@ -29,12 +30,12 @@ struct minimal_traits : structo::arch::static_per_cpu_storage<4, std::size_t> {
 
   static inline constexpr std::size_t invalid_cpu = static_cast<std::size_t>(-1);
 
-  static inline bool enabled = false;
-  static inline bool should_match = true;
-  static inline int enable_calls = 0;
-  static inline int disable_calls = 0;
-  static inline int save_calls = 0;
-  static inline int restore_calls = 0;
+  static inline std::atomic<bool> enabled{false};
+  static inline std::atomic<bool> should_match{true};
+  static inline std::atomic<int> enable_calls{0};
+  static inline std::atomic<int> disable_calls{0};
+  static inline std::atomic<int> save_calls{0};
+  static inline std::atomic<int> restore_calls{0};
 
   static void reset() noexcept {
     enabled = false;
@@ -73,18 +74,18 @@ struct full_traits : structo::arch::static_per_cpu_storage<8, std::size_t> {
 
   static inline constexpr std::size_t invalid_cpu = static_cast<std::size_t>(-1);
 
-  static inline bool enabled = false;
-  static inline int enable_calls = 0;
-  static inline int disable_calls = 0;
-  static inline int save_calls = 0;
-  static inline int restore_calls = 0;
-  static inline int init_calls = 0;
-  static inline int thread_construct_calls = 0;
-  static inline int lazy_construct_calls = 0;
-  static inline int destroy_alloc_calls = 0;
-  static inline int migrate_calls = 0;
-  static inline std::size_t migrate_from = invalid_cpu;
-  static inline std::size_t migrate_to = invalid_cpu;
+  static inline std::atomic<bool> enabled{false};
+  static inline std::atomic<int> enable_calls{0};
+  static inline std::atomic<int> disable_calls{0};
+  static inline std::atomic<int> save_calls{0};
+  static inline std::atomic<int> restore_calls{0};
+  static inline std::atomic<int> init_calls{0};
+  static inline std::atomic<int> thread_construct_calls{0};
+  static inline std::atomic<int> lazy_construct_calls{0};
+  static inline std::atomic<int> destroy_alloc_calls{0};
+  static inline std::atomic<int> migrate_calls{0};
+  static inline std::atomic<std::size_t> migrate_from{invalid_cpu};
+  static inline std::atomic<std::size_t> migrate_to{invalid_cpu};
 
   static void reset() noexcept {
     enabled = false;

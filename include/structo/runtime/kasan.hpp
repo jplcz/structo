@@ -1184,30 +1184,36 @@ template <> struct formatter<structo::rt::kasan_report> {
 
 #define STRUCTO_DETAIL_KASAN_RA() reinterpret_cast<std::uintptr_t>(__builtin_return_address(0))
 
+// The compiler calls these (Rust's `unsafe extern "C" fn`), and code that annotates its own memory.
+#define STRUCTO_DETAIL_KASAN_ENTRY                                                                                     \
+  RELOCO_UNSAFE_ATTR("a compiler ABI symbol, defined once in the image")                                               \
+  RELOCO_UNSAFE("the arguments name the caller's own memory")                                                          \
+  STRUCTO_KASAN_NO_SANITIZE
+
 #define STRUCTO_DETAIL_KASAN_SIZED(Traits, N)                                                                          \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_load##N##_noabort(std::uintptr_t a) noexcept {                                 \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_load##N##_noabort(std::uintptr_t a) noexcept {                                \
     ::structo::rt::kasan_runtime<Traits>::check(a, N, false, STRUCTO_DETAIL_KASAN_RA());                               \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_store##N##_noabort(std::uintptr_t a) noexcept {                                \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_store##N##_noabort(std::uintptr_t a) noexcept {                               \
     ::structo::rt::kasan_runtime<Traits>::check(a, N, true, STRUCTO_DETAIL_KASAN_RA());                                \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_load##N(std::uintptr_t a) noexcept {                                           \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_load##N(std::uintptr_t a) noexcept {                                          \
     ::structo::rt::kasan_runtime<Traits>::check(a, N, false, STRUCTO_DETAIL_KASAN_RA(), true);                         \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_store##N(std::uintptr_t a) noexcept {                                          \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_store##N(std::uintptr_t a) noexcept {                                         \
     ::structo::rt::kasan_runtime<Traits>::check(a, N, true, STRUCTO_DETAIL_KASAN_RA(), true);                          \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_report_load##N##_noabort(std::uintptr_t a) noexcept {                          \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_report_load##N##_noabort(std::uintptr_t a) noexcept {                         \
     ::structo::rt::kasan_runtime<Traits>::report_access(a, N, false, STRUCTO_DETAIL_KASAN_RA(), false);                \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_report_store##N##_noabort(std::uintptr_t a) noexcept {                         \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_report_store##N##_noabort(std::uintptr_t a) noexcept {                        \
     ::structo::rt::kasan_runtime<Traits>::report_access(a, N, true, STRUCTO_DETAIL_KASAN_RA(), false);                 \
   }                                                                                                                    \
-  [[noreturn]] STRUCTO_KASAN_NO_SANITIZE void __asan_report_load##N(std::uintptr_t a) noexcept {                       \
+  [[noreturn]] STRUCTO_DETAIL_KASAN_ENTRY void __asan_report_load##N(std::uintptr_t a) noexcept {                      \
     ::structo::rt::kasan_runtime<Traits>::report_access(a, N, false, STRUCTO_DETAIL_KASAN_RA(), true);                 \
     __builtin_trap();                                                                                                  \
   }                                                                                                                    \
-  [[noreturn]] STRUCTO_KASAN_NO_SANITIZE void __asan_report_store##N(std::uintptr_t a) noexcept {                      \
+  [[noreturn]] STRUCTO_DETAIL_KASAN_ENTRY void __asan_report_store##N(std::uintptr_t a) noexcept {                     \
     ::structo::rt::kasan_runtime<Traits>::report_access(a, N, true, STRUCTO_DETAIL_KASAN_RA(), true);                  \
     __builtin_trap();                                                                                                  \
   }
@@ -1216,11 +1222,11 @@ template <> struct formatter<structo::rt::kasan_report> {
 
 // Use-after-return is not supported: returning 0 keeps the frame on the real stack.
 #define STRUCTO_DETAIL_KASAN_STACK_MALLOC(N)                                                                           \
-  std::uintptr_t __asan_stack_malloc_##N(std::uintptr_t) noexcept { return 0; }                                        \
-  void __asan_stack_free_##N(std::uintptr_t, std::uintptr_t) noexcept {}
+  STRUCTO_DETAIL_KASAN_ENTRY std::uintptr_t __asan_stack_malloc_##N(std::uintptr_t) noexcept { return 0; }             \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_stack_free_##N(std::uintptr_t, std::uintptr_t) noexcept {}
 
 #define STRUCTO_DETAIL_KASAN_SET_SHADOW(Traits, XX)                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_set_shadow_##XX(std::uintptr_t shadow, std::size_t size) noexcept {            \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_set_shadow_##XX(std::uintptr_t shadow, std::size_t size) noexcept {           \
     ::structo::rt::kasan_runtime<Traits>::set_shadow_range(shadow, size, 0x##XX);                                      \
   }
 
@@ -1237,52 +1243,52 @@ template <> struct formatter<structo::rt::kasan_report> {
   STRUCTO_DETAIL_KASAN_SIZED(Traits, 4)                                                                                \
   STRUCTO_DETAIL_KASAN_SIZED(Traits, 8)                                                                                \
   STRUCTO_DETAIL_KASAN_SIZED(Traits, 16)                                                                               \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_loadN_noabort(std::uintptr_t a, std::size_t n) noexcept {                      \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_loadN_noabort(std::uintptr_t a, std::size_t n) noexcept {                     \
     ::structo::rt::kasan_runtime<Traits>::check(a, n, false, STRUCTO_DETAIL_KASAN_RA());                               \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_storeN_noabort(std::uintptr_t a, std::size_t n) noexcept {                     \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_storeN_noabort(std::uintptr_t a, std::size_t n) noexcept {                    \
     ::structo::rt::kasan_runtime<Traits>::check(a, n, true, STRUCTO_DETAIL_KASAN_RA());                                \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_loadN(std::uintptr_t a, std::size_t n) noexcept {                              \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_loadN(std::uintptr_t a, std::size_t n) noexcept {                             \
     ::structo::rt::kasan_runtime<Traits>::check(a, n, false, STRUCTO_DETAIL_KASAN_RA(), true);                         \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_storeN(std::uintptr_t a, std::size_t n) noexcept {                             \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_storeN(std::uintptr_t a, std::size_t n) noexcept {                            \
     ::structo::rt::kasan_runtime<Traits>::check(a, n, true, STRUCTO_DETAIL_KASAN_RA(), true);                          \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_report_load_n_noabort(std::uintptr_t a, std::size_t n) noexcept {              \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_report_load_n_noabort(std::uintptr_t a, std::size_t n) noexcept {             \
     ::structo::rt::kasan_runtime<Traits>::report_access(a, n, false, STRUCTO_DETAIL_KASAN_RA(), false);                \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_report_store_n_noabort(std::uintptr_t a, std::size_t n) noexcept {             \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_report_store_n_noabort(std::uintptr_t a, std::size_t n) noexcept {            \
     ::structo::rt::kasan_runtime<Traits>::report_access(a, n, true, STRUCTO_DETAIL_KASAN_RA(), false);                 \
   }                                                                                                                    \
-  [[noreturn]] STRUCTO_KASAN_NO_SANITIZE void __asan_report_load_n(std::uintptr_t a, std::size_t n) noexcept {         \
+  [[noreturn]] STRUCTO_DETAIL_KASAN_ENTRY void __asan_report_load_n(std::uintptr_t a, std::size_t n) noexcept {        \
     ::structo::rt::kasan_runtime<Traits>::report_access(a, n, false, STRUCTO_DETAIL_KASAN_RA(), true);                 \
     __builtin_trap();                                                                                                  \
   }                                                                                                                    \
-  [[noreturn]] STRUCTO_KASAN_NO_SANITIZE void __asan_report_store_n(std::uintptr_t a, std::size_t n) noexcept {        \
+  [[noreturn]] STRUCTO_DETAIL_KASAN_ENTRY void __asan_report_store_n(std::uintptr_t a, std::size_t n) noexcept {       \
     ::structo::rt::kasan_runtime<Traits>::report_access(a, n, true, STRUCTO_DETAIL_KASAN_RA(), true);                  \
     __builtin_trap();                                                                                                  \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_register_globals(const ::structo::rt::detail::asan_global *g,                  \
-                                                         std::size_t n) noexcept {                                     \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_register_globals(const ::structo::rt::detail::asan_global *g,                 \
+                                                          std::size_t n) noexcept {                                    \
     RELOCO_UNSAFE("the compiler passes a translation unit's descriptor table, alive until it is unregistered") {       \
       ::structo::rt::kasan_runtime<Traits>::register_globals(g, n);                                                    \
     }                                                                                                                  \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_unregister_globals(const ::structo::rt::detail::asan_global *g,                \
-                                                           std::size_t n) noexcept {                                   \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_unregister_globals(const ::structo::rt::detail::asan_global *g,               \
+                                                            std::size_t n) noexcept {                                  \
     ::structo::rt::kasan_runtime<Traits>::unregister_globals(g, n);                                                    \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_alloca_poison(std::uintptr_t a, std::size_t n) noexcept {                      \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_alloca_poison(std::uintptr_t a, std::size_t n) noexcept {                     \
     ::structo::rt::kasan_runtime<Traits>::alloca_poison(a, n);                                                         \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_allocas_unpoison(std::uintptr_t top, std::uintptr_t bottom) noexcept {         \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_allocas_unpoison(std::uintptr_t top, std::uintptr_t bottom) noexcept {        \
     ::structo::rt::kasan_runtime<Traits>::allocas_unpoison(top, bottom);                                               \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_poison_stack_memory(std::uintptr_t a, std::size_t n) noexcept {                \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_poison_stack_memory(std::uintptr_t a, std::size_t n) noexcept {               \
     ::structo::rt::kasan_runtime<Traits>::poison(a, n, ::structo::rt::kasan_shadow::use_after_scope);                  \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_unpoison_stack_memory(std::uintptr_t a, std::size_t n) noexcept {              \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_unpoison_stack_memory(std::uintptr_t a, std::size_t n) noexcept {             \
     ::structo::rt::kasan_runtime<Traits>::unpoison(a, n);                                                              \
   }                                                                                                                    \
   STRUCTO_DETAIL_KASAN_SET_SHADOW(Traits, 00)                                                                          \
@@ -1303,31 +1309,33 @@ template <> struct formatter<structo::rt::kasan_report> {
   STRUCTO_DETAIL_KASAN_STACK_MALLOC(9)                                                                                 \
   STRUCTO_DETAIL_KASAN_STACK_MALLOC(10)                                                                                \
   /* Use-after-return is off: frames stay on the real stack (GCC tests this flag before calling stack_malloc). */      \
+  RELOCO_UNSAFE_ATTR("a compiler ABI symbol, defined once in the image")                                               \
   int __asan_option_detect_stack_use_after_return = 0;                                                                 \
   /* The public sanitizer interface below is declared without noexcept in <sanitizer/asan_interface.h>,          */    \
   /* <sanitizer/common_interface_defs.h> and libstdc++, so these definitions must match.                            */ \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_poison_memory_region(void const volatile *a, std::size_t n) /* public ABI */ { \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_poison_memory_region(void const volatile *a,                                  \
+                                                              std::size_t n) /* public ABI */ {                        \
     ::structo::rt::kasan_runtime<Traits>::poison_region(reinterpret_cast<std::uintptr_t>(a), n);                       \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __asan_unpoison_memory_region(void const volatile *a,                                 \
-                                                               std::size_t n) /* public ABI */ {                       \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_unpoison_memory_region(void const volatile *a,                                \
+                                                                std::size_t n) /* public ABI */ {                      \
     ::structo::rt::kasan_runtime<Traits>::unpoison_region(reinterpret_cast<std::uintptr_t>(a), n);                     \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE int __asan_address_is_poisoned(void const volatile *a) /* public ABI */ {                  \
+  STRUCTO_DETAIL_KASAN_ENTRY int __asan_address_is_poisoned(void const volatile *a) /* public ABI */ {                 \
     return ::structo::rt::kasan_runtime<Traits>::address_is_poisoned(reinterpret_cast<std::uintptr_t>(a)) ? 1 : 0;     \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void *__asan_region_is_poisoned(void *a, std::size_t n) /* public ABI */ {                 \
+  STRUCTO_DETAIL_KASAN_ENTRY void *__asan_region_is_poisoned(void *a, std::size_t n) /* public ABI */ {                \
     return reinterpret_cast<void *>(                                                                                   \
         ::structo::rt::kasan_runtime<Traits>::region_is_poisoned(reinterpret_cast<std::uintptr_t>(a), n));             \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __sanitizer_annotate_contiguous_container(const void *beg, const void *end,           \
-                                                                           const void *old_mid,                        \
-                                                                           const void *new_mid) /* public ABI */ {     \
+  STRUCTO_DETAIL_KASAN_ENTRY void __sanitizer_annotate_contiguous_container(const void *beg, const void *end,          \
+                                                                            const void *old_mid,                       \
+                                                                            const void *new_mid) /* public ABI */ {    \
     ::structo::rt::kasan_runtime<Traits>::annotate_container(                                                          \
         STRUCTO_DETAIL_KASAN_U(beg), STRUCTO_DETAIL_KASAN_U(end), STRUCTO_DETAIL_KASAN_U(beg),                         \
         STRUCTO_DETAIL_KASAN_U(old_mid), STRUCTO_DETAIL_KASAN_U(beg), STRUCTO_DETAIL_KASAN_U(new_mid));                \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void                                                                                       \
+  STRUCTO_DETAIL_KASAN_ENTRY void                                                                                      \
   __sanitizer_annotate_double_ended_contiguous_container(const void *storage_beg, const void *storage_end,             \
                                                          const void *old_beg, const void *old_end,                     \
                                                          const void *new_beg, const void *new_end) /* public ABI */ {  \
@@ -1335,28 +1343,28 @@ template <> struct formatter<structo::rt::kasan_report> {
         STRUCTO_DETAIL_KASAN_U(storage_beg), STRUCTO_DETAIL_KASAN_U(storage_end), STRUCTO_DETAIL_KASAN_U(old_beg),     \
         STRUCTO_DETAIL_KASAN_U(old_end), STRUCTO_DETAIL_KASAN_U(new_beg), STRUCTO_DETAIL_KASAN_U(new_end));            \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE const void *                                                                               \
+  STRUCTO_DETAIL_KASAN_ENTRY const void *                                                                              \
   __sanitizer_contiguous_container_find_bad_address(const void *beg, const void *mid,                                  \
                                                     const void *end) /* public ABI */ {                                \
     return reinterpret_cast<const void *>(::structo::rt::kasan_runtime<Traits>::container_mismatch(                    \
         STRUCTO_DETAIL_KASAN_U(beg), STRUCTO_DETAIL_KASAN_U(beg), STRUCTO_DETAIL_KASAN_U(mid),                         \
         STRUCTO_DETAIL_KASAN_U(end)));                                                                                 \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE const void *__sanitizer_double_ended_contiguous_container_find_bad_address(                \
+  STRUCTO_DETAIL_KASAN_ENTRY const void *__sanitizer_double_ended_contiguous_container_find_bad_address(               \
       const void *storage_beg, const void *beg, const void *end, const void *storage_end) /* public ABI */ {           \
     return reinterpret_cast<const void *>(::structo::rt::kasan_runtime<Traits>::container_mismatch(                    \
         STRUCTO_DETAIL_KASAN_U(storage_beg), STRUCTO_DETAIL_KASAN_U(beg), STRUCTO_DETAIL_KASAN_U(end),                 \
         STRUCTO_DETAIL_KASAN_U(storage_end)));                                                                         \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE int __sanitizer_verify_contiguous_container(const void *beg, const void *mid,              \
-                                                                        const void *end) /* public ABI */ {            \
+  STRUCTO_DETAIL_KASAN_ENTRY int __sanitizer_verify_contiguous_container(const void *beg, const void *mid,             \
+                                                                         const void *end) /* public ABI */ {           \
     return ::structo::rt::kasan_runtime<Traits>::container_mismatch(                                                   \
                STRUCTO_DETAIL_KASAN_U(beg), STRUCTO_DETAIL_KASAN_U(beg), STRUCTO_DETAIL_KASAN_U(mid),                  \
                STRUCTO_DETAIL_KASAN_U(end)) == 0                                                                       \
                ? 1                                                                                                     \
                : 0;                                                                                                    \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE int                                                                                        \
+  STRUCTO_DETAIL_KASAN_ENTRY int                                                                                       \
   __sanitizer_verify_double_ended_contiguous_container(const void *storage_beg, const void *beg, const void *end,      \
                                                        const void *storage_end) /* public ABI */ {                     \
     return ::structo::rt::kasan_runtime<Traits>::container_mismatch(                                                   \
@@ -1365,18 +1373,18 @@ template <> struct formatter<structo::rt::kasan_report> {
                ? 1                                                                                                     \
                : 0;                                                                                                    \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __sanitizer_ptr_cmp(void *a, void *b) noexcept {                                      \
+  STRUCTO_DETAIL_KASAN_ENTRY void __sanitizer_ptr_cmp(void *a, void *b) noexcept {                                     \
     ::structo::rt::kasan_runtime<Traits>::check_pointer_pair(STRUCTO_DETAIL_KASAN_U(a), STRUCTO_DETAIL_KASAN_U(b),     \
                                                              STRUCTO_DETAIL_KASAN_RA());                               \
   }                                                                                                                    \
-  STRUCTO_KASAN_NO_SANITIZE void __sanitizer_ptr_sub(void *a, void *b) noexcept {                                      \
+  STRUCTO_DETAIL_KASAN_ENTRY void __sanitizer_ptr_sub(void *a, void *b) noexcept {                                     \
     ::structo::rt::kasan_runtime<Traits>::check_pointer_pair(STRUCTO_DETAIL_KASAN_U(a), STRUCTO_DETAIL_KASAN_U(b),     \
                                                              STRUCTO_DETAIL_KASAN_RA());                               \
   }                                                                                                                    \
   /* Init-order checking and stack unpoisoning on no-return calls do not apply to kernels. */                          \
-  void __asan_before_dynamic_init(const char *) noexcept {}                                                            \
-  void __asan_after_dynamic_init() noexcept {}                                                                         \
-  void __asan_handle_no_return() /* public ABI */ {}                                                                   \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_before_dynamic_init(const char *) noexcept {}                                 \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_after_dynamic_init() noexcept {}                                              \
+  STRUCTO_DETAIL_KASAN_ENTRY void __asan_handle_no_return() /* public ABI */ {}                                        \
   }
 
 /**
@@ -1385,30 +1393,30 @@ template <> struct formatter<structo::rt::kasan_report> {
  * `memmove` (through `__builtin_*`), which must not themselves be instrumented.
  */
 #define STRUCTO_KASAN_MEM_INTRINSICS(Traits)                                                                           \
-   extern "C" {                                                                        \
-    STRUCTO_KASAN_NO_SANITIZE void *__asan_memcpy(void *d, const void *s, std::size_t n) noexcept {                    \
-      const auto ra = STRUCTO_DETAIL_KASAN_RA();                                                                       \
-      if (::structo::rt::kasan_runtime<Traits>::check(reinterpret_cast<std::uintptr_t>(s), n, false, ra) &&            \
-          ::structo::rt::kasan_runtime<Traits>::check(reinterpret_cast<std::uintptr_t>(d), n, true, ra)) {             \
-        return __builtin_memcpy(d, s, n);                                                                              \
-      }                                                                                                                \
-      return d;                                                                                                        \
+  extern "C" {                                                                                                         \
+  STRUCTO_DETAIL_KASAN_ENTRY void *__asan_memcpy(void *d, const void *s, std::size_t n) noexcept {                     \
+    const auto ra = STRUCTO_DETAIL_KASAN_RA();                                                                         \
+    if (::structo::rt::kasan_runtime<Traits>::check(reinterpret_cast<std::uintptr_t>(s), n, false, ra) &&              \
+        ::structo::rt::kasan_runtime<Traits>::check(reinterpret_cast<std::uintptr_t>(d), n, true, ra)) {               \
+      RELOCO_UNSAFE("both ranges were just checked") { return __builtin_memcpy(d, s, n); }                             \
     }                                                                                                                  \
-    STRUCTO_KASAN_NO_SANITIZE void *__asan_memmove(void *d, const void *s, std::size_t n) noexcept {                   \
-      const auto ra = STRUCTO_DETAIL_KASAN_RA();                                                                       \
-      if (::structo::rt::kasan_runtime<Traits>::check(reinterpret_cast<std::uintptr_t>(s), n, false, ra) &&            \
-          ::structo::rt::kasan_runtime<Traits>::check(reinterpret_cast<std::uintptr_t>(d), n, true, ra)) {             \
-        return __builtin_memmove(d, s, n);                                                                             \
-      }                                                                                                                \
-      return d;                                                                                                        \
+    return d;                                                                                                          \
+  }                                                                                                                    \
+  STRUCTO_DETAIL_KASAN_ENTRY void *__asan_memmove(void *d, const void *s, std::size_t n) noexcept {                    \
+    const auto ra = STRUCTO_DETAIL_KASAN_RA();                                                                         \
+    if (::structo::rt::kasan_runtime<Traits>::check(reinterpret_cast<std::uintptr_t>(s), n, false, ra) &&              \
+        ::structo::rt::kasan_runtime<Traits>::check(reinterpret_cast<std::uintptr_t>(d), n, true, ra)) {               \
+      RELOCO_UNSAFE("both ranges were just checked") { return __builtin_memmove(d, s, n); }                            \
     }                                                                                                                  \
-    STRUCTO_KASAN_NO_SANITIZE void *__asan_memset(void *d, int c, std::size_t n) noexcept {                            \
-      if (::structo::rt::kasan_runtime<Traits>::check(reinterpret_cast<std::uintptr_t>(d), n, true,                    \
-                                                      STRUCTO_DETAIL_KASAN_RA())) {                                    \
-        return __builtin_memset(d, c, n);                                                                              \
-      }                                                                                                                \
-      return d;                                                                                                        \
+    return d;                                                                                                          \
+  }                                                                                                                    \
+  STRUCTO_DETAIL_KASAN_ENTRY void *__asan_memset(void *d, int c, std::size_t n) noexcept {                             \
+    if (::structo::rt::kasan_runtime<Traits>::check(reinterpret_cast<std::uintptr_t>(d), n, true,                      \
+                                                    STRUCTO_DETAIL_KASAN_RA())) {                                      \
+      RELOCO_UNSAFE("both ranges were just checked") { return __builtin_memset(d, c, n); }                             \
     }                                                                                                                  \
+    return d;                                                                                                          \
+  }                                                                                                                    \
   }
 #else
 #define STRUCTO_KASAN_RUNTIME(Traits)

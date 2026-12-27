@@ -4,9 +4,11 @@
 
 #include <gtest/gtest.h>
 
+#include <reloco/lifetime.hpp>
 #include <structo/fs/fat.hpp>
 
 #include "fat_test_images.hpp"
+#include "test_cell.hpp"
 
 #include <reloco/array.hpp>
 
@@ -27,10 +29,7 @@ using structo::hw::block_device_ref;
 struct ram_disk {
   std::vector<std::byte> mem;
   ram_disk() = default;
-  ram_disk(std::size_t size, const test_images::image_chunk *chunks, std::size_t n) : mem(size) {
-    for (std::size_t i = 0; i < n; ++i)
-      std::memcpy(mem.data() + chunks[i].offset, chunks[i].data, chunks[i].size);
-  }
+  ram_disk(std::size_t size, span<const test_images::image_chunk> chunks) : mem(test_images::expand(size, chunks)) {}
 };
 
 } // namespace
@@ -39,7 +38,7 @@ template <> struct structo::hw::block_device_traits<ram_disk> {
   static std::size_t block_size(ram_disk &) noexcept { return 512; }
   static std::uint64_t block_count(ram_disk &d) noexcept { return d.mem.size() / 512; }
   static reloco::result<void> try_read_blocks(ram_disk &d, std::uint64_t lba, span<std::byte> dst) noexcept {
-    std::memcpy(dst.data(), d.mem.data() + lba * 512, dst.size());
+    dst.copy_from(span<const std::byte>(d.mem).subspan(static_cast<std::size_t>(lba) * 512, dst.size()));
     return {};
   }
 };
@@ -55,26 +54,26 @@ struct variant {
 std::vector<std::byte> kernel_bytes() {
   std::vector<std::byte> v(5000);
   for (std::size_t i = 0; i < v.size(); ++i)
-    v[i] = static_cast<std::byte>((i * 7 + i / 251) & 255);
+    v.at(i) = static_cast<std::byte>((i * 7 + i / 251) & 255);
   return v;
 }
 
 std::vector<std::byte> frag_bytes() {
   std::vector<std::byte> v(3000);
   for (std::size_t i = 0; i < v.size(); ++i)
-    v[i] = static_cast<std::byte>((i * 13 + 5) & 255);
+    v.at(i) = static_cast<std::byte>((i * 13 + 5) & 255);
   return v;
 }
 
 std::string str(const std::vector<std::byte> &v, std::size_t n) {
   std::string s;
   for (std::size_t i = 0; i < n; ++i)
-    s.push_back(static_cast<char>(v[i]));
+    s.push_back(static_cast<char>(v.at(i)));
   return s;
 }
 
 // Mounted volume plus the filesystem_ref bound to it.
-fat_filesystem mount_or_die(block_device_ref dev, span<std::byte> scratch) {
+fat_filesystem mount_or_die(block_device_ref dev RELOCO_LIFETIMEBOUND, span<std::byte> scratch RELOCO_LIFETIMEBOUND) {
   auto r = fat_filesystem::try_mount(dev, scratch);
   if (!r)
     std::abort(); // fixtures only mount known-good images
@@ -87,16 +86,19 @@ struct mounted {
   fat_filesystem fat;
   filesystem_ref fs;
 
-  explicit mounted(ram_disk &d) : dev(d), fat(mount_or_die(dev, span<std::byte>(scratch))), fs(fat) {}
+  explicit mounted(ram_disk &d RELOCO_LIFETIMEBOUND)
+      : dev(d), fat(mount_or_die(dev, span<std::byte>(scratch))), fs(fat) {}
+  mounted(const mounted &) = delete; // the volume borrows the scratch buffer beside it
+  mounted &operator=(const mounted &) = delete;
 };
 
 class FatTest : public ::testing::Test {
 protected:
   void SetUp() override {
     using namespace test_images;
-    vars.push_back({"fat12", fat_type::fat12, ram_disk(fat12_image_size, fat12_image, std::size(fat12_image))});
-    vars.push_back({"fat16", fat_type::fat16, ram_disk(fat16_image_size, fat16_image, std::size(fat16_image))});
-    vars.push_back({"fat32", fat_type::fat32, ram_disk(fat32_image_size, fat32_image, std::size(fat32_image))});
+    vars.push_back({"fat12", fat_type::fat12, ram_disk(fat12_image_size, fat12_image)});
+    vars.push_back({"fat16", fat_type::fat16, ram_disk(fat16_image_size, fat16_image)});
+    vars.push_back({"fat32", fat_type::fat32, ram_disk(fat32_image_size, fat32_image)});
   }
 
   std::vector<variant> vars;
@@ -104,7 +106,8 @@ protected:
   template <typename F> void for_each(F &&f) {
     for (auto &v : vars) {
       SCOPED_TRACE(v.name);
-      mounted m(v.disk);
+      ram_disk disk = v.disk; // a fresh copy: the volume borrows it while the test reads the variant
+      mounted m(disk);
       f(m, v);
     }
   }
@@ -153,12 +156,12 @@ TEST_F(FatTest, MountRejectsNonFat) {
   std::vector<std::byte> scratch(4096);
   EXPECT_EQ(fat_filesystem::try_mount(dev, span<std::byte>(scratch)).error(), error::invalid_argument);
 
-  ram_disk bad = vars[1].disk;
-  bad.mem[510] = std::byte{0};
+  ram_disk bad = vars.at(1).disk;
+  bad.mem.at(510) = std::byte{0};
   block_device_ref dev2(bad);
   EXPECT_EQ(fat_filesystem::try_mount(dev2, span<std::byte>(scratch)).error(), error::invalid_argument);
 
-  ram_disk trunc = vars[1].disk;
+  ram_disk trunc = vars.at(1).disk;
   trunc.mem.resize(1 << 20); // smaller than the volume the BPB describes
   block_device_ref dev3(trunc);
   EXPECT_EQ(fat_filesystem::try_mount(dev3, span<std::byte>(scratch)).error(), error::invalid_argument);
@@ -168,16 +171,18 @@ TEST_F(FatTest, MountRejectsNonFat) {
 }
 
 TEST_F(FatTest, ReadsShortNameFileCaseInsensitively) {
-  for_each([](mounted &m, variant &) {
-    std::vector<std::byte> buf(64);
-    for (const char *p : {"/HELLO.TXT", "/hello.txt", "hello.txt", "//Hello.Txt/"}) {
-      if (std::string(p).back() == '/')
-        continue;
-      auto n = m.fs.try_read_file(p, span<std::byte>(buf));
-      ASSERT_TRUE(n) << p;
-      EXPECT_EQ(str(buf, *n), "hello fat");
-    }
-  });
+  RELOCO_UNSAFE("the names and data are within the buffers the filesystem filled") {
+    for_each([](mounted &m, variant &) {
+      std::vector<std::byte> buf(64);
+      for (const char *p : {"/HELLO.TXT", "/hello.txt", "hello.txt", "//Hello.Txt/"}) {
+        if (std::string(p).back() == '/')
+          continue;
+        auto n = m.fs.try_read_file(p, span<std::byte>(buf));
+        ASSERT_TRUE(n) << p;
+        EXPECT_EQ(str(buf, *n), "hello fat");
+      }
+    });
+  }
 }
 
 TEST_F(FatTest, ReadsMultiClusterLongNameFile) {
@@ -204,38 +209,40 @@ TEST_F(FatTest, ReadsFragmentedFile) {
 }
 
 TEST_F(FatTest, PositionalAndCursorReadsAcrossClusters) {
-  const auto want = kernel_bytes();
-  for_each([&](mounted &m, variant &) {
-    auto f = m.fs.try_open("/boot/Kernel-Image.bin");
-    ASSERT_TRUE(f);
-    std::vector<std::byte> buf(700);
-    auto n = f->try_read(1000, span<std::byte>(buf));
-    ASSERT_TRUE(n);
-    EXPECT_EQ(*n, 700u);
-    EXPECT_TRUE(std::equal(buf.begin(), buf.end(), want.begin() + 1000));
+  RELOCO_UNSAFE("the names and data are within the buffers the filesystem filled") {
+    const auto want = kernel_bytes();
+    for_each([&](mounted &m, variant &) {
+      auto f = m.fs.try_open("/boot/Kernel-Image.bin");
+      ASSERT_TRUE(f);
+      std::vector<std::byte> buf(700);
+      auto n = f->try_read(1000, span<std::byte>(buf));
+      ASSERT_TRUE(n);
+      EXPECT_EQ(*n, 700u);
+      EXPECT_TRUE(std::equal(buf.begin(), buf.end(), want.begin() + 1000));
 
-    // Backwards positional read after a forward one exercises the chain hint reset.
-    n = f->try_read(10, span<std::byte>(buf));
-    ASSERT_TRUE(n);
-    EXPECT_TRUE(std::equal(buf.begin(), buf.begin() + static_cast<long>(*n), want.begin() + 10));
+      // Backwards positional read after a forward one exercises the chain hint reset.
+      n = f->try_read(10, span<std::byte>(buf));
+      ASSERT_TRUE(n);
+      EXPECT_TRUE(std::equal(buf.begin(), buf.begin() + static_cast<long>(*n), want.begin() + 10));
 
-    std::vector<std::byte> all;
-    for (;;) {
-      auto r = f->try_read(span<std::byte>(buf));
-      ASSERT_TRUE(r);
-      if (*r == 0)
-        break;
-      all.insert(all.end(), buf.begin(), buf.begin() + static_cast<long>(*r));
-    }
-    EXPECT_EQ(all, want);
+      std::vector<std::byte> all;
+      for (;;) {
+        auto r = f->try_read(span<std::byte>(buf));
+        ASSERT_TRUE(r);
+        if (*r == 0)
+          break;
+        all.insert(all.end(), buf.begin(), buf.begin() + static_cast<long>(*r));
+      }
+      EXPECT_EQ(all, want);
 
-    n = f->try_read(5000, span<std::byte>(buf));
-    ASSERT_TRUE(n);
-    EXPECT_EQ(*n, 0u);
-    n = f->try_read(4990, span<std::byte>(buf));
-    ASSERT_TRUE(n);
-    EXPECT_EQ(*n, 10u);
-  });
+      n = f->try_read(5000, span<std::byte>(buf));
+      ASSERT_TRUE(n);
+      EXPECT_EQ(*n, 0u);
+      n = f->try_read(4990, span<std::byte>(buf));
+      ASSERT_TRUE(n);
+      EXPECT_EQ(*n, 10u);
+    });
+  }
 }
 
 TEST_F(FatTest, UnicodeLongName) {
@@ -249,13 +256,15 @@ TEST_F(FatTest, UnicodeLongName) {
 }
 
 TEST_F(FatTest, RootListing) {
-  for_each([](mounted &m, variant &) {
-    auto names = list(m.fs, "/");
-    for (const char *n : {"HELLO.TXT", "boot", "many", "frag.bin", "small.txt", "hole2.bin"})
-      EXPECT_TRUE(has(names, n)) << n;
-    EXPECT_FALSE(has(names, "hole.bin")); // deleted
-    EXPECT_FALSE(has(names, "TESTVOL"));  // volume label is not an entry
-  });
+  RELOCO_UNSAFE("the names and data are within the buffers the filesystem filled") {
+    for_each([](mounted &m, variant &) {
+      auto names = list(m.fs, "/");
+      for (const char *n : {"HELLO.TXT", "boot", "many", "frag.bin", "small.txt", "hole2.bin"})
+        EXPECT_TRUE(has(names, n)) << n;
+      EXPECT_FALSE(has(names, "hole.bin")); // deleted
+      EXPECT_FALSE(has(names, "TESTVOL"));  // volume label is not an entry
+    });
+  }
 }
 
 TEST_F(FatTest, SubdirectoryListingTypesAndSizes) {
@@ -340,31 +349,33 @@ TEST_F(FatTest, IsReadOnly) {
 }
 
 TEST_F(FatTest, OpenObjectTableLimit) {
-  for_each([](mounted &m, variant &) {
-    std::vector<directory> dirs;
-    for (std::size_t i = 0; i < fat_filesystem::max_open_objects; ++i) {
-      auto d = m.fs.try_open_dir("/boot");
-      ASSERT_TRUE(d) << i;
-      dirs.push_back(std::move(*d));
-    }
-    EXPECT_EQ(m.fat.open_count(), fat_filesystem::max_open_objects);
-    EXPECT_EQ(m.fs.try_open_dir("/boot").error(), error::busy);
-    EXPECT_EQ(m.fs.try_open("/HELLO.TXT").error(), error::busy);
-    dirs.pop_back();
-    EXPECT_TRUE(m.fs.try_open("/HELLO.TXT"));
-    dirs.clear();
-    EXPECT_EQ(m.fat.open_count(), 0u);
-  });
+  RELOCO_UNSAFE("the names and data are within the buffers the filesystem filled") {
+    for_each([](mounted &m, variant &) {
+      std::vector<directory> dirs;
+      for (std::size_t i = 0; i < fat_filesystem::max_open_objects; ++i) {
+        auto d = m.fs.try_open_dir("/boot");
+        ASSERT_TRUE(d) << i;
+        dirs.push_back(std::move(*d));
+      }
+      EXPECT_EQ(m.fat.open_count(), fat_filesystem::max_open_objects);
+      EXPECT_EQ(m.fs.try_open_dir("/boot").error(), error::busy);
+      EXPECT_EQ(m.fs.try_open("/HELLO.TXT").error(), error::busy);
+      dirs.pop_back();
+      EXPECT_TRUE(m.fs.try_open("/HELLO.TXT"));
+      dirs.clear();
+      EXPECT_EQ(m.fat.open_count(), 0u);
+    });
+  }
 }
 
 TEST_F(FatTest, CorruptChainReportsIoError) {
-  ram_disk disk = vars[1].disk;
-  mounted m(disk);
+  const test_cell<ram_disk> disk{vars.at(1).disk};
+  mounted m(*disk);
   auto st = m.fs.try_stat("/boot/Kernel-Image.bin");
   ASSERT_TRUE(st);
   // Zero the start of the disk (reserved area and FAT): chains become "free" links, which must not be followed.
   for (std::size_t i = 512; i < 512 * 80; ++i)
-    disk.mem[i] = std::byte{0};
+    disk->mem.at(i) = std::byte{0};
   std::vector<std::byte> buf(6000);
   auto n = m.fs.try_read_file("/boot/Kernel-Image.bin", span<std::byte>(buf));
   EXPECT_FALSE(n);

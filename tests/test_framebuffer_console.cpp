@@ -30,40 +30,38 @@ rgb_color px(const framebuffer<xrgb8888> &fb, std::size_t x, std::size_t y) {
 } // namespace
 
 TEST(FramebufferConsoleTest, TryCreateFailsOnTooSmallFramebufferOrCellStorage) {
-  std::byte fb_storage[kFbWidth * kFbHeight * 4]{};
-  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage, sizeof(fb_storage)), kFbWidth,
-                                              kFbHeight, kFbWidth * 4);
+  reloco::array<std::byte, kFbWidth * kFbHeight * 4> fb_storage{};
+  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage), kFbWidth, kFbHeight, kFbWidth * 4);
   ASSERT_TRUE(fb);
 
   // A framebuffer too small to fit even one glyph.
-  std::byte tiny_storage[4 * 4 * 4]{};
-  auto tiny_fb =
-      framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(tiny_storage, sizeof(tiny_storage)), 4, 4, 4 * 4);
+  reloco::array<std::byte, 4 * 4 * 4> tiny_storage{};
+  auto tiny_fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(tiny_storage), 4, 4, 4 * 4);
   ASSERT_TRUE(tiny_fb);
-  console_cell cells[1]{};
-  auto too_small_fb = framebuffer_console<xrgb8888>::try_create(*tiny_fb, reloco::span<console_cell>(cells, 1));
+  reloco::array<console_cell, 1> cells{};
+  auto too_small_fb = framebuffer_console<xrgb8888>::try_create(*tiny_fb, reloco::span<console_cell>(cells));
   EXPECT_FALSE(too_small_fb);
 
-  console_cell too_few_cells[1]{};
-  auto bad_storage = framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(too_few_cells, 1));
+  reloco::array<console_cell, 1> too_few_cells{};
+  auto bad_storage = framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(too_few_cells));
   ASSERT_FALSE(bad_storage);
   EXPECT_EQ(bad_storage.error(), reloco::error::out_of_range);
 
-  console_cell cell_storage[kCols * kRows]{};
-  auto ok = framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage, kCols * kRows));
+  reloco::array<console_cell, kCols * kRows> cell_storage{};
+  auto ok =
+      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage).first(kCols * kRows));
   ASSERT_TRUE(ok);
   EXPECT_EQ(ok->columns(), kCols);
   EXPECT_EQ(ok->rows(), kRows);
 }
 
 TEST(FramebufferConsoleTest, TryCreateClearsEveryCellToSpaceOnBlack) {
-  std::byte fb_storage[kFbWidth * kFbHeight * 4]{};
-  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage, sizeof(fb_storage)), kFbWidth,
-                                              kFbHeight, kFbWidth * 4);
+  reloco::array<std::byte, kFbWidth * kFbHeight * 4> fb_storage{};
+  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage), kFbWidth, kFbHeight, kFbWidth * 4);
   ASSERT_TRUE(fb);
-  console_cell cell_storage[kCols * kRows]{};
+  reloco::array<console_cell, kCols * kRows> cell_storage{};
   auto console =
-      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage, kCols * kRows));
+      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage).first(kCols * kRows));
   ASSERT_TRUE(console);
 
   for (std::size_t y = 0; y < kRows; ++y) {
@@ -76,13 +74,12 @@ TEST(FramebufferConsoleTest, TryCreateClearsEveryCellToSpaceOnBlack) {
 }
 
 TEST(FramebufferConsoleTest, PutCellUpdatesShadowAndRasterizesGlyph) {
-  std::byte fb_storage[kFbWidth * kFbHeight * 4]{};
-  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage, sizeof(fb_storage)), kFbWidth,
-                                              kFbHeight, kFbWidth * 4);
+  reloco::array<std::byte, kFbWidth * kFbHeight * 4> fb_storage{};
+  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage), kFbWidth, kFbHeight, kFbWidth * 4);
   ASSERT_TRUE(fb);
-  console_cell cell_storage[kCols * kRows]{};
+  reloco::array<console_cell, kCols * kRows> cell_storage{};
   auto console =
-      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage, kCols * kRows));
+      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage).first(kCols * kRows));
   ASSERT_TRUE(console);
 
   console->put_cell(1, 0, 'A', console_color::white, console_color::black);
@@ -102,13 +99,12 @@ TEST(FramebufferConsoleTest, PutCellUpdatesShadowAndRasterizesGlyph) {
 }
 
 TEST(FramebufferConsoleTest, SpaceGlyphRendersBlank) {
-  std::byte fb_storage[kFbWidth * kFbHeight * 4]{};
-  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage, sizeof(fb_storage)), kFbWidth,
-                                              kFbHeight, kFbWidth * 4);
+  reloco::array<std::byte, kFbWidth * kFbHeight * 4> fb_storage{};
+  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage), kFbWidth, kFbHeight, kFbWidth * 4);
   ASSERT_TRUE(fb);
-  console_cell cell_storage[kCols * kRows]{};
+  reloco::array<console_cell, kCols * kRows> cell_storage{};
   auto console =
-      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage, kCols * kRows));
+      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage).first(kCols * kRows));
   ASSERT_TRUE(console);
 
   // Cell (0, 0) is where the (visible-by-default) emulated cursor
@@ -125,13 +121,12 @@ TEST(FramebufferConsoleTest, SpaceGlyphRendersBlank) {
 }
 
 TEST(FramebufferConsoleTest, CursorIsVisibleAtOriginByDefaultInReverseVideo) {
-  std::byte fb_storage[kFbWidth * kFbHeight * 4]{};
-  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage, sizeof(fb_storage)), kFbWidth,
-                                              kFbHeight, kFbWidth * 4);
+  reloco::array<std::byte, kFbWidth * kFbHeight * 4> fb_storage{};
+  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage), kFbWidth, kFbHeight, kFbWidth * 4);
   ASSERT_TRUE(fb);
-  console_cell cell_storage[kCols * kRows]{};
+  reloco::array<console_cell, kCols * kRows> cell_storage{};
   auto console =
-      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage, kCols * kRows));
+      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage).first(kCols * kRows));
   ASSERT_TRUE(console);
 
   // Cell (0, 0) was cleared to space/light_gray-on-black by try_create,
@@ -146,13 +141,12 @@ TEST(FramebufferConsoleTest, CursorIsVisibleAtOriginByDefaultInReverseVideo) {
 }
 
 TEST(FramebufferConsoleTest, MoveCursorRestoresOldCellAndReversesNewCell) {
-  std::byte fb_storage[kFbWidth * kFbHeight * 4]{};
-  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage, sizeof(fb_storage)), kFbWidth,
-                                              kFbHeight, kFbWidth * 4);
+  reloco::array<std::byte, kFbWidth * kFbHeight * 4> fb_storage{};
+  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage), kFbWidth, kFbHeight, kFbWidth * 4);
   ASSERT_TRUE(fb);
-  console_cell cell_storage[kCols * kRows]{};
+  reloco::array<console_cell, kCols * kRows> cell_storage{};
   auto console =
-      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage, kCols * kRows));
+      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage).first(kCols * kRows));
   ASSERT_TRUE(console);
 
   console->put_cell(1, 0, 'A', console_color::white, console_color::black);
@@ -176,13 +170,12 @@ TEST(FramebufferConsoleTest, MoveCursorRestoresOldCellAndReversesNewCell) {
 }
 
 TEST(FramebufferConsoleTest, SetCursorVisibleFalseRestoresNormalColors) {
-  std::byte fb_storage[kFbWidth * kFbHeight * 4]{};
-  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage, sizeof(fb_storage)), kFbWidth,
-                                              kFbHeight, kFbWidth * 4);
+  reloco::array<std::byte, kFbWidth * kFbHeight * 4> fb_storage{};
+  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage), kFbWidth, kFbHeight, kFbWidth * 4);
   ASSERT_TRUE(fb);
-  console_cell cell_storage[kCols * kRows]{};
+  reloco::array<console_cell, kCols * kRows> cell_storage{};
   auto console =
-      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage, kCols * kRows));
+      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage).first(kCols * kRows));
   ASSERT_TRUE(console);
 
   console->set_cursor_visible(false);
@@ -195,13 +188,12 @@ TEST(FramebufferConsoleTest, SetCursorVisibleFalseRestoresNormalColors) {
 }
 
 TEST(FramebufferConsoleTest, AdaptsToConsoleRefAndSupportsScrollViaShadowGetCell) {
-  std::byte fb_storage[kFbWidth * kFbHeight * 4]{};
-  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage, sizeof(fb_storage)), kFbWidth,
-                                              kFbHeight, kFbWidth * 4);
+  reloco::array<std::byte, kFbWidth * kFbHeight * 4> fb_storage{};
+  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage), kFbWidth, kFbHeight, kFbWidth * 4);
   ASSERT_TRUE(fb);
-  console_cell cell_storage[kCols * kRows]{};
+  reloco::array<console_cell, kCols * kRows> cell_storage{};
   auto backend =
-      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage, kCols * kRows));
+      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage).first(kCols * kRows));
   ASSERT_TRUE(backend);
 
   console_ref ref(*backend);
@@ -219,13 +211,12 @@ TEST(FramebufferConsoleTest, AdaptsToConsoleRefAndSupportsScrollViaShadowGetCell
 }
 
 TEST(FramebufferConsoleTest, ConsoleRefSetCursorForwardsToSoftwareCursor) {
-  std::byte fb_storage[kFbWidth * kFbHeight * 4]{};
-  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage, sizeof(fb_storage)), kFbWidth,
-                                              kFbHeight, kFbWidth * 4);
+  reloco::array<std::byte, kFbWidth * kFbHeight * 4> fb_storage{};
+  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage), kFbWidth, kFbHeight, kFbWidth * 4);
   ASSERT_TRUE(fb);
-  console_cell cell_storage[kCols * kRows]{};
+  reloco::array<console_cell, kCols * kRows> cell_storage{};
   auto backend =
-      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage, kCols * kRows));
+      framebuffer_console<xrgb8888>::try_create(*fb, reloco::span<console_cell>(cell_storage).first(kCols * kRows));
   ASSERT_TRUE(backend);
 
   console_ref ref(*backend);

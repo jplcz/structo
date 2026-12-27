@@ -10,24 +10,27 @@
  * pointer table whose relocated values are listed in `expected` (link-time addresses). Do not edit by hand.
  */
 
+#include <reloco/array.hpp>
+#include <reloco/span.hpp>
+#include <reloco/string_view.hpp>
+
 #include <cstddef>
 #include <cstdint>
 
 namespace structo::boot::elf::test {
 
 struct elf_fixture {
-  const char *name;
-  const std::byte *bytes;
-  std::size_t size;
+  reloco::string_view name;
+  reloco::span<const std::byte> bytes;
   std::uint64_t table;           ///< Link-time address of the pointer table.
   std::uint64_t entry;           ///< Link-time address of _start (Thumb bit cleared).
-  const std::uint64_t *expected; ///< 40 link-time addresses the table entries point to.
+  reloco::span<const std::uint64_t> expected; ///< The 40 link-time addresses the table entries point to.
 };
 
 inline constexpr std::size_t elf_fixture_table_entries = 40;
+using elf_fixture_targets = reloco::array<std::uint64_t, elf_fixture_table_entries>;
 
-// NOLINTNEXTLINE(reloco-no-c-array): embedded file bytes
-inline constexpr std::byte x86_64_rela_bytes[3008] = {
+inline constexpr reloco::array<std::byte, 3008> x86_64_rela_bytes = {{
     std::byte{0x7f}, std::byte{0x45}, std::byte{0x4c}, std::byte{0x46}, std::byte{0x02}, std::byte{0x01},
     std::byte{0x01}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x03}, std::byte{0x00},
@@ -530,16 +533,14 @@ inline constexpr std::byte x86_64_rela_bytes[3008] = {
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00},
-};
-// NOLINTNEXTLINE(reloco-no-c-array): expected relocated targets
-inline constexpr std::uint64_t x86_64_rela_expected[elf_fixture_table_entries] = {
+}};
+inline constexpr elf_fixture_targets x86_64_rela_expected = {{
     0x27f0, 0x27f4, 0x27f8, 0x25d0, 0x25d4, 0x25d8, 0x25dc, 0x27f0, 0x27f0, 0x27f4, 0x27f8, 0x25d0, 0x25d4, 0x25d8,
     0x25dc, 0x27f0, 0x27f0, 0x27f4, 0x27f8, 0x25d0, 0x25d4, 0x25d8, 0x25dc, 0x27f0, 0x27f0, 0x27f4, 0x27f8, 0x25d0,
     0x25d4, 0x25d8, 0x25dc, 0x27f0, 0x27f0, 0x27f4, 0x27f8, 0x25d0, 0x25d4, 0x25d8, 0x25dc, 0x27f0,
-};
+}};
 
-// NOLINTNEXTLINE(reloco-no-c-array): embedded file bytes
-inline constexpr std::byte x86_64_relr_bytes[2032] = {
+inline constexpr reloco::array<std::byte, 2032> x86_64_relr_bytes = {{
     std::byte{0x7f}, std::byte{0x45}, std::byte{0x4c}, std::byte{0x46}, std::byte{0x02}, std::byte{0x01},
     std::byte{0x01}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x03}, std::byte{0x00},
@@ -879,16 +880,14 @@ inline constexpr std::byte x86_64_relr_bytes[2032] = {
     std::byte{0x01}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
-};
-// NOLINTNEXTLINE(reloco-no-c-array): expected relocated targets
-inline constexpr std::uint64_t x86_64_relr_expected[elf_fixture_table_entries] = {
+}};
+inline constexpr elf_fixture_targets x86_64_relr_expected = {{
     0x2420, 0x2424, 0x2428, 0x2210, 0x2214, 0x2218, 0x221c, 0x2420, 0x2420, 0x2424, 0x2428, 0x2210, 0x2214, 0x2218,
     0x221c, 0x2420, 0x2420, 0x2424, 0x2428, 0x2210, 0x2214, 0x2218, 0x221c, 0x2420, 0x2420, 0x2424, 0x2428, 0x2210,
     0x2214, 0x2218, 0x221c, 0x2420, 0x2420, 0x2424, 0x2428, 0x2210, 0x2214, 0x2218, 0x221c, 0x2420,
-};
+}};
 
-// NOLINTNEXTLINE(reloco-no-c-array): embedded file bytes
-inline constexpr std::byte aarch64_rela_bytes[2984] = {
+inline constexpr reloco::array<std::byte, 2984> aarch64_rela_bytes = {{
     std::byte{0x7f}, std::byte{0x45}, std::byte{0x4c}, std::byte{0x46}, std::byte{0x02}, std::byte{0x01},
     std::byte{0x01}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x03}, std::byte{0x00},
@@ -1387,16 +1386,14 @@ inline constexpr std::byte aarch64_rela_bytes[2984] = {
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00},
-};
-// NOLINTNEXTLINE(reloco-no-c-array): expected relocated targets
-inline constexpr std::uint64_t aarch64_rela_expected[elf_fixture_table_entries] = {
+}};
+inline constexpr elf_fixture_targets aarch64_rela_expected = {{
     0x27d8, 0x27dc, 0x27e0, 0x25c0, 0x25c4, 0x25c8, 0x25cc, 0x27d8, 0x27d8, 0x27dc, 0x27e0, 0x25c0, 0x25c4, 0x25c8,
     0x25cc, 0x27d8, 0x27d8, 0x27dc, 0x27e0, 0x25c0, 0x25c4, 0x25c8, 0x25cc, 0x27d8, 0x27d8, 0x27dc, 0x27e0, 0x25c0,
     0x25c4, 0x25c8, 0x25cc, 0x27d8, 0x27d8, 0x27dc, 0x27e0, 0x25c0, 0x25c4, 0x25c8, 0x25cc, 0x27d8,
-};
+}};
 
-// NOLINTNEXTLINE(reloco-no-c-array): embedded file bytes
-inline constexpr std::byte riscv64_rela_bytes[3232] = {
+inline constexpr reloco::array<std::byte, 3232> riscv64_rela_bytes = {{
     std::byte{0x7f}, std::byte{0x45}, std::byte{0x4c}, std::byte{0x46}, std::byte{0x02}, std::byte{0x01},
     std::byte{0x01}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x03}, std::byte{0x00},
@@ -1936,16 +1933,14 @@ inline constexpr std::byte riscv64_rela_bytes[3232] = {
     std::byte{0x01}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
-};
-// NOLINTNEXTLINE(reloco-no-c-array): expected relocated targets
-inline constexpr std::uint64_t riscv64_rela_expected[elf_fixture_table_entries] = {
+}};
+inline constexpr elf_fixture_targets riscv64_rela_expected = {{
     0x2810, 0x2814, 0x2818, 0x25f8, 0x25fc, 0x2600, 0x2604, 0x2810, 0x2810, 0x2814, 0x2818, 0x25f8, 0x25fc, 0x2600,
     0x2604, 0x2810, 0x2810, 0x2814, 0x2818, 0x25f8, 0x25fc, 0x2600, 0x2604, 0x2810, 0x2810, 0x2814, 0x2818, 0x25f8,
     0x25fc, 0x2600, 0x2604, 0x2810, 0x2810, 0x2814, 0x2818, 0x25f8, 0x25fc, 0x2600, 0x2604, 0x2810,
-};
+}};
 
-// NOLINTNEXTLINE(reloco-no-c-array): embedded file bytes
-inline constexpr std::byte arm_rel_bytes[1828] = {
+inline constexpr reloco::array<std::byte, 1828> arm_rel_bytes = {{
     std::byte{0x7f}, std::byte{0x45}, std::byte{0x4c}, std::byte{0x46}, std::byte{0x01}, std::byte{0x01},
     std::byte{0x01}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x03}, std::byte{0x00},
@@ -2251,16 +2246,14 @@ inline constexpr std::byte arm_rel_bytes[1828] = {
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x01}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
-};
-// NOLINTNEXTLINE(reloco-no-c-array): expected relocated targets
-inline constexpr std::uint64_t arm_rel_expected[elf_fixture_table_entries] = {
+}};
+inline constexpr elf_fixture_targets arm_rel_expected = {{
     0x23cc, 0x23d0, 0x23d4, 0x22b8, 0x22bc, 0x22c0, 0x22c4, 0x23cc, 0x23cc, 0x23d0, 0x23d4, 0x22b8, 0x22bc, 0x22c0,
     0x22c4, 0x23cc, 0x23cc, 0x23d0, 0x23d4, 0x22b8, 0x22bc, 0x22c0, 0x22c4, 0x23cc, 0x23cc, 0x23d0, 0x23d4, 0x22b8,
     0x22bc, 0x22c0, 0x22c4, 0x23cc, 0x23cc, 0x23d0, 0x23d4, 0x22b8, 0x22bc, 0x22c0, 0x22c4, 0x23cc,
-};
+}};
 
-// NOLINTNEXTLINE(reloco-no-c-array): embedded file bytes
-inline constexpr std::byte armeb_rel_bytes[1844] = {
+inline constexpr reloco::array<std::byte, 1844> armeb_rel_bytes = {{
     std::byte{0x7f}, std::byte{0x45}, std::byte{0x4c}, std::byte{0x46}, std::byte{0x01}, std::byte{0x02},
     std::byte{0x01}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x03},
@@ -2569,16 +2562,14 @@ inline constexpr std::byte armeb_rel_bytes[1844] = {
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x01}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00},
-};
-// NOLINTNEXTLINE(reloco-no-c-array): expected relocated targets
-inline constexpr std::uint64_t armeb_rel_expected[elf_fixture_table_entries] = {
+}};
+inline constexpr elf_fixture_targets armeb_rel_expected = {{
     0x23e0, 0x23e4, 0x23e8, 0x22cc, 0x22d0, 0x22d4, 0x22d8, 0x23e0, 0x23e0, 0x23e4, 0x23e8, 0x22cc, 0x22d0, 0x22d4,
     0x22d8, 0x23e0, 0x23e0, 0x23e4, 0x23e8, 0x22cc, 0x22d0, 0x22d4, 0x22d8, 0x23e0, 0x23e0, 0x23e4, 0x23e8, 0x22cc,
     0x22d0, 0x22d4, 0x22d8, 0x23e0, 0x23e0, 0x23e4, 0x23e8, 0x22cc, 0x22d0, 0x22d4, 0x22d8, 0x23e0,
-};
+}};
 
-// NOLINTNEXTLINE(reloco-no-c-array): embedded file bytes
-inline constexpr std::byte i386_rel_bytes[1688] = {
+inline constexpr reloco::array<std::byte, 1688> i386_rel_bytes = {{
     std::byte{0x7f}, std::byte{0x45}, std::byte{0x4c}, std::byte{0x46}, std::byte{0x01}, std::byte{0x01},
     std::byte{0x01}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x03}, std::byte{0x00},
@@ -2861,23 +2852,21 @@ inline constexpr std::byte i386_rel_bytes[1688] = {
     std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x01}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x00}, std::byte{0x00},
-};
-// NOLINTNEXTLINE(reloco-no-c-array): expected relocated targets
-inline constexpr std::uint64_t i386_rel_expected[elf_fixture_table_entries] = {
+}};
+inline constexpr elf_fixture_targets i386_rel_expected = {{
     0x23b8, 0x23bc, 0x23c0, 0x2298, 0x229c, 0x22a0, 0x22a4, 0x23b8, 0x23b8, 0x23bc, 0x23c0, 0x2298, 0x229c, 0x22a0,
     0x22a4, 0x23b8, 0x23b8, 0x23bc, 0x23c0, 0x2298, 0x229c, 0x22a0, 0x22a4, 0x23b8, 0x23b8, 0x23bc, 0x23c0, 0x2298,
     0x229c, 0x22a0, 0x22a4, 0x23b8, 0x23b8, 0x23bc, 0x23c0, 0x2298, 0x229c, 0x22a0, 0x22a4, 0x23b8,
-};
+}};
 
-// NOLINTNEXTLINE(reloco-no-c-array): fixture list
-inline constexpr elf_fixture elf_fixtures[7] = {
-    {"x86_64_rela", x86_64_rela_bytes, sizeof(x86_64_rela_bytes), 0x25f0, 0x15a0, x86_64_rela_expected},
-    {"x86_64_relr", x86_64_relr_bytes, sizeof(x86_64_relr_bytes), 0x2230, 0x11e0, x86_64_relr_expected},
-    {"aarch64_rela", aarch64_rela_bytes, sizeof(aarch64_rela_bytes), 0x25d8, 0x15a0, aarch64_rela_expected},
-    {"riscv64_rela", riscv64_rela_bytes, sizeof(riscv64_rela_bytes), 0x2610, 0x15d8, riscv64_rela_expected},
-    {"arm_rel", arm_rel_bytes, sizeof(arm_rel_bytes), 0x22cc, 0x1298, arm_rel_expected},
-    {"armeb_rel", armeb_rel_bytes, sizeof(armeb_rel_bytes), 0x22e0, 0x1298, armeb_rel_expected},
-    {"i386_rel", i386_rel_bytes, sizeof(i386_rel_bytes), 0x22ac, 0x1270, i386_rel_expected},
-};
+inline constexpr reloco::array<elf_fixture, 7> elf_fixtures = {{
+    {"x86_64_rela", x86_64_rela_bytes, 0x25f0, 0x15a0, x86_64_rela_expected},
+    {"x86_64_relr", x86_64_relr_bytes, 0x2230, 0x11e0, x86_64_relr_expected},
+    {"aarch64_rela", aarch64_rela_bytes, 0x25d8, 0x15a0, aarch64_rela_expected},
+    {"riscv64_rela", riscv64_rela_bytes, 0x2610, 0x15d8, riscv64_rela_expected},
+    {"arm_rel", arm_rel_bytes, 0x22cc, 0x1298, arm_rel_expected},
+    {"armeb_rel", armeb_rel_bytes, 0x22e0, 0x1298, armeb_rel_expected},
+    {"i386_rel", i386_rel_bytes, 0x22ac, 0x1270, i386_rel_expected},
+}};
 
 } // namespace structo::boot::elf::test

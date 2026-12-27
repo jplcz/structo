@@ -7,21 +7,37 @@
 
 #include "kasan_test_hooks.hpp"
 
+#include <reloco/lifetime.hpp>
+
 namespace kasan_gcc {
 
 
 namespace {
-template <typename T> void escape(T *p) noexcept { asm volatile("" : : "r"(p) : "memory"); }
+template <typename T> void escape(T *p) noexcept {
+  RELOCO_UNSAFE("the accesses are what KASAN is tested on: the tests pass the indexes that go out of bounds") {
+    asm volatile("" : : "r"(p) : "memory");
+  }
+}
 } // namespace
 
-__attribute__((noinline)) bool less(const int *a, const int *b) noexcept { return a < b; }
+__attribute__((noinline)) bool less(const int *a, const int *b) noexcept {
+  RELOCO_UNSAFE("the accesses are what KASAN is tested on: the tests pass the indexes that go out of bounds") {
+    return a < b;
+  }
+}
 
-__attribute__((noinline)) long distance(const int *a, const int *b) noexcept { return b - a; }
+__attribute__((noinline)) long distance(const int *a, const int *b) noexcept {
+  RELOCO_UNSAFE("the accesses are what KASAN is tested on: the tests pass the indexes that go out of bounds") {
+    return b - a;
+  }
+}
 
 __attribute__((noinline)) int frame(std::size_t i) noexcept {
-  int local[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-  escape(local);
-  return local[i];
+  RELOCO_UNSAFE("the accesses are what KASAN is tested on: the tests pass the indexes that go out of bounds") {
+    int local[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    escape(local);
+    return local[i];
+  }
 }
 
 

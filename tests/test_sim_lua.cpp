@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
+
 #include <gtest/gtest.h>
 #include <structo/sim/bus.hpp>
 #include <structo/sim/lua/lua_block.hpp>
@@ -167,9 +169,9 @@ TEST(LuaBlockTimers, PeriodicAndCancel) {
 }
 
 TEST(LuaEngine, SharedEngineIsolatesGlobalsBetweenBlocks) {
-  lua::lua_engine engine;
-  lua_block<2, 2> a(engine);
-  lua_block<2, 2> b(engine);
+  const test_cell<lua::lua_engine> engine{};
+  lua_block<2, 2> a(*engine);
+  lua_block<2, 2> b(*engine);
   // Each script keeps state in a global of the same name; they must not see each other's value.
   constexpr const char *kCounter = R"lua(
     counter = 0
@@ -191,12 +193,12 @@ TEST(LuaEngine, SharedEngineIsolatesGlobalsBetweenBlocks) {
 }
 
 TEST(LuaEngine, BlockDestructionDoesNotDisturbPeersOrLeakRefs) {
-  lua::lua_engine engine;
-  lua_block<2, 2> keep(engine);
+  const test_cell<lua::lua_engine> engine{};
+  lua_block<2, 2> keep(*engine);
   ASSERT_TRUE(keep.try_load("return { regs = { { name = 'X', offset = 0, on_read = function(s, v) return v + 1 end } } }")
                   .has_value());
   for (int i = 0; i < 50; ++i) {
-    lua_block<2, 2> tmp(engine);
+    lua_block<2, 2> tmp(*engine);
     ASSERT_TRUE(tmp.try_load("return { regs = { { offset = 0, on_write = function(s, o, n) return n end } } }")
                     .has_value());
   }
@@ -209,15 +211,17 @@ TEST(LuaEngine, BlockDestructionDoesNotDisturbPeersOrLeakRefs) {
 }
 
 TEST(LuaEngine, AdoptsForeignState) {
-  lua_State *foreign = luaL_newstate();
-  ASSERT_NE(foreign, nullptr);
-  luaL_openlibs(foreign);
-  {
-    structo::sim::lua::lua_engine engine(foreign);
-    EXPECT_EQ(engine.state(), foreign);
-    structo::sim::lua::lua_block<4, 2> blk(engine);
-    EXPECT_TRUE(blk.try_load("return { regs = { { offset = 0, reset = 5 } } }", "=t"));
+  RELOCO_UNSAFE("foreign is a live interpreter, closed once at the end of the test") {
+    lua_State *foreign = luaL_newstate();
+    ASSERT_NE(foreign, nullptr);
+    luaL_openlibs(foreign);
+    {
+      structo::sim::lua::lua_engine engine(foreign);
+      EXPECT_EQ(engine.state(), foreign);
+      structo::sim::lua::lua_block<4, 2> blk(engine);
+      EXPECT_TRUE(blk.try_load("return { regs = { { offset = 0, reset = 5 } } }", "=t"));
+    }
+    EXPECT_EQ(lua_gettop(foreign), 0); // engine/blocks left the host stack balanced and the VM alive
+    lua_close(foreign);
   }
-  EXPECT_EQ(lua_gettop(foreign), 0); // engine/blocks left the host stack balanced and the VM alive
-  lua_close(foreign);
 }

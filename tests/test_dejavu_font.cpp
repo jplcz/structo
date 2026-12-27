@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 #include <memory>
+#include <reloco/array.hpp>
 #include <string_view>
 #include <structo/hw/framebuffer_console.hpp>
 
@@ -31,13 +32,12 @@ rgb_color px(const framebuffer<xrgb8888> &fb, std::size_t x, std::size_t y) {
 template <typename Font> void exercise_font() {
   constexpr std::size_t kFbWidth = Font::glyph_width * 2;
   constexpr std::size_t kFbHeight = Font::glyph_height * 2;
-  std::byte fb_storage[kFbWidth * kFbHeight * 4]{};
-  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage, sizeof(fb_storage)), kFbWidth,
-                                              kFbHeight, kFbWidth * 4);
+  reloco::array<std::byte, kFbWidth * kFbHeight * 4> fb_storage{};
+  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage), kFbWidth, kFbHeight, kFbWidth * 4);
   ASSERT_TRUE(fb);
 
-  console_cell cell_storage[2 * 2]{};
-  auto console = framebuffer_console<xrgb8888, Font>::try_create(*fb, reloco::span<console_cell>(cell_storage, 4));
+  reloco::array<console_cell, 2 * 2> cell_storage{};
+  auto console = framebuffer_console<xrgb8888, Font>::try_create(*fb, reloco::span<console_cell>(cell_storage));
   ASSERT_TRUE(console);
 
   // 'A' is a dense glyph (every row of block_font_8x8 would be solid);
@@ -114,7 +114,7 @@ TEST(BundledFonts, SelectFontDispatchesByNameAndRejectsUnknown) {
   EXPECT_EQ(out, 16);
   EXPECT_FALSE(visit_font("comic-sans", height_of, out));
   for (const font_entry &e : font_list)
-    EXPECT_TRUE(visit_font(e.name, height_of, out)) << std::string_view(e.name.data(), e.name.size());
+    EXPECT_TRUE(visit_font(e.name, height_of, out)) << e.name.to_std();
 }
 
 namespace {
@@ -156,13 +156,13 @@ TEST(BundledFonts, FramebufferConsoleDrawsRichCellsWithUnicodeGlyphs) {
   using Font = structo::examples::fonts::terminus_8x16;
   constexpr std::size_t kW = Font::glyph_width * 2;
   constexpr std::size_t kH = Font::glyph_height;
-  std::byte fb_storage[kW * kH * 4]{};
-  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage, sizeof(fb_storage)), kW, kH, kW * 4);
+  reloco::array<std::byte, kW * kH * 4> fb_storage{};
+  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage), kW, kH, kW * 4);
   ASSERT_TRUE(fb);
-  console_cell cells[2]{};
-  console_rich_cell rich[2]{};
-  auto console = framebuffer_console<xrgb8888, Font>::try_create(*fb, reloco::span<console_cell>(cells, 2),
-                                                                 reloco::span<console_rich_cell>(rich, 2));
+  reloco::array<console_cell, 2> cells{};
+  reloco::array<console_rich_cell, 2> rich{};
+  auto console = framebuffer_console<xrgb8888, Font>::try_create(*fb, reloco::span<console_cell>(cells),
+                                                                 reloco::span<console_rich_cell>(rich));
   ASSERT_TRUE(console);
   console->set_cursor_visible(false);
   console_ref ref(*console);
@@ -201,11 +201,11 @@ TEST(BundledFonts, FramebufferConsoleDrawsRichCellsWithUnicodeGlyphs) {
 
 TEST(BundledFonts, AByteFontDrawsRichCellsAsLookAlikes) {
   using Font = structo::examples::fonts::dejavu_sans_mono_8x16;
-  std::byte fb_storage[8 * 16 * 4]{};
-  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage, sizeof(fb_storage)), 8, 16, 32);
+  reloco::array<std::byte, 8 * 16 * 4> fb_storage{};
+  auto fb = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(fb_storage), 8, 16, 32);
   ASSERT_TRUE(fb);
-  console_cell cells[1]{};
-  auto console = framebuffer_console<xrgb8888, Font>::try_create(*fb, reloco::span<console_cell>(cells, 1));
+  reloco::array<console_cell, 1> cells{};
+  auto console = framebuffer_console<xrgb8888, Font>::try_create(*fb, reloco::span<console_cell>(cells));
   ASSERT_TRUE(console);
   console_ref ref(*console);
   console_rich_cell line;

@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/array.hpp>
+#include <reloco/lifetime.hpp>
 #include <structo/hw/framebuffer.hpp>
 
 using namespace structo::hw;
@@ -10,7 +12,8 @@ using namespace structo::hw;
 namespace {
 
 template <typename PixelFormat>
-framebuffer<PixelFormat> make_framebuffer(reloco::span<std::byte> storage, std::size_t width, std::size_t height) {
+framebuffer<PixelFormat> make_framebuffer(reloco::span<std::byte> storage RELOCO_LIFETIMEBOUND, std::size_t width,
+                                          std::size_t height) {
   auto fb = framebuffer<PixelFormat>::try_create(storage, width, height, width * PixelFormat::bytes_per_pixel);
   return std::move(*fb);
 }
@@ -26,8 +29,8 @@ template <typename PixelFormat> rgb_color px(const framebuffer<PixelFormat> &fb,
 } // namespace
 
 TEST(FramebufferTest, TryCreateFailsOnZeroDimensionsOrTooSmallStrideOrBuffer) {
-  std::byte storage[16 * 16 * 4];
-  reloco::span<std::byte> buf(storage, sizeof(storage));
+  reloco::array<std::byte, 16 * 16 * 4> storage;
+  reloco::span<std::byte> buf(storage);
 
   EXPECT_FALSE(framebuffer<xrgb8888>::try_create(buf, 0, 16, 16 * 4));
   EXPECT_FALSE(framebuffer<xrgb8888>::try_create(buf, 16, 0, 16 * 4));
@@ -36,7 +39,7 @@ TEST(FramebufferTest, TryCreateFailsOnZeroDimensionsOrTooSmallStrideOrBuffer) {
   ASSERT_FALSE(bad_stride);
   EXPECT_EQ(bad_stride.error(), reloco::error::invalid_argument);
 
-  auto too_small = framebuffer<xrgb8888>::try_create(reloco::span<std::byte>(storage, 4), 16, 16, 16 * 4);
+  auto too_small = framebuffer<xrgb8888>::try_create(buf.first(4), 16, 16, 16 * 4);
   ASSERT_FALSE(too_small);
   EXPECT_EQ(too_small.error(), reloco::error::out_of_range);
 
@@ -48,8 +51,8 @@ TEST(FramebufferTest, TryCreateFailsOnZeroDimensionsOrTooSmallStrideOrBuffer) {
 }
 
 TEST(FramebufferTest, PutAndGetPixelRoundTripAndBoundsCheck) {
-  std::byte storage[4 * 4 * 4]{};
-  auto fb = make_framebuffer<xrgb8888>(reloco::span<std::byte>(storage, sizeof(storage)), 4, 4);
+  reloco::array<std::byte, 4 * 4 * 4> storage{};
+  auto fb = make_framebuffer<xrgb8888>(reloco::span<std::byte>(storage), 4, 4);
 
   ASSERT_TRUE(fb.put_pixel(1, 2, rgb_color{10, 20, 30}));
   auto got = fb.get_pixel(1, 2);
@@ -66,8 +69,8 @@ TEST(FramebufferTest, PutAndGetPixelRoundTripAndBoundsCheck) {
 }
 
 TEST(FramebufferTest, ClearFillsEveryPixel) {
-  std::byte storage[3 * 3 * 3]{};
-  auto fb = make_framebuffer<rgb888>(reloco::span<std::byte>(storage, sizeof(storage)), 3, 3);
+  reloco::array<std::byte, 3 * 3 * 3> storage{};
+  auto fb = make_framebuffer<rgb888>(reloco::span<std::byte>(storage), 3, 3);
 
   fb.clear(rgb_color::red());
   for (std::size_t y = 0; y < 3; ++y) {
@@ -78,8 +81,8 @@ TEST(FramebufferTest, ClearFillsEveryPixel) {
 }
 
 TEST(FramebufferTest, FillRectIsClippedToBounds) {
-  std::byte storage[4 * 4 * 3]{};
-  auto fb = make_framebuffer<rgb888>(reloco::span<std::byte>(storage, sizeof(storage)), 4, 4);
+  reloco::array<std::byte, 4 * 4 * 3> storage{};
+  auto fb = make_framebuffer<rgb888>(reloco::span<std::byte>(storage), 4, 4);
   fb.clear(rgb_color::black());
 
   // Rectangle partially off the right/bottom edges.
@@ -96,8 +99,8 @@ TEST(FramebufferTest, FillRectIsClippedToBounds) {
 }
 
 TEST(FramebufferTest, DrawRectDrawsOnlyTheOutline) {
-  std::byte storage[5 * 5 * 3]{};
-  auto fb = make_framebuffer<rgb888>(reloco::span<std::byte>(storage, sizeof(storage)), 5, 5);
+  reloco::array<std::byte, 5 * 5 * 3> storage{};
+  auto fb = make_framebuffer<rgb888>(reloco::span<std::byte>(storage), 5, 5);
   fb.clear(rgb_color::black());
 
   fb.draw_rect(1, 1, 3, 3, rgb_color::white());
@@ -114,8 +117,8 @@ TEST(FramebufferTest, DrawRectDrawsOnlyTheOutline) {
 }
 
 TEST(FramebufferTest, DrawLineCoversEndpointsAndClipsOffscreenPortions) {
-  std::byte storage[4 * 4 * 3]{};
-  auto fb = make_framebuffer<rgb888>(reloco::span<std::byte>(storage, sizeof(storage)), 4, 4);
+  reloco::array<std::byte, 4 * 4 * 3> storage{};
+  auto fb = make_framebuffer<rgb888>(reloco::span<std::byte>(storage), 4, 4);
   fb.clear(rgb_color::black());
 
   fb.draw_line(0, 0, 3, 3, rgb_color::green());
@@ -129,12 +132,12 @@ TEST(FramebufferTest, DrawLineCoversEndpointsAndClipsOffscreenPortions) {
 }
 
 TEST(FramebufferTest, BlitCopiesClippedOverlapBetweenDifferingPixelFormats) {
-  std::byte src_storage[4 * 4 * 4]{};
-  auto src = make_framebuffer<xrgb8888>(reloco::span<std::byte>(src_storage, sizeof(src_storage)), 4, 4);
+  reloco::array<std::byte, 4 * 4 * 4> src_storage{};
+  auto src = make_framebuffer<xrgb8888>(reloco::span<std::byte>(src_storage), 4, 4);
   src.clear(rgb_color::blue());
 
-  std::byte dst_storage[2 * 2 * 3]{};
-  auto dst = make_framebuffer<rgb888>(reloco::span<std::byte>(dst_storage, sizeof(dst_storage)), 2, 2);
+  reloco::array<std::byte, 2 * 2 * 3> dst_storage{};
+  auto dst = make_framebuffer<rgb888>(reloco::span<std::byte>(dst_storage), 2, 2);
   dst.clear(rgb_color::black());
 
   // Source rectangle request (4x4) is larger than both the source and
@@ -146,8 +149,8 @@ TEST(FramebufferTest, BlitCopiesClippedOverlapBetweenDifferingPixelFormats) {
 }
 
 TEST(FramebufferTest, Rgb565RoundTripsBlackWhiteAndPrimaries) {
-  std::byte storage[1 * 1 * 2]{};
-  auto fb = make_framebuffer<rgb565>(reloco::span<std::byte>(storage, sizeof(storage)), 1, 1);
+  reloco::array<std::byte, 1 * 1 * 2> storage{};
+  auto fb = make_framebuffer<rgb565>(reloco::span<std::byte>(storage), 1, 1);
 
   ASSERT_TRUE(fb.put_pixel(0, 0, rgb_color::black()));
   EXPECT_EQ(px(fb, 0, 0), (rgb_color{0, 0, 0, 0xff}));
@@ -157,8 +160,8 @@ TEST(FramebufferTest, Rgb565RoundTripsBlackWhiteAndPrimaries) {
 }
 
 TEST(FramebufferTest, Gray8EncodeIsLossyAveragingAcrossChannels) {
-  std::byte storage[1 * 1 * 1]{};
-  auto fb = make_framebuffer<gray8>(reloco::span<std::byte>(storage, sizeof(storage)), 1, 1);
+  reloco::array<std::byte, 1 * 1 * 1> storage{};
+  auto fb = make_framebuffer<gray8>(reloco::span<std::byte>(storage), 1, 1);
 
   ASSERT_TRUE(fb.put_pixel(0, 0, rgb_color{90, 90, 90}));
   auto got = fb.get_pixel(0, 0);
@@ -169,8 +172,8 @@ TEST(FramebufferTest, Gray8EncodeIsLossyAveragingAcrossChannels) {
 }
 
 TEST(FramebufferTest, Bgr888StoresChannelsInReverseOrder) {
-  std::byte storage[1 * 1 * 3]{};
-  auto fb = make_framebuffer<bgr888>(reloco::span<std::byte>(storage, sizeof(storage)), 1, 1);
+  reloco::array<std::byte, 1 * 1 * 3> storage{};
+  auto fb = make_framebuffer<bgr888>(reloco::span<std::byte>(storage), 1, 1);
 
   ASSERT_TRUE(fb.put_pixel(0, 0, rgb_color{10, 20, 30}));
   EXPECT_EQ(storage[0], std::byte{30}); // blue first in memory
@@ -184,8 +187,8 @@ TEST(FramebufferTest, Bgr888StoresChannelsInReverseOrder) {
 
 TEST(FramebufferTest, StrideLargerThanWidthLeavesPaddingUntouched) {
   // 2x2 framebuffer with an extra padding column per row.
-  std::byte storage[2 * 3 * 3]{};
-  auto fb = framebuffer<rgb888>::try_create(reloco::span<std::byte>(storage, sizeof(storage)), 2, 2, 3 * 3);
+  reloco::array<std::byte, 2 * 3 * 3> storage{};
+  auto fb = framebuffer<rgb888>::try_create(reloco::span<std::byte>(storage), 2, 2, 3 * 3);
   ASSERT_TRUE(fb);
 
   ASSERT_TRUE(fb->put_pixel(0, 1, rgb_color::red()));

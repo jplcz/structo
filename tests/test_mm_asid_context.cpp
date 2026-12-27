@@ -3,12 +3,15 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "scoped_threads.hpp"
 #include <structo/arch/mm_asid_context.hpp>
+
+#include <reloco/guarded_mutex.hpp>
+#include <reloco/unsafe_cell.hpp>
 
 #include <atomic>
 #include <cstddef>
-#include <mutex>
-#include <thread>
 #include <vector>
 
 using structo::arch::asid_allocator;
@@ -23,7 +26,27 @@ class MmAsidContextTest : public ::testing::Test {};
 using proc_allocator = asid_allocator<process_asid_tag, 8>;
 using mm_context = mm_asid_context<process_asid_tag, 64>;
 
+// One address space shared by its CPUs: activate() runs under the allocator's lock, cpu_targets() without it.
+class shared_mm_context {
+public:
+  reloco::result<bool> activate(proc_allocator &allocator, std::size_t cpu) const noexcept {
+    RELOCO_UNSAFE("the allocator is lent exclusively, from under its lock: no other activate() runs") {
+      return ctx_.get().activate(allocator, cpu);
+    }
+  }
+  auto cpu_targets() const noexcept {
+    RELOCO_UNSAFE("cpu_targets() may run next to activate()") { return ctx_.get().cpu_targets(); }
+  }
+
+private:
+  reloco::unsafe_cell<mm_context> ctx_;
+};
+
 } // namespace
+
+template <>
+struct RELOCO_UNSAFE("the allocator's lock serializes activate(); cpu_targets() reads an atomic mask")
+    reloco::is_sync<shared_mm_context> : std::true_type {};
 
 TEST_F(MmAsidContextTest, DefaultConstructedIsInvalidWithEmptyCpuTargets) {
   mm_context mm;
@@ -126,7 +149,7 @@ TEST_F(MmAsidContextTest, RolloverIsSurfacedThroughActivate) {
   std::vector<mm_context> contexts(20);
   bool saw_rollover = false;
   for (std::size_t i = 0; i < contexts.size(); ++i) {
-    auto res = contexts[i].activate(allocator, i % proc_allocator::max_active);
+    auto res = contexts.at(i).activate(allocator, i % proc_allocator::max_active);
     ASSERT_TRUE(res.has_value());
     if (res.value()) {
       saw_rollover = true;
@@ -143,39 +166,35 @@ TEST_F(MmAsidContextTest, ConcurrentActivationsUnderExternalLockAndLockFreeCpuTa
   // a separate thread the whole time.
   auto maker = proc_allocator::try_create(4);
   ASSERT_TRUE(maker.has_value());
-  auto allocator = std::move(maker.value());
-
-  std::mutex alloc_mutex;
-  mm_context shared_mm;
-  std::atomic<bool> stop{false};
-
-  std::thread reader([&] {
-    while (!stop.load(std::memory_order_relaxed)) {
-      // A snapshot taken concurrently with in-flight activations must
-      // never exceed the final, fully-settled cpu count -- the mask only
-      // ever grows monotonically, bit by bit.
-      auto snap = shared_mm.cpu_targets();
-      EXPECT_LE(snap.count(), 4u);
-    }
-  });
+  reloco::guarded_mutex<proc_allocator> allocator(std::move(maker.value()));
 
   constexpr int num_threads = 4;
-  std::vector<std::thread> activators;
-  activators.reserve(num_threads);
-  for (int t = 0; t < num_threads; ++t) {
-    activators.emplace_back([&, t] {
-      for (int i = 0; i < 200; ++i) {
-        std::lock_guard<std::mutex> lk(alloc_mutex);
-        auto res = shared_mm.activate(allocator, static_cast<std::size_t>(t));
-        EXPECT_TRUE(res.has_value());
+  shared_mm_context shared_mm;
+  std::atomic<bool> stop{false};
+
+  with_threads([&](scoped_threads &threads) {
+    threads.spawn([&]() noexcept {
+      while (!stop.load(std::memory_order_relaxed)) {
+        // A snapshot taken concurrently with in-flight activations must
+        // never exceed the final, fully-settled cpu count -- the mask only
+        // ever grows monotonically, bit by bit.
+        auto snap = shared_mm.cpu_targets();
+        EXPECT_LE(snap.count(), 4u);
       }
     });
-  }
-  for (auto &th : activators) {
-    th.join();
-  }
-  stop.store(true, std::memory_order_relaxed);
-  reader.join();
+
+    with_threads([&](scoped_threads &activators) {
+      for (int t = 0; t < num_threads; ++t) {
+        activators.spawn([&, t]() noexcept {
+          for (int i = 0; i < 200; ++i) {
+            auto res = shared_mm.activate(*allocator.lock(), static_cast<std::size_t>(t));
+            EXPECT_TRUE(res.has_value());
+          }
+        });
+      }
+    });
+    stop.store(true, std::memory_order_relaxed);
+  });
 
   EXPECT_EQ(shared_mm.cpu_targets().count(), static_cast<std::size_t>(num_threads));
 }

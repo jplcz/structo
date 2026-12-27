@@ -37,8 +37,8 @@ template <typename R> auto get(R r) { return r.value(); }
 TEST(VirtqMemoryRefTest, UnboundFailsEverything) {
   virtq_memory_ref<ring_space> ref;
   EXPECT_FALSE(static_cast<bool>(ref));
-  std::byte b[2] = {};
-  EXPECT_EQ(ref.try_read(ring_addr{kHostBase}, reloco::span<std::byte>(b, 2)).error(),
+  reloco::array<std::byte, 2> b = {};
+  EXPECT_EQ(ref.try_read(ring_addr{kHostBase}, reloco::span<std::byte>(b)).error(),
             reloco::error::unsupported_operation);
   EXPECT_EQ(ref.try_load16(ring_addr{kHostBase}).error(), reloco::error::unsupported_operation);
   EXPECT_EQ(ref.try_store16(ring_addr{kHostBase}, 1).error(), reloco::error::unsupported_operation);
@@ -102,8 +102,8 @@ TEST_F(VirtqTranslatedTest, TranslationFailureNeverReachesInner) {
   EXPECT_EQ(traits::try_load16(mem_, guest_addr{kGuestBase - 2}).error(), reloco::error::out_of_range);
   EXPECT_EQ(traits::try_load16(mem_, guest_addr{kGuestBase + 4095}).error(),
             reloco::error::out_of_range); // 2-byte access straddles the end
-  std::byte big[16] = {};
-  EXPECT_EQ(traits::try_read(mem_, guest_addr{kGuestBase + 4090}, reloco::span<std::byte>(big, 16)).error(),
+  reloco::array<std::byte, 16> big = {};
+  EXPECT_EQ(traits::try_read(mem_, guest_addr{kGuestBase + 4090}, reloco::span<std::byte>(big)).error(),
             reloco::error::out_of_range);
   EXPECT_EQ(traits::try_store16(mem_, guest_addr{~std::uint64_t{0} - 8}, 1).error(), reloco::error::out_of_range);
 }

@@ -7,6 +7,8 @@
 // Test fixture: a virtio_mmio_device wrapping a Function, driven by the library's own
 // split_virtq_driver, one ring per queue. Buffers live at kBuf.
 
+#include "test_cell.hpp"
+
 #include <gtest/gtest.h>
 #include <reloco/array.hpp>
 #include <reloco/optional.hpp>
@@ -34,15 +36,15 @@ template <typename Function, std::size_t Queues> class mmio_fixture : public ::t
 protected:
   template <typename... Args> explicit mmio_fixture(Args &&...args) : fn_(static_cast<Args &&>(args)...) {}
 
-  std::uint32_t rd(std::uint64_t off) {
+  std::uint32_t rd(std::uint64_t off) const {
     reloco::array<std::byte, 4> b{};
-    EXPECT_TRUE(dev_.try_read(off, b.as_span()).has_value());
+    EXPECT_TRUE(dev_->try_read(off, b.as_span()).has_value());
     return load_le<std::uint32_t>(b.as_span());
   }
-  void wr(std::uint64_t off, std::uint32_t v) {
+  void wr(std::uint64_t off, std::uint32_t v) const {
     reloco::array<std::byte, 4> b{};
     store_le<std::uint32_t>(b.as_span(), v);
-    EXPECT_TRUE(dev_.try_write(off, reloco::span<const std::byte>(b.data(), 4)).has_value());
+    EXPECT_TRUE(dev_->try_write(off, reloco::span<const std::byte>(b.data(), 4)).has_value());
   }
 
   void bring_up(std::uint64_t features = 0) {
@@ -67,7 +69,7 @@ protected:
       wr(reg::queue_device_low, static_cast<std::uint32_t>(a->used.value));
       wr(reg::queue_ready, 1);
       ASSERT_EQ(rd(reg::queue_ready), 1u);
-      auto d = driver_t::try_create(mem_, *a, kQ, slots_[q].as_span());
+      auto d = driver_t::try_create(mem_, *a, kQ, (*slots_)[q].as_span());
       ASSERT_TRUE(d.has_value());
       drv_[q].emplace(*d);
     }
@@ -75,27 +77,31 @@ protected:
   }
 
   void put(std::uint64_t off, const void *src, std::size_t n) {
-    ASSERT_TRUE(gtraits::try_write(mem_, gaddr{kBuf + off},
-                                   reloco::span<const std::byte>(static_cast<const std::byte *>(src), n))
-                    .has_value());
+    RELOCO_UNSAFE("callers pass a trivially copyable object of n bytes") {
+      ASSERT_TRUE(gtraits::try_write(mem_, gaddr{kBuf + off},
+                                     reloco::span<const std::byte>(static_cast<const std::byte *>(src), n))
+                      .has_value());
+    }
   }
   void get(std::uint64_t off, void *dst, std::size_t n) {
-    ASSERT_TRUE(gtraits::try_read(mem_, gaddr{kBuf + off}, reloco::span<std::byte>(static_cast<std::byte *>(dst), n))
-                    .has_value());
+    RELOCO_UNSAFE("callers pass a trivially copyable object of n bytes") {
+      ASSERT_TRUE(gtraits::try_read(mem_, gaddr{kBuf + off}, reloco::span<std::byte>(static_cast<std::byte *>(dst), n))
+                      .has_value());
+    }
   }
 
   // Posts a device-readable buffer (guest output) / a device-writable buffer (guest input) without kicking.
   void post_out(std::uint32_t q, std::uint64_t off, std::uint64_t len, std::uintptr_t token = 1) {
-    sg_t out[1] = {{gaddr{kBuf + off}, len}};
-    ASSERT_TRUE(drv_[q]->try_add(reloco::span<const sg_t>(out, 1), reloco::span<const sg_t>(), token).has_value());
+    const reloco::array<sg_t, 1> out{{{gaddr{kBuf + off}, len}}};
+    ASSERT_TRUE(drv_[q]->try_add(reloco::span<const sg_t>(out), reloco::span<const sg_t>(), token).has_value());
     ASSERT_TRUE(drv_[q]->try_publish().has_value());
   }
   void post_in(std::uint32_t q, std::uint64_t off, std::uint64_t len, std::uintptr_t token = 1) {
-    sg_t in[1] = {{gaddr{kBuf + off}, len}};
-    ASSERT_TRUE(drv_[q]->try_add(reloco::span<const sg_t>(), reloco::span<const sg_t>(in, 1), token).has_value());
+    const reloco::array<sg_t, 1> in{{{gaddr{kBuf + off}, len}}};
+    ASSERT_TRUE(drv_[q]->try_add(reloco::span<const sg_t>(), reloco::span<const sg_t>(in), token).has_value());
     ASSERT_TRUE(drv_[q]->try_publish().has_value());
   }
-  void kick(std::uint32_t q) { wr(reg::queue_notify, q); }
+  void kick(std::uint32_t q) const { wr(reg::queue_notify, q); }
 
   // Returns the used length of the next completion, or -1 if none.
   std::int64_t reap(std::uint32_t q) {
@@ -108,8 +114,8 @@ protected:
   alignas(16) reloco::array<std::byte, 0x8000> bytes_{};
   gmem mem_{reloco::span<std::byte>(bytes_), gaddr{kBase}};
   Function fn_;
-  virtio_mmio_device<guest_space, gmem, Function> dev_{mem_, fn_};
-  reloco::array<reloco::array<split_driver_slot, kQ>, Queues> slots_{};
+  const test_cell<virtio_mmio_device<guest_space, gmem, Function>> dev_{mem_, fn_};
+  const test_cell<reloco::array<reloco::array<split_driver_slot, kQ>, Queues>> slots_{};
   reloco::array<reloco::optional<driver_t>, Queues> drv_{};
 };
 

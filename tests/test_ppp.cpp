@@ -5,9 +5,11 @@
 #include <gtest/gtest.h>
 
 #include "bootldr_test_reactor.hpp"
+#include "test_cell.hpp"
 #include <structo/bootldr/netstack.hpp>
 #include <structo/hw/ppp_device.hpp>
 
+#include <reloco/array.hpp>
 #include <reloco/cell.hpp>
 #include <reloco/vec_deque.hpp>
 
@@ -86,79 +88,79 @@ struct frame_copy {
 class Ppp : public ::testing::Test {
 protected:
   manual_clock now;
-  fake_uart uart;
+  const test_cell<fake_uart> uart{};
   ppp_config cfg{};
-  reloco::vec_deque<frame_copy> sent;
-  reloco::array<std::uint8_t, 2 * mtu> dbuf{};
-  ppp_decoder dec{reloco::span<std::uint8_t>(dbuf)};
+  const test_cell<reloco::vec_deque<frame_copy>> sent{};
+  const test_cell<reloco::array<std::uint8_t, 2 * mtu>> dbuf{};
+  const test_cell<ppp_decoder> dec{reloco::span<std::uint8_t>(*dbuf)};
 
-  void feed(std::uint16_t proto, const bytes &payload) {
+  void feed(std::uint16_t proto, const bytes &payload) const {
     auto f = encode(proto, payload);
     for (std::size_t i = 0; i < f.size(); ++i)
-      ASSERT_TRUE(uart.rx.try_push_back(f[i]).has_value());
+      ASSERT_TRUE(uart->rx.try_push_back(f[i]).has_value());
   }
 
   // Collects frames the device transmitted since the last call.
-  void collect() {
-    for (std::size_t i = 0; i < uart.tx.size(); ++i) {
-      if (!dec.push(uart.tx[i]))
+  void collect() const {
+    for (std::size_t i = 0; i < uart->tx.size(); ++i) {
+      if (!dec->push(uart->tx[i]))
         continue;
-      auto f = dec.frame();
+      auto f = dec->frame();
       frame_copy c;
       c.proto = f.protocol;
       for (std::size_t k = 0; k < f.payload.size(); ++k)
         ASSERT_TRUE(c.data.try_push_back(f.payload[k]).has_value());
-      ASSERT_TRUE(sent.try_push_back(std::move(c)).has_value());
+      ASSERT_TRUE(sent->try_push_back(std::move(c)).has_value());
     }
-    uart.tx.clear();
+    uart->tx.clear();
   }
 
-  bool have(std::uint16_t proto, std::uint8_t code) {
-    for (std::size_t i = 0; i < sent.size(); ++i)
-      if (sent[i].proto == proto && !sent[i].data.empty() && sent[i].data[0] == code)
+  bool have(std::uint16_t proto, std::uint8_t code) const {
+    for (std::size_t i = 0; i < sent->size(); ++i)
+      if ((*sent)[i].proto == proto && !(*sent)[i].data.empty() && (*sent)[i].data[0] == code)
         return true;
     return false;
   }
 
-  std::uint8_t last_id(std::uint16_t proto, std::uint8_t code) {
-    for (std::size_t i = sent.size(); i-- > 0;)
-      if (sent[i].proto == proto && !sent[i].data.empty() && sent[i].data[0] == code)
-        return sent[i].data[1];
+  std::uint8_t last_id(std::uint16_t proto, std::uint8_t code) const {
+    for (std::size_t i = sent->size(); i-- > 0;)
+      if ((*sent)[i].proto == proto && !(*sent)[i].data.empty() && (*sent)[i].data[0] == code)
+        return (*sent)[i].data[1];
     return 0;
   }
 
   // Runs the scripted peer: LCP, then IPCP handing out `board`.
-  template <class Dev> void negotiate(Dev &dev) {
+  template <class Dev> void negotiate(Dev &dev) const {
     reloco::array<std::uint8_t, mtu> buf{};
-    auto pump = [&] {
-      (void)dev.try_receive(reloco::span<std::uint8_t>(buf));
+    auto pump = [&](Dev &d) {
+      (void)d.try_receive(reloco::span<std::uint8_t>(buf));
       collect();
     };
-    pump();
+    pump(dev);
     ASSERT_TRUE(have(ppp_proto_lcp, 1));
     feed(ppp_proto_lcp, lcp(2, last_id(ppp_proto_lcp, 1), {}));           // ack ours
     feed(ppp_proto_lcp, lcp(1, 7, {1, 4, 0x05, 0xdc, 5, 6, 1, 2, 3, 4})); // their request: MRU + magic
-    pump();
+    pump(dev);
     ASSERT_TRUE(have(ppp_proto_lcp, 2));
     ASSERT_EQ(dev.link().lcp_state(), ppp_state::opened);
-    pump();
+    pump(dev);
     ASSERT_TRUE(have(ppp_proto_ipcp, 1));
     // Nak our 0.0.0.0 with the address to use, then ack the retry.
     feed(ppp_proto_ipcp, lcp(3, last_id(ppp_proto_ipcp, 1),
                              {3, 6, board.octets[0], board.octets[1], board.octets[2], board.octets[3]}));
-    pump();
+    pump(dev);
     feed(ppp_proto_ipcp, lcp(2, last_id(ppp_proto_ipcp, 1),
                              {3, 6, board.octets[0], board.octets[1], board.octets[2], board.octets[3]}));
     feed(ppp_proto_ipcp, lcp(1, 9, {3, 6, host.octets[0], host.octets[1], host.octets[2], host.octets[3]}));
-    pump();
+    pump(dev);
   }
 };
 
 } // namespace
 
 TEST(PppFraming, FcsCheckVector) {
-  const std::uint8_t d[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
-  auto fcs = ppp_fcs16(ppp_fcs_init, reloco::span<const std::uint8_t>(d, sizeof d));
+  const reloco::array<std::uint8_t, 9> d = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+  auto fcs = ppp_fcs16(ppp_fcs_init, reloco::span<const std::uint8_t>(d).first(sizeof d));
   EXPECT_EQ(static_cast<std::uint16_t>(~fcs), 0x906E);
 }
 
@@ -196,8 +198,8 @@ TEST(PppFraming, BadFcsDropped) {
 
 TEST(PppFraming, AcceptsCompressedHeader) {
   // Flag, protocol 0x21 as one byte (PFC), payload 0x45, FCS over {0x21, 0x45}.
-  const std::uint8_t body[] = {0x21, 0x45};
-  auto fcs = static_cast<std::uint16_t>(~ppp_fcs16(ppp_fcs_init, reloco::span<const std::uint8_t>(body, 2)));
+  const reloco::array<std::uint8_t, 2> body = {0x21, 0x45};
+  auto fcs = static_cast<std::uint16_t>(~ppp_fcs16(ppp_fcs_init, reloco::span<const std::uint8_t>(body)));
   bytes wire;
   for (std::uint8_t v : {std::uint8_t{0x7E}, std::uint8_t{0x21}, std::uint8_t{0x45}, static_cast<std::uint8_t>(fcs),
                          static_cast<std::uint8_t>(fcs >> 8), std::uint8_t{0x7E}})
@@ -213,107 +215,107 @@ TEST(PppFraming, AcceptsCompressedHeader) {
 }
 
 TEST_F(Ppp, NegotiatesAddress) {
-  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
-  negotiate(dev);
-  ASSERT_TRUE(dev.link().ip_up());
-  EXPECT_EQ(dev.link().local_address(), board);
-  EXPECT_EQ(dev.link().peer_address(), host);
-  EXPECT_EQ(dev.link().ipv4().gateway, host);
-  EXPECT_TRUE(dev.link_up().value());
+  const test_cell<ppp_device<mtu>> dev{uart_ref{*uart}, now, cfg};
+  negotiate(*dev);
+  ASSERT_TRUE(dev->link().ip_up());
+  EXPECT_EQ(dev->link().local_address(), board);
+  EXPECT_EQ(dev->link().peer_address(), host);
+  EXPECT_EQ(dev->link().ipv4().gateway, host);
+  EXPECT_TRUE(dev->link_up().value());
 }
 
 TEST_F(Ppp, RejectsAuthentication) {
-  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
+  const test_cell<ppp_device<mtu>> dev{uart_ref{*uart}, now, cfg};
   reloco::array<std::uint8_t, mtu> buf{};
-  (void)dev.try_receive(reloco::span<std::uint8_t>(buf));
+  (void)dev->try_receive(reloco::span<std::uint8_t>(buf));
   collect();
   feed(ppp_proto_lcp, lcp(1, 3, {3, 4, 0xc0, 0x23})); // PAP
-  (void)dev.try_receive(reloco::span<std::uint8_t>(buf));
+  (void)dev->try_receive(reloco::span<std::uint8_t>(buf));
   collect();
   EXPECT_TRUE(have(ppp_proto_lcp, 4)); // Configure-Reject
 }
 
 TEST_F(Ppp, AnswersEcho) {
-  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
-  negotiate(dev);
+  const test_cell<ppp_device<mtu>> dev{uart_ref{*uart}, now, cfg};
+  negotiate(*dev);
   feed(ppp_proto_lcp, lcp(9, 5, {0, 0, 0, 0}));
   reloco::array<std::uint8_t, mtu> buf{};
-  (void)dev.try_receive(reloco::span<std::uint8_t>(buf));
+  (void)dev->try_receive(reloco::span<std::uint8_t>(buf));
   collect();
   EXPECT_TRUE(have(ppp_proto_lcp, 10));
 }
 
 TEST_F(Ppp, ProtocolRejectForUnknown) {
-  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
-  negotiate(dev);
+  const test_cell<ppp_device<mtu>> dev{uart_ref{*uart}, now, cfg};
+  negotiate(*dev);
   feed(0x8057, lcp(1, 1, {})); // IPv6CP
   reloco::array<std::uint8_t, mtu> buf{};
-  (void)dev.try_receive(reloco::span<std::uint8_t>(buf));
+  (void)dev->try_receive(reloco::span<std::uint8_t>(buf));
   collect();
   EXPECT_TRUE(have(ppp_proto_lcp, 8));
 }
 
 TEST_F(Ppp, RetransmitsConfigureRequest) {
-  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
+  const test_cell<ppp_device<mtu>> dev{uart_ref{*uart}, now, cfg};
   reloco::array<std::uint8_t, mtu> buf{};
-  (void)dev.try_receive(reloco::span<std::uint8_t>(buf));
+  (void)dev->try_receive(reloco::span<std::uint8_t>(buf));
   collect();
-  const auto first = sent.size();
+  const auto first = sent->size();
   now.advance(cfg.restart_ms + 1);
-  (void)dev.try_receive(reloco::span<std::uint8_t>(buf));
+  (void)dev->try_receive(reloco::span<std::uint8_t>(buf));
   collect();
-  EXPECT_GT(sent.size(), first);
+  EXPECT_GT(sent->size(), first);
 }
 
 TEST_F(Ppp, GivesUpWithoutPeer) {
   cfg.max_configure = 3;
-  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
+  const test_cell<ppp_device<mtu>> dev{uart_ref{*uart}, now, cfg};
   reloco::array<std::uint8_t, mtu> buf{};
   for (int i = 0; i < 10; ++i) {
-    (void)dev.try_receive(reloco::span<std::uint8_t>(buf));
+    (void)dev->try_receive(reloco::span<std::uint8_t>(buf));
     collect();
     now.advance(cfg.restart_ms + 1);
   }
-  EXPECT_TRUE(dev.link().failed());
+  EXPECT_TRUE(dev->link().failed());
 }
 
 TEST_F(Ppp, IpTrafficOnlyWhenUp) {
-  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
-  const std::uint8_t pkt[] = {0x45, 0, 0, 20};
-  auto early = dev.try_send(reloco::span<const std::uint8_t>(pkt, sizeof pkt));
+  const test_cell<ppp_device<mtu>> dev{uart_ref{*uart}, now, cfg};
+  const reloco::array<std::uint8_t, 4> pkt = {0x45, 0, 0, 20};
+  auto early = dev->try_send(reloco::span<const std::uint8_t>(pkt).first(sizeof pkt));
   ASSERT_FALSE(early.has_value());
   EXPECT_EQ(early.error(), reloco::error::try_again);
 
-  negotiate(dev);
-  sent = {};
-  ASSERT_TRUE(dev.try_send(reloco::span<const std::uint8_t>(pkt, sizeof pkt)).has_value());
+  negotiate(*dev);
+  *sent = {};
+  ASSERT_TRUE(dev->try_send(reloco::span<const std::uint8_t>(pkt).first(sizeof pkt)).has_value());
   collect();
-  ASSERT_EQ(sent.size(), 1u);
-  EXPECT_EQ(sent[0].proto, ppp_proto_ip);
-  EXPECT_EQ(sent[0].data.size(), sizeof pkt);
+  ASSERT_EQ(sent->size(), 1u);
+  EXPECT_EQ((*sent)[0].proto, ppp_proto_ip);
+  EXPECT_EQ((*sent)[0].data.size(), sizeof pkt);
 
   bytes in;
   for (auto v : pkt)
     ASSERT_TRUE(in.try_push_back(v).has_value());
   feed(ppp_proto_ip, in);
   reloco::array<std::uint8_t, mtu> buf{};
-  auto r = dev.try_receive(reloco::span<std::uint8_t>(buf));
+  auto r = dev->try_receive(reloco::span<std::uint8_t>(buf));
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(r.value(), sizeof pkt);
   EXPECT_EQ(buf[0], 0x45);
 }
 
 TEST_F(Ppp, NetstackTakesPppAddress) {
-  ppp_device<mtu> dev{uart_ref{uart}, now, cfg};
-  polled_net_device<ppp_device<mtu>> pnd{dev};
+  const test_cell<ppp_device<mtu>> dev{uart_ref{*uart}, now, cfg};
+  polled_net_device<ppp_device<mtu>> pnd{*dev};
   net_device_ref nic{pnd};
-  bootldr_test::loop io;
-  bootldr::netstack<mtu> stack{io.r, nic};
+  const test_cell<bootldr_test::loop> io{};
+  bootldr::netstack<mtu> stack{io->r, nic};
   ASSERT_TRUE(stack.start().has_value());
 
   auto step = [&] {
     now.advance(100);
-    io.step(100, 3);
+    io->step(100, 3);
     collect();
   };
   step();

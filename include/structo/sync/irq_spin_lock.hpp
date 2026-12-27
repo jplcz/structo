@@ -185,20 +185,22 @@ public:
     // `try_lock()`'s `std::in_place` construction; still effectively
     // unreachable from outside this file, since `adopt_t` itself is a
     // private nested type only `irq_spin_lock` (a friend) can name.
-    guard(adopt_t, IrqLocker &&irq, Lock &lock RELOCO_LIFETIMEBOUND) noexcept : m_irq(std::move(irq)), m_lock(&lock) {}
-    guard(adopt_t, IrqLocker &&irq, Lock &lock RELOCO_LIFETIMEBOUND, node &n RELOCO_LIFETIMEBOUND) noexcept
+    guard(adopt_t, IrqLocker &&irq, const Lock &lock RELOCO_LIFETIMEBOUND) noexcept
+        : m_irq(std::move(irq)), m_lock(&lock) {}
+    guard(adopt_t, IrqLocker &&irq, const Lock &lock RELOCO_LIFETIMEBOUND, node &n RELOCO_LIFETIMEBOUND) noexcept
         : m_irq(std::move(irq)), m_lock(&lock), m_node(&n) {}
 
   private:
     friend class irq_spin_lock;
 
-    explicit guard(Lock &lock RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_lock(&lock) { lock.lock(); }
-    guard(Lock &lock RELOCO_LIFETIMEBOUND, node &n RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_lock(&lock), m_node(&n) {
+    explicit guard(const Lock &lock RELOCO_LIFETIMEBOUND) noexcept : m_irq(), m_lock(&lock) { lock.lock(); }
+    guard(const Lock &lock RELOCO_LIFETIMEBOUND, node &n RELOCO_LIFETIMEBOUND) noexcept
+        : m_irq(), m_lock(&lock), m_node(&n) {
       lock.lock(n);
     }
 
     IrqLocker m_irq;
-    Lock *m_lock{nullptr};
+    const Lock *m_lock{nullptr};
     node *m_node{nullptr};
   };
 
@@ -209,13 +211,13 @@ public:
    * `unlock()`ed.
    */
   template <bool B = uses_node, std::enable_if_t<!B, int> = 0>
-  [[nodiscard]] guard lock() & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] guard lock() const & noexcept RELOCO_LIFETIMEBOUND {
     return guard(m_lock);
   }
 
   /** @brief `queue_spin_lock`-shaped overload: enqueues `n`, matching `Lock::lock(node&)`'s own semantics. */
   template <bool B = uses_node, std::enable_if_t<B, int> = 0>
-  [[nodiscard]] guard lock(node &n RELOCO_LIFETIMEBOUND) & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] guard lock(node &n RELOCO_LIFETIMEBOUND) const & noexcept RELOCO_LIFETIMEBOUND {
     return guard(m_lock, n);
   }
 
@@ -227,7 +229,7 @@ public:
    * @return A `guard` holding both if acquired, else `reloco::nullopt`.
    */
   template <bool B = uses_node, std::enable_if_t<!B, int> = 0>
-  [[nodiscard]] reloco::optional<guard> try_lock() & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] reloco::optional<guard> try_lock() const & noexcept RELOCO_LIFETIMEBOUND {
     IrqLocker irq;
     if (!m_lock.try_lock()) {
       return reloco::nullopt;
@@ -237,7 +239,7 @@ public:
 
   /** @brief `queue_spin_lock`-shaped overload of `try_lock()`, matching `Lock::try_lock(node&)`'s own semantics. */
   template <bool B = uses_node, std::enable_if_t<B, int> = 0>
-  [[nodiscard]] reloco::optional<guard> try_lock(node &n RELOCO_LIFETIMEBOUND) & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] reloco::optional<guard> try_lock(node &n RELOCO_LIFETIMEBOUND) const & noexcept RELOCO_LIFETIMEBOUND {
     IrqLocker irq;
     if (!m_lock.try_lock(n)) {
       return reloco::nullopt;
@@ -260,7 +262,7 @@ public:
 
   /** @brief Runs `f()` or `f(token)` with the `IrqLocker` engaged and the lock held (token: the locker's proof token);
    * queue-based locks use an internal node. */
-  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) const & noexcept {
     if constexpr (uses_node) {
       node n;
       auto g = lock(n);

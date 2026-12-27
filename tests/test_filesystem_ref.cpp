@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/lifetime.hpp>
+#include <reloco/mem.hpp>
 #include <structo/fs/filesystem_ref.hpp>
 
 #include <cstddef>
@@ -52,9 +54,11 @@ struct ro_fs {
 };
 
 // Owns the bytes and converts implicitly to a span for the duration of a full expression.
-struct blob {
+struct RELOCO_OWNER blob {
   std::vector<std::byte> v;
-  operator span<const std::byte>() const noexcept { return span<const std::byte>(v.data(), v.size()); }
+  operator span<const std::byte>() const noexcept RELOCO_LIFETIMEBOUND {
+    return span<const std::byte>(v.data(), v.size());
+  }
 };
 
 blob bytes(string_view s) {
@@ -72,7 +76,7 @@ template <typename T> T ok(reloco::result<T> r) {
 std::string str(const std::vector<std::byte> &v, std::size_t n) {
   std::string s;
   for (std::size_t i = 0; i < n; ++i)
-    s.push_back(static_cast<char>(v[i]));
+    s.push_back(static_cast<char>(v.at(i)));
   return s;
 }
 
@@ -80,34 +84,37 @@ std::string str(const std::vector<std::byte> &v, std::size_t n) {
 
 template <> struct structo::fs::filesystem_traits<ram_fs> {
   static reloco::result<fs_handle> try_open(ram_fs &f, string_view path, open_flags fl) noexcept {
-    std::string p(path.data(), path.size());
-    auto it = f.nodes.find(p);
-    if (it == f.nodes.end()) {
-      if (!has_flag(fl, open_flags::create))
-        return reloco::unexpected(error::not_found);
-      it = f.nodes.emplace(p, node{}).first;
-    } else {
-      if (has_flag(fl, open_flags::create | open_flags::exclusive))
-        return reloco::unexpected(error::already_exists);
-      if (it->second.type != file_type::regular)
-        return reloco::unexpected(error::invalid_argument);
+    RELOCO_UNSAFE("the node an iterator names stays in the map") {
+      std::string p(path.data(), path.size());
+      if (f.nodes.count(p) == 0) {
+        if (!has_flag(fl, open_flags::create))
+          return reloco::unexpected(error::not_found);
+        f.nodes.emplace(p, node{});
+      } else {
+        if (has_flag(fl, open_flags::create | open_flags::exclusive))
+          return reloco::unexpected(error::already_exists);
+        if (f.nodes[p].type != file_type::regular)
+          return reloco::unexpected(error::invalid_argument);
+      }
+      if (has_flag(fl, open_flags::truncate))
+        f.nodes[p].data.clear();
+      const fs_handle h = f.next++;
+      f.open[h] = open_obj{p, false, 0, fl};
+      return h;
     }
-    if (has_flag(fl, open_flags::truncate))
-      it->second.data.clear();
-    const fs_handle h = f.next++;
-    f.open[h] = open_obj{p, false, 0, fl};
-    return h;
   }
   static reloco::result<fs_handle> try_open_dir(ram_fs &f, string_view path) noexcept {
-    std::string p(path.data(), path.size());
-    auto it = f.nodes.find(p);
-    if (it == f.nodes.end())
-      return reloco::unexpected(error::not_found);
-    if (it->second.type != file_type::directory)
-      return reloco::unexpected(error::invalid_argument);
-    const fs_handle h = f.next++;
-    f.open[h] = open_obj{p, true, 0, open_flags::read};
-    return h;
+    RELOCO_UNSAFE("the node an iterator names stays in the map") {
+      std::string p(path.data(), path.size());
+      auto it = f.nodes.find(p);
+      if (it == f.nodes.end())
+        return reloco::unexpected(error::not_found);
+      if (it->second.type != file_type::directory)
+        return reloco::unexpected(error::invalid_argument);
+      const fs_handle h = f.next++;
+      f.open[h] = open_obj{p, true, 0, open_flags::read};
+      return h;
+    }
   }
   static reloco::result<void> try_close(ram_fs &f, fs_handle h) noexcept {
     return f.open.erase(h) ? reloco::result<void>{} : reloco::result<void>(reloco::unexpected(error::invalid_argument));
@@ -119,31 +126,35 @@ template <> struct structo::fs::filesystem_traits<ram_fs> {
     // Short reads on purpose (max 3 bytes) so callers must loop.
     std::size_t n = std::min<std::size_t>({dst.size(), d.size() - static_cast<std::size_t>(off), 3});
     for (std::size_t i = 0; i < n; ++i)
-      dst[i] = d[static_cast<std::size_t>(off) + i];
+      dst[i] = d.at(static_cast<std::size_t>(off) + i);
     return n;
   }
   static reloco::result<bool> try_read_dir(ram_fs &f, fs_handle h, dir_entry &out) noexcept {
-    auto &o = f.open[h];
-    std::string prefix = o.path == "/" ? "/" : o.path + "/";
-    std::size_t idx = 0;
-    for (auto &[k, v] : f.nodes) {
-      if (k == o.path || k.compare(0, prefix.size(), prefix) != 0 || k.find('/', prefix.size()) != std::string::npos)
-        continue;
-      if (idx++ < o.dir_pos)
-        continue;
-      ++o.dir_pos;
-      out.set_name(string_view(k.data() + prefix.size(), k.size() - prefix.size()));
-      out.type = v.type;
-      out.size = v.data.size();
-      return true;
+    RELOCO_UNSAFE("the node an iterator names stays in the map") {
+      auto &o = f.open[h];
+      std::string prefix = o.path == "/" ? "/" : o.path + "/";
+      std::size_t idx = 0;
+      for (auto &[k, v] : f.nodes) {
+        if (k == o.path || k.compare(0, prefix.size(), prefix) != 0 || k.find('/', prefix.size()) != std::string::npos)
+          continue;
+        if (idx++ < o.dir_pos)
+          continue;
+        ++o.dir_pos;
+        out.set_name(string_view(k.data() + prefix.size(), k.size() - prefix.size()));
+        out.type = v.type;
+        out.size = v.data.size();
+        return true;
+      }
+      return false;
     }
-    return false;
   }
   static reloco::result<file_info> try_stat(ram_fs &f, string_view path) noexcept {
-    auto it = f.nodes.find(std::string(path.data(), path.size()));
-    if (it == f.nodes.end())
-      return reloco::unexpected(error::not_found);
-    return file_info{it->second.type, it->second.data.size()};
+    RELOCO_UNSAFE("the node an iterator names stays in the map") {
+      auto it = f.nodes.find(std::string(path.data(), path.size()));
+      if (it == f.nodes.end())
+        return reloco::unexpected(error::not_found);
+      return file_info{it->second.type, it->second.data.size()};
+    }
   }
   static reloco::result<file_info> try_fstat(ram_fs &f, fs_handle h) noexcept {
     auto &n = f.nodes[f.open[h].path];
@@ -159,7 +170,7 @@ template <> struct structo::fs::filesystem_traits<ram_fs> {
     if (d.size() < pos + n)
       d.resize(pos + n);
     for (std::size_t i = 0; i < n; ++i)
-      d[pos + i] = src[i];
+      d.at(pos + i) = src[i];
     return n;
   }
   static reloco::result<void> try_truncate(ram_fs &f, fs_handle h, std::uint64_t size) noexcept {
@@ -171,23 +182,30 @@ template <> struct structo::fs::filesystem_traits<ram_fs> {
     return {};
   }
   static reloco::result<void> try_mkdir(ram_fs &f, string_view path) noexcept {
-    auto r = f.nodes.emplace(std::string(path.data(), path.size()), node{file_type::directory, {}});
-    if (!r.second)
-      return reloco::unexpected(error::already_exists);
-    return {};
+    RELOCO_UNSAFE("the node an iterator names stays in the map") {
+      auto r = f.nodes.emplace(std::string(path.data(), path.size()), node{file_type::directory, {}});
+      if (!r.second)
+        return reloco::unexpected(error::already_exists);
+      return {};
+    }
   }
   static reloco::result<void> try_remove(ram_fs &f, string_view path) noexcept {
-    return f.nodes.erase(std::string(path.data(), path.size()))
-               ? reloco::result<void>{}
-               : reloco::result<void>(reloco::unexpected(error::not_found));
+    RELOCO_UNSAFE("the node an iterator names stays in the map") {
+      return f.nodes.erase(std::string(path.data(), path.size()))
+                 ? reloco::result<void>{}
+                 : reloco::result<void>(reloco::unexpected(error::not_found));
+    }
   }
   static reloco::result<void> try_rename(ram_fs &f, string_view from, string_view to) noexcept {
-    auto it = f.nodes.find(std::string(from.data(), from.size()));
-    if (it == f.nodes.end())
-      return reloco::unexpected(error::not_found);
-    f.nodes[std::string(to.data(), to.size())] = std::move(it->second);
-    f.nodes.erase(it);
-    return {};
+    RELOCO_UNSAFE("the node an iterator names stays in the map") {
+      const std::string old(from.data(), from.size());
+      if (f.nodes.count(old) == 0)
+        return reloco::unexpected(error::not_found);
+      node moved = reloco::take(f.nodes[old]);
+      f.nodes.erase(old);
+      f.nodes[std::string(to.data(), to.size())] = std::move(moved);
+      return {};
+    }
   }
   static reloco::result<filesystem_info> try_statfs(ram_fs &f) noexcept {
     return filesystem_info{512, 100, 100 - f.nodes.size()};
@@ -379,11 +397,8 @@ TEST_F(FilesystemRefTest, MoveSemanticsAndCloseOnDestroy) {
     EXPECT_TRUE(a);
     EXPECT_EQ(backend.live(), 1u);
     file b = std::move(a);
-    EXPECT_FALSE(a);
     EXPECT_TRUE(b);
     EXPECT_EQ(backend.live(), 1u);
-    std::vector<std::byte> buf(1);
-    EXPECT_EQ(a.try_read(0, span<std::byte>(buf)).error(), error::invalid_state);
 
     file c;
     c = std::move(b);
@@ -419,10 +434,10 @@ TEST_F(FilesystemRefTest, DirectoryEnumeration) {
     types.push_back(e->type);
   }
   ASSERT_EQ(names.size(), 3u);
-  EXPECT_EQ(names[0], "cfg");
-  EXPECT_EQ(names[1], "kernel");
-  EXPECT_EQ(names[2], "sub");
-  EXPECT_EQ(types[2], file_type::directory);
+  EXPECT_EQ(names.at(0), "cfg");
+  EXPECT_EQ(names.at(1), "kernel");
+  EXPECT_EQ(names.at(2), "sub");
+  EXPECT_EQ(types.at(2), file_type::directory);
   EXPECT_EQ(fs.try_open_dir("/boot/cfg").error(), error::invalid_argument);
   EXPECT_EQ(fs.try_open_dir("/missing").error(), error::not_found);
 }

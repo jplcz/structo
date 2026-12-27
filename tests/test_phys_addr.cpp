@@ -92,15 +92,17 @@ TEST(PhysAddrTest, TryDiffSucceedsAndFailsWhenOtherIsFurtherAlong) {
 }
 
 TEST(PhysAddrTest, TagAndTypeCasting) {
-  phys_addr<void, host_phys_space> void_ptr(0x4000);
+  RELOCO_UNSAFE("the cast addresses are compared, never accessed") {
+    phys_addr<void, host_phys_space> void_ptr(0x4000);
 
-  // Safe type cast
-  phys_addr<hw_register, host_phys_space> reg_ptr = void_ptr.cast_type<hw_register>();
-  EXPECT_EQ(reg_ptr.value, 0x4000);
+    // Safe type cast
+    phys_addr<hw_register, host_phys_space> reg_ptr = void_ptr.cast_type<hw_register>();
+    EXPECT_EQ(reg_ptr.value, 0x4000);
 
-  // Unsafe space cast (Host to Secure)
-  phys_addr<hw_register, secure_phys_space> sec_ptr = reg_ptr.cast_space<secure_phys_space>();
-  EXPECT_EQ(sec_ptr.value, 0x4000);
+    // Unsafe space cast (Host to Secure)
+    phys_addr<hw_register, secure_phys_space> sec_ptr = reg_ptr.cast_space<secure_phys_space>();
+    EXPECT_EQ(sec_ptr.value, 0x4000);
+  }
 }
 
 TEST(DmapMapperTest, ValidTranslation) {
@@ -142,25 +144,27 @@ TEST(DmapPtrTest, ZeroOverheadLayout) {
 }
 
 TEST(DmapPtrTest, TryGetExplicitUnwrapping) {
-  // Simulate allocating a register struct in the "virtual direct map"
-  hw_register fake_reg{0xDEADBEEF, 0xCAFEBABE};
+  RELOCO_UNSAFE("the identity map gives back the address of fake_reg, which is alive") {
+    // Simulate allocating a register struct in the "virtual direct map"
+    hw_register fake_reg{0xDEADBEEF, 0xCAFEBABE};
 
-  // Cheat for the test: pretend this local variable is within our VIRT_BASE mapping
-  using test_dmap = dmap_mapper<0, PHYS_SIZE, host_phys_space, 0>;
+    // Cheat for the test: pretend this local variable is within our VIRT_BASE mapping
+    using test_dmap = dmap_mapper<0, PHYS_SIZE, host_phys_space, 0>;
 
-  auto ptr_res = dmap_ptr<hw_register, test_dmap>::from_virt(&fake_reg);
-  ASSERT_TRUE(ptr_res.has_value());
+    auto ptr_res = dmap_ptr<hw_register, test_dmap>::from_virt(&fake_reg);
+    ASSERT_TRUE(ptr_res.has_value());
 
-  dmap_ptr<hw_register, test_dmap> ptr = ptr_res.value();
-  EXPECT_FALSE(ptr.is_null());
+    dmap_ptr<hw_register, test_dmap> ptr = ptr_res.value();
+    EXPECT_FALSE(ptr.is_null());
 
-  // The developer is forced to explicitly check the result of try_get()
-  auto virt_res = ptr.try_get();
-  ASSERT_TRUE(virt_res.has_value());
+    // The developer is forced to explicitly check the result of try_get()
+    auto virt_res = ptr.try_get();
+    ASSERT_TRUE(virt_res.has_value());
 
-  hw_register *vaddr = virt_res.value();
-  EXPECT_EQ(vaddr->control, 0xDEADBEEF);
-  EXPECT_EQ(vaddr->status, 0xCAFEBABE);
+    hw_register *vaddr = virt_res.value();
+    EXPECT_EQ(vaddr->control, 0xDEADBEEF);
+    EXPECT_EQ(vaddr->status, 0xCAFEBABE);
+  }
 }
 
 TEST(DmapPtrTest, TryGetOnNullReturnsError) {
@@ -173,60 +177,66 @@ TEST(DmapPtrTest, TryGetOnNullReturnsError) {
 }
 
 TEST(DmapPtrTest, FactorySecurityViolations) {
-  // 1. Try to create a pointer from an out-of-bounds physical address
-  phys_addr<hw_register, host_phys_space> bad_phys(PHYS_SIZE + 0x1000);
-  auto p_res = dmap_ptr<hw_register, kernel_dmap>::from_paddr(bad_phys);
-  EXPECT_FALSE(p_res.has_value());
-  EXPECT_EQ(p_res.error(), error::security_violation);
+  RELOCO_UNSAFE("nothing is dereferenced: the address is rejected") {
+    // 1. Try to create a pointer from an out-of-bounds physical address
+    phys_addr<hw_register, host_phys_space> bad_phys(PHYS_SIZE + 0x1000);
+    auto p_res = dmap_ptr<hw_register, kernel_dmap>::from_paddr(bad_phys);
+    EXPECT_FALSE(p_res.has_value());
+    EXPECT_EQ(p_res.error(), error::security_violation);
 
-  // 2. Try to create a pointer from an out-of-bounds virtual address
-  hw_register *bad_virt = reinterpret_cast<hw_register *>(0xFFFF900000000000);
-  auto v_res = dmap_ptr<hw_register, kernel_dmap>::from_virt(bad_virt);
-  EXPECT_FALSE(v_res.has_value());
-  EXPECT_EQ(v_res.error(), error::out_of_range);
+    // 2. Try to create a pointer from an out-of-bounds virtual address
+    hw_register *bad_virt = reinterpret_cast<hw_register *>(0xFFFF900000000000);
+    auto v_res = dmap_ptr<hw_register, kernel_dmap>::from_virt(bad_virt);
+    EXPECT_FALSE(v_res.has_value());
+    EXPECT_EQ(v_res.error(), error::out_of_range);
+  }
 }
 
 TEST(DmapPtrTest, TryMapMatchesSlotMapPtrGuardApi) {
-  // Same trick as TryGetExplicitUnwrapping: pretend `fake_reg` lives at
-  // VIRT_BASE+0 so the fixed offset mapper resolves it back to itself.
-  hw_register fake_reg{0xDEADBEEF, 0xCAFEBABE};
-  using test_dmap = dmap_mapper<0, PHYS_SIZE, host_phys_space, 0>;
+  RELOCO_UNSAFE("the identity map gives back the address of fake_reg, which is alive") {
+    // Same trick as TryGetExplicitUnwrapping: pretend `fake_reg` lives at
+    // VIRT_BASE+0 so the fixed offset mapper resolves it back to itself.
+    hw_register fake_reg{0xDEADBEEF, 0xCAFEBABE};
+    using test_dmap = dmap_mapper<0, PHYS_SIZE, host_phys_space, 0>;
 
-  auto ptr_res = dmap_ptr<hw_register, test_dmap>::from_virt(&fake_reg);
-  ASSERT_TRUE(ptr_res.has_value());
+    auto ptr_res = dmap_ptr<hw_register, test_dmap>::from_virt(&fake_reg);
+    ASSERT_TRUE(ptr_res.has_value());
 
-  auto guard_res = ptr_res.value().try_map();
-  ASSERT_TRUE(guard_res.has_value());
-  auto guard = std::move(guard_res.value());
-  ASSERT_TRUE(guard);
+    auto guard_res = ptr_res.value().try_map();
+    ASSERT_TRUE(guard_res.has_value());
+    auto guard = std::move(guard_res.value());
+    ASSERT_TRUE(guard);
 
-  EXPECT_EQ(guard->control, 0xDEADBEEFu);
-  EXPECT_EQ((*guard).status, 0xCAFEBABEu);
-  EXPECT_EQ(guard.get(), &fake_reg);
+    EXPECT_EQ(guard->control, 0xDEADBEEFu);
+    EXPECT_EQ((*guard).status, 0xCAFEBABEu);
+    EXPECT_EQ(guard.get(), &fake_reg);
 
-  // Unlike slot_map_ptr::guard, reset()/destruction is a no-op: the direct
-  // map is permanent, so there is nothing to tear down.
-  guard.reset();
-  EXPECT_TRUE(guard.is_null());
+    // Unlike slot_map_ptr::guard, reset()/destruction is a no-op: the direct
+    // map is permanent, so there is nothing to tear down.
+    guard.reset();
+    EXPECT_TRUE(guard.is_null());
 
-  // Null dmap_ptr -> try_map() fails exactly like try_get() does.
-  dmap_ptr<hw_register, kernel_dmap> null_ptr = nullptr;
-  auto null_res = null_ptr.try_map();
-  EXPECT_FALSE(null_res.has_value());
-  EXPECT_EQ(null_res.error(), error::invalid_argument);
+    // Null dmap_ptr -> try_map() fails exactly like try_get() does.
+    dmap_ptr<hw_register, kernel_dmap> null_ptr = nullptr;
+    auto null_res = null_ptr.try_map();
+    EXPECT_FALSE(null_res.has_value());
+    EXPECT_EQ(null_res.error(), error::invalid_argument);
+  }
 }
 
 TEST(DmapPtrTest, VoidPointerSupport) {
-  // Ensure that void pointers can still be passed around and translated
-  dmap_ptr<void, kernel_dmap> void_ptr;
-  EXPECT_TRUE(void_ptr.is_null());
+  RELOCO_UNSAFE("the translated pointer is compared, never dereferenced") {
+    // Ensure that void pointers can still be passed around and translated
+    dmap_ptr<void, kernel_dmap> void_ptr;
+    EXPECT_TRUE(void_ptr.is_null());
 
-  auto res = dmap_ptr<void, kernel_dmap>::from_paddr(phys_addr<void, host_phys_space>(0x2000));
-  ASSERT_TRUE(res.has_value());
+    auto res = dmap_ptr<void, kernel_dmap>::from_paddr(phys_addr<void, host_phys_space>(0x2000));
+    ASSERT_TRUE(res.has_value());
 
-  auto virt_res = res.value().try_get();
-  ASSERT_TRUE(virt_res.has_value());
-  EXPECT_EQ(reinterpret_cast<uintptr_t>(virt_res.value()), VIRT_BASE + 0x2000);
+    auto virt_res = res.value().try_get();
+    ASSERT_TRUE(virt_res.has_value());
+    EXPECT_EQ(reinterpret_cast<uintptr_t>(virt_res.value()), VIRT_BASE + 0x2000);
+  }
 }
 
 TEST(PhysPfnTest, ConvertsAddressesAndAppliesPageMath) {

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
 #include <gtest/gtest.h>
 #include <structo/hw/timer_ref.hpp>
 
@@ -29,8 +30,10 @@ struct fake_timer {
   std::optional<reloco::function_ref<void()>> cb;
 
   void fire() {
-    if (has_cb && cb)
-      (*cb)();
+    RELOCO_UNSAFE("the callback is set") {
+      if (has_cb && cb)
+        (*cb)();
+    }
   }
 };
 
@@ -78,7 +81,8 @@ template <> struct structo::hw::timer_traits<fake_timer> {
     caps.supports_callback = true;
     return caps;
   }
-  static reloco::result<void> set_callback(fake_timer &b, reloco::function_ref<void()> cb) noexcept {
+  static reloco::result<void> set_callback(fake_timer &b,
+                                           reloco::function_ref<void()> cb RELOCO_LIFETIME_CAPTURE_BY(b)) noexcept {
     b.cb = cb;
     b.has_cb = true;
     return {};
@@ -136,34 +140,34 @@ TEST(TimerRefTest, UnboundRefFailsEveryOperation) {
 }
 
 TEST(TimerRefTest, BoundRefReportsTrue) {
-  fake_timer dev;
-  timer_ref ref(dev);
+  const test_cell<fake_timer> dev{};
+  timer_ref ref(*dev);
   EXPECT_TRUE(static_cast<bool>(ref));
 }
 
 TEST(TimerRefTest, StartArmsOneShotAndIsActive) {
-  fake_timer dev;
-  timer_ref ref(dev);
+  const test_cell<fake_timer> dev{};
+  timer_ref ref(*dev);
 
   ASSERT_TRUE(ref.start(duration::from_millis(5)).has_value());
   auto active = ref.is_active();
   ASSERT_TRUE(active.has_value());
   EXPECT_TRUE(active.value());
-  EXPECT_EQ(dev.mode, timer_mode::one_shot);
-  EXPECT_EQ(dev.period, duration::from_millis(5));
+  EXPECT_EQ(dev->mode, timer_mode::one_shot);
+  EXPECT_EQ(dev->period, duration::from_millis(5));
 }
 
 TEST(TimerRefTest, StartPeriodicArmsPeriodicMode) {
-  fake_timer dev;
-  timer_ref ref(dev);
+  const test_cell<fake_timer> dev{};
+  timer_ref ref(*dev);
 
   ASSERT_TRUE(ref.start_periodic(duration::from_millis(1)).has_value());
-  EXPECT_EQ(dev.mode, timer_mode::periodic);
+  EXPECT_EQ(dev->mode, timer_mode::periodic);
 }
 
 TEST(TimerRefTest, CancelDisarms) {
-  fake_timer dev;
-  timer_ref ref(dev);
+  const test_cell<fake_timer> dev{};
+  timer_ref ref(*dev);
 
   ASSERT_TRUE(ref.start(duration::from_millis(5)).has_value());
   ASSERT_TRUE(ref.cancel().has_value());
@@ -173,15 +177,15 @@ TEST(TimerRefTest, CancelDisarms) {
 }
 
 TEST(TimerRefTest, TryWaitReportsTryAgainUntilExpired) {
-  fake_timer dev;
-  timer_ref ref(dev);
+  const test_cell<fake_timer> dev{};
+  timer_ref ref(*dev);
   ASSERT_TRUE(ref.start(duration::from_millis(5)).has_value());
 
   auto r1 = ref.try_wait();
   ASSERT_FALSE(r1.has_value());
   EXPECT_EQ(r1.error(), error::try_again);
 
-  dev.expired = true;
+  dev->expired = true;
   auto r2 = ref.try_wait();
   ASSERT_TRUE(r2.has_value());
 
@@ -192,11 +196,11 @@ TEST(TimerRefTest, TryWaitReportsTryAgainUntilExpired) {
 }
 
 TEST(TimerRefTest, PeriodicRemainsActiveAfterTryWait) {
-  fake_timer dev;
-  timer_ref ref(dev);
+  const test_cell<fake_timer> dev{};
+  timer_ref ref(*dev);
   ASSERT_TRUE(ref.start_periodic(duration::from_millis(1)).has_value());
 
-  dev.expired = true;
+  dev->expired = true;
   ASSERT_TRUE(ref.try_wait().has_value());
 
   auto active = ref.is_active();
@@ -205,18 +209,18 @@ TEST(TimerRefTest, PeriodicRemainsActiveAfterTryWait) {
 }
 
 TEST(TimerRefTest, WaitSpinsThenSucceedsOnceExpired) {
-  fake_timer dev;
-  timer_ref ref(dev);
+  const test_cell<fake_timer> dev{};
+  timer_ref ref(*dev);
   ASSERT_TRUE(ref.start(duration::from_millis(5)).has_value());
-  dev.expired = true;
+  dev->expired = true;
 
   auto r = ref.wait();
   EXPECT_TRUE(r.has_value());
 }
 
 TEST(TimerRefTest, WaitTimesOutWhenNeverExpired) {
-  fake_timer dev;
-  timer_ref ref(dev);
+  const test_cell<fake_timer> dev{};
+  timer_ref ref(*dev);
   ASSERT_TRUE(ref.start(duration::from_millis(5)).has_value());
 
   auto r = ref.wait(10);
@@ -225,20 +229,20 @@ TEST(TimerRefTest, WaitTimesOutWhenNeverExpired) {
 }
 
 TEST(TimerRefTest, RestartCancelsThenStartsFresh) {
-  fake_timer dev;
-  timer_ref ref(dev);
+  const test_cell<fake_timer> dev{};
+  timer_ref ref(*dev);
   ASSERT_TRUE(ref.start(duration::from_millis(5)).has_value());
-  dev.expired = true;
+  dev->expired = true;
 
   ASSERT_TRUE(ref.restart(timer_mode::periodic, duration::from_millis(2)).has_value());
-  EXPECT_EQ(dev.mode, timer_mode::periodic);
-  EXPECT_EQ(dev.period, duration::from_millis(2));
-  EXPECT_FALSE(dev.expired);
+  EXPECT_EQ(dev->mode, timer_mode::periodic);
+  EXPECT_EQ(dev->period, duration::from_millis(2));
+  EXPECT_FALSE(dev->expired);
 }
 
 TEST(TimerRefTest, RemainingReportsTimeLeft) {
-  fake_timer dev;
-  timer_ref ref(dev);
+  const test_cell<fake_timer> dev{};
+  timer_ref ref(*dev);
   ASSERT_TRUE(ref.start(duration::from_millis(5)).has_value());
 
   auto left = ref.remaining();
@@ -247,8 +251,8 @@ TEST(TimerRefTest, RemainingReportsTimeLeft) {
 }
 
 TEST(TimerRefTest, RemainingFailsWhenNotActive) {
-  fake_timer dev;
-  timer_ref ref(dev);
+  const test_cell<fake_timer> dev{};
+  timer_ref ref(*dev);
 
   auto left = ref.remaining();
   ASSERT_FALSE(left.has_value());
@@ -256,8 +260,8 @@ TEST(TimerRefTest, RemainingFailsWhenNotActive) {
 }
 
 TEST(TimerRefTest, CapabilitiesReportsBackendLimits) {
-  fake_timer dev;
-  timer_ref ref(dev);
+  const test_cell<fake_timer> dev{};
+  timer_ref ref(*dev);
 
   auto caps = ref.capabilities();
   ASSERT_TRUE(caps.has_value());
@@ -273,8 +277,8 @@ TEST(TimerRefTest, CapabilitiesReportsBackendLimits) {
 }
 
 TEST(TimerRefTest, SetCallbackInvokedOnFire) {
-  fake_timer dev;
-  timer_ref ref(dev);
+  const test_cell<fake_timer> dev{};
+  timer_ref ref(*dev);
   ASSERT_TRUE(ref.start(duration::from_millis(5)).has_value());
 
   int calls = 0;
@@ -282,16 +286,16 @@ TEST(TimerRefTest, SetCallbackInvokedOnFire) {
   ASSERT_TRUE(ref.set_callback(cb).has_value());
   EXPECT_EQ(calls, 0);
 
-  dev.fire();
+  dev->fire();
   EXPECT_EQ(calls, 1);
 
-  dev.fire();
+  dev->fire();
   EXPECT_EQ(calls, 2);
 }
 
 TEST(TimerRefTest, SetCallbackReplacesPreviousCallback) {
-  fake_timer dev;
-  timer_ref ref(dev);
+  const test_cell<fake_timer> dev{};
+  timer_ref ref(*dev);
 
   int first_calls = 0;
   int second_calls = 0;
@@ -300,23 +304,23 @@ TEST(TimerRefTest, SetCallbackReplacesPreviousCallback) {
   ASSERT_TRUE(ref.set_callback(first_cb).has_value());
   ASSERT_TRUE(ref.set_callback(second_cb).has_value());
 
-  dev.fire();
+  dev->fire();
   EXPECT_EQ(first_calls, 0);
   EXPECT_EQ(second_calls, 1);
 }
 
 TEST(TimerRefTest, ClearCallbackStopsFurtherInvocations) {
-  fake_timer dev;
-  timer_ref ref(dev);
+  const test_cell<fake_timer> dev{};
+  timer_ref ref(*dev);
 
   int calls = 0;
   auto cb = [&calls]() noexcept { ++calls; };
   ASSERT_TRUE(ref.set_callback(cb).has_value());
-  dev.fire();
+  dev->fire();
   EXPECT_EQ(calls, 1);
 
   ASSERT_TRUE(ref.clear_callback().has_value());
-  dev.fire();
+  dev->fire();
   EXPECT_EQ(calls, 1);
 }
 

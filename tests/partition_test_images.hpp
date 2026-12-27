@@ -13,19 +13,17 @@
 // mbr_image: sfdisk, label-id 0x12345678: sda1 64+256 type 83 bootable, sda2 512+256 type 0c,
 //   sda3 1024+2048 extended (05), logical 5 at 1088+256 type 83, logical 6 at 1400+512 type 82.
 
+#include "test_images.hpp"
+
+#include <reloco/array.hpp>
+
 #include <cstddef>
 
 namespace test_images {
 
-struct image_chunk {
-  std::size_t offset;
-  const unsigned char *data;
-  std::size_t size;
-};
-
 constexpr std::size_t image_size = 2 * 1024 * 1024;
 
-inline constexpr unsigned char gpt_image_0[] = {
+inline constexpr reloco::array<unsigned char, 1536> gpt_image_0 = {
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
@@ -93,7 +91,7 @@ inline constexpr unsigned char gpt_image_0[] = {
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0};
-inline constexpr unsigned char gpt_image_1[] = {
+inline constexpr reloco::array<unsigned char, 512> gpt_image_1 = {
     40,  115, 42,  193, 31,  248, 210, 17, 186, 75,  0,   160, 201, 62,  201, 59, 170, 170, 170, 170, 0,   0,  0,   0,
     0,   0,   0,   0,   0,   0,   0,   1,  0,   8,   0,   0,   0,   0,   0,   0,  255, 9,   0,   0,   0,   0,  0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,  69,  0,   70,  0,   73,  0,   0,   0,  0,   0,   0,   0,   0,   0,  0,   0,
@@ -116,7 +114,7 @@ inline constexpr unsigned char gpt_image_1[] = {
     0,   0,   0,   0,   0,   0,   0,   0,  0,   0,   0,   0,   0,   0,   0,   0,  0,   0,   0,   0,   0,   0,  0,   0,
     0,   0,   0,   0,   0,   0,   0,   0,  0,   0,   0,   0,   0,   0,   0,   0,  0,   0,   0,   0,   0,   0,  0,   0,
     0,   0,   0,   0,   0,   0,   0,   0};
-inline constexpr unsigned char gpt_image_2[] = {
+inline constexpr reloco::array<unsigned char, 512> gpt_image_2 = {
     69, 70, 73, 32,  80, 65, 82, 84, 0,   0,   1,   0,  92, 0,  0,  0,  37, 0,  50,  214, 0, 0,   0,  0, 255, 15, 0,
     0,  0,  0,  0,   0,  1,  0,  0,  0,   0,   0,   0,  0,  34, 0,  0,  0,  0,  0,   0,   0, 222, 15, 0, 0,   0,  0,
     0,  0,  17, 17,  17, 17, 34, 34, 51,  51,  68,  68, 85, 85, 85, 85, 85, 85, 223, 15,  0, 0,   0,  0, 0,   0,  128,
@@ -136,13 +134,13 @@ inline constexpr unsigned char gpt_image_2[] = {
     0,  0,  0,  0,   0,  0,  0,  0,  0,   0,   0,   0,  0,  0,  0,  0,  0,  0,  0,   0,   0, 0,   0,  0, 0,   0,  0,
     0,  0,  0,  0,   0,  0,  0,  0,  0,   0,   0,   0,  0,  0,  0,  0,  0,  0,  0,   0,   0, 0,   0,  0, 0,   0,  0,
     0,  0,  0,  0,   0,  0,  0,  0,  0,   0,   0,   0,  0,  0,  0,  0,  0,  0,  0,   0,   0, 0,   0,  0, 0,   0};
-inline constexpr image_chunk gpt_image[] = {
-    {0, gpt_image_0, sizeof(gpt_image_0)},
-    {2080256, gpt_image_1, sizeof(gpt_image_1)},
-    {2096640, gpt_image_2, sizeof(gpt_image_2)},
-};
+inline constexpr reloco::array<image_chunk, 3> gpt_image = {{
+    {0, gpt_image_0},
+    {2080256, gpt_image_1},
+    {2096640, gpt_image_2},
+}};
 
-inline constexpr unsigned char mbr_image_0[] = {
+inline constexpr reloco::array<unsigned char, 512> mbr_image_0 = {
     0,  0, 0,   0,  0,  0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0,  0, 0, 0, 0,   0,  0,  0,  0, 0, 0,   0,
     0,  0, 0,   0,  0,  0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0,  0, 0, 0, 0,   0,  0,  0,  0, 0, 0,   0,
     0,  0, 0,   0,  0,  0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0,  0, 0, 0, 0,   0,  0,  0,  0, 0, 0,   0,
@@ -159,7 +157,7 @@ inline constexpr unsigned char mbr_image_0[] = {
     0,  0, 0,   0,  0,  0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0,  0, 0, 0, 120, 86, 52, 18, 0, 0, 128, 1,
     2,  0, 131, 5,  5,  0, 64, 0, 0, 0, 0, 1, 0, 0, 0, 8, 9, 0, 12, 12, 12, 0, 0, 2, 0,   0,  0,  1,  0, 0, 0,   16,
     17, 0, 5,   48, 48, 0, 0,  4, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0,  0,  0,  0, 0, 0, 0,   0,  0,  0,  0, 0, 85,  170};
-inline constexpr unsigned char mbr_image_1[] = {
+inline constexpr reloco::array<unsigned char, 512> mbr_image_1 = {
     0,  0, 0,   0,  0,  0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0, 0, 0,  0,  0, 0,   0, 0, 0, 0, 0, 0, 0, 0,  0,
     0,  0, 0,   0,  0,  0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0, 0, 0,  0,  0, 0,   0, 0, 0, 0, 0, 0, 0, 0,  0,
     0,  0, 0,   0,  0,  0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0, 0, 0,  0,  0, 0,   0, 0, 0, 0, 0, 0, 0, 0,  0,
@@ -176,7 +174,7 @@ inline constexpr unsigned char mbr_image_1[] = {
     0,  0, 0,   0,  0,  0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0, 0, 0,  0,  0, 0,   0, 0, 0, 0, 0, 0, 0, 0,  17,
     18, 0, 131, 21, 21, 0, 64, 0, 0, 0, 0, 1, 0, 0, 0, 22, 14, 0, 5, 30, 22, 0, 119, 1, 0, 0, 1, 2, 0, 0, 0,  0,
     0,  0, 0,   0,  0,  0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0, 0, 0,  0,  0, 0,   0, 0, 0, 0, 0, 0, 0, 85, 170};
-inline constexpr unsigned char mbr_image_2[] = {
+inline constexpr reloco::array<unsigned char, 512> mbr_image_2 = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0, 0, 0, 0, 0, 0,  0,  0, 0,   0,  0,  0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0, 0, 0, 0, 0, 0,  0,  0, 0,   0,  0,  0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0, 0, 0, 0, 0, 0,  0,  0, 0,   0,  0,  0, 0,
@@ -192,10 +190,10 @@ inline constexpr unsigned char mbr_image_2[] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0, 0, 0, 0, 0, 22, 15, 0, 130, 30, 22, 0, 1,
     0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0, 0, 0, 0, 0, 0,  0,  0, 0,   0,  0,  0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 85, 170};
-inline constexpr image_chunk mbr_image[] = {
-    {0, mbr_image_0, sizeof(mbr_image_0)},
-    {524288, mbr_image_1, sizeof(mbr_image_1)},
-    {716288, mbr_image_2, sizeof(mbr_image_2)},
-};
+inline constexpr reloco::array<image_chunk, 3> mbr_image = {{
+    {0, mbr_image_0},
+    {524288, mbr_image_1},
+    {716288, mbr_image_2},
+}};
 
 } // namespace test_images

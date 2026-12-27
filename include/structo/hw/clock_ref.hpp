@@ -371,7 +371,9 @@ private:
 
 /**
  * @brief Lock-free, multi-CPU variant of `clock_reader`; see the
- * file-level docs. Non-copyable and non-movable (it owns atomics).
+ * file-level docs. Non-copyable and non-movable (it owns atomics). Every operation is `const` (Rust: `&self`), so the
+ * CPUs hold it by `const` reference. It is not `reloco::is_sync` by itself, as `clock_ref` erases the clock's type:
+ * code that shares it says, in an unsafe `is_sync` specialization of its own type, that the clock may be.
  */
 class RELOCO_POINTER atomic_clock_reader {
 public:
@@ -397,7 +399,7 @@ public:
    * @brief Samples the counter as the reference point and zeroes the total.
    * Must not race with `step()`/`now()`; call it once before sharing the reader.
    */
-  [[nodiscard]] result<void> reset() noexcept {
+  [[nodiscard]] result<void> reset() const noexcept {
     auto now = clk_.read();
     if (!now)
       return reloco::unexpected(now.error());
@@ -409,7 +411,7 @@ public:
 
   /** @brief Drops the reference sample (stores the "infinite" sentinel); `step()` fails with
    * `error::not_initialized` until the next `reset()`. */
-  void invalidate() noexcept { last_.store(unprimed_inf, std::memory_order_release); }
+  void invalidate() const noexcept { last_.store(unprimed_inf, std::memory_order_release); }
 
   /** @brief Whether `reset()` has primed the reader (stored sample is neither `0` nor `UINT64_MAX`). */
   [[nodiscard]] bool primed() const noexcept { return is_primed(last_.load(std::memory_order_acquire)); }
@@ -423,7 +425,7 @@ public:
    * match `clock_reader::step()`. Fails with `error::not_initialized`
    * before `reset()`.
    */
-  [[nodiscard]] result<clock_step> step() noexcept {
+  [[nodiscard]] result<clock_step> step() const noexcept {
     if (!primed())
       return reloco::unexpected(error::not_initialized);
 
@@ -472,7 +474,7 @@ public:
   }
 
   /** @brief Samples the counter (one `step()`) and returns the shared time as an `instant` (epoch = `reset()`). */
-  [[nodiscard]] result<instant> now() noexcept {
+  [[nodiscard]] result<instant> now() const noexcept {
     auto s = step();
     if (!s)
       return reloco::unexpected(s.error());
@@ -515,9 +517,9 @@ private:
 
   clock_ref clk_;
   std::uint64_t max_step_ = 0;
-  std::atomic<std::uint64_t> last_{0};
-  std::atomic<std::uint64_t> total_{0};
-  std::atomic<std::uint64_t> glitches_{0};
+  mutable std::atomic<std::uint64_t> last_{0};
+  mutable std::atomic<std::uint64_t> total_{0};
+  mutable std::atomic<std::uint64_t> glitches_{0};
 };
 
 /**

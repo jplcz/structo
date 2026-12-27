@@ -141,7 +141,7 @@ public:
    * this lock: this is a non-recursive lock, so queueing behind one's
    * own already-held lock would otherwise self-deadlock forever.
    */
-  RELOCO_ENTER_ATOMIC void lock(node &n) & noexcept {
+  RELOCO_ENTER_ATOMIC void lock(node &n) const & noexcept {
     STRUCTO_SYNC_LOCK_ASSERT(
         Traits, *this, !is_locked_by_current(),
         "queue_spin_lock: lock() called while already held by the calling context (self-deadlock)");
@@ -175,7 +175,7 @@ public:
    * `lock()`'s FIFO guarantee rather than letting `try_lock()` itself
    * jump the queue.
    */
-  [[nodiscard]] bool try_lock(node &n) & noexcept {
+  [[nodiscard]] bool try_lock(node &n) const & noexcept {
     node *expected = nullptr;
     n.next_.store(nullptr, std::memory_order_relaxed);
     n.waiting_.store(false, std::memory_order_relaxed);
@@ -195,7 +195,7 @@ public:
    * Traps (via `RELOCO_ASSERT`) if the calling context is not the
    * current owner (double-unlock, or unlock from the wrong context).
    */
-  RELOCO_LEAVE_ATOMIC void unlock(node &n) & noexcept {
+  RELOCO_LEAVE_ATOMIC void unlock(node &n) const & noexcept {
     STRUCTO_SYNC_LOCK_ASSERT(Traits, *this, owner_.load(std::memory_order_relaxed) == owner_value(),
                              "queue_spin_lock: unlock() by non-owner (or already unlocked)");
     owner_.store(0, std::memory_order_relaxed);
@@ -226,12 +226,13 @@ public:
   }
 
   /** @brief RAII guard of the exclusive lock; `n` must outlive the returned guard. */
-  [[nodiscard]] spin_guard<queue_spin_lock> scoped_lock(node &n RELOCO_LIFETIMEBOUND) & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] spin_guard<queue_spin_lock>
+  scoped_lock(node &n RELOCO_LIFETIMEBOUND) const & noexcept RELOCO_LIFETIMEBOUND {
     return spin_guard<queue_spin_lock>(*this, n);
   }
 
   /** @brief Runs `f()` or `f(lock_held_token)` while guardd, using an internal queue node. */
-  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) const & noexcept {
     node n;
     auto g = scoped_lock(n);
     return detail::invoke_with_token(f, g.token());
@@ -262,8 +263,8 @@ private:
     return value;
   }
 
-  std::atomic<node *> tail_{nullptr};
-  std::atomic<std::uintptr_t> owner_{0};
+  mutable std::atomic<node *> tail_{nullptr};
+  mutable std::atomic<std::uintptr_t> owner_{0};
 };
 
 } // namespace structo::sync

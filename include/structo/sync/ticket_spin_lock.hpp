@@ -112,7 +112,7 @@ public:
    * this lock: this is a non-recursive lock, so queueing a second
    * ticket behind one's own would otherwise self-deadlock forever.
    */
-  RELOCO_ENTER_ATOMIC void lock() & noexcept {
+  RELOCO_ENTER_ATOMIC void lock() const & noexcept {
     STRUCTO_SYNC_LOCK_ASSERT(
         Traits, *this, !is_locked_by_current(),
         "ticket_spin_lock: lock() called while already held by the calling context (self-deadlock)");
@@ -136,7 +136,7 @@ public:
    * `lock()`'s FIFO guarantee rather than letting `try_lock()` itself
    * jump the queue.
    */
-  [[nodiscard]] bool try_lock() & noexcept {
+  [[nodiscard]] bool try_lock() const & noexcept {
     ticket_type ticket = now_serving_.load(std::memory_order_relaxed);
     if (!next_ticket_.compare_exchange_strong(ticket, ticket + 1, std::memory_order_acquire,
                                               std::memory_order_relaxed)) {
@@ -152,7 +152,7 @@ public:
    * Traps (via `RELOCO_ASSERT`) if the calling context is not the
    * current owner (double-unlock, or unlock from the wrong context).
    */
-  RELOCO_LEAVE_ATOMIC void unlock() & noexcept {
+  RELOCO_LEAVE_ATOMIC void unlock() const & noexcept {
     STRUCTO_SYNC_LOCK_ASSERT(Traits, *this, owner_.load(std::memory_order_relaxed) == owner_value(),
                              "ticket_spin_lock: unlock() by non-owner (or already unlocked)");
     owner_.store(0, std::memory_order_relaxed);
@@ -160,12 +160,12 @@ public:
   }
 
   /** @brief RAII guard of the exclusive lock. */
-  [[nodiscard]] spin_guard<ticket_spin_lock> scoped_lock() & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] spin_guard<ticket_spin_lock> scoped_lock() const & noexcept RELOCO_LIFETIMEBOUND {
     return spin_guard<ticket_spin_lock>(*this);
   }
 
   /** @brief Runs `f()` or `f(lock_held_token)` while the lock is held. */
-  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) const & noexcept {
     auto g = scoped_lock();
     return detail::invoke_with_token(f, g.token());
   }
@@ -197,9 +197,9 @@ private:
     return value;
   }
 
-  std::atomic<ticket_type> next_ticket_{0};
-  std::atomic<ticket_type> now_serving_{0};
-  std::atomic<std::uintptr_t> owner_{0};
+  mutable std::atomic<ticket_type> next_ticket_{0};
+  mutable std::atomic<ticket_type> now_serving_{0};
+  mutable std::atomic<std::uintptr_t> owner_{0};
 };
 
 } // namespace structo::sync

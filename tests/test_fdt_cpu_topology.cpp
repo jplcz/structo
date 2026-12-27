@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/lifetime.hpp>
 #include <structo/arch/fdt_cpu_topology.hpp>
 #include <structo/fdt_index.hpp>
 #include <structo/fdt_writer.hpp>
@@ -30,7 +31,7 @@ namespace {
 /** @brief Builds a two-core, SMT-pair devicetree:
  * `/cpus { cpu@0; cpu@1; cpu-map { socket0 { cluster0 { core0 {
  * thread0 { cpu = <&cpu0>; }; thread1 { cpu = <&cpu1>; }; }; }; }; }; }`. */
-result<span<const std::byte>> build_smt_pair_tree(span<std::byte> storage) {
+result<span<const std::byte>> build_smt_pair_tree(span<std::byte> storage RELOCO_LIFETIMEBOUND) {
   auto made = fdt_writer::try_create(storage);
   if (!made)
     return reloco::unexpected(made.error());
@@ -103,7 +104,7 @@ result<span<const std::byte>> build_smt_pair_tree(span<std::byte> storage) {
 }
 
 /** @brief Devicetree with a `/cpus` node but no `cpu-map` child. */
-result<span<const std::byte>> build_cpus_without_cpu_map(span<std::byte> storage) {
+result<span<const std::byte>> build_cpus_without_cpu_map(span<std::byte> storage RELOCO_LIFETIMEBOUND) {
   auto made = fdt_writer::try_create(storage);
   if (!made)
     return reloco::unexpected(made.error());
@@ -120,7 +121,7 @@ result<span<const std::byte>> build_cpus_without_cpu_map(span<std::byte> storage
 }
 
 /** @brief Devicetree with neither `/cpus` nor `cpu-map`. */
-result<span<const std::byte>> build_tree_without_cpus(span<std::byte> storage) {
+result<span<const std::byte>> build_tree_without_cpus(span<std::byte> storage RELOCO_LIFETIMEBOUND) {
   auto made = fdt_writer::try_create(storage);
   if (!made)
     return reloco::unexpected(made.error());
@@ -135,7 +136,8 @@ result<span<const std::byte>> build_tree_without_cpus(span<std::byte> storage) {
 using index_type = fdt_index<external_vector>;
 
 result<index_type> build_index(const fdt_reader &reader, array<fdt_index_node, 32> &nodes,
-                               array<fdt_index_phandle_entry, 32> &phandles, array<fdt_index_build_frame, 32> &stack) {
+                               array<fdt_index_phandle_entry, 32> &phandles RELOCO_LIFETIMEBOUND,
+                               array<fdt_index_build_frame, 32> &stack) {
   return index_type::try_build(
       reader, external_vector<fdt_index_node>(span<fdt_index_node>(nodes.data(), nodes.size())),
       external_vector<fdt_index_phandle_entry>(span<fdt_index_phandle_entry>(phandles.data(), phandles.size())),

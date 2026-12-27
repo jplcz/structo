@@ -120,6 +120,8 @@ STRUCTO_NO_STACK_PROTECTOR inline void set_stack_guard(std::uintptr_t guard) noe
 
 #if defined(__clang__) || defined(__GNUC__)
 
+#define STRUCTO_DETAIL_STACK_PROTECTOR_ENTRY RELOCO_UNSAFE_ATTR("a compiler ABI symbol, defined once in the image")
+
 /**
  * @brief Defines `__stack_chk_guard` (initially `STRUCTO_STACK_GUARD_INITIAL`), `__stack_chk_fail` and
  * `__stack_chk_fail_local` (used by 32-bit x86 position-independent code), the latter two calling
@@ -127,15 +129,19 @@ STRUCTO_NO_STACK_PROTECTOR inline void set_stack_guard(std::uintptr_t guard) noe
  */
 #define STRUCTO_STACK_PROTECTOR_RUNTIME(Traits)                                                                        \
   extern "C" {                                                                                                         \
+  RELOCO_UNSAFE_ATTR("a compiler ABI symbol, defined once in the image")                                               \
   __attribute__((used)) ::std::uintptr_t __stack_chk_guard =                                                           \
       static_cast<::std::uintptr_t>(STRUCTO_STACK_GUARD_INITIAL);                                                      \
   }                                                                                                                    \
-  extern "C" [[noreturn]] __attribute__((used, noinline)) STRUCTO_NO_STACK_PROTECTOR void __stack_chk_fail(void) {     \
+  extern "C" [[noreturn]] STRUCTO_DETAIL_STACK_PROTECTOR_ENTRY                                                         \
+      __attribute__((used, noinline)) STRUCTO_NO_STACK_PROTECTOR void                                                  \
+      __stack_chk_fail(void) {                                                                                         \
     Traits::stack_smashed(reinterpret_cast<::std::uintptr_t>(__builtin_return_address(0)));                            \
     __builtin_trap();                                                                                                  \
   }                                                                                                                    \
-  extern "C" [[noreturn]] __attribute__((used, noinline, visibility("hidden"))) STRUCTO_NO_STACK_PROTECTOR void        \
-  __stack_chk_fail_local(void) {                                                                                       \
+  extern "C" [[noreturn]] STRUCTO_DETAIL_STACK_PROTECTOR_ENTRY                                                         \
+      __attribute__((used, noinline, visibility("hidden"))) STRUCTO_NO_STACK_PROTECTOR void                            \
+      __stack_chk_fail_local(void) {                                                                                   \
     Traits::stack_smashed(reinterpret_cast<::std::uintptr_t>(__builtin_return_address(0)));                            \
     __builtin_trap();                                                                                                  \
   }

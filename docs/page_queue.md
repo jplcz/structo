@@ -62,9 +62,9 @@ iteration and are **not** counted in `size()`:
 ```cpp
 auto ops = active.scan_ops();                    // adapter over this queue
 structo::page_queue_scan scan(ops, queue_lock, marker_handle);
-for (auto p : scan) {                            // lock dropped inside the body
-  if (should_demote(p))
-    scan.locked([&] { active.remove(p); inactive.push_back(p); });
+while (const auto p = scan.next()) {             // lock dropped inside the body
+  if (should_demote(*p))
+    scan.locked([&] { active.remove(*p); inactive.push_back(*p); });
 }
 ```
 

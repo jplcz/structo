@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/lifetime.hpp>
 #include <structo/hw/polled_net_device.hpp>
 
 #include <reloco/vec_deque.hpp>
@@ -65,7 +66,7 @@ struct slip_backend {
 using fake_dev = polled_net_device<fake_nic_backend>;
 
 struct fixture {
-  void push_rx(bytes b) { ASSERT_TRUE(nic.rx.try_push_back(std::move(b)).has_value()); }
+  void push_rx(bytes b RELOCO_LIFETIME_CAPTURE_BY_THIS) { ASSERT_TRUE(nic.rx.try_push_back(std::move(b)).has_value()); }
   fake_nic nic;
   fake_nic_backend be{nic};
   fake_dev dev{be};

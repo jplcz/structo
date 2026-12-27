@@ -2,7 +2,13 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
+
 #include <gtest/gtest.h>
+
+#include <atomic>
+#include <reloco/array.hpp>
+#include <reloco/lifetime.hpp>
 #include <structo/hw/irqc_ref.hpp>
 
 namespace {
@@ -43,8 +49,9 @@ template <> struct structo::hw::irqc_traits<fake_pic> {
     src.set_enabled(false);
     return {};
   }
-  static result<void> setup_intr(fake_pic &, const irq_source &src, irq_config cfg,
-                                 function_ref<void(const irq_source &)> handler) noexcept {
+  static result<void>
+  setup_intr(fake_pic &, const irq_source &src, irq_config cfg,
+             function_ref<void(const irq_source &)> handler RELOCO_LIFETIME_CAPTURE_BY(src)) noexcept {
     src.set_config(cfg);
     src.set_handler(handler);
     src.set_enabled(true);
@@ -55,7 +62,8 @@ template <> struct structo::hw::irqc_traits<fake_pic> {
     src.set_enabled(false);
     return {};
   }
-  static result<std::reference_wrapper<const irq_source>> map_intr(fake_pic &b, const irq_map_data &data) noexcept {
+  static result<std::reference_wrapper<const irq_source>> map_intr(fake_pic &b RELOCO_LIFETIMEBOUND,
+                                                                   const irq_map_data &data) noexcept {
     if (data.kind == irq_map_kind::gsi && data.gsi == b.line.irq())
       return std::ref(b.line);
     if (data.kind == irq_map_kind::fdt && data.fdt_cell_count > 0 && data.fdt_cells[0] == b.line.irq())
@@ -111,8 +119,9 @@ template <> struct structo::hw::irqc_traits<partial_pic> {
     src.set_enabled(false);
     return {};
   }
-  static result<void> setup_intr(partial_pic &, const irq_source &src, irq_config cfg,
-                                 function_ref<void(const irq_source &)> handler) noexcept {
+  static result<void>
+  setup_intr(partial_pic &, const irq_source &src, irq_config cfg,
+             function_ref<void(const irq_source &)> handler RELOCO_LIFETIME_CAPTURE_BY(src)) noexcept {
     src.set_config(cfg);
     src.set_handler(handler);
     src.set_enabled(true);
@@ -123,7 +132,8 @@ template <> struct structo::hw::irqc_traits<partial_pic> {
     src.set_enabled(false);
     return {};
   }
-  static result<std::reference_wrapper<const irq_source>> map_intr(partial_pic &b, const irq_map_data &data) noexcept {
+  static result<std::reference_wrapper<const irq_source>> map_intr(partial_pic &b RELOCO_LIFETIMEBOUND,
+                                                                   const irq_map_data &data) noexcept {
     if (data.kind == irq_map_kind::gsi && data.gsi == b.line.irq())
       return std::ref(b.line);
     return reloco::unexpected(error::not_found);
@@ -146,23 +156,24 @@ TEST_F(IrqcRefTest, UnboundRefFailsEveryOperation) {
   EXPECT_FALSE(unbound.disable_intr(src));
   EXPECT_FALSE(unbound.map_intr(irq_map_data::from_gsi(1)));
   EXPECT_FALSE(unbound.assign_security_domain(src, irq_security_domain{1}));
-  const std::uint64_t words[] = {1};
-  EXPECT_FALSE(unbound.send_ipi(span<const std::uint64_t>(words, 1), irq_security_domain{}, 0));
+  const reloco::array<std::uint64_t, 1> words = {1};
+  EXPECT_FALSE(unbound.send_ipi(span<const std::uint64_t>(words), irq_security_domain{}, 0));
   EXPECT_FALSE(unbound.capabilities());
   EXPECT_FALSE(static_cast<bool>(unbound));
   EXPECT_TRUE(static_cast<bool>(ref));
 }
 
 TEST_F(IrqcRefTest, SetupIntrArmsConfigAndHandlerThenDispatchInvokesIt) {
-  int fired = 0;
+  std::atomic<int> fired{0};
   irq_config cfg{irq_trigger::edge, irq_polarity::active_high};
   // Named local, not a temporary: `irq_source::set_handler`'s own docs
   // (and `function_ref`'s general contract) require the referenced
   // callable to outlive every `dispatch()` call, not merely the
   // `setup_intr` statement itself.
   auto handler = [&fired](const irq_source &) { ++fired; };
-  auto r = ref.setup_intr(backend.line, cfg, handler);
-  ASSERT_TRUE(r);
+  RELOCO_UNSAFE("the line is not dispatched after the test body") {
+    ASSERT_TRUE(ref.setup_intr(backend.line, cfg, test_pin(handler)));
+  }
   EXPECT_TRUE(backend.line.is_enabled());
   EXPECT_EQ(backend.line.config(), cfg);
   EXPECT_TRUE(backend.line.has_handler());
@@ -178,9 +189,11 @@ TEST_F(IrqcRefTest, DispatchWithoutHandlerIsASpuriousNoOp) {
 }
 
 TEST_F(IrqcRefTest, TeardownIntrClearsHandlerAndDisables) {
-  int fired = 0;
+  std::atomic<int> fired{0};
   auto handler = [&fired](const irq_source &) { ++fired; };
-  ASSERT_TRUE(ref.setup_intr(backend.line, irq_config{}, handler));
+  RELOCO_UNSAFE("the handler is torn down below") {
+    ASSERT_TRUE(ref.setup_intr(backend.line, irq_config{}, test_pin(handler)));
+  }
   ASSERT_TRUE(ref.teardown_intr(backend.line));
   EXPECT_FALSE(backend.line.is_enabled());
   EXPECT_FALSE(backend.line.has_handler());
@@ -202,8 +215,8 @@ TEST_F(IrqcRefTest, MapIntrFromGsiResolvesTheRegisteredSource) {
 }
 
 TEST_F(IrqcRefTest, MapIntrFromFdtCellsResolvesTheRegisteredSource) {
-  const std::uint32_t cells[] = {7, 0, 0};
-  auto data = irq_map_data::try_from_fdt(reloco::span<const std::uint32_t>(cells, 3));
+  const reloco::array<std::uint32_t, 3> cells = {7, 0, 0};
+  auto data = irq_map_data::try_from_fdt(reloco::span<const std::uint32_t>(cells));
   ASSERT_TRUE(data);
   auto r = ref.map_intr(*data);
   ASSERT_TRUE(r);
@@ -211,8 +224,8 @@ TEST_F(IrqcRefTest, MapIntrFromFdtCellsResolvesTheRegisteredSource) {
 }
 
 TEST_F(IrqcRefTest, MapIntrFromFdtTooManyCellsFailsOutOfRange) {
-  const std::uint32_t cells[] = {0, 0, 0, 0, 0};
-  auto data = irq_map_data::try_from_fdt(reloco::span<const std::uint32_t>(cells, 5));
+  const reloco::array<std::uint32_t, 5> cells = {0, 0, 0, 0, 0};
+  auto data = irq_map_data::try_from_fdt(reloco::span<const std::uint32_t>(cells));
   ASSERT_FALSE(data);
   EXPECT_EQ(data.error(), error::out_of_range);
 }
@@ -237,8 +250,8 @@ TEST_F(IrqcRefTest, AssignSecurityDomainRecordsDomainOnTheSource) {
 
 TEST_F(IrqcRefTest, SendIpiForwardsMaskDomainAndIdToBackend) {
   const auto secure = irq_security_domain{0};
-  const std::uint64_t words[] = {(std::uint64_t{1} << 0) | (std::uint64_t{1} << 3)};
-  auto r = ref.send_ipi(span<const std::uint64_t>(words, 1), secure, 9);
+  const reloco::array<std::uint64_t, 1> words = {(std::uint64_t{1} << 0) | (std::uint64_t{1} << 3)};
+  auto r = ref.send_ipi(span<const std::uint64_t>(words), secure, 9);
   ASSERT_TRUE(r);
   EXPECT_EQ(backend.last_ipi_mask_word0, words[0]);
   EXPECT_EQ(backend.last_ipi_domain, secure);
@@ -301,8 +314,8 @@ TEST(IrqcRefPartialBackendTest, OptionalOperationsFailUnsupportedWhenNotImplemen
 
   EXPECT_FALSE(ref.assign_cpu(backend.line, 1));
   EXPECT_FALSE(ref.assign_security_domain(backend.line, irq_security_domain{1}));
-  const std::uint64_t words[] = {1};
-  EXPECT_FALSE(ref.send_ipi(span<const std::uint64_t>(words, 1), irq_security_domain{}, 0));
+  const reloco::array<std::uint64_t, 1> words = {1};
+  EXPECT_FALSE(ref.send_ipi(span<const std::uint64_t>(words), irq_security_domain{}, 0));
   EXPECT_FALSE(ref.pre_ithread(backend.line));
   EXPECT_FALSE(ref.post_ithread(backend.line));
   EXPECT_FALSE(ref.post_filter(backend.line));

@@ -26,13 +26,14 @@ namespace structo::usb {
 
 /**
  * @brief One coroutine waits, anyone notifies. A notification with no waiter is remembered, so the next
- * `wait()` returns immediately. Wake-ups may be spurious: always re-check your condition in a loop.
+ * `wait()` returns immediately. Wake-ups may be spurious: always re-check your condition in a loop. Shared (Rust's
+ * `&self`): the waiter and the notifiers hold it at the same time.
  */
 class event {
 public:
   class [[nodiscard]] RELOCO_POINTER awaiter {
   public:
-    explicit awaiter(event &e RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : e_(e) {}
+    explicit awaiter(const event &e RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : e_(e) {}
     bool await_ready() noexcept { return e_.signaled_.exchange(false, std::memory_order_acq_rel); }
     bool await_suspend(std::coroutine_handle<> h) noexcept {
       e_.waiter_.store(h.address(), std::memory_order_release);
@@ -45,22 +46,22 @@ public:
     void await_resume() noexcept {}
 
   private:
-    event &e_;
+    const event &e_;
   };
 
-  [[nodiscard]] awaiter wait() & noexcept RELOCO_LIFETIMEBOUND { return awaiter{*this}; }
-  [[nodiscard]] awaiter wait() && noexcept = delete;
+  [[nodiscard]] awaiter wait() const & noexcept RELOCO_LIFETIMEBOUND { return awaiter{*this}; }
+  [[nodiscard]] awaiter wait() const && noexcept = delete;
 
   /** @brief Wakes the waiter (resuming it inline) or arms the next `wait()`. */
-  void notify() noexcept {
+  void notify() const noexcept {
     signaled_.store(true, std::memory_order_release);
     if (void *a = waiter_.exchange(nullptr, std::memory_order_acq_rel); a != nullptr)
       std::coroutine_handle<>::from_address(a).resume();
   }
 
 private:
-  std::atomic<bool> signaled_{false};
-  std::atomic<void *> waiter_{nullptr};
+  mutable std::atomic<bool> signaled_{false};
+  mutable std::atomic<void *> waiter_{nullptr};
 };
 
 /** @brief Lock-free single-producer/single-consumer byte ring of capacity `N` bytes (N a power of two). */

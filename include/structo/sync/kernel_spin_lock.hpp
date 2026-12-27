@@ -124,7 +124,7 @@ public:
    * self-deadlock (spin forever against an owner slot only the caller
    * itself can clear).
    */
-  RELOCO_ENTER_ATOMIC void lock() & noexcept {
+  RELOCO_ENTER_ATOMIC void lock() const & noexcept {
     const std::uintptr_t self = owner_value();
     STRUCTO_SYNC_LOCK_ASSERT(
         Traits, *this, owner_.load(std::memory_order_relaxed) != self,
@@ -150,7 +150,7 @@ public:
   }
 
   /** @brief Attempts to acquire the lock without spinning; returns whether it succeeded. */
-  [[nodiscard]] bool try_lock() & noexcept {
+  [[nodiscard]] bool try_lock() const & noexcept {
     std::uintptr_t expected = 0;
     return owner_.compare_exchange_strong(expected, owner_value(), std::memory_order_acquire,
                                           std::memory_order_relaxed);
@@ -161,19 +161,19 @@ public:
    * Traps (via `RELOCO_ASSERT`) if the calling context is not the
    * current owner (double-unlock, or unlock from the wrong context).
    */
-  RELOCO_LEAVE_ATOMIC void unlock() & noexcept {
+  RELOCO_LEAVE_ATOMIC void unlock() const & noexcept {
     STRUCTO_SYNC_LOCK_ASSERT(Traits, *this, owner_.load(std::memory_order_relaxed) == owner_value(),
                              "kernel_spin_lock: unlock() by non-owner (or already unlocked)");
     owner_.store(0, std::memory_order_release);
   }
 
   /** @brief RAII guard of the exclusive lock. */
-  [[nodiscard]] spin_guard<kernel_spin_lock> scoped_lock() & noexcept RELOCO_LIFETIMEBOUND {
+  [[nodiscard]] spin_guard<kernel_spin_lock> scoped_lock() const & noexcept RELOCO_LIFETIMEBOUND {
     return spin_guard<kernel_spin_lock>(*this);
   }
 
   /** @brief Runs `f()` or `f(lock_held_token)` while the lock is held. */
-  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) & noexcept {
+  template <typename F> decltype(auto) with_lock(F &&f RELOCO_ATOMIC_CALLBACK) const & noexcept {
     auto g = scoped_lock();
     return detail::invoke_with_token(f, g.token());
   }
@@ -203,7 +203,7 @@ private:
     return value;
   }
 
-  std::atomic<std::uintptr_t> owner_{0};
+  mutable std::atomic<std::uintptr_t> owner_{0};
 };
 
 } // namespace structo::sync

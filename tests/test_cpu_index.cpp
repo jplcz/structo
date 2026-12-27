@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include <structo/arch/cpu_index.hpp>
 
+#include <atomic>
 #include <cstddef>
 
 using structo::arch::cpu_index;
@@ -22,10 +23,10 @@ struct fault_context {
 
 struct multicore_tag {
   static inline constexpr std::size_t max_cpus = 4;
-  static inline std::size_t current_cpu = 0;
-  static inline int yield_count = 0;
-  static inline int wait_count = 0;
-  static inline int send_count = 0;
+  static inline std::atomic<std::size_t> current_cpu{0};
+  static inline std::atomic<int> yield_count{0};
+  static inline std::atomic<int> wait_count{0};
+  static inline std::atomic<int> send_count{0};
 
   static std::size_t current() noexcept { return current_cpu; }
   static std::size_t from_context(const fault_context &ctx) noexcept { return ctx.cpu; }

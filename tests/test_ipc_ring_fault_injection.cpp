@@ -16,27 +16,33 @@
 #include <cerrno>
 #include <cstring>
 #include <gtest/gtest.h>
+#include <reloco/array.hpp>
 #include <reloco/fault_injection_patterns.hpp>
 #include <reloco/lifetime.hpp>
 #include <structo/reloco_ipc_ring.hpp>
 
-
 namespace {
 
 void format_shared_page(void *memory, uint32_t capacity_bytes) {
-  auto *page = static_cast<reloco_ipc_spsc_page *>(memory);
-  page->magic = RELOCO_IPC_MAGIC;
-  page->version = RELOCO_IPC_VERSION;
-  page->flags = 0;
-  page->untrusted_capacity = capacity_bytes;
-  page->write_idx = 0;
-  page->read_idx = 0;
+  RELOCO_UNSAFE("the page holds a ring header and its data, and only this thread uses it") {
+    auto *page = static_cast<reloco_ipc_spsc_page *>(memory);
+    page->magic = RELOCO_IPC_MAGIC;
+    page->version = RELOCO_IPC_VERSION;
+    page->flags = 0;
+    page->untrusted_capacity = capacity_bytes;
+    page->write_idx = 0;
+    page->read_idx = 0;
+  }
 }
 
 struct SharedMemorySim {
   alignas(RELOCO_IPC_CACHE_LINE) reloco::array<uint8_t, 4096> memory{};
-  void *data() { return memory.data(); }
-  reloco_ipc_spsc_page *get_page() { return std::launder(static_cast<reloco_ipc_spsc_page *>(data())); }
+  void *data() RELOCO_LIFETIMEBOUND { return memory.data(); }
+  reloco_ipc_spsc_page *get_page() RELOCO_LIFETIMEBOUND {
+    RELOCO_UNSAFE("format_shared_page() made the page at the start of the memory") {
+      return std::launder(static_cast<reloco_ipc_spsc_page *>(data()));
+    }
+  }
 };
 
 } // namespace
@@ -52,70 +58,76 @@ struct SharedMemorySim {
 // =========================================================================
 
 TEST(IpcRingFaultInjectionTest, CApiProducerAcceptsLegitimateCatchUp) {
-  SharedMemorySim sim;
-  format_shared_page(sim.data(), 16);
-  reloco_ipc_producer p;
-  reloco_ipc_consumer c;
-  ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
-  ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
+  RELOCO_UNSAFE("the page holds a ring header and its data, and only this thread uses it") {
+    SharedMemorySim sim;
+    format_shared_page(sim.data(), 16);
+    reloco_ipc_producer p;
+    reloco_ipc_consumer c;
+    ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
+    ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
 
-  uint8_t fill[15] = {0};
-  ASSERT_EQ(15, reloco_ipc_try_write(&p, fill, 15)); // write_idx=15, producer's cache still read_idx=0
-  uint8_t consumed[10] = {0};
-  ASSERT_EQ(10, reloco_ipc_try_read(&c, consumed, 10)); // real read_idx=10; producer hasn't refreshed yet
+    reloco::array<uint8_t, 15> fill = {0};
+    ASSERT_EQ(15, reloco_ipc_try_write(&p, fill.data(), 15)); // write_idx=15, producer's cache still read_idx=0
+    reloco::array<uint8_t, 10> consumed = {0};
+    ASSERT_EQ(10, reloco_ipc_try_read(&c, consumed.data(), 10)); // real read_idx=10; producer hasn't refreshed yet
 
-  uint8_t dummy[10] = {0};
-  // Without any fault injected: cached in_use (15) says only 1 byte
-  // free, forcing a refresh; the refresh legitimately observes
-  // read_idx=10, so 10 bytes really are free and the write succeeds.
-  EXPECT_EQ(10, reloco_ipc_try_write(&p, dummy, 10));
+    reloco::array<uint8_t, 10> dummy = {0};
+    // Without any fault injected: cached in_use (15) says only 1 byte
+    // free, forcing a refresh; the refresh legitimately observes
+    // read_idx=10, so 10 bytes really are free and the write succeeds.
+    EXPECT_EQ(10, reloco_ipc_try_write(&p, dummy.data(), 10));
+  }
 }
 
 TEST(IpcRingFaultInjectionTest, CApiProducerRejectsSpoofedReadIdxDuringLegitimateCatchUp) {
-  SharedMemorySim sim;
-  format_shared_page(sim.data(), 16);
-  reloco_ipc_producer p;
-  reloco_ipc_consumer c;
-  ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
-  ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
+  RELOCO_UNSAFE("the page holds a ring header and its data, and only this thread uses it") {
+    SharedMemorySim sim;
+    format_shared_page(sim.data(), 16);
+    reloco_ipc_producer p;
+    reloco_ipc_consumer c;
+    ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
+    ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
 
-  uint8_t fill[15] = {0};
-  ASSERT_EQ(15, reloco_ipc_try_write(&p, fill, 15)); // write_idx=15, producer's cache still read_idx=0
-  uint8_t consumed[10] = {0};
-  ASSERT_EQ(10, reloco_ipc_try_read(&c, consumed, 10)); // real read_idx=10: 10 bytes are genuinely free now
+    reloco::array<uint8_t, 15> fill = {0};
+    ASSERT_EQ(15, reloco_ipc_try_write(&p, fill.data(), 15)); // write_idx=15, producer's cache still read_idx=0
+    reloco::array<uint8_t, 10> consumed = {0};
+    ASSERT_EQ(10, reloco_ipc_try_read(&c, consumed.data(), 10)); // real read_idx=10: 10 bytes are genuinely free now
 
-  // Arm the fault *after* the legitimate state above is set up, so it
-  // only intercepts the producer's upcoming refresh, not the consumer's
-  // own read.
-  RELOCO_FAULT_SET(fi, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
+    // Arm the fault *after* the legitimate state above is set up, so it
+    // only intercepts the producer's upcoming refresh, not the consumer's
+    // own read.
+    RELOCO_FAULT_SET(fi, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
 
-  // The exact same request that would legitimately succeed (10 bytes
-  // really are free) is instead rejected, because the refresh "observed"
-  // a spoofed, wildly out-of-range read_idx.
-  uint8_t dummy[10] = {0};
-  EXPECT_EQ(0, reloco_ipc_try_write(&p, dummy, 10));
+    // The exact same request that would legitimately succeed (10 bytes
+    // really are free) is instead rejected, because the refresh "observed"
+    // a spoofed, wildly out-of-range read_idx.
+    reloco::array<uint8_t, 10> dummy = {0};
+    EXPECT_EQ(0, reloco_ipc_try_write(&p, dummy.data(), 10));
+  }
 }
 
 TEST(IpcRingFaultInjectionTest, CApiConsumerRejectsSpoofedWriteIdxDuringLegitimateCatchUp) {
-  SharedMemorySim sim;
-  format_shared_page(sim.data(), 16);
-  reloco_ipc_producer p;
-  reloco_ipc_consumer c;
-  ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
-  ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16)); // consumer's cache: write_idx=0
+  RELOCO_UNSAFE("the page holds a ring header and its data, and only this thread uses it") {
+    SharedMemorySim sim;
+    format_shared_page(sim.data(), 16);
+    reloco_ipc_producer p;
+    reloco_ipc_consumer c;
+    ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
+    ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16)); // consumer's cache: write_idx=0
 
-  uint8_t fill[10] = {0};
-  ASSERT_EQ(10, reloco_ipc_try_write(&p, fill, 10)); // real write_idx=10: 10 bytes are genuinely available
+    reloco::array<uint8_t, 10> fill = {0};
+    ASSERT_EQ(10, reloco_ipc_try_write(&p, fill.data(), 10)); // real write_idx=10: 10 bytes are genuinely available
 
-  RELOCO_FAULT_SET(fi, reloco::ipc_fault::consumer_write_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
+    RELOCO_FAULT_SET(fi, reloco::ipc_fault::consumer_write_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
 
-  uint8_t dummy[10] = {0};
-  // Would legitimately return 10 (all 10 written bytes are really
-  // there); the spoofed write_idx (0xFFFF...FFFF, with real read_idx==0)
-  // makes `available = w - r` wrap to far beyond `cap` -- a genuine
-  // security-boundary trip, not a benign "not enough data" -- so the
-  // refresh must make it reject with -EFAULT.
-  EXPECT_EQ(-EFAULT, reloco_ipc_try_read(&c, dummy, 10));
+    reloco::array<uint8_t, 10> dummy = {0};
+    // Would legitimately return 10 (all 10 written bytes are really
+    // there); the spoofed write_idx (0xFFFF...FFFF, with real read_idx==0)
+    // makes `available = w - r` wrap to far beyond `cap` -- a genuine
+    // security-boundary trip, not a benign "not enough data" -- so the
+    // refresh must make it reject with -EFAULT.
+    EXPECT_EQ(-EFAULT, reloco_ipc_try_read(&c, dummy.data(), 10));
+  }
 }
 
 // =========================================================================
@@ -129,10 +141,10 @@ TEST(IpcRingFaultInjectionTest, CppZeroCopyProducerRejectsSpoofedReadIdxDuringLe
   format_shared_page(sim.data(), 16);
   auto [p, c] = reloco::ipc_split(sim.memory, 16).value();
 
-  uint8_t fill[15] = {0};
-  ASSERT_EQ(15, p.try_write(reloco::span<const uint8_t>(fill, 15)).value());
-  uint8_t consumed[10] = {0};
-  ASSERT_EQ(10, c.try_read(reloco::span<uint8_t>(consumed, 10)).value()); // real read_idx=10
+  reloco::array<uint8_t, 15> fill = {0};
+  ASSERT_EQ(15, p.try_write(reloco::span<const uint8_t>(fill)).value());
+  reloco::array<uint8_t, 10> consumed = {0};
+  ASSERT_EQ(10, c.try_read(reloco::span<uint8_t>(consumed)).value()); // real read_idx=10
 
   RELOCO_FAULT_SET(fi, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
 
@@ -150,8 +162,8 @@ TEST(IpcRingFaultInjectionTest, CppZeroCopyConsumerRejectsSpoofedWriteIdxDuringL
   format_shared_page(sim.data(), 16);
   auto [p, c] = reloco::ipc_split(sim.memory, 16).value();
 
-  uint8_t fill[10] = {0};
-  ASSERT_EQ(10, p.try_write(reloco::span<const uint8_t>(fill, 10)).value()); // real write_idx=10
+  reloco::array<uint8_t, 10> fill = {0};
+  ASSERT_EQ(10, p.try_write(reloco::span<const uint8_t>(fill)).value()); // real write_idx=10
 
   RELOCO_FAULT_SET(fi, reloco::ipc_fault::consumer_write_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
 
@@ -174,47 +186,51 @@ TEST(IpcRingFaultInjectionTest, CppZeroCopyConsumerRejectsSpoofedWriteIdxDuringL
 // =========================================================================
 
 TEST(IpcRingFaultInjectionTest, ProducerAllOrNothingInvariantSurvivesSingleBitFlipOnRefresh) {
-  for (int bit = 0; bit < 64; ++bit) {
-    SharedMemorySim sim;
-    format_shared_page(sim.data(), 16);
-    reloco_ipc_producer p;
-    reloco_ipc_consumer c;
-    ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
-    ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
+  RELOCO_UNSAFE("the page holds a ring header and its data, and only this thread uses it") {
+    for (int bit = 0; bit < 64; ++bit) {
+      SharedMemorySim sim;
+      format_shared_page(sim.data(), 16);
+      reloco_ipc_producer p;
+      reloco_ipc_consumer c;
+      ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
+      ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
 
-    uint8_t fill[15] = {0};
-    ASSERT_EQ(15, reloco_ipc_try_write(&p, fill, 15));
-    uint8_t consumed[10] = {0};
-    ASSERT_EQ(10, reloco_ipc_try_read(&c, consumed, 10)); // real read_idx=10
+      reloco::array<uint8_t, 15> fill = {0};
+      ASSERT_EQ(15, reloco_ipc_try_write(&p, fill.data(), 15));
+      reloco::array<uint8_t, 10> consumed = {0};
+      ASSERT_EQ(10, reloco_ipc_try_read(&c, consumed.data(), 10)); // real read_idx=10
 
-    RELOCO_FAULT_XOR(fi, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, std::uint64_t{1} << bit);
+      RELOCO_FAULT_XOR(fi, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, std::uint64_t{1} << bit);
 
-    uint8_t dummy[10] = {0};
-    reloco_ipc_ssize_t written = reloco_ipc_try_write(&p, dummy, 10);
-    EXPECT_TRUE(written == 0 || written == 10 || written == -EFAULT)
-        << "bit " << bit << " produced partial count " << written;
+      reloco::array<uint8_t, 10> dummy = {0};
+      reloco_ipc_ssize_t written = reloco_ipc_try_write(&p, dummy.data(), 10);
+      EXPECT_TRUE(written == 0 || written == 10 || written == -EFAULT)
+          << "bit " << bit << " produced partial count " << written;
+    }
   }
 }
 
 TEST(IpcRingFaultInjectionTest, ConsumerAllOrNothingInvariantSurvivesSingleBitFlipOnRefresh) {
-  // Mirror of the producer sweep above, on reloco_ipc_try_read()'s own
-  // demand-driven write_idx refresh.
-  for (int bit = 0; bit < 64; ++bit) {
-    SharedMemorySim sim;
-    format_shared_page(sim.data(), 16);
-    reloco_ipc_producer p;
-    reloco_ipc_consumer c;
-    ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
-    ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16)); // consumer's cache: write_idx=0
+  RELOCO_UNSAFE("the page holds a ring header and its data, and only this thread uses it") {
+    // Mirror of the producer sweep above, on reloco_ipc_try_read()'s own
+    // demand-driven write_idx refresh.
+    for (int bit = 0; bit < 64; ++bit) {
+      SharedMemorySim sim;
+      format_shared_page(sim.data(), 16);
+      reloco_ipc_producer p;
+      reloco_ipc_consumer c;
+      ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
+      ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16)); // consumer's cache: write_idx=0
 
-    uint8_t fill[10] = {0};
-    ASSERT_EQ(10, reloco_ipc_try_write(&p, fill, 10)); // real write_idx=10; consumer hasn't refreshed yet
+      reloco::array<uint8_t, 10> fill = {0};
+      ASSERT_EQ(10, reloco_ipc_try_write(&p, fill.data(), 10)); // real write_idx=10; consumer hasn't refreshed yet
 
-    RELOCO_FAULT_XOR(fi, reloco::ipc_fault::consumer_write_idx_refresh, std::uint64_t, std::uint64_t{1} << bit);
+      RELOCO_FAULT_XOR(fi, reloco::ipc_fault::consumer_write_idx_refresh, std::uint64_t, std::uint64_t{1} << bit);
 
-    uint8_t dummy[10] = {0};
-    reloco_ipc_ssize_t got = reloco_ipc_try_read(&c, dummy, 10);
-    EXPECT_TRUE(got == 0 || got == 10 || got == -EFAULT) << "bit " << bit << " produced partial count " << got;
+      reloco::array<uint8_t, 10> dummy = {0};
+      reloco_ipc_ssize_t got = reloco_ipc_try_read(&c, dummy.data(), 10);
+      EXPECT_TRUE(got == 0 || got == 10 || got == -EFAULT) << "bit " << bit << " produced partial count " << got;
+    }
   }
 }
 
@@ -242,10 +258,10 @@ TEST(IpcRingFaultInjectionTest, CppZeroCopyProducerSurvivesSingleBitFlipOnRefres
     format_shared_page(sim.data(), kCap);
     auto [p, c] = reloco::ipc_split(sim.memory, kCap).value();
 
-    uint8_t fill[15] = {0};
-    ASSERT_EQ(15, p.try_write(reloco::span<const uint8_t>(fill, 15)).value());
-    uint8_t consumed[10] = {0};
-    ASSERT_EQ(10, c.try_read(reloco::span<uint8_t>(consumed, 10)).value()); // real read_idx=10
+    reloco::array<uint8_t, 15> fill = {0};
+    ASSERT_EQ(15, p.try_write(reloco::span<const uint8_t>(fill)).value());
+    reloco::array<uint8_t, 10> consumed = {0};
+    ASSERT_EQ(10, c.try_read(reloco::span<uint8_t>(consumed)).value()); // real read_idx=10
 
     RELOCO_FAULT_XOR(fi, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, std::uint64_t{1} << bit);
 
@@ -272,8 +288,8 @@ TEST(IpcRingFaultInjectionTest, CppZeroCopyConsumerSurvivesSingleBitFlipOnRefres
     format_shared_page(sim.data(), kCap);
     auto [p, c] = reloco::ipc_split(sim.memory, kCap).value();
 
-    uint8_t fill[10] = {0};
-    ASSERT_EQ(10, p.try_write(reloco::span<const uint8_t>(fill, 10)).value()); // real write_idx=10
+    reloco::array<uint8_t, 10> fill = {0};
+    ASSERT_EQ(10, p.try_write(reloco::span<const uint8_t>(fill)).value()); // real write_idx=10
 
     RELOCO_FAULT_XOR(fi, reloco::ipc_fault::consumer_write_idx_refresh, std::uint64_t, std::uint64_t{1} << bit);
 
@@ -304,43 +320,47 @@ TEST(IpcRingFaultInjectionTest, CppZeroCopyConsumerSurvivesSingleBitFlipOnRefres
 // =========================================================================
 
 TEST(IpcRingFaultInjectionTest, CApiProducerIgnoresConsumerTagFaultDuringRealCatchUp) {
-  SharedMemorySim sim;
-  format_shared_page(sim.data(), 16);
-  reloco_ipc_producer p;
-  reloco_ipc_consumer c;
-  ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
-  ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
+  RELOCO_UNSAFE("the page holds a ring header and its data, and only this thread uses it") {
+    SharedMemorySim sim;
+    format_shared_page(sim.data(), 16);
+    reloco_ipc_producer p;
+    reloco_ipc_consumer c;
+    ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
+    ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
 
-  uint8_t fill[15] = {0};
-  ASSERT_EQ(15, reloco_ipc_try_write(&p, fill, 15));
-  uint8_t consumed[10] = {0};
-  ASSERT_EQ(10, reloco_ipc_try_read(&c, consumed, 10)); // real read_idx=10
+    reloco::array<uint8_t, 15> fill = {0};
+    ASSERT_EQ(15, reloco_ipc_try_write(&p, fill.data(), 15));
+    reloco::array<uint8_t, 10> consumed = {0};
+    ASSERT_EQ(10, reloco_ipc_try_read(&c, consumed.data(), 10)); // real read_idx=10
 
-  // Armed for the *wrong* tag: must not intercept the producer's own
-  // read_idx refresh below.
-  RELOCO_FAULT_SET(fi, reloco::ipc_fault::consumer_write_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
+    // Armed for the *wrong* tag: must not intercept the producer's own
+    // read_idx refresh below.
+    RELOCO_FAULT_SET(fi, reloco::ipc_fault::consumer_write_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
 
-  uint8_t dummy[10] = {0};
-  // Same legitimate catch-up as CApiProducerAcceptsLegitimateCatchUp:
-  // must still succeed, completely unaffected by the mismatched-tag hook.
-  EXPECT_EQ(10, reloco_ipc_try_write(&p, dummy, 10));
+    reloco::array<uint8_t, 10> dummy = {0};
+    // Same legitimate catch-up as CApiProducerAcceptsLegitimateCatchUp:
+    // must still succeed, completely unaffected by the mismatched-tag hook.
+    EXPECT_EQ(10, reloco_ipc_try_write(&p, dummy.data(), 10));
+  }
 }
 
 TEST(IpcRingFaultInjectionTest, CApiConsumerIgnoresProducerTagFaultDuringRealCatchUp) {
-  SharedMemorySim sim;
-  format_shared_page(sim.data(), 16);
-  reloco_ipc_producer p;
-  reloco_ipc_consumer c;
-  ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
-  ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
+  RELOCO_UNSAFE("the page holds a ring header and its data, and only this thread uses it") {
+    SharedMemorySim sim;
+    format_shared_page(sim.data(), 16);
+    reloco_ipc_producer p;
+    reloco_ipc_consumer c;
+    ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
+    ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
 
-  uint8_t fill[10] = {0};
-  ASSERT_EQ(10, reloco_ipc_try_write(&p, fill, 10)); // real write_idx=10
+    reloco::array<uint8_t, 10> fill = {0};
+    ASSERT_EQ(10, reloco_ipc_try_write(&p, fill.data(), 10)); // real write_idx=10
 
-  RELOCO_FAULT_SET(fi, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
+    RELOCO_FAULT_SET(fi, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
 
-  uint8_t dummy[10] = {0};
-  EXPECT_EQ(10, reloco_ipc_try_read(&c, dummy, 10));
+    reloco::array<uint8_t, 10> dummy = {0};
+    EXPECT_EQ(10, reloco_ipc_try_read(&c, dummy.data(), 10));
+  }
 }
 
 // =========================================================================
@@ -352,42 +372,44 @@ TEST(IpcRingFaultInjectionTest, CApiConsumerIgnoresProducerTagFaultDuringRealCat
 // =========================================================================
 
 TEST(IpcRingFaultInjectionTest, NestedFaultInjectorsRestoreOuterEffectAfterInnerDestructs) {
-  SharedMemorySim sim;
-  format_shared_page(sim.data(), 16);
-  reloco_ipc_producer p;
-  reloco_ipc_consumer c;
-  ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
-  ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
+  RELOCO_UNSAFE("the page holds a ring header and its data, and only this thread uses it") {
+    SharedMemorySim sim;
+    format_shared_page(sim.data(), 16);
+    reloco_ipc_producer p;
+    reloco_ipc_consumer c;
+    ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
+    ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
 
-  uint8_t fill[15] = {0};
-  ASSERT_EQ(15, reloco_ipc_try_write(&p, fill, 15));
-  uint8_t consumed[10] = {0};
-  ASSERT_EQ(10, reloco_ipc_try_read(&c, consumed, 10)); // real read_idx=10
+    reloco::array<uint8_t, 15> fill = {0};
+    ASSERT_EQ(15, reloco_ipc_try_write(&p, fill.data(), 15));
+    reloco::array<uint8_t, 10> consumed = {0};
+    ASSERT_EQ(10, reloco_ipc_try_read(&c, consumed.data(), 10)); // real read_idx=10
 
-  // Outer: spoofs read_idx to a nonsensical value -> every refresh while
-  // only this is armed must be rejected.
-  RELOCO_FAULT_SET(outer, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
+    // Outer: spoofs read_idx to a nonsensical value -> every refresh while
+    // only this is armed must be rejected.
+    RELOCO_FAULT_SET(outer, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
 
-  uint8_t dummy[10] = {0};
-  ASSERT_EQ(0, reloco_ipc_try_write(&p, dummy, 10)); // outer's corruption rejected, as expected
+    reloco::array<uint8_t, 10> dummy = {0};
+    ASSERT_EQ(0, reloco_ipc_try_write(&p, dummy.data(), 10)); // outer's corruption rejected, as expected
 
-  {
-    // Inner: shadows the outer hook with the *real* value, so nesting
-    // this on top must let the legitimate catch-up through again.
-    RELOCO_FAULT_SET(inner, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, 10ull);
-    EXPECT_EQ(10, reloco_ipc_try_write(&p, dummy, 10));
-  } // inner destroyed here: LIFO restore of `outer`
+    {
+      // Inner: shadows the outer hook with the *real* value, so nesting
+      // this on top must let the legitimate catch-up through again.
+      RELOCO_FAULT_SET(inner, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, 10ull);
+      EXPECT_EQ(10, reloco_ipc_try_write(&p, dummy.data(), 10));
+    } // inner destroyed here: LIFO restore of `outer`
 
-  // `outer` (still spoofing read_idx to the same nonsensical
-  // 0xFFFF...FFFF) is active again -- but real state has moved on since
-  // the first assertion above (the inner scope's legitimate write
-  // advanced write_idx by 10), so the very same spoofed value now makes
-  // `in_use = w - r` wrap to a value *beyond* `cap` instead of landing
-  // exactly on it: what was a benign "no room" rejection before is now
-  // a detected security violation. This still demonstrates the LIFO
-  // restore -- `outer`'s hook, not `inner`'s, is once again the one
-  // intercepting the refresh -- just against a different real `w`.
-  EXPECT_EQ(-EFAULT, reloco_ipc_try_write(&p, dummy, 10));
+    // `outer` (still spoofing read_idx to the same nonsensical
+    // 0xFFFF...FFFF) is active again -- but real state has moved on since
+    // the first assertion above (the inner scope's legitimate write
+    // advanced write_idx by 10), so the very same spoofed value now makes
+    // `in_use = w - r` wrap to a value *beyond* `cap` instead of landing
+    // exactly on it: what was a benign "no room" rejection before is now
+    // a detected security violation. This still demonstrates the LIFO
+    // restore -- `outer`'s hook, not `inner`'s, is once again the one
+    // intercepting the refresh -- just against a different real `w`.
+    EXPECT_EQ(-EFAULT, reloco_ipc_try_write(&p, dummy.data(), 10));
+  }
 }
 
 // =========================================================================
@@ -403,46 +425,50 @@ TEST(IpcRingFaultInjectionTest, NestedFaultInjectorsRestoreOuterEffectAfterInner
 // =========================================================================
 
 TEST(IpcRingFaultInjectionTest, ProducerRejectsSpoofedReadIdxObservedAtMountTime) {
-  SharedMemorySim sim;
-  format_shared_page(sim.data(), 16);
-  // Simulate a page that already has real, prior activity before this
-  // producer instance ever mounts it: 15 bytes written, 10 already
-  // genuinely consumed (5 live, unread bytes remain -> 11 bytes free).
-  sim.get_page()->write_idx = 15;
-  sim.get_page()->read_idx = 10;
+  RELOCO_UNSAFE("the page holds a ring header and its data, and only this thread uses it") {
+    SharedMemorySim sim;
+    format_shared_page(sim.data(), 16);
+    // Simulate a page that already has real, prior activity before this
+    // producer instance ever mounts it: 15 bytes written, 10 already
+    // genuinely consumed (5 live, unread bytes remain -> 11 bytes free).
+    sim.get_page()->write_idx = 15;
+    sim.get_page()->read_idx = 10;
 
-  reloco_ipc_producer p;
-  // Arm *before* mounting: corrupts the very first read of read_idx,
-  // inside reloco_ipc_producer_init() itself.
-  RELOCO_FAULT_SET(fi, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
-  ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
+    reloco_ipc_producer p;
+    // Arm *before* mounting: corrupts the very first read of read_idx,
+    // inside reloco_ipc_producer_init() itself.
+    RELOCO_FAULT_SET(fi, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
+    ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
 
-  uint8_t dummy[11] = {0};
-  // The real, unspoofed state has exactly 11 bytes free (cap=16,
-  // in_use=5); a spoofed mount-time read must not let this succeed with
-  // a miscomputed offset -- it must reject (conservative failure), never
-  // report success while writing over the still-unread [10, 15) region.
-  EXPECT_EQ(0, reloco_ipc_try_write(&p, dummy, 11));
+    reloco::array<uint8_t, 11> dummy = {0};
+    // The real, unspoofed state has exactly 11 bytes free (cap=16,
+    // in_use=5); a spoofed mount-time read must not let this succeed with
+    // a miscomputed offset -- it must reject (conservative failure), never
+    // report success while writing over the still-unread [10, 15) region.
+    EXPECT_EQ(0, reloco_ipc_try_write(&p, dummy.data(), 11));
+  }
 }
 
 TEST(IpcRingFaultInjectionTest, ConsumerRejectsSpoofedWriteIdxObservedAtMountTime) {
-  SharedMemorySim sim;
-  format_shared_page(sim.data(), 16);
-  // 10 bytes genuinely written, nothing consumed yet.
-  sim.get_page()->write_idx = 10;
-  sim.get_page()->read_idx = 0;
+  RELOCO_UNSAFE("the page holds a ring header and its data, and only this thread uses it") {
+    SharedMemorySim sim;
+    format_shared_page(sim.data(), 16);
+    // 10 bytes genuinely written, nothing consumed yet.
+    sim.get_page()->write_idx = 10;
+    sim.get_page()->read_idx = 0;
 
-  reloco_ipc_consumer c;
-  RELOCO_FAULT_SET(fi, reloco::ipc_fault::consumer_write_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
-  ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
+    reloco_ipc_consumer c;
+    RELOCO_FAULT_SET(fi, reloco::ipc_fault::consumer_write_idx_refresh, std::uint64_t, 0xFFFFFFFFFFFFFFFFull);
+    ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
 
-  uint8_t dummy[10] = {0};
-  // The real state has exactly 10 bytes genuinely available to read; the
-  // spoofed mount-time write_idx (0xFFFF...FFFF, with real read_idx==0)
-  // makes `available = w - r` wrap to far beyond `cap` -- a genuine
-  // security-boundary trip -- so it must reject with -EFAULT, rather
-  // than read past what the producer actually committed.
-  EXPECT_EQ(-EFAULT, reloco_ipc_try_read(&c, dummy, 10));
+    reloco::array<uint8_t, 10> dummy = {0};
+    // The real state has exactly 10 bytes genuinely available to read; the
+    // spoofed mount-time write_idx (0xFFFF...FFFF, with real read_idx==0)
+    // makes `available = w - r` wrap to far beyond `cap` -- a genuine
+    // security-boundary trip -- so it must reject with -EFAULT, rather
+    // than read past what the producer actually committed.
+    EXPECT_EQ(-EFAULT, reloco_ipc_try_read(&c, dummy.data(), 10));
+  }
 }
 
 // =========================================================================
@@ -455,51 +481,55 @@ TEST(IpcRingFaultInjectionTest, ConsumerRejectsSpoofedWriteIdxObservedAtMountTim
 // =========================================================================
 
 TEST(IpcRingFaultInjectionTest, ProducerAcceptsReadIdxSpoofedToExactlyDrainBuffer) {
-  SharedMemorySim sim;
-  format_shared_page(sim.data(), 16);
-  reloco_ipc_producer p;
-  reloco_ipc_consumer c;
-  ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
-  ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
+  RELOCO_UNSAFE("the page holds a ring header and its data, and only this thread uses it") {
+    SharedMemorySim sim;
+    format_shared_page(sim.data(), 16);
+    reloco_ipc_producer p;
+    reloco_ipc_consumer c;
+    ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
+    ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
 
-  uint8_t fill[15] = {0};
-  ASSERT_EQ(15, reloco_ipc_try_write(&p, fill, 15)); // real write_idx=15
+    reloco::array<uint8_t, 15> fill = {0};
+    ASSERT_EQ(15, reloco_ipc_try_write(&p, fill.data(), 15)); // real write_idx=15
 
-  // Spoof read_idx to exactly write_idx (in_use == 0, "fully drained" --
-  // the most extreme *legitimate-looking* value): the whole capacity
-  // must become available, exactly at the boundary, not off by one.
-  RELOCO_FAULT_SET(fi, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, 15ull);
+    // Spoof read_idx to exactly write_idx (in_use == 0, "fully drained" --
+    // the most extreme *legitimate-looking* value): the whole capacity
+    // must become available, exactly at the boundary, not off by one.
+    RELOCO_FAULT_SET(fi, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, 15ull);
 
-  uint8_t dummy[16] = {0};
-  EXPECT_EQ(16, reloco_ipc_try_write(&p, dummy, 16)); // exactly cap bytes must fit
+    reloco::array<uint8_t, 16> dummy = {0};
+    EXPECT_EQ(16, reloco_ipc_try_write(&p, dummy.data(), 16)); // exactly cap bytes must fit
+  }
 }
 
 TEST(IpcRingFaultInjectionTest, ProducerRejectsReadIdxSpoofedOneByteBeyondWriteIdx) {
-  SharedMemorySim sim;
-  format_shared_page(sim.data(), 16);
-  reloco_ipc_producer p;
-  reloco_ipc_consumer c;
-  ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
-  ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
+  RELOCO_UNSAFE("the page holds a ring header and its data, and only this thread uses it") {
+    SharedMemorySim sim;
+    format_shared_page(sim.data(), 16);
+    reloco_ipc_producer p;
+    reloco_ipc_consumer c;
+    ASSERT_EQ(0, reloco_ipc_producer_init(&p, sim.get_page(), 16));
+    ASSERT_EQ(0, reloco_ipc_consumer_init(&c, sim.get_page(), 16));
 
-  uint8_t fill[15] = {0};
-  ASSERT_EQ(15, reloco_ipc_try_write(&p, fill, 15)); // real write_idx=15
+    reloco::array<uint8_t, 15> fill = {0};
+    ASSERT_EQ(15, reloco_ipc_try_write(&p, fill.data(), 15)); // real write_idx=15
 
-  // Spoof read_idx to write_idx + 1 (the consumer claiming to have
-  // consumed a byte the producer hasn't even written yet): the smallest
-  // possible "impossible" value, one past the legitimate boundary above.
-  RELOCO_FAULT_SET(fi, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, 16ull);
+    // Spoof read_idx to write_idx + 1 (the consumer claiming to have
+    // consumed a byte the producer hasn't even written yet): the smallest
+    // possible "impossible" value, one past the legitimate boundary above.
+    RELOCO_FAULT_SET(fi, reloco::ipc_fault::producer_read_idx_refresh, std::uint64_t, 16ull);
 
-  // A request of just 1 byte would be satisfied entirely from the
-  // producer's *cached* state (15 in use, 1 free) without ever
-  // re-reading read_idx, so it would never actually exercise the armed
-  // fault point. Request 2 bytes instead: the cache (only 1 byte free)
-  // is insufficient, forcing the demand-driven refresh that observes
-  // the spoofed read_idx == 16 (write_idx + 1), which makes
-  // `in_use = w - r` underflow far past `cap` -- a genuine
-  // security-boundary trip.
-  uint8_t dummy[2] = {0};
-  EXPECT_EQ(-EFAULT, reloco_ipc_try_write(&p, dummy, 2));
+    // A request of just 1 byte would be satisfied entirely from the
+    // producer's *cached* state (15 in use, 1 free) without ever
+    // re-reading read_idx, so it would never actually exercise the armed
+    // fault point. Request 2 bytes instead: the cache (only 1 byte free)
+    // is insufficient, forcing the demand-driven refresh that observes
+    // the spoofed read_idx == 16 (write_idx + 1), which makes
+    // `in_use = w - r` underflow far past `cap` -- a genuine
+    // security-boundary trip.
+    reloco::array<uint8_t, 2> dummy = {0};
+    EXPECT_EQ(-EFAULT, reloco_ipc_try_write(&p, dummy.data(), 2));
+  }
 }
 
 

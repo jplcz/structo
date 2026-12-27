@@ -4,6 +4,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "test_global.hpp"
 #include <reloco/array.hpp>
 #include <structo/buddy_allocator.hpp>
 #include <structo/phys_page.hpp>
@@ -26,7 +28,7 @@ struct mock_page_meta {
 
 // 1024 pages of mock physical RAM
 static constexpr size_t MOCK_MEM_PAGES = 1024;
-static reloco::array<mock_page_meta, MOCK_MEM_PAGES> mock_ram;
+static const test_global<reloco::array<mock_page_meta, MOCK_MEM_PAGES>> mock_ram;
 
 // The Intrusive List implementation working on uint32_t indices
 struct test_free_list {
@@ -36,22 +38,26 @@ struct test_free_list {
   bool empty() const noexcept { return head == ~0u; }
 
   void push_front(uint32_t p) noexcept {
-    mock_ram[p].prev = ~0u;
-    mock_ram[p].next = head;
-    if (head != ~0u)
-      mock_ram[head].prev = p;
-    head = p;
+    RELOCO_UNSAFE("only this thread uses the mock page array") {
+      mock_ram.get()[p].prev = ~0u;
+      mock_ram.get()[p].next = head;
+      if (head != ~0u)
+        mock_ram.get()[head].prev = p;
+      head = p;
+    }
   }
 
   void remove(uint32_t p) noexcept {
-    uint32_t prev = mock_ram[p].prev;
-    uint32_t next = mock_ram[p].next;
-    if (prev != ~0u)
-      mock_ram[prev].next = next;
-    else
-      head = next;
-    if (next != ~0u)
-      mock_ram[next].prev = prev;
+    RELOCO_UNSAFE("only this thread uses the mock page array") {
+      uint32_t prev = mock_ram.get()[p].prev;
+      uint32_t next = mock_ram.get()[p].next;
+      if (prev != ~0u)
+        mock_ram.get()[prev].next = next;
+      else
+        head = next;
+      if (next != ~0u)
+        mock_ram.get()[next].prev = prev;
+    }
   }
 
   uint32_t pop_front() noexcept {
@@ -72,8 +78,10 @@ struct test_free_list {
     uint32_t operator*() const noexcept { return current; }
 
     iterator &operator++() noexcept {
-      current = mock_ram[current].next;
-      return *this;
+      RELOCO_UNSAFE("only this thread uses the mock page array") {
+        current = mock_ram.get()[current].next;
+        return *this;
+      }
     }
   };
 
@@ -96,14 +104,24 @@ struct test_os_traits : os_traits_base<test_os_traits, uint32_t> {
   }
 
   static bool is_same_zone(os_page_type a, os_page_type b) noexcept {
-    return mock_ram[a].zone_id == mock_ram[b].zone_id;
+    RELOCO_UNSAFE("only this thread uses the mock page array") {
+      return mock_ram.get()[a].zone_id == mock_ram.get()[b].zone_id;
+    }
   }
 
-  static uint16_t buddy_order(os_page_type p) noexcept { return mock_ram[p].buddy_order; }
-  static void set_buddy_order(os_page_type p, uint16_t order) noexcept { mock_ram[p].buddy_order = order; }
+  static uint16_t buddy_order(os_page_type p) noexcept {
+    RELOCO_UNSAFE("only this thread uses the mock page array") { return mock_ram.get()[p].buddy_order; }
+  }
+  static void set_buddy_order(os_page_type p, uint16_t order) noexcept {
+    RELOCO_UNSAFE("only this thread uses the mock page array") { mock_ram.get()[p].buddy_order = order; }
+  }
 
-  static bool is_buddy_free(os_page_type p) noexcept { return mock_ram[p].is_free; }
-  static void set_buddy_free(os_page_type p, bool free) noexcept { mock_ram[p].is_free = free; }
+  static bool is_buddy_free(os_page_type p) noexcept {
+    RELOCO_UNSAFE("only this thread uses the mock page array") { return mock_ram.get()[p].is_free; }
+  }
+  static void set_buddy_free(os_page_type p, bool free) noexcept {
+    RELOCO_UNSAFE("only this thread uses the mock page array") { mock_ram.get()[p].is_free = free; }
+  }
 };
 
 using test_page = page_view<page_4k, test_os_traits>;
@@ -117,9 +135,11 @@ using test_allocator = buddy_allocator<test_free_list, test_page, 10>;
 class BuddyAllocatorTest : public ::testing::Test {
 protected:
   void SetUp() override {
-    // Zero out memory and put it all in Zone 0
-    for (size_t i = 0; i < MOCK_MEM_PAGES; i++) {
-      mock_ram[i] = {~0u, ~0u, 0, false, 0};
+    RELOCO_UNSAFE("only this thread uses the mock page array") {
+      // Zero out memory and put it all in Zone 0
+      for (size_t i = 0; i < MOCK_MEM_PAGES; i++) {
+        mock_ram.get()[i] = {~0u, ~0u, 0, false, 0};
+      }
     }
   }
 };
@@ -129,115 +149,125 @@ protected:
 // ============================================================================
 
 TEST_F(BuddyAllocatorTest, InitCarvingPerfectPowerOfTwo) {
-  test_allocator allocator;
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    test_allocator allocator;
 
-  // Initialize with exactly 1024 pages (Order 10)
-  allocator.free_n(test_page::from_os_page(0), 1024);
+    // Initialize with exactly 1024 pages (Order 10)
+    allocator.free_n(test_page::from_os_page(0), 1024);
 
-  EXPECT_TRUE(mock_ram[0].is_free);
-  EXPECT_EQ(mock_ram[0].buddy_order, 10);
+    EXPECT_TRUE(mock_ram.get()[0].is_free);
+    EXPECT_EQ(mock_ram.get()[0].buddy_order, 10);
 
-  // Allocate that entire block
-  auto alloc_res = allocator.allocate(10);
-  ASSERT_TRUE(alloc_res.has_value());
-  EXPECT_EQ(alloc_res.value().pfn(), 0u);
-  EXPECT_FALSE(mock_ram[0].is_free);
+    // Allocate that entire block
+    auto alloc_res = allocator.allocate(10);
+    ASSERT_TRUE(alloc_res.has_value());
+    EXPECT_EQ(alloc_res.value().pfn(), 0u);
+    EXPECT_FALSE(mock_ram.get()[0].is_free);
+  }
 }
 
 TEST_F(BuddyAllocatorTest, InitCarvingUnalignedSize) {
-  test_allocator allocator;
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    test_allocator allocator;
 
-  // Initialize with 19 pages. Should carve:
-  // Order 4 (16 pages) at PFN 0
-  // Order 1 (2 pages)  at PFN 16
-  // Order 0 (1 page)   at PFN 18
-  allocator.free_n(test_page::from_os_page(0), 19);
+    // Initialize with 19 pages. Should carve:
+    // Order 4 (16 pages) at PFN 0
+    // Order 1 (2 pages)  at PFN 16
+    // Order 0 (1 page)   at PFN 18
+    allocator.free_n(test_page::from_os_page(0), 19);
 
-  EXPECT_TRUE(mock_ram[0].is_free);
-  EXPECT_EQ(mock_ram[0].buddy_order, 4);
+    EXPECT_TRUE(mock_ram.get()[0].is_free);
+    EXPECT_EQ(mock_ram.get()[0].buddy_order, 4);
 
-  EXPECT_TRUE(mock_ram[16].is_free);
-  EXPECT_EQ(mock_ram[16].buddy_order, 1);
+    EXPECT_TRUE(mock_ram.get()[16].is_free);
+    EXPECT_EQ(mock_ram.get()[16].buddy_order, 1);
 
-  EXPECT_TRUE(mock_ram[18].is_free);
-  EXPECT_EQ(mock_ram[18].buddy_order, 0);
+    EXPECT_TRUE(mock_ram.get()[18].is_free);
+    EXPECT_EQ(mock_ram.get()[18].buddy_order, 0);
+  }
 }
 
 TEST_F(BuddyAllocatorTest, PowerOfTwoSplitAndCoalesce) {
-  test_allocator allocator;
-  allocator.free_n(test_page::from_os_page(0), 16); // 16 pages = Order 4
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    test_allocator allocator;
+    allocator.free_n(test_page::from_os_page(0), 16); // 16 pages = Order 4
 
-  // Allocate Order 2 (4 pages).
-  // Splits Order 4 -> Order 3 (PFN 8) & Order 3 (PFN 0).
-  // Splits Order 3 (PFN 0) -> Order 2 (PFN 4) & Order 2 (PFN 0).
-  auto alloc_res = allocator.allocate(2);
-  ASSERT_TRUE(alloc_res.has_value());
+    // Allocate Order 2 (4 pages).
+    // Splits Order 4 -> Order 3 (PFN 8) & Order 3 (PFN 0).
+    // Splits Order 3 (PFN 0) -> Order 2 (PFN 4) & Order 2 (PFN 0).
+    auto alloc_res = allocator.allocate(2);
+    ASSERT_TRUE(alloc_res.has_value());
 
-  test_page p = alloc_res.value();
-  EXPECT_EQ(p.pfn(), 0u);
+    test_page p = alloc_res.value();
+    EXPECT_EQ(p.pfn(), 0u);
 
-  // Validate remaining free buddies
-  EXPECT_FALSE(mock_ram[0].is_free);
-  EXPECT_EQ(mock_ram[0].buddy_order, 2);
+    // Validate remaining free buddies
+    EXPECT_FALSE(mock_ram.get()[0].is_free);
+    EXPECT_EQ(mock_ram.get()[0].buddy_order, 2);
 
-  EXPECT_TRUE(mock_ram[4].is_free);
-  EXPECT_EQ(mock_ram[4].buddy_order, 2);
+    EXPECT_TRUE(mock_ram.get()[4].is_free);
+    EXPECT_EQ(mock_ram.get()[4].buddy_order, 2);
 
-  EXPECT_TRUE(mock_ram[8].is_free);
-  EXPECT_EQ(mock_ram[8].buddy_order, 3);
+    EXPECT_TRUE(mock_ram.get()[8].is_free);
+    EXPECT_EQ(mock_ram.get()[8].buddy_order, 3);
 
-  // Free the block. It should instantly coalesce back to Order 4!
-  allocator.free(p, 2);
+    // Free the block. It should instantly coalesce back to Order 4!
+    allocator.free(p, 2);
 
-  EXPECT_TRUE(mock_ram[0].is_free);
-  EXPECT_EQ(mock_ram[0].buddy_order, 4);
+    EXPECT_TRUE(mock_ram.get()[0].is_free);
+    EXPECT_EQ(mock_ram.get()[0].buddy_order, 4);
+  }
 }
 
 TEST_F(BuddyAllocatorTest, ExactPageAllocation_BinaryDecomposition) {
-  test_allocator allocator;
-  allocator.free_n(test_page::from_os_page(0), 16); // Order 4 pool
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    test_allocator allocator;
+    allocator.free_n(test_page::from_os_page(0), 16); // Order 4 pool
 
-  // Ask for exactly 5 pages. 5 in binary is 101.
-  // Closest bounding order is 3 (8 pages).
-  // 8 pages gets popped and split exactly.
-  auto alloc_res = allocator.allocate_n(5);
-  ASSERT_TRUE(alloc_res.has_value());
-  EXPECT_EQ(alloc_res.value().pfn(), 0u);
+    // Ask for exactly 5 pages. 5 in binary is 101.
+    // Closest bounding order is 3 (8 pages).
+    // 8 pages gets popped and split exactly.
+    auto alloc_res = allocator.allocate_n(5);
+    ASSERT_TRUE(alloc_res.has_value());
+    EXPECT_EQ(alloc_res.value().pfn(), 0u);
 
-  // Because of binary decomposition:
-  // It consumes PFN 0..3 (Order 2) and PFN 4 (Order 0). Total 5 pages.
-  // It MUST have returned the unused tail (PFN 5, 6, 7) back to the free list.
+    // Because of binary decomposition:
+    // It consumes PFN 0..3 (Order 2) and PFN 4 (Order 0). Total 5 pages.
+    // It MUST have returned the unused tail (PFN 5, 6, 7) back to the free list.
 
-  EXPECT_FALSE(mock_ram[0].is_free);
-  EXPECT_EQ(mock_ram[0].buddy_order, 2); // Consumed 4 pages
+    EXPECT_FALSE(mock_ram.get()[0].is_free);
+    EXPECT_EQ(mock_ram.get()[0].buddy_order, 2); // Consumed 4 pages
 
-  EXPECT_FALSE(mock_ram[4].is_free);
-  EXPECT_EQ(mock_ram[4].buddy_order, 0); // Consumed 1 page
+    EXPECT_FALSE(mock_ram.get()[4].is_free);
+    EXPECT_EQ(mock_ram.get()[4].buddy_order, 0); // Consumed 1 page
 
-  // Checking the perfectly returned tail pieces!
-  EXPECT_TRUE(mock_ram[5].is_free);
-  EXPECT_EQ(mock_ram[5].buddy_order, 0); // Freed 1 page
+    // Checking the perfectly returned tail pieces!
+    EXPECT_TRUE(mock_ram.get()[5].is_free);
+    EXPECT_EQ(mock_ram.get()[5].buddy_order, 0); // Freed 1 page
 
-  EXPECT_TRUE(mock_ram[6].is_free);
-  EXPECT_EQ(mock_ram[6].buddy_order, 1); // Freed 2 pages
+    EXPECT_TRUE(mock_ram.get()[6].is_free);
+    EXPECT_EQ(mock_ram.get()[6].buddy_order, 1); // Freed 2 pages
 
-  // The original unused half from the bounding order split (PFN 8)
-  EXPECT_TRUE(mock_ram[8].is_free);
-  EXPECT_EQ(mock_ram[8].buddy_order, 3); // Freed 8 pages
+    // The original unused half from the bounding order split (PFN 8)
+    EXPECT_TRUE(mock_ram.get()[8].is_free);
+    EXPECT_EQ(mock_ram.get()[8].buddy_order, 3); // Freed 8 pages
+  }
 }
 
 TEST_F(BuddyAllocatorTest, ExactPageFree_BinaryDecomposition) {
-  test_allocator allocator;
-  allocator.free_n(test_page::from_os_page(0), 16);
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    test_allocator allocator;
+    allocator.free_n(test_page::from_os_page(0), 16);
 
-  auto p = allocator.allocate_n(5).value();
+    auto p = allocator.allocate_n(5).value();
 
-  // Ensure free_n traverses the exact same MSB-to-LSB logic
-  // and coalesces everything flawlessly back into Order 4 (16 pages).
-  allocator.free_n(p, 5);
+    // Ensure free_n traverses the exact same MSB-to-LSB logic
+    // and coalesces everything flawlessly back into Order 4 (16 pages).
+    allocator.free_n(p, 5);
 
-  EXPECT_TRUE(mock_ram[0].is_free);
-  EXPECT_EQ(mock_ram[0].buddy_order, 4);
+    EXPECT_TRUE(mock_ram.get()[0].is_free);
+    EXPECT_EQ(mock_ram.get()[0].buddy_order, 4);
+  }
 }
 
 TEST_F(BuddyAllocatorTest, OutOfMemoryConditions) {
@@ -266,71 +296,75 @@ TEST_F(BuddyAllocatorTest, OutOfMemoryConditions) {
 // ============================================================================
 
 TEST_F(BuddyAllocatorTest, Constrained_AlignmentAndLowPfn) {
-  test_allocator allocator;
-  allocator.free_n(test_page::from_os_page(0), 1024);
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    test_allocator allocator;
+    allocator.free_n(test_page::from_os_page(0), 1024);
 
-  // Constraint: Must be at least PFN 5, but aligned to an 8-page boundary.
-  // Expectation: The math should push the start_pfn from 5 to 8.
-  test_allocator::physical_constraint c;
-  c.low_pfn = 5;
-  c.high_pfn = 1023;
-  c.alignment_pages = 8;
-  c.boundary_pages = 0;
+    // Constraint: Must be at least PFN 5, but aligned to an 8-page boundary.
+    // Expectation: The math should push the start_pfn from 5 to 8.
+    test_allocator::physical_constraint c;
+    c.low_pfn = 5;
+    c.high_pfn = 1023;
+    c.alignment_pages = 8;
+    c.boundary_pages = 0;
 
-  // Allocate 3 pages.
-  // It should take the 1024-page Order 10 block.
-  // Front padding = 8 pages (PFN 0 to 7).
-  // Allocation = 3 pages (PFN 8, 9, 10).
-  // Back padding = 1013 pages (PFN 11 to 1023).
-  auto alloc_res = allocator.allocate_constrained(3, c);
-  ASSERT_TRUE(alloc_res.has_value());
+    // Allocate 3 pages.
+    // It should take the 1024-page Order 10 block.
+    // Front padding = 8 pages (PFN 0 to 7).
+    // Allocation = 3 pages (PFN 8, 9, 10).
+    // Back padding = 1013 pages (PFN 11 to 1023).
+    auto alloc_res = allocator.allocate_constrained(3, c);
+    ASSERT_TRUE(alloc_res.has_value());
 
-  test_page p = alloc_res.value();
-  EXPECT_EQ(p.pfn(), 8u);
+    test_page p = alloc_res.value();
+    EXPECT_EQ(p.pfn(), 8u);
 
-  // Verify front padding was correctly shredded back into free lists!
-  // Front padding is 8 pages. It should form an Order 3 block at PFN 0.
-  EXPECT_TRUE(mock_ram[0].is_free);
-  EXPECT_EQ(mock_ram[0].buddy_order, 3);
+    // Verify front padding was correctly shredded back into free lists!
+    // Front padding is 8 pages. It should form an Order 3 block at PFN 0.
+    EXPECT_TRUE(mock_ram.get()[0].is_free);
+    EXPECT_EQ(mock_ram.get()[0].buddy_order, 3);
 
-  // Verify the allocation itself is marked as consumed
-  EXPECT_FALSE(mock_ram[8].is_free);
+    // Verify the allocation itself is marked as consumed
+    EXPECT_FALSE(mock_ram.get()[8].is_free);
 
-  // Freeing the 3 pages should heal the entire 1024-page block
-  allocator.free_n(p, 3);
-  EXPECT_TRUE(mock_ram[0].is_free);
-  EXPECT_EQ(mock_ram[0].buddy_order, 10);
+    // Freeing the 3 pages should heal the entire 1024-page block
+    allocator.free_n(p, 3);
+    EXPECT_TRUE(mock_ram.get()[0].is_free);
+    EXPECT_EQ(mock_ram.get()[0].buddy_order, 10);
+  }
 }
 
 TEST_F(BuddyAllocatorTest, Constrained_BoundaryCrossingPrevention) {
-  test_allocator allocator;
-  allocator.free_n(test_page::from_os_page(0), 1024);
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    test_allocator allocator;
+    allocator.free_n(test_page::from_os_page(0), 1024);
 
-  // Constraint: Start at least at PFN 14. Do NOT cross a 16-page boundary.
-  test_allocator::physical_constraint c;
-  c.low_pfn = 14;
-  c.high_pfn = 1023;
-  c.alignment_pages = 1;
-  c.boundary_pages = 16;
+    // Constraint: Start at least at PFN 14. Do NOT cross a 16-page boundary.
+    test_allocator::physical_constraint c;
+    c.low_pfn = 14;
+    c.high_pfn = 1023;
+    c.alignment_pages = 1;
+    c.boundary_pages = 16;
 
-  // Request 4 pages.
-  // If it starts at PFN 14, the block is [14, 15, 16, 17].
-  // This crosses the 16-page boundary (PFN 15 to PFN 16).
-  // The allocator should detect this and push the start to PFN 16!
-  auto alloc_res = allocator.allocate_constrained(4, c);
-  ASSERT_TRUE(alloc_res.has_value());
+    // Request 4 pages.
+    // If it starts at PFN 14, the block is [14, 15, 16, 17].
+    // This crosses the 16-page boundary (PFN 15 to PFN 16).
+    // The allocator should detect this and push the start to PFN 16!
+    auto alloc_res = allocator.allocate_constrained(4, c);
+    ASSERT_TRUE(alloc_res.has_value());
 
-  test_page p = alloc_res.value();
-  EXPECT_EQ(p.pfn(), 16u);
+    test_page p = alloc_res.value();
+    EXPECT_EQ(p.pfn(), 16u);
 
-  // The front padding (16 pages: PFN 0..15) should be free as an Order 4 block
-  EXPECT_TRUE(mock_ram[0].is_free);
-  EXPECT_EQ(mock_ram[0].buddy_order, 4);
+    // The front padding (16 pages: PFN 0..15) should be free as an Order 4 block
+    EXPECT_TRUE(mock_ram.get()[0].is_free);
+    EXPECT_EQ(mock_ram.get()[0].buddy_order, 4);
 
-  // The allocation (PFN 16..19) is consumed
-  EXPECT_FALSE(mock_ram[16].is_free);
+    // The allocation (PFN 16..19) is consumed
+    EXPECT_FALSE(mock_ram.get()[16].is_free);
 
-  allocator.free_n(p, 4);
+    allocator.free_n(p, 4);
+  }
 }
 
 TEST_F(BuddyAllocatorTest, Constrained_HighPfnRejection) {
@@ -364,28 +398,30 @@ TEST_F(BuddyAllocatorTest, Constrained_HighPfnRejection) {
 }
 
 TEST_F(BuddyAllocatorTest, Constrained_ExactFitNoPadding) {
-  test_allocator allocator;
-  allocator.free_n(test_page::from_os_page(0), 16);
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    test_allocator allocator;
+    allocator.free_n(test_page::from_os_page(0), 16);
 
-  // Constraint: We want 16 pages, aligned to 1 page, starting at PFN 0.
-  // This exactly matches the root buddy block. Front padding = 0. Back padding = 0.
-  test_allocator::physical_constraint c;
-  c.low_pfn = 0;
-  c.high_pfn = 100;
-  c.alignment_pages = 1;
-  c.boundary_pages = 0;
+    // Constraint: We want 16 pages, aligned to 1 page, starting at PFN 0.
+    // This exactly matches the root buddy block. Front padding = 0. Back padding = 0.
+    test_allocator::physical_constraint c;
+    c.low_pfn = 0;
+    c.high_pfn = 100;
+    c.alignment_pages = 1;
+    c.boundary_pages = 0;
 
-  auto alloc_res = allocator.allocate_constrained(16, c);
-  ASSERT_TRUE(alloc_res.has_value());
-  EXPECT_EQ(alloc_res.value().pfn(), 0u);
+    auto alloc_res = allocator.allocate_constrained(16, c);
+    ASSERT_TRUE(alloc_res.has_value());
+    EXPECT_EQ(alloc_res.value().pfn(), 0u);
 
-  // The block should be fully consumed, no rogue chunks freed.
-  EXPECT_FALSE(mock_ram[0].is_free);
-  EXPECT_EQ(mock_ram[0].buddy_order, 0); // Exact allocations are stamped with 0
+    // The block should be fully consumed, no rogue chunks freed.
+    EXPECT_FALSE(mock_ram.get()[0].is_free);
+    EXPECT_EQ(mock_ram.get()[0].buddy_order, 0); // Exact allocations are stamped with 0
 
-  allocator.free_n(alloc_res.value(), 16);
-  EXPECT_TRUE(mock_ram[0].is_free);
-  EXPECT_EQ(mock_ram[0].buddy_order, 4); // Heals back to Order 4 (16 pages)
+    allocator.free_n(alloc_res.value(), 16);
+    EXPECT_TRUE(mock_ram.get()[0].is_free);
+    EXPECT_EQ(mock_ram.get()[0].buddy_order, 4); // Heals back to Order 4 (16 pages)
+  }
 }
 
 // ============================================================================
@@ -475,46 +511,50 @@ TEST_F(BuddyAllocatorTest, AllocateUpTo_InvalidArguments) {
 // ============================================================================
 
 TEST_F(BuddyAllocatorTest, ReserveSplitsContainingBlockDownToExactPage) {
-  test_allocator allocator;
-  allocator.free_n(test_page::from_os_page(0), 16); // Order 4 pool
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    test_allocator allocator;
+    allocator.free_n(test_page::from_os_page(0), 16); // Order 4 pool
 
-  // Reserve PFN 10, deep inside the single Order 4 (16-page) free block.
-  auto res = allocator.reserve(test_page::from_os_page(10));
-  ASSERT_TRUE(res.has_value());
+    // Reserve PFN 10, deep inside the single Order 4 (16-page) free block.
+    auto res = allocator.reserve(test_page::from_os_page(10));
+    ASSERT_TRUE(res.has_value());
 
-  // PFN 10 must now be allocated, as an exact Order 0 page.
-  EXPECT_FALSE(mock_ram[10].is_free);
-  EXPECT_EQ(mock_ram[10].buddy_order, 0);
+    // PFN 10 must now be allocated, as an exact Order 0 page.
+    EXPECT_FALSE(mock_ram.get()[10].is_free);
+    EXPECT_EQ(mock_ram.get()[10].buddy_order, 0);
 
-  // Every sibling split off along the way must have been returned to
-  // the free lists, untouched: [0..8) Order 3, [8..10) Order 1, 11 Order 0,
-  // [12..16) Order 2.
-  EXPECT_TRUE(mock_ram[0].is_free);
-  EXPECT_EQ(mock_ram[0].buddy_order, 3);
+    // Every sibling split off along the way must have been returned to
+    // the free lists, untouched: [0..8) Order 3, [8..10) Order 1, 11 Order 0,
+    // [12..16) Order 2.
+    EXPECT_TRUE(mock_ram.get()[0].is_free);
+    EXPECT_EQ(mock_ram.get()[0].buddy_order, 3);
 
-  EXPECT_TRUE(mock_ram[8].is_free);
-  EXPECT_EQ(mock_ram[8].buddy_order, 1);
+    EXPECT_TRUE(mock_ram.get()[8].is_free);
+    EXPECT_EQ(mock_ram.get()[8].buddy_order, 1);
 
-  EXPECT_TRUE(mock_ram[11].is_free);
-  EXPECT_EQ(mock_ram[11].buddy_order, 0);
+    EXPECT_TRUE(mock_ram.get()[11].is_free);
+    EXPECT_EQ(mock_ram.get()[11].buddy_order, 0);
 
-  EXPECT_TRUE(mock_ram[12].is_free);
-  EXPECT_EQ(mock_ram[12].buddy_order, 2);
+    EXPECT_TRUE(mock_ram.get()[12].is_free);
+    EXPECT_EQ(mock_ram.get()[12].buddy_order, 2);
+  }
 }
 
 TEST_F(BuddyAllocatorTest, ReserveOfAnAlreadyAlignedOrderZeroBlock) {
-  test_allocator allocator;
-  allocator.free_n(test_page::from_os_page(0), 2); // Single Order 1 block
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    test_allocator allocator;
+    allocator.free_n(test_page::from_os_page(0), 2); // Single Order 1 block
 
-  auto res = allocator.reserve(test_page::from_os_page(0));
-  ASSERT_TRUE(res.has_value());
+    auto res = allocator.reserve(test_page::from_os_page(0));
+    ASSERT_TRUE(res.has_value());
 
-  EXPECT_FALSE(mock_ram[0].is_free);
-  EXPECT_EQ(mock_ram[0].buddy_order, 0);
+    EXPECT_FALSE(mock_ram.get()[0].is_free);
+    EXPECT_EQ(mock_ram.get()[0].buddy_order, 0);
 
-  // The buddy (PFN 1) must still be free, standing alone at Order 0.
-  EXPECT_TRUE(mock_ram[1].is_free);
-  EXPECT_EQ(mock_ram[1].buddy_order, 0);
+    // The buddy (PFN 1) must still be free, standing alone at Order 0.
+    EXPECT_TRUE(mock_ram.get()[1].is_free);
+    EXPECT_EQ(mock_ram.get()[1].buddy_order, 0);
+  }
 }
 
 TEST_F(BuddyAllocatorTest, ReserveFailsOnAlreadyAllocatedPage) {
@@ -540,65 +580,71 @@ TEST_F(BuddyAllocatorTest, ReserveFailsOutsideManagedRegion) {
 }
 
 TEST_F(BuddyAllocatorTest, ReservedPageCanBeFreedBackNormally) {
-  test_allocator allocator;
-  allocator.free_n(test_page::from_os_page(0), 16);
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    test_allocator allocator;
+    allocator.free_n(test_page::from_os_page(0), 16);
 
-  ASSERT_TRUE(allocator.reserve(test_page::from_os_page(10)).has_value());
+    ASSERT_TRUE(allocator.reserve(test_page::from_os_page(10)).has_value());
 
-  // Freeing the reserved page back should coalesce it with its
-  // untouched siblings all the way back to the original Order 4 block.
-  allocator.free(test_page::from_os_page(10), 0);
+    // Freeing the reserved page back should coalesce it with its
+    // untouched siblings all the way back to the original Order 4 block.
+    allocator.free(test_page::from_os_page(10), 0);
 
-  EXPECT_TRUE(mock_ram[0].is_free);
-  EXPECT_EQ(mock_ram[0].buddy_order, 4);
+    EXPECT_TRUE(mock_ram.get()[0].is_free);
+    EXPECT_EQ(mock_ram.get()[0].buddy_order, 4);
+  }
 }
 
 TEST_F(BuddyAllocatorTest, ClaimRangeTakesOnlyFreePagesInsideRange) {
-  test_allocator allocator;
-  allocator.free_n(test_page::from_os_page(0), 1024);
-  // Make page 100 busy: it must not be claimed.
-  ASSERT_TRUE(allocator.reserve(test_page::from_os_page(100)).has_value());
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    test_allocator allocator;
+    allocator.free_n(test_page::from_os_page(0), 1024);
+    // Make page 100 busy: it must not be claimed.
+    ASSERT_TRUE(allocator.reserve(test_page::from_os_page(100)).has_value());
 
-  size_t runs = 0, total = 0;
-  reloco::array<uint32_t, MOCK_MEM_PAGES> seen{};
-  auto claimed = allocator.claim_range(64, 191, [&](test_page first, size_t n) {
-    ++runs;
-    total += n;
-    for (size_t i = 0; i < n; ++i)
-      ++seen[first.pfn() + i];
-  });
-  EXPECT_EQ(claimed, 127u); // 128 pages in range minus the busy one
-  EXPECT_EQ(total, 127u);
-  EXPECT_GE(runs, 2u);
-  for (uint64_t pfn = 0; pfn < 1024; ++pfn) {
-    const bool in = pfn >= 64 && pfn <= 191 && pfn != 100;
-    EXPECT_EQ(seen[pfn], in ? 1u : 0u) << pfn;
+    size_t runs = 0, total = 0;
+    reloco::array<uint32_t, MOCK_MEM_PAGES> seen{};
+    auto claimed = allocator.claim_range(64, 191, [&](test_page first, size_t n) {
+      ++runs;
+      total += n;
+      for (size_t i = 0; i < n; ++i)
+        ++seen[first.pfn() + i];
+    });
+    EXPECT_EQ(claimed, 127u); // 128 pages in range minus the busy one
+    EXPECT_EQ(total, 127u);
+    EXPECT_GE(runs, 2u);
+    for (uint64_t pfn = 0; pfn < 1024; ++pfn) {
+      const bool in = pfn >= 64 && pfn <= 191 && pfn != 100;
+      EXPECT_EQ(seen[pfn], in ? 1u : 0u) << pfn;
+    }
+
+    // Everything outside the range is still allocatable; claimed pages are not free anymore.
+    EXPECT_EQ(allocator.claim_range(64, 191, [](test_page, size_t) {}), 0u);
+    EXPECT_FALSE(mock_ram.get()[64].is_free);
+    EXPECT_TRUE(mock_ram.get()[0].is_free);
   }
-
-  // Everything outside the range is still allocatable; claimed pages are not free anymore.
-  EXPECT_EQ(allocator.claim_range(64, 191, [](test_page, size_t) {}), 0u);
-  EXPECT_FALSE(mock_ram[64].is_free);
-  EXPECT_TRUE(mock_ram[0].is_free);
 }
 
 TEST_F(BuddyAllocatorTest, ClaimedRunsCanBeReturnedWithFreeN) {
-  test_allocator allocator;
-  allocator.free_n(test_page::from_os_page(0), 1024);
-  reloco::array<test_page, 16> runs{};
-  reloco::array<size_t, 16> sizes{};
-  size_t count = 0;
-  ASSERT_EQ(allocator.claim_range(300, 349,
-                                  [&](test_page f, size_t n) {
-                                    runs[count] = f;
-                                    sizes[count++] = n;
-                                  }),
-            50u);
-  // Abort path: return the runs only after claim_range has finished.
-  for (size_t i = 0; i < count; ++i)
-    allocator.free_n(runs[i], sizes[i]);
-  // After returning everything, the allocator heals back into one maximal block.
-  EXPECT_TRUE(mock_ram[0].is_free);
-  EXPECT_EQ(mock_ram[0].buddy_order, 10);
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    test_allocator allocator;
+    allocator.free_n(test_page::from_os_page(0), 1024);
+    reloco::array<test_page, 16> runs{};
+    reloco::array<size_t, 16> sizes{};
+    size_t count = 0;
+    ASSERT_EQ(allocator.claim_range(300, 349,
+                                    [&](test_page f, size_t n) {
+                                      runs[count] = f;
+                                      sizes[count++] = n;
+                                    }),
+              50u);
+    // Abort path: return the runs only after claim_range has finished.
+    for (size_t i = 0; i < count; ++i)
+      allocator.free_n(runs[i], sizes[i]);
+    // After returning everything, the allocator heals back into one maximal block.
+    EXPECT_TRUE(mock_ram.get()[0].is_free);
+    EXPECT_EQ(mock_ram.get()[0].buddy_order, 10);
+  }
 }
 
 TEST_F(BuddyAllocatorTest, ClaimRangeEmptyOrInverted) {

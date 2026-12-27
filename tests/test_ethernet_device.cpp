@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include "bootldr_test_reactor.hpp"
+#include "test_cell.hpp"
 #include <structo/bootldr/netstack.hpp>
 #include <structo/hw/ethernet_device.hpp>
 #include <structo/hw/polled_net_device.hpp>
@@ -86,7 +87,7 @@ protected:
     push_frame(my_mac, mac, arp_ethertype, p);
   }
 
-  bytes datagram(const ipv4_address &dst, std::size_t payload_len = 4) {
+  static bytes datagram(const ipv4_address &dst, std::size_t payload_len = 4) {
     bytes d = make_bytes(20 + payload_len, 0);
     ipv4_header h;
     h.protocol = ip_proto_udp;
@@ -255,13 +256,17 @@ TEST_F(EthernetDevice, ReceiveFiltersAndTrimsPadding) {
   push_frame(my_mac, peer_mac, ipv4_ethertype, padded); // ours, with padding
 
   reloco::array<std::uint8_t, 1500> buf{};
-  auto rx = eth.receive(buf);
-  rx.resume();
-  ASSERT_TRUE(rx.done());
-  auto n = rx.take();
-  ASSERT_TRUE(n.has_value());
-  EXPECT_EQ(*n, d.size());
-  EXPECT_TRUE(net_test::bytes_equal(reloco::span<const std::uint8_t>(buf.data(), *n), d));
+  std::size_t received = 0;
+  {
+    auto rx = eth.receive(buf);
+    rx.resume();
+    ASSERT_TRUE(rx.done());
+    auto n = rx.take();
+    ASSERT_TRUE(n.has_value());
+    received = *n;
+  }
+  EXPECT_EQ(received, d.size());
+  EXPECT_TRUE(net_test::bytes_equal(reloco::span<const std::uint8_t>(buf).first(received), d));
 }
 
 TEST_F(EthernetDevice, RejectsBadDatagramsAndUnconfiguredUnicast) {
@@ -282,14 +287,14 @@ TEST_F(EthernetDevice, RejectsBadDatagramsAndUnconfiguredUnicast) {
 TEST_F(EthernetDevice, NetstackPushesConfigAndAnnouncesOverEthernet) {
   hw::ethernet_device<1500, 4> dev{raw, now};
   hw::net_device_ref ip_side{dev};
-  bootldr_test::loop io;
+  const test_cell<bootldr_test::loop> io{};
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(me, mask, gw);
-  bootldr::netstack<1500> stack{io.r, ip_side, cfg};
+  bootldr::netstack<1500> stack{io->r, ip_side, cfg};
   ASSERT_TRUE(stack.start().has_value());
 
   now.advance(100);
-  io.step(100, 3);
+  io->step(100, 3);
   EXPECT_EQ(dev.config().address, me);
   EXPECT_EQ(dev.config().gateway, gw);
   ASSERT_GE(nic.tx.size(), 1u); // gratuitous ARP announcement

@@ -5,6 +5,7 @@
 #include "fixtures/elf_loader_fixtures.hpp"
 
 #include <gtest/gtest.h>
+#include <reloco/lifetime.hpp>
 #include <structo/boot/elf_loader.hpp>
 
 #include <cstddef>
@@ -21,11 +22,16 @@ using structo::boot::elf::test::elf_fixture;
 using structo::boot::elf::test::elf_fixture_table_entries;
 
 std::vector<std::byte> bytes_of(const elf_fixture &f) {
-  return std::vector<std::byte>(f.bytes, f.bytes + f.size);
+  std::vector<std::byte> out;
+  for (const std::byte b : f.bytes)
+    out.push_back(b);
+  return out;
 }
 
-reloco::span<const std::byte> view(const std::vector<std::byte> &v) { return {v.data(), v.size()}; }
-reloco::span<std::byte> view(std::vector<std::byte> &v) { return {v.data(), v.size()}; }
+reloco::span<const std::byte> view(const std::vector<std::byte> &v RELOCO_LIFETIMEBOUND) {
+  return {v.data(), v.size()};
+}
+reloco::span<std::byte> view(std::vector<std::byte> &v RELOCO_LIFETIMEBOUND) { return {v.data(), v.size()}; }
 
 std::uint64_t read_word(const std::vector<std::byte> &mem, std::size_t offset, bool is64, bool big_endian) {
   const std::size_t n = is64 ? 8 : 4;
@@ -43,17 +49,17 @@ void put_le(std::vector<std::byte> &v, std::size_t offset, std::uint64_t value, 
   }
 }
 
-std::uint16_t expected_machine(const std::string &name) {
-  if (name.rfind("x86_64", 0) == 0) {
+std::uint16_t expected_machine(reloco::string_view name) {
+  if (name.starts_with("x86_64")) {
     return elf::em_x86_64;
   }
-  if (name.rfind("aarch64", 0) == 0) {
+  if (name.starts_with("aarch64")) {
     return elf::em_aarch64;
   }
-  if (name.rfind("riscv64", 0) == 0) {
+  if (name.starts_with("riscv64")) {
     return elf::em_riscv;
   }
-  if (name.rfind("i386", 0) == 0) {
+  if (name.starts_with("i386")) {
     return elf::em_386;
   }
   return elf::em_arm;
@@ -67,7 +73,7 @@ TEST_P(ElfFixtureTest, ParsesRealToolchainOutput) {
   elf::load_policy policy;
   policy.machine = expected_machine(f.name);
   auto image = elf::elf_image::try_parse(view(file), policy);
-  ASSERT_TRUE(image.has_value()) << f.name;
+  ASSERT_TRUE(image.has_value()) << f.name.to_std();
   EXPECT_TRUE(image->position_independent());
   EXPECT_EQ(image->machine(), policy.machine);
   EXPECT_EQ(image->entry() & ~std::uint64_t{1}, f.entry);
@@ -87,14 +93,14 @@ TEST_P(ElfFixtureTest, LoadsContiguouslyAndRelocates) {
 
   const std::uint64_t run = 0x40000000;
   auto stats = image->try_relocate(view(memory), run);
-  ASSERT_TRUE(stats.has_value()) << f.name;
+  ASSERT_TRUE(stats.has_value()) << f.name.to_std();
   EXPECT_EQ(stats->applied, elf_fixture_table_entries + 1); // the table plus `cursor`
   const std::size_t word = image->is_64bit() ? 8 : 4;
   const std::size_t table = static_cast<std::size_t>(f.table - image->lowest_address());
   for (std::size_t i = 0; i < elf_fixture_table_entries; ++i) {
     EXPECT_EQ(read_word(memory, table + i * word, image->is_64bit(), image->big_endian()),
               run + (f.expected[i] - image->lowest_address()))
-        << f.name << " entry " << i;
+        << f.name.to_std() << " entry " << i;
   }
 }
 
@@ -116,7 +122,7 @@ TEST_P(ElfFixtureTest, CallbackLoadPlacesSegmentsAndZeroFills) {
                   std::uint32_t flags) noexcept -> reloco::result<reloco::span<std::byte>> {
         segments.push_back(
             placed{address, flags, std::vector<std::byte>(static_cast<std::size_t>(size), std::byte{0xCC})});
-        return view(segments.back().bytes);
+        return view(segments.at(segments.size() - 1).bytes);
       },
       elf::load_address::virtual_address, bias);
   ASSERT_TRUE(entry.has_value());
@@ -129,19 +135,21 @@ TEST_P(ElfFixtureTest, CallbackLoadPlacesSegmentsAndZeroFills) {
       continue;
     }
     ASSERT_LT(loads, segments.size());
-    const placed &p = segments[loads++];
+    const placed &p = segments.at(loads++);
     EXPECT_EQ(p.address, seg->vaddr + bias);
     EXPECT_EQ(p.flags, seg->flags);
     auto src = image->segment_bytes(*seg);
     ASSERT_TRUE(src.has_value());
     for (std::size_t b = 0; b < p.bytes.size(); ++b) {
-      EXPECT_EQ(p.bytes[b], b < src->size() ? (*src)[b] : std::byte{0}) << f.name << " byte " << b;
+      EXPECT_EQ(p.bytes.at(b), b < src->size() ? (*src)[b] : std::byte{0}) << f.name.to_std() << " byte " << b;
     }
   }
   EXPECT_EQ(loads, segments.size());
 }
 
-std::string fixture_name(const ::testing::TestParamInfo<elf_fixture> &info) { return info.param.name; }
+std::string fixture_name(const ::testing::TestParamInfo<elf_fixture> &info) {
+  return std::string(info.param.name.to_std());
+}
 
 INSTANTIATE_TEST_SUITE_P(RealBinaries, ElfFixtureTest, ::testing::ValuesIn(structo::boot::elf::test::elf_fixtures),
                          fixture_name);
@@ -182,7 +190,7 @@ protected:
 };
 
 TEST_F(ElfValidationTest, RejectsNonElfAndTruncatedFiles) {
-  file[1] = std::byte{'X'};
+  file.at(1) = std::byte{'X'};
   EXPECT_EQ(parse_error(), reloco::error::invalid_argument);
   file = bytes_of(structo::boot::elf::test::elf_fixtures[0]);
   file.resize(40);
@@ -221,7 +229,7 @@ TEST_F(ElfValidationTest, RejectsMisalignedAndOverlappingSegments) {
   file = bytes_of(structo::boot::elf::test::elf_fixtures[0]);
   std::uint64_t vaddr = 0;
   for (std::size_t i = 0; i < 8; ++i) {
-    vaddr |= std::to_integer<std::uint64_t>(file[ph(data, 16) + i]) << (8 * i);
+    vaddr |= std::to_integer<std::uint64_t>(file.at(ph(data, 16) + i)) << (8 * i);
   }
   put_le(file, ph(data, 16), vaddr + 8, 8); // vaddr no longer congruent to the offset
   EXPECT_EQ(parse_error(), reloco::error::invalid_argument);
@@ -319,7 +327,7 @@ TEST_F(ElfValidationTest, ParsesThisTestExecutable) {
   std::vector<char> raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   std::vector<std::byte> self(raw.size());
   for (std::size_t i = 0; i < raw.size(); ++i) {
-    self[i] = static_cast<std::byte>(raw[i]);
+    self.at(i) = static_cast<std::byte>(raw.at(i));
   }
   elf::load_policy policy;
   policy.allow_interpreter = true;

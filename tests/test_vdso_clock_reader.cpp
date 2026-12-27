@@ -6,6 +6,8 @@
 #include <structo/hw/vdso_clock_reader.hpp>
 #include <structo/hw/vdso_clock_writer.hpp>
 
+#include <atomic>
+
 using reloco::duration;
 using reloco::error;
 using structo::hw::cycles;
@@ -18,7 +20,7 @@ namespace {
 
 // Scripted counter: `read_counter` always returns `current_value`, settable by the test.
 struct fake_reader_traits {
-  static inline std::uint64_t current_value = 0;
+  static inline std::atomic<std::uint64_t> current_value{0};
   static std::uint64_t read_counter(vdso_clock_source) noexcept { return current_value; }
 };
 

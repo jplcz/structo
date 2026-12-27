@@ -15,13 +15,15 @@
  * header for no benefit).
  */
 
+#include <reloco/array.hpp>
+
 #include <cstddef>
 
 namespace structo::fdt::test {
 
 inline constexpr std::size_t qemu_virt_dtb_size = 8032;
 
-inline constexpr std::byte qemu_virt_dtb[qemu_virt_dtb_size] = {
+inline constexpr reloco::array<std::byte, qemu_virt_dtb_size> qemu_virt_dtb = {{
     std::byte{0xd0}, std::byte{0x0d}, std::byte{0xfe}, std::byte{0xed}, std::byte{0x00}, std::byte{0x00},
     std::byte{0x1f}, std::byte{0x60}, std::byte{0x00}, std::byte{0x00}, std::byte{0x00}, std::byte{0x38},
     std::byte{0x00}, std::byte{0x00}, std::byte{0x1d}, std::byte{0x84}, std::byte{0x00}, std::byte{0x00},
@@ -1361,6 +1363,6 @@ inline constexpr std::byte qemu_virt_dtb[qemu_virt_dtb_size] = {
     std::byte{0x73}, std::byte{0x65}, std::byte{0x65}, std::byte{0x64}, std::byte{0x00}, std::byte{0x6b},
     std::byte{0x61}, std::byte{0x73}, std::byte{0x6c}, std::byte{0x72}, std::byte{0x2d}, std::byte{0x73},
     std::byte{0x65}, std::byte{0x65}, std::byte{0x64}, std::byte{0x00},
-};
+}};
 
 } // namespace structo::fdt::test

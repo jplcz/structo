@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "scoped_threads.hpp"
 #include <reloco/lifetime.hpp>
 #include <structo/sync/softlock_detector.hpp>
 #include <structo/sync/ticket_spin_lock.hpp>
 
+#include <atomic>
 #include <cstdint>
-#include <thread>
 #include <vector>
 
 using structo::sync::ticket_spin_lock;
@@ -20,7 +22,7 @@ namespace {
 struct fake_owner_traits {
   using owner_type = std::uintptr_t;
 
-  static inline owner_type current = 1;
+  static inline std::atomic<owner_type> current{1};
 
   static owner_type current_owner() noexcept { return current; }
 };
@@ -35,7 +37,7 @@ struct fake_owner_traits_low_softlock_limit {
 
   static constexpr structo::sync::softlock_detector::counter_type softlock_limit = 4;
 
-  static inline owner_type current = 1;
+  static inline std::atomic<owner_type> current{1};
 
   static owner_type current_owner() noexcept { return current; }
 };
@@ -186,26 +188,24 @@ TEST(TicketSpinLockConcurrencyTest, MutualExclusionHoldsAcrossConcurrentThreads)
   };
 
   ticket_spin_lock<thread_owner_traits> lock;
-  int shared_counter = 0;
+  std::atomic<int> shared_counter{0};
   constexpr int num_threads = 4;
   constexpr int increments_per_thread = 2000;
 
-  std::vector<std::thread> threads;
-  threads.reserve(num_threads);
-  for (int i = 0; i < num_threads; ++i) {
-    threads.emplace_back([&] {
-      for (int j = 0; j < increments_per_thread; ++j) {
-        lock.lock();
-        ++shared_counter; // only safe to do non-atomically because of the lock's mutual exclusion
-        lock.unlock();
-      }
-    });
-  }
-  for (auto &t : threads) {
-    t.join();
-  }
+  with_threads([&lock, &shared_counter](scoped_threads &threads) {
+    for (int i = 0; i < num_threads; ++i) {
+      threads.spawn([&lock, &shared_counter]() noexcept {
+        for (int j = 0; j < increments_per_thread; ++j) {
+          lock.lock();
+          // Two steps, not an atomic increment: only the mutual exclusion under test keeps every count.
+          shared_counter.store(shared_counter.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+          lock.unlock();
+        }
+      });
+    }
+  });
 
-  EXPECT_EQ(shared_counter, num_threads * increments_per_thread);
+  EXPECT_EQ(shared_counter.load(), num_threads * increments_per_thread);
 }
 
 TEST(TicketSpinLockSoftlockTest, ContendedLockTrapsAfterSoftlockLimit) {

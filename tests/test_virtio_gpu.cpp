@@ -2,8 +2,11 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
 #include "virtio_mmio_fixture.hpp"
 
+#include <reloco/array.hpp>
+#include <reloco/lifetime.hpp>
 #include <structo/hw/framebuffer.hpp>
 #include <structo/virtio/virtio_gpu.hpp>
 #include <structo/virtio/virtio_gpu_accel.hpp>
@@ -73,7 +76,7 @@ constexpr std::uint64_t kPix = 0x1000; // guest backing pages
 class VirtioGpuTest : private display_holder, public mmio_fixture<gpu_t, 2> {
 protected:
   VirtioGpuTest() : mmio_fixture<gpu_t, 2>(display, reloco::default_allocator(), gpu::limits{4096, 8}) {}
-  recording_display &disp() { return display; }
+  recording_display &disp() RELOCO_LIFETIMEBOUND { return display; }
 
   using words = std::initializer_list<std::uint64_t>;
 
@@ -95,9 +98,9 @@ protected:
 
   std::uint32_t send(const void *req, std::size_t len, std::uint32_t resp_len = 24) {
     put(kReq, req, len);
-    sg_t out[1] = {{gaddr{kBuf + kReq}, len}};
-    sg_t in[1] = {{gaddr{kBuf + kResp}, resp_len}};
-    EXPECT_TRUE(drv_[0]->try_add(reloco::span<const sg_t>(out, 1), reloco::span<const sg_t>(in, 1), 1).has_value());
+    reloco::array<sg_t, 1> out = {{{gaddr{kBuf + kReq}, len}}};
+    reloco::array<sg_t, 1> in = {{{gaddr{kBuf + kResp}, resp_len}}};
+    EXPECT_TRUE(drv_[0]->try_add(reloco::span<const sg_t>(out), reloco::span<const sg_t>(in), 1).has_value());
     EXPECT_TRUE(drv_[0]->try_publish().has_value());
     kick(0);
     used_len = reap(0);
@@ -115,9 +118,9 @@ protected:
   // Attaches one backing page-run at kPix and fills it with a gradient: pixel i = (b=i, g=i+1, r=i+2).
   void attach(std::uint32_t id = 1, std::uint32_t pixels = 32) {
     for (std::uint32_t i = 0; i < pixels; ++i) {
-      const std::uint8_t px[4] = {static_cast<std::uint8_t>(i), static_cast<std::uint8_t>(i + 1),
-                                  static_cast<std::uint8_t>(i + 2), 0};
-      put(kPix + i * 4, px, 4);
+      const reloco::array<std::uint8_t, 4> px = {static_cast<std::uint8_t>(i), static_cast<std::uint8_t>(i + 1),
+                                                 static_cast<std::uint8_t>(i + 2), 0};
+      put(kPix + i * 4, px.data(), 4);
     }
     reloco::array<std::byte, 64> b{};
     auto s = b.as_span();
@@ -134,7 +137,7 @@ protected:
 
 TEST_F(VirtioGpuTest, IdentityAndConfig) {
   EXPECT_EQ(rd(reg::device_id), 16u);
-  EXPECT_EQ(dev_.size(), reg::config + gpu::config_size);
+  EXPECT_EQ(dev_->size(), reg::config + gpu::config_size);
   EXPECT_EQ(rd(reg::config + 8), 1u);  // num_scanouts
   EXPECT_EQ(rd(reg::config + 12), 0u); // num_capsets
 }
@@ -143,12 +146,12 @@ TEST_F(VirtioGpuTest, DisplayInfoReportsScanout) {
   bring_up();
   EXPECT_EQ(cmd(gpu::cmd_get_display_info, {}, 0, 0, 24 + 16 * 24), gpu::resp_ok_display_info);
   EXPECT_EQ(used_len, 24 + 16 * 24);
-  std::uint32_t e[6] = {};
-  get(kResp + 24, e, sizeof e);
+  reloco::array<std::uint32_t, 6> e = {};
+  get(kResp + 24, e.data(), sizeof e);
   EXPECT_EQ(e[2], 8u);
   EXPECT_EQ(e[3], 4u);
   EXPECT_EQ(e[4], 1u); // enabled
-  get(kResp + 24 + 24, e, sizeof e);
+  get(kResp + 24 + 24, e.data(), sizeof e);
   EXPECT_EQ(e[4], 0u); // scanout 1 disabled
 }
 
@@ -276,20 +279,20 @@ TEST_F(VirtioGpuTest, TransferNeedsBackingAndDetachRemovesIt) {
 TEST_F(VirtioGpuTest, AttachValidation) {
   bring_up();
   make_resource();
-  reloco::array<std::byte, 96> b{};
-  auto s = b.as_span();
+  const test_cell<reloco::array<std::byte, 96>> b{};
+  auto s = b->as_span();
   store_le<std::uint32_t>(s, gpu::cmd_resource_attach_backing);
   store_le<std::uint32_t>(s.subspan(24), 1);
   store_le<std::uint32_t>(s.subspan(28), 9); // more than max_backing_entries (8)
-  EXPECT_EQ(send(b.data(), 96), gpu::resp_err_invalid_parameter);
+  EXPECT_EQ(send(b->data(), 96), gpu::resp_err_invalid_parameter);
   store_le<std::uint32_t>(s.subspan(28), 3); // claims 3 entries but only 1 is sent
-  EXPECT_EQ(send(b.data(), 48), gpu::resp_err_invalid_parameter);
+  EXPECT_EQ(send(b->data(), 48), gpu::resp_err_invalid_parameter);
   store_le<std::uint32_t>(s.subspan(28), 1);
   store_le<std::uint64_t>(s.subspan(32), ~std::uint64_t{0}); // addr + len wraps
   store_le<std::uint32_t>(s.subspan(40), 16);
-  EXPECT_EQ(send(b.data(), 48), gpu::resp_err_invalid_parameter);
+  EXPECT_EQ(send(b->data(), 48), gpu::resp_err_invalid_parameter);
   store_le<std::uint32_t>(s.subspan(24), 5); // unknown resource
-  EXPECT_EQ(send(b.data(), 48), gpu::resp_err_invalid_resource_id);
+  EXPECT_EQ(send(b->data(), 48), gpu::resp_err_invalid_resource_id);
 }
 
 TEST_F(VirtioGpuTest, AttachTwiceIsRefused) {
@@ -334,8 +337,8 @@ TEST_F(VirtioGpuTest, UnknownAndShortCommandsAreAnswered) {
   EXPECT_EQ(cmd(0x108, {0, 0}), gpu::resp_err_unspec);                               // GET_CAPSET_INFO: no capsets
   EXPECT_EQ(cmd(0x10a, {0, 0}), gpu::resp_err_unspec);                               // GET_EDID: not offered
   EXPECT_EQ(cmd(gpu::cmd_resource_create_2d, {1}), gpu::resp_err_invalid_parameter); // truncated body
-  std::uint8_t tiny[4] = {};
-  EXPECT_EQ(send(tiny, sizeof tiny), gpu::resp_err_invalid_parameter);
+  reloco::array<std::uint8_t, 4> tiny = {};
+  EXPECT_EQ(send(tiny.data(), sizeof tiny), gpu::resp_err_invalid_parameter);
 }
 
 TEST_F(VirtioGpuTest, SmallResponseBufferGetsNothing) {
@@ -347,16 +350,16 @@ TEST_F(VirtioGpuTest, SmallResponseBufferGetsNothing) {
 TEST_F(VirtioGpuTest, CursorCommandsReachDisplay) {
   bring_up();
   make_resource(2, 8, 4);
-  reloco::array<std::byte, 56> b{};
-  auto s = b.as_span();
+  const test_cell<reloco::array<std::byte, 56>> b{};
+  auto s = b->as_span();
   store_le<std::uint32_t>(s, gpu::cmd_update_cursor);
   store_le<std::uint32_t>(s.subspan(24), 0); // scanout
   store_le<std::uint32_t>(s.subspan(28), 30);
   store_le<std::uint32_t>(s.subspan(32), 40);
   store_le<std::uint32_t>(s.subspan(40), 2); // resource
   store_le<std::uint32_t>(s.subspan(44), 5); // hot_x
-  put(0x800, b.data(), b.size());
-  post_out(1, 0x800, b.size());
+  put(0x800, b->data(), b->size());
+  post_out(1, 0x800, b->size());
   kick(1);
   EXPECT_EQ(reap(1), 0); // no response on the cursor queue
   EXPECT_TRUE(disp().cursor_visible);
@@ -365,8 +368,8 @@ TEST_F(VirtioGpuTest, CursorCommandsReachDisplay) {
 
   store_le<std::uint32_t>(s, gpu::cmd_move_cursor);
   store_le<std::uint32_t>(s.subspan(28), 31);
-  put(0x800, b.data(), b.size());
-  post_out(1, 0x800, b.size());
+  put(0x800, b->data(), b->size());
+  post_out(1, 0x800, b->size());
   kick(1);
   EXPECT_EQ(reap(1), 0);
   EXPECT_EQ(disp().cx, 31u);
@@ -382,19 +385,27 @@ struct counting_backend {
 } // namespace
 
 template <> struct structo::hw::gpu_accel_traits<counting_backend> {
-  static std::size_t width(const counting_backend &b) noexcept { return b.fb->width(); }
-  static std::size_t height(const counting_backend &b) noexcept { return b.fb->height(); }
+  static std::size_t width(const counting_backend &b) noexcept {
+    RELOCO_UNSAFE("fb is set by the test, and its framebuffer outlives the backend") { return b.fb->width(); }
+  }
+  static std::size_t height(const counting_backend &b) noexcept {
+    RELOCO_UNSAFE("fb is set by the test, and its framebuffer outlives the backend") { return b.fb->height(); }
+  }
   static void clear(counting_backend &b, rgb_color c) noexcept {
-    ++b.clears;
-    b.fb->clear(c);
+    RELOCO_UNSAFE("fb is set by the test, and its framebuffer outlives the backend") {
+      ++b.clears;
+      b.fb->clear(c);
+    }
   }
   static void fill_rect(counting_backend &b, std::size_t x, std::size_t y, std::size_t w, std::size_t h,
                         rgb_color c) noexcept {
-    b.fb->fill_rect(x, y, w, h, c);
+    RELOCO_UNSAFE("fb is set by the test, and its framebuffer outlives the backend") { b.fb->fill_rect(x, y, w, h, c); }
   }
   static void draw_line(counting_backend &b, std::ptrdiff_t x0, std::ptrdiff_t y0, std::ptrdiff_t x1, std::ptrdiff_t y1,
                         rgb_color c) noexcept {
-    b.fb->draw_line(x0, y0, x1, y1, c);
+    RELOCO_UNSAFE("fb is set by the test, and its framebuffer outlives the backend") {
+      b.fb->draw_line(x0, y0, x1, y1, c);
+    }
   }
 };
 
@@ -437,30 +448,32 @@ std::uint8_t blue_at(const hw::framebuffer<hw::xrgb8888> &fb, std::size_t x, std
 }
 
 TEST(VirtioGpuFramebufferTest, AccelDisplayPresentsToFramebufferAndClearsThroughAccel) {
-  reloco::array<std::byte, 4 * 4 * 2> store{};
-  auto fb = hw::framebuffer<hw::xrgb8888>::try_create(store.as_span(), 4, 2, 16);
-  ASSERT_TRUE(fb.has_value());
-  counting_backend backend{&*fb};
-  hw::gpu_accel_ref accel(backend);
-  framebuffer_accel_display<hw::xrgb8888> display(*fb, accel);
+  RELOCO_UNSAFE("the framebuffer is declared before the backend that points at it") {
+    reloco::array<std::byte, 4 * 4 * 2> store{};
+    auto fb = hw::framebuffer<hw::xrgb8888>::try_create(store.as_span(), 4, 2, 16);
+    ASSERT_TRUE(fb.has_value());
+    counting_backend backend{&*fb};
+    hw::gpu_accel_ref accel(backend);
+    framebuffer_accel_display<hw::xrgb8888> display(*fb, accel);
 
-  reloco::array<std::byte, 4 * 4 * 2> px{};
-  px[0] = std::byte{0x30};
-  px[2] = std::byte{0x10};
-  gpu::surface src{reloco::span<const std::byte>(px.data(), px.size()), 4, 2, 16, gpu::format_b8g8r8x8};
-  ASSERT_TRUE(display.try_present(0, src, gpu::rect{0, 0, 1, 1}, 1, 1).has_value());
-  EXPECT_EQ(blue_at(*fb, 1, 1), 0x30);
-  EXPECT_EQ(backend.clears, 0);
+    reloco::array<std::byte, 4 * 4 * 2> px{};
+    px[0] = std::byte{0x30};
+    px[2] = std::byte{0x10};
+    gpu::surface src{reloco::span<const std::byte>(px.data(), px.size()), 4, 2, 16, gpu::format_b8g8r8x8};
+    ASSERT_TRUE(display.try_present(0, src, gpu::rect{0, 0, 1, 1}, 1, 1).has_value());
+    EXPECT_EQ(blue_at(*fb, 1, 1), 0x30);
+    EXPECT_EQ(backend.clears, 0);
 
-  display.scanout_disabled(0);
-  EXPECT_EQ(backend.clears, 1);
-  EXPECT_EQ(blue_at(*fb, 1, 1), 0);
+    display.scanout_disabled(0);
+    EXPECT_EQ(backend.clears, 1);
+    EXPECT_EQ(blue_at(*fb, 1, 1), 0);
 
-  // Unbound accel falls back to the framebuffer itself.
-  framebuffer_accel_display<hw::xrgb8888> plain(*fb, hw::gpu_accel_ref());
-  ASSERT_TRUE(plain.try_present(0, src, gpu::rect{0, 0, 1, 1}, 1, 1).has_value());
-  plain.scanout_disabled(0);
-  EXPECT_EQ(blue_at(*fb, 1, 1), 0);
+    // Unbound accel falls back to the framebuffer itself.
+    framebuffer_accel_display<hw::xrgb8888> plain(*fb, hw::gpu_accel_ref());
+    ASSERT_TRUE(plain.try_present(0, src, gpu::rect{0, 0, 1, 1}, 1, 1).has_value());
+    plain.scanout_disabled(0);
+    EXPECT_EQ(blue_at(*fb, 1, 1), 0);
+  }
 }
 
 } // namespace

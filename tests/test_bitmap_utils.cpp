@@ -19,7 +19,7 @@ constexpr std::size_t kBits = 70; // deliberately not a multiple of bits_per_wor
 /** @brief Fixture for `bitmap_utils` tests: a fresh, zeroed backing array per test. */
 class BitmapUtilsTest : public ::testing::Test {
 protected:
-  unsigned long words_[bitmap_utils::word_count_for(kBits)]{};
+  reloco::array<unsigned long, bitmap_utils::word_count_for(kBits)> words_{};
   reloco::span<unsigned long> bits_{words_};
   reloco::span<const unsigned long> cbits_{words_};
 };
@@ -145,12 +145,14 @@ TEST_F(BitmapUtilsTest, AtomicSetClearTestToggleRoundTrip) {
 }
 
 TEST_F(BitmapUtilsTest, AtomicTestAndSetClearToggleReturnPreviousValue) {
-  EXPECT_FALSE(bitmap_utils::unsafe_atomic_test_and_set(bits_, 9));
-  EXPECT_TRUE(bitmap_utils::unsafe_atomic_test_and_set(bits_, 9)); // already set now
-  EXPECT_TRUE(bitmap_utils::unsafe_atomic_test_and_clear(bits_, 9));
-  EXPECT_FALSE(bitmap_utils::unsafe_atomic_test_and_clear(bits_, 9)); // already clear now
-  EXPECT_FALSE(bitmap_utils::unsafe_atomic_test_and_toggle(bits_, 9));
-  EXPECT_TRUE(bitmap_utils::atomic_test(cbits_, kBits, 9));
+  RELOCO_UNSAFE("the words hold every bit the calls name") {
+    EXPECT_FALSE(bitmap_utils::unsafe_atomic_test_and_set(bits_, 9));
+    EXPECT_TRUE(bitmap_utils::unsafe_atomic_test_and_set(bits_, 9)); // already set now
+    EXPECT_TRUE(bitmap_utils::unsafe_atomic_test_and_clear(bits_, 9));
+    EXPECT_FALSE(bitmap_utils::unsafe_atomic_test_and_clear(bits_, 9)); // already clear now
+    EXPECT_FALSE(bitmap_utils::unsafe_atomic_test_and_toggle(bits_, 9));
+    EXPECT_TRUE(bitmap_utils::atomic_test(cbits_, kBits, 9));
+  }
 }
 
 TEST_F(BitmapUtilsTest, AtomicLowestSetMatchesNonAtomic) {
@@ -173,17 +175,19 @@ TEST_F(BitmapUtilsTest, AtomicFindAndSetClaimsLowestClearBitAcrossWords) {
 }
 
 TEST_F(BitmapUtilsTest, AtomicSnapshotCopiesWordByWord) {
-  bitmap_utils::set(bits_, kBits, 1);
-  bitmap_utils::set(bits_, kBits, bitmap_utils::bits_per_word + 2);
+  RELOCO_UNSAFE("the words hold every bit the calls name") {
+    bitmap_utils::set(bits_, kBits, 1);
+    bitmap_utils::set(bits_, kBits, bitmap_utils::bits_per_word + 2);
 
-  unsigned long dst_words[bitmap_utils::word_count_for(kBits)]{};
-  reloco::span<unsigned long> dst(dst_words);
-  bitmap_utils::atomic_snapshot(cbits_, dst);
+    unsigned long dst_words[bitmap_utils::word_count_for(kBits)]{};
+    reloco::span<unsigned long> dst(dst_words);
+    bitmap_utils::atomic_snapshot(cbits_, dst);
 
-  reloco::span<const unsigned long> cdst(dst_words);
-  EXPECT_TRUE(bitmap_utils::test(cdst, kBits, 1));
-  EXPECT_TRUE(bitmap_utils::test(cdst, kBits, bitmap_utils::bits_per_word + 2));
-  EXPECT_EQ(bitmap_utils::count(cdst), 2u);
+    reloco::span<const unsigned long> cdst(dst_words);
+    EXPECT_TRUE(bitmap_utils::test(cdst, kBits, 1));
+    EXPECT_TRUE(bitmap_utils::test(cdst, kBits, bitmap_utils::bits_per_word + 2));
+    EXPECT_EQ(bitmap_utils::count(cdst), 2u);
+  }
 }
 
 // ---------------------------------------------------------------------------

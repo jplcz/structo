@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
 #include <gtest/gtest.h>
 #include <structo/bootldr/netstack.hpp>
 #include <structo/bootldr/tftp.hpp>
@@ -111,14 +112,14 @@ bytes server_reply(std::uint8_t type, std::uint32_t xid) {
     b[16 + i] = leased.octets[i];
   for (std::size_t i = 0; i < 6; ++i)
     b[28 + i] = mac[i];
+  const bytes cookie = make_bytes({0x63, 0x82, 0x53, 0x63});
+  append(b, cookie);
   auto opt = [&](std::uint8_t code, std::initializer_list<std::uint8_t> v) {
     push(b, code);
     push(b, static_cast<std::uint8_t>(v.size()));
     for (auto x : v)
       push(b, x);
   };
-  const bytes cookie = make_bytes({0x63, 0x82, 0x53, 0x63});
-  append(b, cookie);
   opt(53, {type});
   opt(54, {10, 0, 0, 1});
   opt(1, {255, 255, 255, 0});
@@ -305,6 +306,7 @@ TEST_F(Netstack, DhcpLeasesAddress) {
 TEST_F(Netstack, UnhandledDatagramsAreDroppedOrPassedToHandler) {
   bootldr::netstack_config cfg;
   cfg.static_ip = ipv4_config::make_static(board);
+  const test_cell<seen> s{};
   bootldr::netstack<mtu> net{r, nic, cfg};
   ASSERT_TRUE(net.start().has_value());
   step();
@@ -314,15 +316,14 @@ TEST_F(Netstack, UnhandledDatagramsAreDroppedOrPassedToHandler) {
   step();
   EXPECT_EQ(net.stats().rx_dropped, 1u);
 
-  seen s;
   net.set_packet_handler([&s](const ipv4_packet &p) noexcept {
-    ++s.count;
-    s.protocol = p.header.protocol;
+    ++s->count;
+    s->protocol = p.header.protocol;
   });
   inject(ip_packet(ip_proto_udp, host, board, payload));
   step();
-  EXPECT_EQ(s.count, 1);
-  EXPECT_EQ(s.protocol, ip_proto_udp);
+  EXPECT_EQ(s->count, 1);
+  EXPECT_EQ(s->protocol, ip_proto_udp);
   EXPECT_EQ(net.stats().rx_dropped, 1u);
 }
 

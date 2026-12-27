@@ -8,6 +8,8 @@
 
 #include <gtest/gtest.h>
 
+#include "test_cell.hpp"
+#include <reloco/lifetime.hpp>
 #include <structo/arch/riscv/aplic.hpp>
 #include <structo/arch/riscv/imsic.hpp>
 #include <structo/arch/riscv/plic.hpp>
@@ -16,6 +18,7 @@
 
 #include <reloco/array.hpp>
 
+#include <atomic>
 #include <cstdint>
 
 namespace {
@@ -45,15 +48,16 @@ struct value_log {
   [[nodiscard]] std::uint64_t last() const noexcept { return count == 0 ? 0 : values[count - 1]; }
 };
 
-template <typename T, std::size_t N> reloco::span<T> span_of(reloco::array<T, N> &a) noexcept {
+template <typename T, std::size_t N> reloco::span<T> span_of(reloco::array<T, N> &a RELOCO_LIFETIMEBOUND) noexcept {
   return reloco::span<T>(a.data(), a.size());
 }
-template <typename T, std::size_t N> reloco::span<const T> cspan_of(const reloco::array<T, N> &a) noexcept {
+template <typename T, std::size_t N>
+reloco::span<const T> cspan_of(const reloco::array<T, N> &a RELOCO_LIFETIMEBOUND) noexcept {
   return reloco::span<const T>(a.data(), a.size());
 }
 
 /** The hart the drivers run on, switchable by the tests. */
-std::uint32_t current_hart = 0;
+std::atomic<std::uint32_t> current_hart{0};
 struct test_hart {
   static std::uint32_t current() noexcept { return current_hart; }
 };
@@ -63,7 +67,7 @@ struct no_sync {
   static void after_csr() noexcept {}
 };
 
-int handled_id = -1;
+std::atomic<int> handled_id{-1};
 void on_irq(const irq_source &s) noexcept { handled_id = static_cast<int>(s.irq()); }
 
 // ============================================================================
@@ -193,49 +197,57 @@ struct imsic_state {
 template <unsigned Xlen> class fake_imsic_csr {
 public:
   static constexpr unsigned xlen = Xlen;
-  explicit fake_imsic_csr(imsic_state *s = nullptr) noexcept : s_(s) {}
+  explicit fake_imsic_csr(imsic_state *s RELOCO_LIFETIMEBOUND = nullptr) noexcept : s_(s) {}
 
   std::uint64_t read(std::uint32_t sel) const noexcept {
-    std::uint64_t *r = reg(sel);
-    if (r == nullptr)
-      return sel == 0x70 ? s_->eidelivery : sel == 0x72 ? s_->eithreshold : 0;
-    return part(*r, sel);
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") {
+      std::uint64_t *r = reg(sel);
+      if (r == nullptr)
+        return sel == 0x70 ? s_->eidelivery : sel == 0x72 ? s_->eithreshold : 0;
+      return part(*r, sel);
+    }
   }
   void write(std::uint32_t sel, std::uint64_t v) const noexcept {
-    if (sel == 0x70) {
-      s_->eidelivery = v & 1;
-      return;
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") {
+      if (sel == 0x70) {
+        s_->eidelivery = v & 1;
+        return;
+      }
+      if (sel == 0x72) {
+        s_->eithreshold = v & 0x7FF;
+        return;
+      }
+      if (std::uint64_t *r = reg(sel))
+        put(*r, sel, v);
     }
-    if (sel == 0x72) {
-      s_->eithreshold = v & 0x7FF;
-      return;
-    }
-    if (std::uint64_t *r = reg(sel))
-      put(*r, sel, v);
   }
   void set(std::uint32_t sel, std::uint64_t v) const noexcept { write(sel, read(sel) | v); }
   void clear(std::uint32_t sel, std::uint64_t v) const noexcept { write(sel, read(sel) & ~v); }
   std::uint32_t claim() const noexcept {
-    const std::uint32_t id = s_->claimable();
-    s_->eip &= ~bit(id);
-    return (id << 16) | id;
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") {
+      const std::uint32_t id = s_->claimable();
+      s_->eip &= ~bit(id);
+      return (id << 16) | id;
+    }
   }
 
 private:
   /** The model's word behind selector @p sel (identities 0..63 only), or null. */
   std::uint64_t *reg(std::uint32_t sel) const noexcept {
-    const bool eip = sel >= 0x80 && sel < 0xC0;
-    const bool eie = sel >= 0xC0 && sel < 0x100;
-    if (!eip && !eie)
-      return nullptr;
-    const std::uint32_t index = sel - (eip ? 0x80u : 0xC0u);
-    if (Xlen == 64 && (index & 1) != 0) {
-      s_->bad_select = true; // RV64 has no odd-numbered eip/eie registers.
-      return nullptr;
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") {
+      const bool eip = sel >= 0x80 && sel < 0xC0;
+      const bool eie = sel >= 0xC0 && sel < 0x100;
+      if (!eip && !eie)
+        return nullptr;
+      const std::uint32_t index = sel - (eip ? 0x80u : 0xC0u);
+      if (Xlen == 64 && (index & 1) != 0) {
+        s_->bad_select = true; // RV64 has no odd-numbered eip/eie registers.
+        return nullptr;
+      }
+      if (index > (Xlen == 64 ? 0u : 1u))
+        return nullptr; // Past the 63 identities: read-only zero.
+      return eip ? &s_->eip : &s_->eie;
     }
-    if (index > (Xlen == 64 ? 0u : 1u))
-      return nullptr; // Past the 63 identities: read-only zero.
-    return eip ? &s_->eip : &s_->eie;
   }
   static std::uint64_t part(std::uint64_t word, std::uint32_t sel) noexcept {
     if (Xlen == 64)
@@ -263,11 +275,13 @@ struct fake_imsic_files {
 
   std::uint32_t read32(std::uint64_t) noexcept { return 0; }
   void write32(std::uint64_t a, std::uint32_t v) noexcept {
-    addresses.add(a);
-    values.add(v);
-    const std::uint64_t hart = a / 0x1000;
-    if (a % 0x1000 == 0 && hart < files.size() && files[hart] != nullptr && v >= 1 && v <= imsic_state::ids)
-      files[hart]->eip |= bit(v);
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") {
+      addresses.add(a);
+      values.add(v);
+      const std::uint64_t hart = a / 0x1000;
+      if (a % 0x1000 == 0 && hart < files.size() && files[hart] != nullptr && v >= 1 && v <= imsic_state::ids)
+        files[hart]->eip |= bit(v);
+    }
   }
 };
 
@@ -315,17 +329,19 @@ struct fake_aplic {
     ip |= bit(s);
   }
   void deliver() noexcept {
-    if (!msi() || (domaincfg & 0x100) == 0)
-      return;
-    for (std::uint32_t s = 1; s <= sources; ++s)
-      if ((ip & ie & bit(s)) != 0) {
-        ip &= ~bit(s);
-        const std::uint32_t hart_index = target[s] >> 18;
-        const std::uint32_t eiid = target[s] & 0x7FF;
-        msis.add((std::uint64_t{hart_index} << 16) | eiid);
-        if (hart_index == 0 && imsic != nullptr && eiid <= imsic_state::ids)
-          imsic->eip |= bit(eiid);
-      }
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") {
+      if (!msi() || (domaincfg & 0x100) == 0)
+        return;
+      for (std::uint32_t s = 1; s <= sources; ++s)
+        if ((ip & ie & bit(s)) != 0) {
+          ip &= ~bit(s);
+          const std::uint32_t hart_index = target[s] >> 18;
+          const std::uint32_t eiid = target[s] & 0x7FF;
+          msis.add((std::uint64_t{hart_index} << 16) | eiid);
+          if (hart_index == 0 && imsic != nullptr && eiid <= imsic_state::ids)
+            imsic->eip |= bit(eiid);
+        }
+    }
   }
   std::uint32_t claimi(std::uint32_t idc) noexcept {
     std::uint32_t best = 0;
@@ -512,20 +528,20 @@ struct RiscvIrqTest : ::testing::Test {
 };
 
 TEST_F(RiscvIrqTest, DecodesDevicetreeSpecifiers) {
-  const std::uint32_t plic_cells[] = {10};
-  auto p = irq::decode_fdt(reloco::span<const std::uint32_t>(plic_cells, 1));
+  const reloco::array<std::uint32_t, 1> plic_cells = {10};
+  auto p = irq::decode_fdt(reloco::span<const std::uint32_t>(plic_cells));
   ASSERT_TRUE(p);
   EXPECT_EQ(p->id, 10u);
   EXPECT_EQ(p->trigger.trigger, irq_trigger::conform);
-  const std::uint32_t aplic_cells[] = {7, 2};
-  auto a = irq::decode_fdt(reloco::span<const std::uint32_t>(aplic_cells, 2));
+  const reloco::array<std::uint32_t, 2> aplic_cells = {7, 2};
+  auto a = irq::decode_fdt(reloco::span<const std::uint32_t>(aplic_cells));
   ASSERT_TRUE(a);
   EXPECT_EQ(a->trigger.trigger, irq_trigger::edge);
   EXPECT_EQ(a->trigger.polarity, irq_polarity::active_low);
-  const std::uint32_t zero[] = {0};
-  EXPECT_FALSE(irq::decode_fdt(reloco::span<const std::uint32_t>(zero, 1)));
-  const std::uint32_t bad_type[] = {3, 3};
-  EXPECT_FALSE(irq::decode_fdt(reloco::span<const std::uint32_t>(bad_type, 2)));
+  const reloco::array<std::uint32_t, 1> zero = {0};
+  EXPECT_FALSE(irq::decode_fdt(reloco::span<const std::uint32_t>(zero)));
+  const reloco::array<std::uint32_t, 2> bad_type = {3, 3};
+  EXPECT_FALSE(irq::decode_fdt(reloco::span<const std::uint32_t>(bad_type)));
 }
 
 // ============================================================================
@@ -535,8 +551,8 @@ TEST_F(RiscvIrqTest, DecodesDevicetreeSpecifiers) {
 struct PlicTest : RiscvIrqTest {
   fake_plic hw;
   structo::io_space_ref<structo::device_io_space> regs{hw};
-  plic_t drv{regs, 0};
-  reloco::array<irq::line, 64> lines;
+  const test_cell<plic_t> drv{regs, 0u};
+  const test_cell<reloco::array<irq::line, 64>> lines{};
   const reloco::array<riscv::plic_context, 4> contexts{{{0, irq::privilege::machine},
                                                         {0, irq::privilege::supervisor},
                                                         {1, irq::privilege::machine},
@@ -545,18 +561,18 @@ struct PlicTest : RiscvIrqTest {
   reloco::result<void> init(irq::privilege at = irq::privilege::supervisor) {
     riscv::plic_config cfg;
     cfg.level = at;
-    return drv.try_init(cfg, {span_of(lines), cspan_of(contexts)}, 63);
+    return drv->try_init(cfg, {span_of(*lines), cspan_of(contexts)}, 63);
   }
 };
 
 TEST_F(PlicTest, ProbeFindsSourcesAndPriorityBits) {
   hw.prio[5] = 3;
-  auto info = drv.probe(63);
+  auto info = drv->probe(63);
   ASSERT_TRUE(info);
   EXPECT_EQ(info->sources, 40u);
   EXPECT_EQ(info->max_priority, 7u);
   EXPECT_EQ(hw.prio[5], 3u); // Put back.
-  auto bounded = drv.probe(20);
+  auto bounded = drv->probe(20);
   ASSERT_TRUE(bounded);
   EXPECT_EQ(bounded->sources, 20u);
 }
@@ -573,16 +589,16 @@ TEST_F(PlicTest, InitTouchesOnlyItsOwnLevel) {
   EXPECT_EQ(hw.enable[1], 0u);
   EXPECT_EQ(hw.enable[3], 0u);
   EXPECT_EQ(hw.threshold[1], 0u);
-  auto ctx = drv.context_of(1);
+  auto ctx = drv->context_of(1);
   ASSERT_TRUE(ctx);
   EXPECT_EQ(*ctx, 3u);
 }
 
 TEST_F(PlicTest, ClaimsHandlesAndCompletes) {
   ASSERT_TRUE(init());
-  irqc_ref pic(drv);
-  const std::uint32_t cells[] = {10};
-  auto data = irq_map_data::try_from_fdt(reloco::span<const std::uint32_t>(cells, 1));
+  irqc_ref pic(*drv);
+  const reloco::array<std::uint32_t, 1> cells = {10};
+  auto data = irq_map_data::try_from_fdt(reloco::span<const std::uint32_t>(cells));
   ASSERT_TRUE(data);
   auto src = pic.map_intr(*data);
   ASSERT_TRUE(src);
@@ -591,7 +607,7 @@ TEST_F(PlicTest, ClaimsHandlesAndCompletes) {
   EXPECT_EQ(hw.enable[1], bit(10));
   hw.raise(10);
   hw.lower(10); // The handler would quiet the device; here it is already quiet.
-  const irq::dispatch_result r = drv.dispatch();
+  const irq::dispatch_result r = drv->dispatch();
   EXPECT_EQ(r.handled, 1u);
   EXPECT_EQ(handled_id, 10);
   ASSERT_EQ(hw.completes.count, 1u);
@@ -604,28 +620,28 @@ TEST_F(PlicTest, ClaimsHandlesAndCompletes) {
 
 TEST_F(PlicTest, PriorityAndThresholdDecideTheOrder) {
   ASSERT_TRUE(init());
-  irqc_ref pic(drv);
+  irqc_ref pic(*drv);
   for (std::uint32_t id : {3u, 4u}) {
     auto s = pic.map_intr(irq_map_data::from_gsi(id));
     ASSERT_TRUE(s);
     ASSERT_TRUE(pic.setup_intr(*s, level, on_irq));
   }
-  ASSERT_TRUE(drv.set_priority(4, 6));
-  ASSERT_TRUE(drv.set_threshold(2));
+  ASSERT_TRUE(drv->set_priority(4, 6));
+  ASSERT_TRUE(drv->set_threshold(2));
   hw.raise(3);
   hw.raise(4);
-  auto first = drv.claim_next();
+  auto first = drv->claim_next();
   ASSERT_TRUE(first);
   EXPECT_EQ(*first, 4u); // Priority 6 over 1...
-  auto second = drv.claim_next();
+  auto second = drv->claim_next();
   ASSERT_TRUE(second);
   EXPECT_EQ(*second, 0u); // ... and 1 is not above the threshold.
-  EXPECT_EQ(drv.set_priority(4, 8).error(), reloco::error::out_of_range);
+  EXPECT_EQ(drv->set_priority(4, 8).error(), reloco::error::out_of_range);
 }
 
 TEST_F(PlicTest, TargetMovesTheEnableToAnotherHart) {
   ASSERT_TRUE(init());
-  irqc_ref pic(drv);
+  irqc_ref pic(*drv);
   auto src = pic.map_intr(irq_map_data::from_gsi(12));
   ASSERT_TRUE(src);
   ASSERT_TRUE(pic.setup_intr(*src, level, on_irq));
@@ -638,10 +654,10 @@ TEST_F(PlicTest, TargetMovesTheEnableToAnotherHart) {
 
 TEST_F(PlicTest, AnInterruptWithNoHandlerIsMaskedAndCompleted) {
   ASSERT_TRUE(init());
-  ASSERT_TRUE(drv.set_priority(9, 1));
-  ASSERT_TRUE(drv.set_enabled(9, true));
+  ASSERT_TRUE(drv->set_priority(9, 1));
+  ASSERT_TRUE(drv->set_enabled(9, true));
   hw.raise(9); // Stays asserted: without the mask dispatch would never return.
-  const irq::dispatch_result r = drv.dispatch();
+  const irq::dispatch_result r = drv->dispatch();
   EXPECT_EQ(r.unhandled, 1u);
   EXPECT_EQ(hw.enable[1], 0u);
   EXPECT_EQ(hw.completes.count, 1u);
@@ -649,75 +665,79 @@ TEST_F(PlicTest, AnInterruptWithNoHandlerIsMaskedAndCompleted) {
 
 plic_t *deferring_plic = nullptr;
 void defer_plic(const irq_source &s) noexcept {
-  on_irq(s);
-  deferring_plic->defer_to_thread();
+  RELOCO_UNSAFE("only this thread uses the global, which names the fixture's driver or model") {
+    on_irq(s);
+    deferring_plic->defer_to_thread();
+  }
 }
 
 TEST_F(PlicTest, DeferredInterruptStaysClaimedUntilCompleted) {
-  ASSERT_TRUE(init());
-  deferring_plic = &drv;
-  irqc_ref pic(drv);
-  auto src = pic.map_intr(irq_map_data::from_gsi(10));
-  ASSERT_TRUE(src);
-  ASSERT_TRUE(pic.setup_intr(*src, level, defer_plic));
-  hw.raise(10);
-  EXPECT_EQ(drv.dispatch().handled, 1u);
-  EXPECT_EQ(hw.completes.count, 0u);
-  EXPECT_EQ(drv.dispatch().handled, 0u); // Still asserted, but claimed: not forwarded again.
-  hw.lower(10);                          // The thread quiets the device...
-  ASSERT_TRUE(pic.post_ithread(*src));   // ... and completes it.
-  EXPECT_EQ(hw.completes.last(), 10u);
-  EXPECT_EQ(hw.enable[1], bit(10));
-  ASSERT_TRUE(pic.pre_ithread(*src)); // A caller's own loop masks instead.
-  EXPECT_EQ(hw.enable[1], 0u);
-  ASSERT_TRUE(drv.complete_deferred(10, false)); // Disabled meanwhile: completed, stays masked.
-  EXPECT_EQ(hw.enable[1], 0u);
+  RELOCO_UNSAFE("only this thread uses the global, which names the fixture's driver or model") {
+    ASSERT_TRUE(init());
+    deferring_plic = &*drv;
+    irqc_ref pic(*drv);
+    auto src = pic.map_intr(irq_map_data::from_gsi(10));
+    ASSERT_TRUE(src);
+    ASSERT_TRUE(pic.setup_intr(*src, level, defer_plic));
+    hw.raise(10);
+    EXPECT_EQ(drv->dispatch().handled, 1u);
+    EXPECT_EQ(hw.completes.count, 0u);
+    EXPECT_EQ(drv->dispatch().handled, 0u); // Still asserted, but claimed: not forwarded again.
+    hw.lower(10);                           // The thread quiets the device...
+    ASSERT_TRUE(pic.post_ithread(*src));    // ... and completes it.
+    EXPECT_EQ(hw.completes.last(), 10u);
+    EXPECT_EQ(hw.enable[1], bit(10));
+    ASSERT_TRUE(pic.pre_ithread(*src)); // A caller's own loop masks instead.
+    EXPECT_EQ(hw.enable[1], 0u);
+    ASSERT_TRUE(drv->complete_deferred(10, false)); // Disabled meanwhile: completed, stays masked.
+    EXPECT_EQ(hw.enable[1], 0u);
+  }
 }
 
 TEST_F(PlicTest, ContextsSurvivePowerLoss) {
   ASSERT_TRUE(init());
-  irqc_ref pic(drv);
+  irqc_ref pic(*drv);
   auto src = pic.map_intr(irq_map_data::from_gsi(33));
   ASSERT_TRUE(src);
   ASSERT_TRUE(pic.setup_intr(*src, level, on_irq));
-  ASSERT_TRUE(drv.set_priority(33, 5));
-  ASSERT_TRUE(drv.set_threshold(1));
-  EXPECT_EQ(drv.context_words(), 40u + 2 * 3);
-  EXPECT_EQ(drv.hart_context_words(), 3u);
+  ASSERT_TRUE(drv->set_priority(33, 5));
+  ASSERT_TRUE(drv->set_threshold(1));
+  EXPECT_EQ(drv->context_words(), 40u + 2 * 3);
+  EXPECT_EQ(drv->hart_context_words(), 3u);
   reloco::array<std::uint32_t, 46> all{};
   reloco::array<std::uint32_t, 3> hart{};
-  ASSERT_TRUE(drv.save(span_of(all)));
-  ASSERT_TRUE(drv.save_hart(span_of(hart)));
-  ASSERT_TRUE(drv.try_disable_hart());
+  ASSERT_TRUE(drv->save(span_of(all)));
+  ASSERT_TRUE(drv->save_hart(span_of(hart)));
+  ASSERT_TRUE(drv->try_disable_hart());
   EXPECT_EQ(hw.threshold[1], 7u);
   hw = fake_plic{};
-  ASSERT_TRUE(drv.restore(cspan_of(all)));
+  ASSERT_TRUE(drv->restore(cspan_of(all)));
   EXPECT_EQ(hw.prio[33], 5u);
   EXPECT_EQ(hw.enable[1], bit(33));
   EXPECT_EQ(hw.threshold[1], 1u);
   hw.enable[1] = 0;
-  ASSERT_TRUE(drv.restore_hart(cspan_of(hart)));
+  ASSERT_TRUE(drv->restore_hart(cspan_of(hart)));
   EXPECT_EQ(hw.enable[1], bit(33));
   reloco::array<std::uint32_t, 10> small{};
-  EXPECT_EQ(drv.save(span_of(small)).error(), reloco::error::capacity_exceeded);
+  EXPECT_EQ(drv->save(span_of(small)).error(), reloco::error::capacity_exceeded);
 }
 
 TEST_F(PlicTest, RefusesWhatThePlicCannotDo) {
   ASSERT_TRUE(init());
-  EXPECT_EQ(drv.set_pending(3, true).error(), reloco::error::unsupported_operation);
-  EXPECT_EQ(drv.set_trigger(3, {irq_trigger::level, irq_polarity::active_low}).error(),
+  EXPECT_EQ(drv->set_pending(3, true).error(), reloco::error::unsupported_operation);
+  EXPECT_EQ(drv->set_trigger(3, {irq_trigger::level, irq_polarity::active_low}).error(),
             reloco::error::invalid_argument);
-  EXPECT_EQ(drv.set_enabled(41, true).error(), reloco::error::out_of_range);
-  irqc_ref pic(drv);
+  EXPECT_EQ(drv->set_enabled(41, true).error(), reloco::error::out_of_range);
+  irqc_ref pic(*drv);
   EXPECT_EQ(pic.map_intr(irq_map_data::from_msi(1)).error(), reloco::error::unsupported_operation);
   current_hart = 5; // No context for this hart.
-  EXPECT_EQ(drv.claim_next().error(), reloco::error::not_found);
+  EXPECT_EQ(drv->claim_next().error(), reloco::error::not_found);
 }
 
 TEST_F(PlicTest, MachineLevelUsesTheMachineContexts) {
   ASSERT_TRUE(init(irq::privilege::machine));
-  ASSERT_TRUE(drv.set_priority(2, 1));
-  ASSERT_TRUE(drv.set_enabled(2, true));
+  ASSERT_TRUE(drv->set_priority(2, 1));
+  ASSERT_TRUE(drv->set_enabled(2, true));
   EXPECT_EQ(hw.enable[0], bit(2));
   EXPECT_EQ(hw.enable[1], 0u);
 }
@@ -729,18 +749,18 @@ TEST_F(PlicTest, MachineLevelUsesTheMachineContexts) {
 struct AplicTest : RiscvIrqTest {
   fake_aplic hw;
   structo::io_space_ref<structo::device_io_space> regs{hw};
-  aplic_t drv{regs, 0};
-  reloco::array<irq::line, 64> lines;
+  const test_cell<aplic_t> drv{regs, 0u};
+  const test_cell<reloco::array<irq::line, 64>> lines{};
   const reloco::array<riscv::aplic_hart, 2> harts{{{0, 0}, {1, 1}}};
 
   reloco::result<void> init(const riscv::aplic_config &cfg = {}) {
-    return drv.try_init(cfg, {span_of(lines), cspan_of(harts)}, 63);
+    return drv->try_init(cfg, {span_of(*lines), cspan_of(harts)}, 63);
   }
 };
 
 TEST_F(AplicTest, ProbeFindsSourcesModesAndPriorityBits) {
   hw.sourcecfg[4] = 6;
-  auto info = drv.probe(63);
+  auto info = drv->probe(63);
   ASSERT_TRUE(info);
   EXPECT_EQ(info->sources, 32u);
   EXPECT_EQ(info->max_iprio, 7u);
@@ -754,78 +774,82 @@ TEST_F(AplicTest, ProbeFindsSourcesModesAndPriorityBits) {
 fake_aplic *quieted = nullptr;
 /** A handler that quiets its device, as a real one does. */
 void on_irq_quiet(const irq_source &s) noexcept {
-  on_irq(s);
-  quieted->lower(s.irq());
+  RELOCO_UNSAFE("only this thread uses the global, which names the fixture's driver or model") {
+    on_irq(s);
+    quieted->lower(s.irq());
+  }
 }
 
 TEST_F(AplicTest, DirectModeDeliversThroughTheIdc) {
-  quieted = &hw;
-  ASSERT_TRUE(init());
-  EXPECT_EQ(hw.domaincfg & 0x104, 0x100u);
-  EXPECT_EQ(hw.idelivery[0], 1u);
-  irqc_ref pic(drv);
-  const std::uint32_t cells[] = {10, 4};
-  auto data = irq_map_data::try_from_fdt(reloco::span<const std::uint32_t>(cells, 2));
-  ASSERT_TRUE(data);
-  auto src = pic.map_intr(*data);
-  ASSERT_TRUE(src);
-  ASSERT_TRUE(pic.setup_intr(*src, level, on_irq_quiet));
-  EXPECT_EQ(hw.sourcecfg[10], 6u);
-  EXPECT_EQ(hw.target[10], 1u); // Hart index 0, IPRIO 1.
-  EXPECT_EQ(hw.ie, bit(10));
-  hw.raise(10);
-  EXPECT_EQ(drv.dispatch().handled, 1u);
-  EXPECT_EQ(handled_id, 10);
+  RELOCO_UNSAFE("only this thread uses the global, which names the fixture's driver or model") {
+    quieted = &hw;
+    ASSERT_TRUE(init());
+    EXPECT_EQ(hw.domaincfg & 0x104, 0x100u);
+    EXPECT_EQ(hw.idelivery[0], 1u);
+    irqc_ref pic(*drv);
+    const reloco::array<std::uint32_t, 2> cells = {10, 4};
+    auto data = irq_map_data::try_from_fdt(reloco::span<const std::uint32_t>(cells));
+    ASSERT_TRUE(data);
+    auto src = pic.map_intr(*data);
+    ASSERT_TRUE(src);
+    ASSERT_TRUE(pic.setup_intr(*src, level, on_irq_quiet));
+    EXPECT_EQ(hw.sourcecfg[10], 6u);
+    EXPECT_EQ(hw.target[10], 1u); // Hart index 0, IPRIO 1.
+    EXPECT_EQ(hw.ie, bit(10));
+    hw.raise(10);
+    EXPECT_EQ(drv->dispatch().handled, 1u);
+    EXPECT_EQ(handled_id, 10);
+  }
 }
 
 TEST_F(AplicTest, EdgeSourcesCanBePendedAndTakeEveryPolarity) {
   ASSERT_TRUE(init());
-  irqc_ref pic(drv);
+  irqc_ref pic(*drv);
   auto src = pic.map_intr(irq_map_data::from_gsi(20));
   ASSERT_TRUE(src);
   ASSERT_TRUE(pic.setup_intr(*src, {irq_trigger::edge, irq_polarity::active_low}, on_irq));
   EXPECT_EQ(hw.sourcecfg[20], 5u);
-  ASSERT_TRUE(drv.set_priority(20, 3));
-  ASSERT_TRUE(drv.set_pending(20, true));
-  auto pending = drv.pending(20);
+  ASSERT_TRUE(drv->set_priority(20, 3));
+  ASSERT_TRUE(drv->set_pending(20, true));
+  auto pending = drv->pending(20);
   ASSERT_TRUE(pending);
   EXPECT_TRUE(*pending);
-  EXPECT_EQ(drv.dispatch().handled, 1u);
+  EXPECT_EQ(drv->dispatch().handled, 1u);
   EXPECT_EQ(handled_id, 20);
-  EXPECT_EQ(drv.set_priority(20, 9).error(), reloco::error::out_of_range);
-  EXPECT_EQ(drv.set_trigger(21, {}).error(), reloco::error::invalid_argument); // Inactive: needs a trigger.
+  EXPECT_EQ(drv->set_priority(20, 9).error(), reloco::error::out_of_range);
+  EXPECT_EQ(drv->set_trigger(21, {}).error(), reloco::error::invalid_argument); // Inactive: needs a trigger.
 }
 
 TEST_F(AplicTest, RoutesToTheOtherHartsIdc) {
   ASSERT_TRUE(init());
-  irqc_ref pic(drv);
+  irqc_ref pic(*drv);
   auto src = pic.map_intr(irq_map_data::from_gsi(11));
   ASSERT_TRUE(src);
   ASSERT_TRUE(pic.setup_intr(*src, edge, on_irq));
   ASSERT_TRUE(pic.assign_cpu(*src, 1));
   EXPECT_EQ(hw.target[11] >> 18, 1u);
-  ASSERT_TRUE(drv.set_pending(11, true));
-  EXPECT_EQ(drv.dispatch().handled, 0u); // Hart 0 does not get it...
+  ASSERT_TRUE(drv->set_pending(11, true));
+  EXPECT_EQ(drv->dispatch().handled, 0u); // Hart 0 does not get it...
   current_hart = 1;
-  ASSERT_TRUE(drv.try_init_hart());
-  EXPECT_EQ(drv.dispatch().handled, 1u); // ... hart 1 does.
+  ASSERT_TRUE(drv->try_init_hart());
+  EXPECT_EQ(drv->dispatch().handled, 1u); // ... hart 1 does.
 }
 
 TEST_F(AplicTest, DelegationHandsSourcesToTheChild) {
   ASSERT_TRUE(init());
-  irqc_ref pic(drv);
+  irqc_ref pic(*drv);
   auto src = pic.map_intr(irq_map_data::from_gsi(7));
   ASSERT_TRUE(src);
   ASSERT_TRUE(pic.setup_intr(*src, level, on_irq));
   ASSERT_TRUE(pic.assign_security_domain(*src, irq_security_domain{1}));
   EXPECT_EQ(hw.sourcecfg[7], 1u << 10);
   EXPECT_EQ(src->get().security_domain().value(), 1u);
-  auto child = drv.delegated(7);
+  auto child = drv->delegated(7);
   ASSERT_TRUE(child);
   ASSERT_TRUE(child->has_value());
   EXPECT_EQ(**child, 0u);
-  EXPECT_EQ(drv.set_enabled(7, true).error(), reloco::error::permission_denied);
-  EXPECT_EQ(drv.delegate(8, 3).error(), reloco::error::not_found); // No child 3.
+  EXPECT_EQ(drv->set_enabled(7, true).error(), reloco::error::permission_denied);
+  EXPECT_EQ(drv->delegate(8, 3).error(), reloco::error::not_found); // No child 3.
   ASSERT_TRUE(pic.assign_security_domain(*src, irq_security_domain{}));
   EXPECT_EQ(hw.sourcecfg[7], 0u);
   ASSERT_TRUE(pic.setup_intr(*src, level, on_irq));
@@ -833,61 +857,67 @@ TEST_F(AplicTest, DelegationHandsSourcesToTheChild) {
 
 aplic_t *deferring_aplic = nullptr;
 void defer_aplic(const irq_source &s) noexcept {
-  on_irq(s);
-  deferring_aplic->defer_to_thread();
+  RELOCO_UNSAFE("only this thread uses the global, which names the fixture's driver or model") {
+    on_irq(s);
+    deferring_aplic->defer_to_thread();
+  }
 }
 
 TEST_F(AplicTest, DeferredSourceIsMaskedUntilItsThreadIsDone) {
-  ASSERT_TRUE(init());
-  deferring_aplic = &drv;
-  irqc_ref pic(drv);
-  auto src = pic.map_intr(irq_map_data::from_gsi(10));
-  ASSERT_TRUE(src);
-  ASSERT_TRUE(pic.setup_intr(*src, level, defer_aplic));
-  hw.raise(10); // Stays asserted until the thread runs.
-  EXPECT_EQ(drv.dispatch().handled, 1u);
-  EXPECT_EQ(hw.ie, 0u);
-  hw.lower(10);
-  ASSERT_TRUE(pic.post_ithread(*src));
-  EXPECT_EQ(hw.ie, bit(10));
+  RELOCO_UNSAFE("only this thread uses the global, which names the fixture's driver or model") {
+    ASSERT_TRUE(init());
+    deferring_aplic = &*drv;
+    irqc_ref pic(*drv);
+    auto src = pic.map_intr(irq_map_data::from_gsi(10));
+    ASSERT_TRUE(src);
+    ASSERT_TRUE(pic.setup_intr(*src, level, defer_aplic));
+    hw.raise(10); // Stays asserted until the thread runs.
+    EXPECT_EQ(drv->dispatch().handled, 1u);
+    EXPECT_EQ(hw.ie, 0u);
+    hw.lower(10);
+    ASSERT_TRUE(pic.post_ithread(*src));
+    EXPECT_EQ(hw.ie, bit(10));
+  }
 }
 
 TEST_F(AplicTest, AnInterruptWithNoHandlerIsMasked) {
   ASSERT_TRUE(init());
-  ASSERT_TRUE(drv.set_trigger(15, level));
-  ASSERT_TRUE(drv.route_to_current(15));
-  ASSERT_TRUE(drv.set_enabled(15, true));
+  ASSERT_TRUE(drv->set_trigger(15, level));
+  ASSERT_TRUE(drv->route_to_current(15));
+  ASSERT_TRUE(drv->set_enabled(15, true));
   hw.raise(15);
-  EXPECT_EQ(drv.dispatch().unhandled, 1u);
+  EXPECT_EQ(drv->dispatch().unhandled, 1u);
   EXPECT_EQ(hw.ie, 0u);
 }
 
 TEST_F(AplicTest, DomainAndHartContextsSurvivePowerLoss) {
-  ASSERT_TRUE(init());
-  irqc_ref pic(drv);
-  auto src = pic.map_intr(irq_map_data::from_gsi(10));
-  ASSERT_TRUE(src);
-  ASSERT_TRUE(pic.setup_intr(*src, level, on_irq));
-  ASSERT_TRUE(drv.set_priority(10, 4));
-  ASSERT_TRUE(drv.delegate(12, 0));
-  ASSERT_TRUE(drv.set_threshold(6));
-  EXPECT_EQ(drv.context_words(), 1u + 64 + 2);
-  reloco::array<std::uint32_t, 67> dom{};
-  reloco::array<std::uint32_t, 2> hart{};
-  ASSERT_TRUE(drv.save(span_of(dom)));
-  ASSERT_TRUE(drv.save_hart(span_of(hart)));
-  ASSERT_TRUE(drv.try_disable_hart());
-  EXPECT_EQ(hw.idelivery[0], 0u);
-  hw = fake_aplic{};
-  ASSERT_TRUE(drv.restore(cspan_of(dom)));
-  ASSERT_TRUE(drv.restore_hart(cspan_of(hart)));
-  EXPECT_EQ(hw.sourcecfg[10], 6u);
-  EXPECT_EQ(hw.target[10], 4u);
-  EXPECT_EQ(hw.sourcecfg[12], 1u << 10);
-  EXPECT_EQ(hw.ie, bit(10));
-  EXPECT_EQ(hw.domaincfg & 0x100, 0x100u);
-  EXPECT_EQ(hw.idelivery[0], 1u);
-  EXPECT_EQ(hw.ithreshold[0], 6u);
+  RELOCO_UNSAFE("a fake without an IMSIC: its pointer to one stays null") {
+    ASSERT_TRUE(init());
+    irqc_ref pic(*drv);
+    auto src = pic.map_intr(irq_map_data::from_gsi(10));
+    ASSERT_TRUE(src);
+    ASSERT_TRUE(pic.setup_intr(*src, level, on_irq));
+    ASSERT_TRUE(drv->set_priority(10, 4));
+    ASSERT_TRUE(drv->delegate(12, 0));
+    ASSERT_TRUE(drv->set_threshold(6));
+    EXPECT_EQ(drv->context_words(), 1u + 64 + 2);
+    reloco::array<std::uint32_t, 67> dom{};
+    reloco::array<std::uint32_t, 2> hart{};
+    ASSERT_TRUE(drv->save(span_of(dom)));
+    ASSERT_TRUE(drv->save_hart(span_of(hart)));
+    ASSERT_TRUE(drv->try_disable_hart());
+    EXPECT_EQ(hw.idelivery[0], 0u);
+    hw = fake_aplic{};
+    ASSERT_TRUE(drv->restore(cspan_of(dom)));
+    ASSERT_TRUE(drv->restore_hart(cspan_of(hart)));
+    EXPECT_EQ(hw.sourcecfg[10], 6u);
+    EXPECT_EQ(hw.target[10], 4u);
+    EXPECT_EQ(hw.sourcecfg[12], 1u << 10);
+    EXPECT_EQ(hw.ie, bit(10));
+    EXPECT_EQ(hw.domaincfg & 0x100, 0x100u);
+    EXPECT_EQ(hw.idelivery[0], 1u);
+    EXPECT_EQ(hw.ithreshold[0], 6u);
+  }
 }
 
 // ============================================================================
@@ -898,24 +928,26 @@ struct AplicMsiTest : AplicTest {
   imsic_state file;
   fake_imsic_files files;
   structo::io_space_ref<structo::device_io_space> file_regs{files};
-  imsic_t imsic{file_regs, fake_imsic_csr<64>(&file), 0x2800'0000};
-  reloco::array<irq::line, 64> imsic_lines;
+  const test_cell<imsic_t> imsic{file_regs, fake_imsic_csr<64>(&file), 0x2800'0000u};
+  const test_cell<reloco::array<irq::line, 64>> imsic_lines{};
   const reloco::array<riscv::imsic_hart, 2> imsic_harts{{{0, 0x0}, {1, 0x1000}}};
 
   void SetUp() override {
-    AplicTest::SetUp();
-    hw.imsic = &file;
-    files.files[0] = &file;
-    ASSERT_TRUE(imsic.try_init({}, {span_of(imsic_lines), cspan_of(imsic_harts)}));
-    riscv::aplic_config cfg;
-    cfg.delivery = riscv::aplic_delivery::msi;
-    cfg.eiid_base = 16;
-    cfg.program_msi_addresses = true;
-    cfg.msi_addresses.machine_base = 0x2400'0000;
-    cfg.msi_addresses.supervisor_base = 0x2800'0000;
-    cfg.msi_addresses.lhxw = 1;
-    ASSERT_TRUE(init(cfg));
-    ASSERT_TRUE(drv.connect(imsic));
+    RELOCO_UNSAFE("the handle holds the fixture's register state, which outlives it") {
+      AplicTest::SetUp();
+      hw.imsic = &file;
+      files.files[0] = &file;
+      ASSERT_TRUE(imsic->try_init({}, {span_of(*imsic_lines), cspan_of(imsic_harts)}));
+      riscv::aplic_config cfg;
+      cfg.delivery = riscv::aplic_delivery::msi;
+      cfg.eiid_base = 16;
+      cfg.program_msi_addresses = true;
+      cfg.msi_addresses.machine_base = 0x2400'0000;
+      cfg.msi_addresses.supervisor_base = 0x2800'0000;
+      cfg.msi_addresses.lhxw = 1;
+      ASSERT_TRUE(init(cfg));
+      ASSERT_TRUE(drv->connect(*imsic));
+    }
   }
 };
 
@@ -927,18 +959,18 @@ TEST_F(AplicMsiTest, ProgramsTheMsiAddresses) {
 }
 
 TEST_F(AplicMsiTest, WiredInterruptsArriveAsIdentitiesOfTheImsic) {
-  irqc_ref pic(drv);
+  irqc_ref pic(*drv);
   auto src = pic.map_intr(irq_map_data::from_gsi(10));
   ASSERT_TRUE(src);
   ASSERT_TRUE(pic.setup_intr(*src, level, on_irq));
   EXPECT_EQ(hw.target[10], 26u); // Hart index 0, identity 10 + 16.
   EXPECT_NE(file.eie & bit(26), 0u);
-  EXPECT_EQ(drv.set_priority(10, 1).error(), reloco::error::unsupported_operation);
+  EXPECT_EQ(drv->set_priority(10, 1).error(), reloco::error::unsupported_operation);
   hw.raise(10);
   ASSERT_EQ(hw.msis.count, 1u);
   EXPECT_EQ(hw.msis.values[0], 26u);
   hw.lower(10);
-  const irq::dispatch_result r = imsic.dispatch();
+  const irq::dispatch_result r = imsic->dispatch();
   EXPECT_EQ(r.handled, 1u);
   EXPECT_EQ(handled_id, 10);
   EXPECT_EQ(hw.setipnum.last(), 10u); // A level source is pended again in case it is still asserted.
@@ -950,9 +982,9 @@ TEST_F(AplicMsiTest, NeedsAnImsicWithEnoughIdentities) {
   cfg.delivery = riscv::aplic_delivery::msi;
   cfg.eiid_base = 40; // 40 + 32 > 63
   ASSERT_TRUE(init(cfg));
-  EXPECT_EQ(drv.connect(imsic).error(), reloco::error::out_of_range);
+  EXPECT_EQ(drv->connect(*imsic).error(), reloco::error::out_of_range);
   ASSERT_TRUE(init({}));
-  EXPECT_EQ(drv.connect(imsic).error(), reloco::error::invalid_state);
+  EXPECT_EQ(drv->connect(*imsic).error(), reloco::error::invalid_state);
 }
 
 // ============================================================================
@@ -963,9 +995,9 @@ template <typename Driver, unsigned Xlen> struct ImsicFixture : RiscvIrqTest {
   imsic_state file;
   fake_imsic_files files;
   structo::io_space_ref<structo::device_io_space> regs{files};
-  Driver drv{regs, fake_imsic_csr<Xlen>(&file), 0x2800'0000};
   reloco::array<irq::line, 64> lines;
   const reloco::array<riscv::imsic_hart, 2> harts{{{0, 0x0}, {1, 0x1000}}};
+  Driver drv{regs, fake_imsic_csr<Xlen>(&file), 0x2800'0000};
 
   void SetUp() override {
     RiscvIrqTest::SetUp();
@@ -1053,24 +1085,28 @@ TEST_F(ImsicTest, IpisAndMsiAddresses) {
 
 imsic_t *deferring_imsic = nullptr;
 void defer_imsic(const irq_source &s) noexcept {
-  on_irq(s);
-  deferring_imsic->defer_to_thread();
+  RELOCO_UNSAFE("only this thread uses the global, which names the fixture's driver or model") {
+    on_irq(s);
+    deferring_imsic->defer_to_thread();
+  }
 }
 
 TEST_F(ImsicTest, DeferredIdentityKeepsANewMsiPendingUntilDone) {
-  ASSERT_TRUE(init());
-  deferring_imsic = &drv;
-  irqc_ref pic(drv);
-  auto s = pic.map_intr(irq_map_data::from_msi(7));
-  ASSERT_TRUE(s);
-  ASSERT_TRUE(pic.setup_intr(*s, edge, defer_imsic));
-  ASSERT_TRUE(drv.set_pending(7, true));
-  EXPECT_EQ(drv.dispatch().handled, 1u);
-  EXPECT_EQ(file.eie, 0u);
-  ASSERT_TRUE(drv.set_pending(7, true)); // Another MSI meanwhile.
-  EXPECT_EQ(drv.dispatch().handled, 0u);
-  ASSERT_TRUE(pic.post_ithread(*s));
-  EXPECT_EQ(drv.dispatch().handled, 1u);
+  RELOCO_UNSAFE("only this thread uses the global, which names the fixture's driver or model") {
+    ASSERT_TRUE(init());
+    deferring_imsic = &drv;
+    irqc_ref pic(drv);
+    auto s = pic.map_intr(irq_map_data::from_msi(7));
+    ASSERT_TRUE(s);
+    ASSERT_TRUE(pic.setup_intr(*s, edge, defer_imsic));
+    ASSERT_TRUE(drv.set_pending(7, true));
+    EXPECT_EQ(drv.dispatch().handled, 1u);
+    EXPECT_EQ(file.eie, 0u);
+    ASSERT_TRUE(drv.set_pending(7, true)); // Another MSI meanwhile.
+    EXPECT_EQ(drv.dispatch().handled, 0u);
+    ASSERT_TRUE(pic.post_ithread(*s));
+    EXPECT_EQ(drv.dispatch().handled, 1u);
+  }
 }
 
 TEST_F(ImsicTest, AnIdentityWithNoHandlerIsMasked) {

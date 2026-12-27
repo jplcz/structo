@@ -9,6 +9,9 @@
 
 #include <gtest/gtest.h>
 
+#include "test_cell.hpp"
+#include "test_global.hpp"
+
 #include <structo/arch/arm/generic_timer.hpp>
 #include <structo/hw/clock_ref.hpp>
 #include <structo/hw/time_source_ref.hpp>
@@ -16,6 +19,7 @@
 
 #include <reloco/array.hpp>
 
+#include <atomic>
 #include <cstdint>
 
 namespace {
@@ -44,30 +48,44 @@ struct timer_state {
       writes[write_count++] = c;
   }
 };
-timer_state state;
+const test_global<timer_state> state;
 
 template <generic_timer_kind Kind> struct fake_regs {
   static constexpr generic_timer_kind kind = Kind;
-  bool accessible() const { return state.accessible; }
-  std::uint64_t frequency() const { return state.frequency; }
+  bool accessible() const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { return state.get().accessible; }
+  }
+  std::uint64_t frequency() const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { return state.get().frequency; }
+  }
   std::uint64_t count() const {
-    const std::uint64_t c = state.count;
-    state.count += state.tick_on_read;
-    return c;
+    RELOCO_UNSAFE("only this thread uses the mock registers") {
+      const std::uint64_t c = state.get().count;
+      state.get().count += state.get().tick_on_read;
+      return c;
+    }
   }
   std::uint32_t ctl() const {
-    state.count += state.tick_on_read; // A counter that runs while software polls.
-    const bool due = (state.control & ctl::enable) != 0 && state.count >= state.compare;
-    return state.control | (due ? ctl::istatus : 0u);
+    RELOCO_UNSAFE("only this thread uses the mock registers") {
+      state.get().count += state.get().tick_on_read; // A counter that runs while software polls.
+      const bool due = (state.get().control & ctl::enable) != 0 && state.get().count >= state.get().compare;
+      return state.get().control | (due ? ctl::istatus : 0u);
+    }
   }
   void set_ctl(std::uint32_t v) const {
-    state.control = v & (ctl::enable | ctl::imask);
-    state.log('C');
+    RELOCO_UNSAFE("only this thread uses the mock registers") {
+      state.get().control = v & (ctl::enable | ctl::imask);
+      state.get().log('C');
+    }
   }
-  std::uint64_t cval() const { return state.compare; }
+  std::uint64_t cval() const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { return state.get().compare; }
+  }
   void set_cval(std::uint64_t v) const {
-    state.compare = v;
-    state.log('c');
+    RELOCO_UNSAFE("only this thread uses the mock registers") {
+      state.get().compare = v;
+      state.get().log('c');
+    }
   }
 };
 /** The timer's output: what the interrupt controller sees. */
@@ -77,7 +95,7 @@ bool asserted() {
 
 using vtimer_t = arm::generic_timer<fake_regs<generic_timer_kind::el1_virtual>>;
 
-int callbacks = 0;
+std::atomic<int> callbacks{0};
 void on_expiry() { ++callbacks; }
 
 template <typename R> auto ok(const R &r) {
@@ -86,28 +104,32 @@ template <typename R> auto ok(const R &r) {
 }
 
 struct GenericTimerTest : ::testing::Test {
-  vtimer_t timer;
+  const test_cell<vtimer_t> timer{};
   void SetUp() override {
-    state = timer_state{};
-    callbacks = 0;
+    RELOCO_UNSAFE("only this thread uses the mock registers") {
+      state.get() = timer_state{};
+      callbacks = 0;
+    }
   }
-  void init() { ASSERT_TRUE(timer.try_init()); }
+  void init() { ASSERT_TRUE(timer->try_init()); }
 };
 
 TEST_F(GenericTimerTest, InitDisablesTheTimerAndNeedsAccessAndAFrequency) {
-  EXPECT_EQ(timer.cancel().error(), reloco::error::invalid_state);
-  state.accessible = false;
-  EXPECT_EQ(timer.try_init().error(), reloco::error::permission_denied);
-  state.accessible = true;
-  state.frequency = 0;
-  EXPECT_EQ(timer.try_init().error(), reloco::error::invalid_state);
-  ASSERT_TRUE(timer.try_init({24'000'000, 0}));
-  EXPECT_EQ(timer.frequency_hz(), 24'000'000u);
-  EXPECT_EQ(state.control, 0u);
-  EXPECT_EQ(timer.interrupt(), 27u);
-  ASSERT_TRUE(timer.try_init({1, 99}));
-  EXPECT_EQ(timer.interrupt(), 99u);
-  EXPECT_EQ(vtimer_t::interrupt_config().trigger, structo::hw::irq_trigger::level);
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    EXPECT_EQ(timer->cancel().error(), reloco::error::invalid_state);
+    state.get().accessible = false;
+    EXPECT_EQ(timer->try_init().error(), reloco::error::permission_denied);
+    state.get().accessible = true;
+    state.get().frequency = 0;
+    EXPECT_EQ(timer->try_init().error(), reloco::error::invalid_state);
+    ASSERT_TRUE(timer->try_init({24'000'000, 0}));
+    EXPECT_EQ(timer->frequency_hz(), 24'000'000u);
+    EXPECT_EQ(state.get().control, 0u);
+    EXPECT_EQ(timer->interrupt(), 27u);
+    ASSERT_TRUE(timer->try_init({1, 99}));
+    EXPECT_EQ(timer->interrupt(), 99u);
+    EXPECT_EQ(vtimer_t::interrupt_config().trigger, structo::hw::irq_trigger::level);
+  }
 }
 
 TEST_F(GenericTimerTest, EachTimerHasItsServerBaseSystemArchitecturePpi) {
@@ -121,132 +143,152 @@ TEST_F(GenericTimerTest, EachTimerHasItsServerBaseSystemArchitecturePpi) {
 }
 
 TEST_F(GenericTimerTest, OneShotSetsTheCompareValueBeforeEnablingAndStopsAfterFiring) {
-  init();
-  timer_ref t(timer);
-  ASSERT_TRUE(t.set_callback(on_expiry));
-  state.count = 1000;
-  state.write_count = 0;
-  ASSERT_TRUE(t.start(reloco::duration::from_millis(2)));
-  EXPECT_EQ(state.compare, 1000u + 125'000u);
-  EXPECT_EQ(state.control, ctl::enable);
-  ASSERT_GE(state.write_count, 3u); // disable, compare, enable
-  EXPECT_EQ(state.writes[state.write_count - 2], 'c');
-  EXPECT_EQ(state.writes[state.write_count - 1], 'C');
-  EXPECT_FALSE(asserted());
-  EXPECT_FALSE(timer.handle_interrupt());
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    init();
+    timer_ref t(*timer);
+    ASSERT_TRUE(t.set_callback(on_expiry));
+    state.get().count = 1000;
+    state.get().write_count = 0;
+    ASSERT_TRUE(t.start(reloco::duration::from_millis(2)));
+    EXPECT_EQ(state.get().compare, 1000u + 125'000u);
+    EXPECT_EQ(state.get().control, ctl::enable);
+    ASSERT_GE(state.get().write_count, 3u); // disable, compare, enable
+    EXPECT_EQ(state.get().writes[state.get().write_count - 2], 'c');
+    EXPECT_EQ(state.get().writes[state.get().write_count - 1], 'C');
+    EXPECT_FALSE(asserted());
+    EXPECT_FALSE(timer->handle_interrupt());
 
-  state.count = 126'000;
-  EXPECT_TRUE(asserted());
-  EXPECT_TRUE(timer.handle_interrupt());
-  EXPECT_FALSE(asserted()); // Disabled: the PPI drops before EOI.
-  EXPECT_EQ(callbacks, 1);
-  EXPECT_FALSE(ok(t.is_active()));
-  EXPECT_TRUE(t.try_wait());
-  EXPECT_EQ(t.try_wait().error(), reloco::error::try_again);
+    state.get().count = 126'000;
+    EXPECT_TRUE(asserted());
+    EXPECT_TRUE(timer->handle_interrupt());
+    EXPECT_FALSE(asserted()); // Disabled: the PPI drops before EOI.
+    EXPECT_EQ(callbacks, 1);
+    EXPECT_FALSE(ok(t.is_active()));
+    EXPECT_TRUE(t.try_wait());
+    EXPECT_EQ(t.try_wait().error(), reloco::error::try_again);
+  }
 }
 
 TEST_F(GenericTimerTest, PeriodicRearmsFromTheDeadlineAndSkipsMissedPeriods) {
-  init();
-  timer_ref t(timer);
-  ASSERT_TRUE(t.set_callback(on_expiry));
-  ASSERT_TRUE(t.start_periodic(reloco::duration::from_millis(1)));
-  EXPECT_EQ(state.compare, 62'500u);
-  state.count = 63'000;
-  EXPECT_TRUE(timer.handle_interrupt());
-  EXPECT_EQ(state.compare, 125'000u);
-  EXPECT_FALSE(asserted());
-  state.count = 400'000; // Missed several periods.
-  EXPECT_TRUE(timer.handle_interrupt());
-  EXPECT_EQ(state.compare, 462'500u);
-  EXPECT_EQ(callbacks, 2);
-  ASSERT_TRUE(t.cancel());
-  EXPECT_EQ(state.control, 0u);
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    init();
+    timer_ref t(*timer);
+    ASSERT_TRUE(t.set_callback(on_expiry));
+    ASSERT_TRUE(t.start_periodic(reloco::duration::from_millis(1)));
+    EXPECT_EQ(state.get().compare, 62'500u);
+    state.get().count = 63'000;
+    EXPECT_TRUE(timer->handle_interrupt());
+    EXPECT_EQ(state.get().compare, 125'000u);
+    EXPECT_FALSE(asserted());
+    state.get().count = 400'000; // Missed several periods.
+    EXPECT_TRUE(timer->handle_interrupt());
+    EXPECT_EQ(state.get().compare, 462'500u);
+    EXPECT_EQ(callbacks, 2);
+    ASSERT_TRUE(t.cancel());
+    EXPECT_EQ(state.get().control, 0u);
+  }
 }
 
 TEST_F(GenericTimerTest, PolledTimerMasksItsOutputAndWaitSeesTheExpiry) {
-  init();
-  timer_ref t(timer);
-  ASSERT_TRUE(t.set_callback(on_expiry));
-  ASSERT_TRUE(timer.set_polled(true));
-  ASSERT_TRUE(t.start(reloco::duration::from_micros(16))); // 1000 ticks
-  EXPECT_EQ(state.control, ctl::enable | ctl::imask);
-  EXPECT_EQ(t.try_wait().error(), reloco::error::try_again);
-  state.count = 1000;
-  EXPECT_FALSE(asserted()); // IMASK: nothing reaches the interrupt controller.
-  EXPECT_TRUE(t.try_wait());
-  EXPECT_EQ(callbacks, 1);
-  state.tick_on_read = 200;
-  ASSERT_TRUE(t.start(reloco::duration::from_micros(16)));
-  EXPECT_TRUE(t.wait());
-  EXPECT_EQ(callbacks, 2);
-  ASSERT_TRUE(timer.set_polled(false));
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    init();
+    timer_ref t(*timer);
+    ASSERT_TRUE(t.set_callback(on_expiry));
+    ASSERT_TRUE(timer->set_polled(true));
+    ASSERT_TRUE(t.start(reloco::duration::from_micros(16))); // 1000 ticks
+    EXPECT_EQ(state.get().control, ctl::enable | ctl::imask);
+    EXPECT_EQ(t.try_wait().error(), reloco::error::try_again);
+    state.get().count = 1000;
+    EXPECT_FALSE(asserted()); // IMASK: nothing reaches the interrupt controller.
+    EXPECT_TRUE(t.try_wait());
+    EXPECT_EQ(callbacks, 1);
+    state.get().tick_on_read = 200;
+    ASSERT_TRUE(t.start(reloco::duration::from_micros(16)));
+    EXPECT_TRUE(t.wait());
+    EXPECT_EQ(callbacks, 2);
+    ASSERT_TRUE(timer->set_polled(false));
+  }
 }
 
 TEST_F(GenericTimerTest, ATimerNotArmedThroughTheDriverIsDisabledByTheHandler) {
-  init();
-  state.control = ctl::enable; // Someone else enabled it, due at once.
-  state.compare = 0;
-  EXPECT_TRUE(asserted());
-  EXPECT_FALSE(timer.handle_interrupt());
-  EXPECT_FALSE(asserted());
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    init();
+    state.get().control = ctl::enable; // Someone else enabled it, due at once.
+    state.get().compare = 0;
+    EXPECT_TRUE(asserted());
+    EXPECT_FALSE(timer->handle_interrupt());
+    EXPECT_FALSE(asserted());
+  }
 }
 
 TEST_F(GenericTimerTest, RemainingCapabilitiesAndBadPeriods) {
-  init();
-  timer_ref t(timer);
-  EXPECT_EQ(t.remaining().error(), reloco::error::invalid_state);
-  ASSERT_TRUE(t.start(reloco::duration::from_millis(4)));
-  state.count = 125'000;
-  EXPECT_EQ(ok(t.remaining()), reloco::duration::from_millis(2));
-  EXPECT_EQ(t.start(reloco::duration{}).error(), reloco::error::invalid_argument);
-  const auto caps = ok(t.capabilities());
-  EXPECT_TRUE(caps.is_per_cpu);
-  EXPECT_TRUE(caps.supports_callback);
-  EXPECT_EQ(caps.clock_hz, hz);
-  EXPECT_EQ(caps.resolution, reloco::duration::from_nanos(16));
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    init();
+    timer_ref t(*timer);
+    EXPECT_EQ(t.remaining().error(), reloco::error::invalid_state);
+    ASSERT_TRUE(t.start(reloco::duration::from_millis(4)));
+    state.get().count = 125'000;
+    EXPECT_EQ(ok(t.remaining()), reloco::duration::from_millis(2));
+    EXPECT_EQ(t.start(reloco::duration{}).error(), reloco::error::invalid_argument);
+    const auto caps = ok(t.capabilities());
+    EXPECT_TRUE(caps.is_per_cpu);
+    EXPECT_TRUE(caps.supports_callback);
+    EXPECT_EQ(caps.clock_hz, hz);
+    EXPECT_EQ(caps.resolution, reloco::duration::from_nanos(16));
+  }
 }
 
 TEST_F(GenericTimerTest, ContextRestoresTheCompareValueBeforeTheControl) {
-  init();
-  timer_ref t(timer);
-  ASSERT_TRUE(t.set_callback(on_expiry));
-  ASSERT_TRUE(t.start(reloco::duration::from_millis(1)));
-  reloco::array<std::uint32_t, vtimer_t::context_words()> ctx{};
-  ASSERT_TRUE(timer.save(ctx));
-  ASSERT_TRUE(timer.try_disable());
-  state.count = 100'000; // Due while the CPU was off...
-  EXPECT_FALSE(asserted());
-  state.compare = 7;
-  state.write_count = 0;
-  ASSERT_TRUE(timer.restore(ctx));
-  EXPECT_EQ(state.compare, 62'500u);
-  EXPECT_EQ(state.writes[state.write_count - 2], 'c');
-  EXPECT_EQ(state.writes[state.write_count - 1], 'C');
-  EXPECT_TRUE(asserted()); // ... so it fires at once.
-  EXPECT_TRUE(timer.handle_interrupt());
-  EXPECT_EQ(callbacks, 1);
-  EXPECT_EQ(timer.save(reloco::span<std::uint32_t>(ctx).first(2)).error(), reloco::error::capacity_exceeded);
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    init();
+    timer_ref t(*timer);
+    ASSERT_TRUE(t.set_callback(on_expiry));
+    ASSERT_TRUE(t.start(reloco::duration::from_millis(1)));
+    reloco::array<std::uint32_t, vtimer_t::context_words()> ctx{};
+    ASSERT_TRUE(timer->save(ctx));
+    ASSERT_TRUE(timer->try_disable());
+    state.get().count = 100'000; // Due while the CPU was off...
+    EXPECT_FALSE(asserted());
+    state.get().compare = 7;
+    state.get().write_count = 0;
+    ASSERT_TRUE(timer->restore(ctx));
+    EXPECT_EQ(state.get().compare, 62'500u);
+    EXPECT_EQ(state.get().writes[state.get().write_count - 2], 'c');
+    EXPECT_EQ(state.get().writes[state.get().write_count - 1], 'C');
+    EXPECT_TRUE(asserted()); // ... so it fires at once.
+    EXPECT_TRUE(timer->handle_interrupt());
+    EXPECT_EQ(callbacks, 1);
+    EXPECT_EQ(timer->save(reloco::span<std::uint32_t>(ctx).first(2)).error(), reloco::error::capacity_exceeded);
+  }
 }
 
 struct fake_counter {
-  bool accessible() const { return state.accessible; }
-  std::uint64_t frequency() const { return state.frequency; }
-  std::uint64_t count() const { return state.count; }
+  bool accessible() const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { return state.get().accessible; }
+  }
+  std::uint64_t frequency() const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { return state.get().frequency; }
+  }
+  std::uint64_t count() const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { return state.get().count; }
+  }
 };
 
 TEST_F(GenericTimerTest, TheCounterAsTimeSourceAndClock) {
-  arm::generic_counter<fake_counter> counter;
-  state.accessible = false;
-  EXPECT_EQ(counter.try_init().error(), reloco::error::permission_denied);
-  state.accessible = true;
-  ASSERT_TRUE(counter.try_init());
-  state.count = 987'654;
-  structo::hw::time_source_ref source(counter);
-  EXPECT_EQ(ok(source.try_now()).raw(), 987'654u);
-  EXPECT_EQ(ok(source.capabilities()).clock_hz, hz);
-  structo::hw::clock_ref clock(counter);
-  EXPECT_EQ(ok(clock.read()).raw(), 987'654u);
-  EXPECT_EQ(ok(clock.to_duration(structo::hw::cycles{62'500})), reloco::duration::from_millis(1));
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    arm::generic_counter<fake_counter> counter;
+    state.get().accessible = false;
+    EXPECT_EQ(counter.try_init().error(), reloco::error::permission_denied);
+    state.get().accessible = true;
+    ASSERT_TRUE(counter.try_init());
+    state.get().count = 987'654;
+    structo::hw::time_source_ref source(counter);
+    EXPECT_EQ(ok(source.try_now()).raw(), 987'654u);
+    EXPECT_EQ(ok(source.capabilities()).clock_hz, hz);
+    structo::hw::clock_ref clock(counter);
+    EXPECT_EQ(ok(clock.read()).raw(), 987'654u);
+    EXPECT_EQ(ok(clock.to_duration(structo::hw::cycles{62'500})), reloco::duration::from_millis(1));
+  }
 }
 
 // ============================================================================
@@ -266,77 +308,109 @@ control_state cs;
 
 template <bool HasSt> struct fake_control_regs {
   static constexpr bool has_secure_el1_control = HasSt;
-  unsigned level() const { return cs.level; }
-  std::uint64_t cntfrq() const { return cs.cntfrq; }
-  void set_cntfrq(std::uint64_t v) const { cs.cntfrq = v; }
-  std::uint64_t scr() const { return cs.scr; }
-  void set_scr(std::uint64_t v) const { cs.scr = v; }
-  std::uint64_t cnthctl() const { return cs.cnthctl; }
-  void set_cnthctl(std::uint64_t v) const { cs.cnthctl = v; }
-  bool e2h() const { return cs.e2h; }
-  std::uint64_t cntvoff() const { return cs.cntvoff; }
-  void set_cntvoff(std::uint64_t v) const { cs.cntvoff = v; }
-  std::uint64_t cntkctl() const { return cs.cntkctl; }
-  void set_cntkctl(std::uint64_t v) const { cs.cntkctl = v; }
+  unsigned level() const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { return cs.level; }
+  }
+  std::uint64_t cntfrq() const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { return cs.cntfrq; }
+  }
+  void set_cntfrq(std::uint64_t v) const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { cs.cntfrq = v; }
+  }
+  std::uint64_t scr() const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { return cs.scr; }
+  }
+  void set_scr(std::uint64_t v) const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { cs.scr = v; }
+  }
+  std::uint64_t cnthctl() const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { return cs.cnthctl; }
+  }
+  void set_cnthctl(std::uint64_t v) const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { cs.cnthctl = v; }
+  }
+  bool e2h() const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { return cs.e2h; }
+  }
+  std::uint64_t cntvoff() const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { return cs.cntvoff; }
+  }
+  void set_cntvoff(std::uint64_t v) const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { cs.cntvoff = v; }
+  }
+  std::uint64_t cntkctl() const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { return cs.cntkctl; }
+  }
+  void set_cntkctl(std::uint64_t v) const {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { cs.cntkctl = v; }
+  }
 };
 
 struct GenericTimerControlTest : ::testing::Test {
   arm::generic_timer_control<fake_control_regs<true>> control;
-  void SetUp() override { cs = control_state{}; }
+  void SetUp() override {
+    RELOCO_UNSAFE("only this thread uses the mock registers") { cs = control_state{}; }
+  }
 };
 
 TEST_F(GenericTimerControlTest, El3SetsTheFrequencyAndSecureEl1Access) {
-  ASSERT_TRUE(control.set_frequency(24'000'000));
-  EXPECT_EQ(control.frequency(), 24'000'000u);
-  EXPECT_EQ(control.set_frequency(0).error(), reloco::error::invalid_argument);
-  ASSERT_TRUE(control.set_secure_el1_access(true));
-  EXPECT_EQ(cs.scr, 0x501u | (1u << 11)); // ST, the rest of SCR_EL3 untouched
-  EXPECT_TRUE(ok(control.secure_el1_access()));
-  ASSERT_TRUE(control.set_secure_el1_access(false));
-  EXPECT_EQ(cs.scr, 0x501u);
-  cs.level = 2;
-  EXPECT_EQ(control.set_secure_el1_access(true).error(), reloco::error::permission_denied);
-  arm::generic_timer_control<fake_control_regs<false>> aarch32;
-  cs.level = 3;
-  EXPECT_EQ(aarch32.set_secure_el1_access(true).error(), reloco::error::unsupported_operation);
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    ASSERT_TRUE(control.set_frequency(24'000'000));
+    EXPECT_EQ(control.frequency(), 24'000'000u);
+    EXPECT_EQ(control.set_frequency(0).error(), reloco::error::invalid_argument);
+    ASSERT_TRUE(control.set_secure_el1_access(true));
+    EXPECT_EQ(cs.scr, 0x501u | (1u << 11)); // ST, the rest of SCR_EL3 untouched
+    EXPECT_TRUE(ok(control.secure_el1_access()));
+    ASSERT_TRUE(control.set_secure_el1_access(false));
+    EXPECT_EQ(cs.scr, 0x501u);
+    cs.level = 2;
+    EXPECT_EQ(control.set_secure_el1_access(true).error(), reloco::error::permission_denied);
+    arm::generic_timer_control<fake_control_regs<false>> aarch32;
+    cs.level = 3;
+    EXPECT_EQ(aarch32.set_secure_el1_access(true).error(), reloco::error::unsupported_operation);
+  }
 }
 
 TEST_F(GenericTimerControlTest, El2GrantsEl1PhysicalAccessInEitherE2hLayout) {
-  cs.level = 2;
-  cs.cnthctl = 0x30; // Other bits (event stream) kept.
-  ASSERT_TRUE(control.set_el1_access({true, false}));
-  EXPECT_EQ(cs.cnthctl, 0x31u);
-  ASSERT_TRUE(control.set_el1_access({true, true}));
-  EXPECT_EQ(cs.cnthctl, 0x33u);
-  const auto a = ok(control.el1_access());
-  EXPECT_TRUE(a.physical_counter);
-  EXPECT_TRUE(a.physical_timer);
-  cs.e2h = true;
-  cs.cnthctl = 0;
-  ASSERT_TRUE(control.set_el1_access({true, true}));
-  EXPECT_EQ(cs.cnthctl, (1u << 10) | (1u << 11));
-  ASSERT_TRUE(control.set_el1_access({false, false}));
-  EXPECT_EQ(cs.cnthctl, 0u);
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    cs.level = 2;
+    cs.cnthctl = 0x30; // Other bits (event stream) kept.
+    ASSERT_TRUE(control.set_el1_access({true, false}));
+    EXPECT_EQ(cs.cnthctl, 0x31u);
+    ASSERT_TRUE(control.set_el1_access({true, true}));
+    EXPECT_EQ(cs.cnthctl, 0x33u);
+    const auto a = ok(control.el1_access());
+    EXPECT_TRUE(a.physical_counter);
+    EXPECT_TRUE(a.physical_timer);
+    cs.e2h = true;
+    cs.cnthctl = 0;
+    ASSERT_TRUE(control.set_el1_access({true, true}));
+    EXPECT_EQ(cs.cnthctl, (1u << 10) | (1u << 11));
+    ASSERT_TRUE(control.set_el1_access({false, false}));
+    EXPECT_EQ(cs.cnthctl, 0u);
 
-  ASSERT_TRUE(control.set_virtual_offset(0x1234));
-  EXPECT_EQ(ok(control.virtual_offset()), 0x1234u);
-  cs.level = 1;
-  EXPECT_EQ(control.set_el1_access({}).error(), reloco::error::permission_denied);
-  EXPECT_EQ(control.set_virtual_offset(1).error(), reloco::error::permission_denied);
-  cs.level = 0; // Unknown (an AArch32 PL1 mode): left to the hardware.
-  EXPECT_TRUE(control.set_virtual_offset(1));
+    ASSERT_TRUE(control.set_virtual_offset(0x1234));
+    EXPECT_EQ(ok(control.virtual_offset()), 0x1234u);
+    cs.level = 1;
+    EXPECT_EQ(control.set_el1_access({}).error(), reloco::error::permission_denied);
+    EXPECT_EQ(control.set_virtual_offset(1).error(), reloco::error::permission_denied);
+    cs.level = 0; // Unknown (an AArch32 PL1 mode): left to the hardware.
+    EXPECT_TRUE(control.set_virtual_offset(1));
+  }
 }
 
 TEST_F(GenericTimerControlTest, El1SetsWhatEl0MayUse) {
-  cs.level = 1;
-  cs.cntkctl = 0xF0; // Event stream bits kept.
-  ASSERT_TRUE(control.set_el0_access({true, true, false, true}));
-  EXPECT_EQ(cs.cntkctl, 0xF0u | 0x1u | 0x2u | (1u << 8));
-  const auto a = ok(control.el0_access());
-  EXPECT_TRUE(a.physical_counter);
-  EXPECT_TRUE(a.virtual_counter);
-  EXPECT_FALSE(a.physical_timer);
-  EXPECT_TRUE(a.virtual_timer);
+  RELOCO_UNSAFE("only this thread uses the mock registers") {
+    cs.level = 1;
+    cs.cntkctl = 0xF0; // Event stream bits kept.
+    ASSERT_TRUE(control.set_el0_access({true, true, false, true}));
+    EXPECT_EQ(cs.cntkctl, 0xF0u | 0x1u | 0x2u | (1u << 8));
+    const auto a = ok(control.el0_access());
+    EXPECT_TRUE(a.physical_counter);
+    EXPECT_TRUE(a.virtual_counter);
+    EXPECT_FALSE(a.physical_timer);
+    EXPECT_TRUE(a.virtual_timer);
+  }
 }
 
 } // namespace

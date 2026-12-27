@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/array.hpp>
+#include <reloco/lifetime.hpp>
 #include <structo/boot_memory_map.hpp>
 #include <structo/fdt_writer.hpp>
 
@@ -15,7 +17,7 @@ namespace {
 // Same shape as reloco's own tests/test_fdt_memory.cpp fixture: a single
 // 1 GiB "/memory@40000000" range with a 4 KiB reserved carveout at its
 // base, so free == full minus that one carveout.
-reloco::result<reloco::span<const std::byte>> build_sample_tree(reloco::span<std::byte> storage) {
+reloco::result<reloco::span<const std::byte>> build_sample_tree(reloco::span<std::byte> storage RELOCO_LIFETIMEBOUND) {
   auto made = fdt_writer::try_create(storage);
   if (!made)
     return reloco::unexpected(made.error());
@@ -32,8 +34,8 @@ reloco::result<reloco::span<const std::byte>> build_sample_tree(reloco::span<std
     return reloco::unexpected(r.error());
   if (auto r = w.property_string("device_type", "memory"); !r)
     return reloco::unexpected(r.error());
-  const uint32_t reg[3] = {0x0, 0x40000000, 0x40000000};
-  if (auto r = w.property_u32_array("reg", span<const uint32_t>(reg, 3)); !r)
+  const reloco::array<uint32_t, 3> reg = {0x0, 0x40000000, 0x40000000};
+  if (auto r = w.property_u32_array("reg", span<const uint32_t>(reg)); !r)
     return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
     return reloco::unexpected(r.error());
@@ -47,8 +49,8 @@ reloco::result<reloco::span<const std::byte>> build_sample_tree(reloco::span<std
 
   if (auto r = w.begin_node("carveout@40000000"); !r)
     return reloco::unexpected(r.error());
-  const uint32_t carveout_reg[3] = {0x0, 0x40000000, 0x1000};
-  if (auto r = w.property_u32_array("reg", span<const uint32_t>(carveout_reg, 3)); !r)
+  const reloco::array<uint32_t, 3> carveout_reg = {0x0, 0x40000000, 0x1000};
+  if (auto r = w.property_u32_array("reg", span<const uint32_t>(carveout_reg)); !r)
     return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
     return reloco::unexpected(r.error());

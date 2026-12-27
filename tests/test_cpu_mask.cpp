@@ -3,12 +3,16 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "scoped_threads.hpp"
+
+#include <reloco/guarded_mutex.hpp>
 #include <reloco/lifetime.hpp>
 #include <structo/arch/cpu_mask.hpp>
 
 #include <atomic>
 #include <cstddef>
-#include <thread>
+#include <set>
 #include <type_traits>
 #include <vector>
 
@@ -372,21 +376,18 @@ TEST_F(CpuMaskTest, AtomicOperationsAreConcurrencySafeAcrossThreads) {
   core_mask shared;
   constexpr int num_threads = 8;
   constexpr int iterations = 2000;
-  std::vector<std::thread> threads;
-  threads.reserve(num_threads);
-  for (int t = 0; t < num_threads; ++t) {
-    threads.emplace_back([&shared, t]() {
-      auto cpu = static_cast<std::size_t>(t);
-      for (int i = 0; i < iterations; ++i) {
-        shared.atomic_test_and_set(cpu);
-        shared.atomic_test_and_clear(cpu);
-        shared.atomic_test_and_set(cpu);
-      }
-    });
-  }
-  for (auto &th : threads) {
-    th.join();
-  }
+  with_threads([&](scoped_threads &threads) {
+    for (int t = 0; t < num_threads; ++t) {
+      threads.spawn([&shared, t]() noexcept {
+        auto cpu = static_cast<std::size_t>(t);
+        for (int i = 0; i < iterations; ++i) {
+          shared.atomic_test_and_set(cpu);
+          shared.atomic_test_and_clear(cpu);
+          shared.atomic_test_and_set(cpu);
+        }
+      });
+    }
+  });
   for (int t = 0; t < num_threads; ++t) {
     EXPECT_TRUE(shared.atomic_test(static_cast<std::size_t>(t)));
   }
@@ -438,32 +439,23 @@ TEST_F(CpuMaskTest, AtomicFindAndSetConcurrentClaimsAreUniqueAndExhaustive) {
   // actual correctness property, not just absence of a crash.
   core_mask shared;
   constexpr int num_threads = 8;
-  std::vector<std::thread> threads;
-  std::vector<std::vector<std::size_t>> claimed(static_cast<std::size_t>(num_threads));
-  for (int t = 0; t < num_threads; ++t) {
-    threads.emplace_back([&shared, &claimed, t]() {
-      for (;;) {
-        auto cpu = shared.atomic_find_and_set();
-        if (!cpu.has_value()) {
-          break;
-        }
-        claimed[static_cast<std::size_t>(t)].push_back(cpu.value());
-      }
-    });
-  }
-  for (auto &th : threads) {
-    th.join();
-  }
-
-  std::vector<bool> seen(core_mask::max_cpus, false);
-  std::size_t total = 0;
-  for (auto &per_thread : claimed) {
-    for (auto cpu : per_thread) {
-      EXPECT_FALSE(seen[cpu]) << "cpu " << cpu << " claimed more than once";
-      seen[cpu] = true;
-      ++total;
+  reloco::guarded_mutex<std::vector<std::size_t>> claimed;
+  with_threads([&](scoped_threads &threads) {
+    for (int t = 0; t < num_threads; ++t) {
+      threads.spawn([&shared, &claimed]() noexcept {
+        std::vector<std::size_t> mine;
+        while (const auto cpu = shared.atomic_find_and_set())
+          mine.push_back(*cpu);
+        auto all = claimed.lock();
+        for (const std::size_t cpu : mine)
+          all->push_back(cpu);
+      });
     }
-  }
-  EXPECT_EQ(total, core_mask::max_cpus);
+  });
+
+  const auto all = claimed.lock();
+  EXPECT_EQ(all->size(), core_mask::max_cpus);
+  const std::set<std::size_t> distinct(all->begin(), all->end());
+  EXPECT_EQ(distinct.size(), core_mask::max_cpus) << "a cpu was claimed more than once";
   EXPECT_EQ(shared.count(), core_mask::max_cpus);
 }

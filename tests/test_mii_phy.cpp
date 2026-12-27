@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "test_cell.hpp"
+#include <atomic>
 #include <structo/hw/mii_phy.hpp>
 
 #include <reloco/array.hpp>
@@ -88,16 +91,16 @@ TEST(MiiPhy, UnboundBusFails) {
 }
 
 TEST(MiiPhy, ProbeScansAndReadsId) {
-  fake_mdio m;
-  mii_phy phy{mdio_bus_ref{m}};
+  const test_cell<fake_mdio> m{};
+  mii_phy phy{mdio_bus_ref{*m}};
   ASSERT_TRUE(phy.probe().has_value());
   EXPECT_EQ(phy.address(), 5u);
   EXPECT_EQ(phy.id(), 0x00221623u);
   EXPECT_TRUE(phy.gigabit_capable());
 
-  mii_phy fixed{mdio_bus_ref{m}, 9};
+  mii_phy fixed{mdio_bus_ref{*m}, 9};
   EXPECT_EQ(fixed.probe().error(), reloco::error::not_found);
-  mii_phy bad{mdio_bus_ref{m}, 40};
+  mii_phy bad{mdio_bus_ref{*m}, 40};
   EXPECT_EQ(bad.probe().error(), reloco::error::invalid_argument);
 
   fake_mdio empty;
@@ -107,11 +110,11 @@ TEST(MiiPhy, ProbeScansAndReadsId) {
 }
 
 TEST(MiiPhy, ResetWaitsForSelfClearingBitAndRunsQuirk) {
-  fake_mdio m;
-  mii_phy phy{mdio_bus_ref{m}};
+  std::atomic<int> post_reset_calls{0};
+  const test_cell<fake_mdio> m{};
+  mii_phy phy{mdio_bus_ref{*m}};
   ASSERT_TRUE(phy.probe().has_value());
 
-  int post_reset_calls = 0;
   auto count_reset = [&post_reset_calls](const mdio_bus_ref &, unsigned) noexcept -> reloco::result<void> {
     ++post_reset_calls;
     return {};
@@ -122,26 +125,26 @@ TEST(MiiPhy, ResetWaitsForSelfClearingBitAndRunsQuirk) {
   ASSERT_TRUE(phy.reset().has_value());
   EXPECT_EQ(post_reset_calls, 1);
 
-  m.never_resets = true;
+  m->never_resets = true;
   EXPECT_EQ(phy.reset(10).error(), reloco::error::timed_out);
   EXPECT_EQ(post_reset_calls, 1);
 }
 
 TEST(MiiPhy, AutonegotiationResolvesBestCommonMode) {
-  fake_mdio m;
-  mii_phy phy{mdio_bus_ref{m}};
+  const test_cell<fake_mdio> m{};
+  mii_phy phy{mdio_bus_ref{*m}};
   ASSERT_TRUE(phy.probe().has_value());
   ASSERT_TRUE(phy.start_autoneg().has_value());
-  EXPECT_EQ(m.regs[mii::reg_anar] & mii::an_all_speeds, mii::an_all_speeds);
-  EXPECT_EQ(m.regs[mii::reg_gbcr], mii::gbcr_1000fd | mii::gbcr_1000hd);
+  EXPECT_EQ(m->regs[mii::reg_anar] & mii::an_all_speeds, mii::an_all_speeds);
+  EXPECT_EQ(m->regs[mii::reg_gbcr], mii::gbcr_1000fd | mii::gbcr_1000hd);
 
   auto l = phy.poll(); // no cable
   ASSERT_TRUE(l.has_value());
   EXPECT_FALSE(l->up);
   EXPECT_FALSE(l->changed);
 
-  m.cable = true;
-  m.regs[mii::reg_bmcr] = static_cast<std::uint16_t>(m.regs[mii::reg_bmcr] & ~mii::bmcr_restart_an);
+  m->cable = true;
+  m->regs[mii::reg_bmcr] = static_cast<std::uint16_t>(m->regs[mii::reg_bmcr] & ~mii::bmcr_restart_an);
   l = phy.poll(); // partner: 10/100 only
   ASSERT_TRUE(l.has_value());
   EXPECT_TRUE(l->up);
@@ -152,40 +155,40 @@ TEST(MiiPhy, AutonegotiationResolvesBestCommonMode) {
   l = phy.poll();
   EXPECT_FALSE(l->changed);
 
-  m.lp_gbsr = mii::gbsr_lp_1000fd;
+  m->lp_gbsr = mii::gbsr_lp_1000fd;
   l = phy.poll();
   EXPECT_EQ(l->speed, mii_speed::mbps1000);
   EXPECT_TRUE(l->changed);
 
   // Restricting the advertisement to 10 Mb/s half duplex only.
   ASSERT_TRUE(phy.start_autoneg(mii::an_10hd, 0).has_value());
-  m.regs[mii::reg_bmcr] = static_cast<std::uint16_t>(m.regs[mii::reg_bmcr] & ~mii::bmcr_restart_an);
+  m->regs[mii::reg_bmcr] = static_cast<std::uint16_t>(m->regs[mii::reg_bmcr] & ~mii::bmcr_restart_an);
   l = phy.poll();
   EXPECT_EQ(l->speed, mii_speed::mbps10);
   EXPECT_FALSE(l->full_duplex);
 }
 
 TEST(MiiPhy, LatchedLinkDownIsDebounced) {
-  fake_mdio m;
-  mii_phy phy{mdio_bus_ref{m}};
+  const test_cell<fake_mdio> m{};
+  mii_phy phy{mdio_bus_ref{*m}};
   ASSERT_TRUE(phy.probe().has_value());
   ASSERT_TRUE(phy.force(mii_speed::mbps100, true).has_value());
-  m.cable = true;
-  const unsigned before = m.bmsr_reads;
-  m.bmsr_latched_down = true; // a brief drop since the last read: the first BMSR read reports down
+  m->cable = true;
+  const unsigned before = m->bmsr_reads;
+  m->bmsr_latched_down = true; // a brief drop since the last read: the first BMSR read reports down
   auto l = phy.poll();
   ASSERT_TRUE(l.has_value());
   EXPECT_TRUE(l->up);
-  EXPECT_EQ(m.bmsr_reads - before, 2u);
+  EXPECT_EQ(m->bmsr_reads - before, 2u);
 }
 
 TEST(MiiPhy, ForcedModeReportsBmcr) {
-  fake_mdio m;
-  mii_phy phy{mdio_bus_ref{m}};
+  const test_cell<fake_mdio> m{};
+  mii_phy phy{mdio_bus_ref{*m}};
   ASSERT_TRUE(phy.probe().has_value());
   EXPECT_EQ(phy.force(mii_speed::none, true).error(), reloco::error::invalid_argument);
   ASSERT_TRUE(phy.force(mii_speed::mbps1000, false).has_value());
-  m.cable = true;
+  m->cable = true;
   auto l = phy.poll();
   ASSERT_TRUE(l.has_value());
   EXPECT_TRUE(l->up);
@@ -194,8 +197,8 @@ TEST(MiiPhy, ForcedModeReportsBmcr) {
 }
 
 TEST(MiiPhy, StatusQuirkCanOverride) {
-  fake_mdio m;
-  mii_phy phy{mdio_bus_ref{m}};
+  const test_cell<fake_mdio> m{};
+  mii_phy phy{mdio_bus_ref{*m}};
   ASSERT_TRUE(phy.probe().has_value());
   auto force_10m = [](const mdio_bus_ref &, unsigned, const mii_link &g) noexcept -> reloco::result<mii_link> {
     mii_link l = g;
@@ -213,23 +216,23 @@ TEST(MiiPhy, StatusQuirkCanOverride) {
 }
 
 TEST(MiiPhy, NoCommonModeMeansNoLink) {
-  fake_mdio m;
-  mii_phy phy{mdio_bus_ref{m}};
+  const test_cell<fake_mdio> m{};
+  mii_phy phy{mdio_bus_ref{*m}};
   ASSERT_TRUE(phy.probe().has_value());
   ASSERT_TRUE(phy.start_autoneg(mii::an_10hd, 0).has_value());
-  m.regs[mii::reg_bmcr] = static_cast<std::uint16_t>(m.regs[mii::reg_bmcr] & ~mii::bmcr_restart_an);
-  m.cable = true;
-  m.lp_anar = mii::an_selector_8023 | mii::an_100fd;
+  m->regs[mii::reg_bmcr] = static_cast<std::uint16_t>(m->regs[mii::reg_bmcr] & ~mii::bmcr_restart_an);
+  m->cable = true;
+  m->lp_anar = mii::an_selector_8023 | mii::an_100fd;
   auto l = phy.poll();
   ASSERT_TRUE(l.has_value());
   EXPECT_FALSE(l->up);
 }
 
 TEST(MiiPhy, MmdIndirectAccessSequence) {
-  fake_mdio m;
-  mii_phy phy{mdio_bus_ref{m}};
+  const test_cell<fake_mdio> m{};
+  mii_phy phy{mdio_bus_ref{*m}};
   ASSERT_TRUE(phy.probe().has_value());
   EXPECT_EQ(phy.write_mmd(32, 0, 0).error(), reloco::error::invalid_argument);
   ASSERT_TRUE(phy.write_mmd(7, 0x3C, 0x1234).has_value());
-  EXPECT_EQ(m.regs[mii::reg_mmdctl], 0x4007); // data function for device 7
+  EXPECT_EQ(m->regs[mii::reg_mmdctl], 0x4007); // data function for device 7
 }

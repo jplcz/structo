@@ -35,6 +35,8 @@ struct reply {
     pkt.header.dst = me;
     pkt.payload = span<const std::uint8_t>(udp.data(), udp.size());
   }
+  reply(const reply &) = delete; // pkt borrows udp
+  reply &operator=(const reply &) = delete;
 };
 
 bytes data_pkt(std::uint16_t block, std::size_t n, std::uint8_t fill = 0xAB) {

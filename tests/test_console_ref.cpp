@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 #include <reloco/array.hpp>
+#include <reloco/lifetime.hpp>
 #include <structo/hw/console_ref.hpp>
 
 using namespace structo::hw;
@@ -20,7 +21,7 @@ struct fake_console {
   std::size_t move_count = 0;
   bool cursor_visible = true;
 
-  console_cell &at(std::size_t x, std::size_t y) { return cells[y * kCols + x]; }
+  console_cell &at(std::size_t x, std::size_t y) RELOCO_LIFETIMEBOUND { return cells[y * kCols + x]; }
 };
 
 // console_cell/console_ref::get_char() return result<T>; dereferencing a

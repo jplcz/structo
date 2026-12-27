@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/lifetime.hpp>
 #include <structo/device_tree.hpp>
 #include <structo/fdt_writer.hpp>
 
@@ -25,7 +26,7 @@ namespace {
 //       stdout-path = "serial0:115200n8";
 //     };
 //   };
-reloco::result<reloco::span<const std::byte>> build_sample_tree(reloco::span<std::byte> storage) {
+reloco::result<reloco::span<const std::byte>> build_sample_tree(reloco::span<std::byte> storage RELOCO_LIFETIMEBOUND) {
   auto made = fdt_writer::try_create(storage);
   if (!made)
     return reloco::unexpected(made.error());

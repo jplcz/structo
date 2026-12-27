@@ -5,7 +5,10 @@
 #if !defined(_MSC_VER) && defined(__LP64__)
 #include <gtest/gtest.h>
 #include <reloco/heap_allocator.hpp>
+#include <reloco/lifetime.hpp>
 #include <structo/sg_list.hpp>
+
+#include <atomic>
 
 using dynamic_sg_list = structo::sg_list<>;
 
@@ -16,24 +19,30 @@ namespace {
 /** @brief Wraps `reloco::heap_allocator_tag`, counting `allocate()` calls, to verify that an
  * explicitly-passed allocator (rather than the process-wide default) is the one actually used. */
 struct counting_allocator_tag {};
-std::size_t g_counting_allocate_calls = 0;
+std::atomic<std::size_t> g_counting_allocate_calls{0};
 } // namespace
 
 template <> struct reloco::allocator_traits<counting_allocator_tag> {
   using context_type = void;
 
   static reloco::result<reloco::mem_block> allocate(std::size_t bytes, std::size_t alignment) noexcept {
-    ++g_counting_allocate_calls;
-    return reloco::allocator_traits<reloco::heap_allocator_tag>::allocate(bytes, alignment);
+    RELOCO_UNSAFE("each block is freed once, with the size it was allocated with") {
+      ++g_counting_allocate_calls;
+      return reloco::allocator_traits<reloco::heap_allocator_tag>::allocate(bytes, alignment);
+    }
   }
 
-  static reloco::result<reloco::mem_block> reallocate(void *ptr, std::size_t old_size, std::size_t new_size,
-                                                      std::size_t alignment) noexcept {
-    return reloco::allocator_traits<reloco::heap_allocator_tag>::reallocate(ptr, old_size, new_size, alignment);
+  static reloco::result<reloco::mem_block> reallocate(void *ptr RELOCO_LIFETIMEBOUND, std::size_t old_size,
+                                                      std::size_t new_size, std::size_t alignment) noexcept {
+    RELOCO_UNSAFE("each block is freed once, with the size it was allocated with") {
+      return reloco::allocator_traits<reloco::heap_allocator_tag>::reallocate(ptr, old_size, new_size, alignment);
+    }
   }
 
   static void deallocate(void *ptr, std::size_t bytes) noexcept {
-    reloco::allocator_traits<reloco::heap_allocator_tag>::deallocate(ptr, bytes);
+    RELOCO_UNSAFE("each block is freed once, with the size it was allocated with") {
+      reloco::allocator_traits<reloco::heap_allocator_tag>::deallocate(ptr, bytes);
+    }
   }
 };
 
@@ -84,13 +93,17 @@ TEST(SgListAllocatorTest, TryCloneWithoutArgumentsReusesBoundAllocator) {
 }
 
 TEST(SgListAllocatorTest, GetAllocatorExposesTheBoundAllocator) {
-  reloco::allocator_ref counting = reloco::allocator<counting_allocator_tag>::ref();
-  auto sgl_res = dynamic_sg_list::try_allocate(counting);
-  ASSERT_TRUE(sgl_res.has_value());
+  RELOCO_UNSAFE("each block is freed once, with the size it was allocated with") {
+    reloco::allocator_ref counting = reloco::allocator<counting_allocator_tag>::ref();
+    auto sgl_res = dynamic_sg_list::try_allocate(counting);
+    ASSERT_TRUE(sgl_res.has_value());
 
-  // Round-tripping the bound allocator through get_allocator() must stay usable.
-  reloco::allocator_ref reused = sgl_res->get_allocator();
-  EXPECT_TRUE(reused.allocate(64, alignof(std::max_align_t)).has_value());
+    // Round-tripping the bound allocator through get_allocator() must stay usable.
+    reloco::allocator_ref reused = sgl_res->get_allocator();
+    const auto block = reused.allocate(64, alignof(std::max_align_t));
+    ASSERT_TRUE(block.has_value());
+    reused.deallocate(block->ptr, block->size);
+  }
 }
 
 TEST(SgListTest, PushBackDistinct) {

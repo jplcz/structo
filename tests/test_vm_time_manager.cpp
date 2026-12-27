@@ -3,8 +3,10 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/lifetime.hpp>
 #include <structo/hw/vm_time_manager.hpp>
 
+#include <reloco/array.hpp>
 #include <reloco/span.hpp>
 
 using reloco::error;
@@ -45,12 +47,16 @@ struct fake_vm_timer_traits {
   using vcpu_handle = fake_vcpu_register *;
 
   static void apply_offset(vcpu_handle vcpu, cycles offset) noexcept {
-    vcpu->offset = offset;
-    if (vcpu->read_offset_tracks_apply)
-      vcpu->next_read_offset = offset;
+    RELOCO_UNSAFE("the list and the caller pass a live vcpu") {
+      vcpu->offset = offset;
+      if (vcpu->read_offset_tracks_apply)
+        vcpu->next_read_offset = offset;
+    }
   }
 
-  static result<cycles> try_read_offset(vcpu_handle vcpu) noexcept { return vcpu->next_read_offset; }
+  static result<cycles> try_read_offset(vcpu_handle vcpu) noexcept {
+    RELOCO_UNSAFE("the list and the caller pass a live vcpu") { return vcpu->next_read_offset; }
+  }
 };
 
 class VmTimeManagerTest : public ::testing::Test {
@@ -188,11 +194,15 @@ public:
 
   class iterator {
   public:
-    explicit iterator(node *n) noexcept : n_(n) {}
-    fake_vcpu_register *operator*() const noexcept { return n_->vcpu; }
+    explicit iterator(node *n RELOCO_LIFETIMEBOUND) noexcept : n_(n) {}
+    fake_vcpu_register *operator*() const noexcept {
+      RELOCO_UNSAFE("the iterator is not at the end: its node is a live local of the test") { return n_->vcpu; }
+    }
     iterator &operator++() noexcept {
-      n_ = n_->next;
-      return *this;
+      RELOCO_UNSAFE("the iterator is not at the end: its node is a live local of the test") {
+        n_ = n_->next;
+        return *this;
+      }
     }
     bool operator!=(const iterator &other) const noexcept { return n_ != other.n_; }
 
@@ -200,10 +210,12 @@ public:
     node *n_;
   };
 
-  void push_front(node &n) noexcept {
-    n.next = head_;
-    head_ = &n;
-    ++count_;
+  void push_front(node &n RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
+    RELOCO_UNSAFE("the nodes are locals of the test that outlive the list") {
+      n.next = head_;
+      head_ = &n;
+      ++count_;
+    }
   }
 
   iterator begin() const noexcept { return iterator(head_); }
@@ -218,70 +230,78 @@ private:
 } // namespace
 
 TEST_F(VmTimeManagerTest, PauseAllThenResumeAllPreservesApparentTimeAcrossAllVcpus) {
-  fake_vcpu_register vcpu_b;
-  intrusive_vcpu_list::node node_a{&vcpu_}, node_b{&vcpu_b};
-  intrusive_vcpu_list vcpus;
-  vcpus.push_front(node_b);
-  vcpus.push_front(node_a); // list order: vcpu_, vcpu_b
+  RELOCO_UNSAFE("the pointers are to the test's own time managers and counters, alive throughout") {
+    fake_vcpu_register vcpu_b;
+    intrusive_vcpu_list::node node_a{&vcpu_}, node_b{&vcpu_b};
+    intrusive_vcpu_list vcpus;
+    vcpus.push_front(node_b);
+    vcpus.push_front(node_a); // list order: vcpu_, vcpu_b
 
-  host_.next_value = cycles{1'000};
-  ASSERT_TRUE(mgr_.reset(&vcpu_).has_value());
-  host_.next_value = cycles{1'100};
-  ASSERT_TRUE(mgr_.reset(&vcpu_b).has_value());
+    host_.next_value = cycles{1'000};
+    ASSERT_TRUE(mgr_.reset(&vcpu_).has_value());
+    host_.next_value = cycles{1'100};
+    ASSERT_TRUE(mgr_.reset(&vcpu_b).has_value());
 
-  host_.next_value = cycles{1'400}; // both vCPUs have been running for a while
-  cycles snapshots[2];
-  ASSERT_TRUE(mgr_.pause_all(vcpus, reloco::span<cycles>(snapshots, 2)).has_value());
-  EXPECT_EQ(snapshots[0], cycles{400}); // vcpu_: reset at 1'000, now 1'400 => guest reads 400
-  EXPECT_EQ(snapshots[1], cycles{300}); // vcpu_b: reset at 1'100, now 1'400 => guest reads 300
+    host_.next_value = cycles{1'400}; // both vCPUs have been running for a while
+    reloco::array<cycles, 2> snapshots;
+    ASSERT_TRUE(mgr_.pause_all(vcpus, reloco::span<cycles>(snapshots)).has_value());
+    EXPECT_EQ(snapshots[0], cycles{400}); // vcpu_: reset at 1'000, now 1'400 => guest reads 400
+    EXPECT_EQ(snapshots[1], cycles{300}); // vcpu_b: reset at 1'100, now 1'400 => guest reads 300
 
-  // A long pause elapses on the host (e.g. the whole VM was checkpointed) -- neither vCPU should observe it.
-  host_.next_value = cycles{999'000};
-  ASSERT_TRUE(mgr_.resume_all(vcpus, reloco::span<const cycles>(snapshots, 2)).has_value());
+    // A long pause elapses on the host (e.g. the whole VM was checkpointed) -- neither vCPU should observe it.
+    host_.next_value = cycles{999'000};
+    ASSERT_TRUE(mgr_.resume_all(vcpus, reloco::span<const cycles>(snapshots)).has_value());
 
-  auto now_a = mgr_.try_guest_now(&vcpu_);
-  auto now_b = mgr_.try_guest_now(&vcpu_b);
-  ASSERT_TRUE(now_a.has_value());
-  ASSERT_TRUE(now_b.has_value());
-  EXPECT_EQ(now_a.value(), cycles{400});
-  EXPECT_EQ(now_b.value(), cycles{300});
+    auto now_a = mgr_.try_guest_now(&vcpu_);
+    auto now_b = mgr_.try_guest_now(&vcpu_b);
+    ASSERT_TRUE(now_a.has_value());
+    ASSERT_TRUE(now_b.has_value());
+    EXPECT_EQ(now_a.value(), cycles{400});
+    EXPECT_EQ(now_b.value(), cycles{300});
+  }
 }
 
 TEST_F(VmTimeManagerTest, PauseAllFailsOnLengthMismatch) {
-  intrusive_vcpu_list::node node_a{&vcpu_};
-  intrusive_vcpu_list vcpus;
-  vcpus.push_front(node_a);
+  RELOCO_UNSAFE("the pointers are to the test's own time managers and counters, alive throughout") {
+    intrusive_vcpu_list::node node_a{&vcpu_};
+    intrusive_vcpu_list vcpus;
+    vcpus.push_front(node_a);
 
-  cycles snapshots[2]; // one too many
-  auto paused = mgr_.pause_all(vcpus, reloco::span<cycles>(snapshots, 2));
-  ASSERT_FALSE(paused.has_value());
-  EXPECT_EQ(paused.error(), error::invalid_argument);
+    reloco::array<cycles, 2> snapshots; // one too many
+    auto paused = mgr_.pause_all(vcpus, reloco::span<cycles>(snapshots));
+    ASSERT_FALSE(paused.has_value());
+    EXPECT_EQ(paused.error(), error::invalid_argument);
+  }
 }
 
 TEST_F(VmTimeManagerTest, ResumeAllFailsOnLengthMismatch) {
-  intrusive_vcpu_list::node node_a{&vcpu_};
-  intrusive_vcpu_list vcpus;
-  vcpus.push_front(node_a);
+  RELOCO_UNSAFE("the pointers are to the test's own time managers and counters, alive throughout") {
+    intrusive_vcpu_list::node node_a{&vcpu_};
+    intrusive_vcpu_list vcpus;
+    vcpus.push_front(node_a);
 
-  cycles snapshots[2] = {cycles{0}, cycles{0}}; // one too many
-  auto resumed = mgr_.resume_all(vcpus, reloco::span<const cycles>(snapshots, 2));
-  ASSERT_FALSE(resumed.has_value());
-  EXPECT_EQ(resumed.error(), error::invalid_argument);
+    reloco::array<cycles, 2> snapshots = {cycles{0}, cycles{0}}; // one too many
+    auto resumed = mgr_.resume_all(vcpus, reloco::span<const cycles>(snapshots));
+    ASSERT_FALSE(resumed.has_value());
+    EXPECT_EQ(resumed.error(), error::invalid_argument);
+  }
 }
 
 TEST_F(VmTimeManagerTest, PauseAllStopsAtFirstFailingVcpu) {
-  fake_vcpu_register vcpu_b;
-  vcpu_b.next_read_offset = reloco::unexpected(error::io_error);
-  intrusive_vcpu_list::node node_a{&vcpu_}, node_b{&vcpu_b};
-  intrusive_vcpu_list vcpus;
-  vcpus.push_front(node_b);
-  vcpus.push_front(node_a);
+  RELOCO_UNSAFE("the pointers are to the test's own time managers and counters, alive throughout") {
+    fake_vcpu_register vcpu_b;
+    vcpu_b.next_read_offset = reloco::unexpected(error::io_error);
+    intrusive_vcpu_list::node node_a{&vcpu_}, node_b{&vcpu_b};
+    intrusive_vcpu_list vcpus;
+    vcpus.push_front(node_b);
+    vcpus.push_front(node_a);
 
-  host_.next_value = cycles{1'000};
-  cycles snapshots[2];
-  auto paused = mgr_.pause_all(vcpus, reloco::span<cycles>(snapshots, 2));
-  ASSERT_FALSE(paused.has_value());
-  EXPECT_EQ(paused.error(), error::io_error);
+    host_.next_value = cycles{1'000};
+    reloco::array<cycles, 2> snapshots;
+    auto paused = mgr_.pause_all(vcpus, reloco::span<cycles>(snapshots));
+    ASSERT_FALSE(paused.has_value());
+    EXPECT_EQ(paused.error(), error::io_error);
+  }
 }
 
 namespace {
@@ -296,11 +316,11 @@ struct fake_arm_vm_timer_traits {
   using vcpu_handle = fake_arm_cntvoff_register *;
 
   static void apply_offset(vcpu_handle vcpu, cycles offset) noexcept {
-    vcpu->cntvoff_el2 = cycles{0}.wrapping_sub(offset).raw();
+    RELOCO_UNSAFE("the caller passes a live vcpu") { vcpu->cntvoff_el2 = cycles{0}.wrapping_sub(offset).raw(); }
   }
 
   static result<cycles> try_read_offset(vcpu_handle vcpu) noexcept {
-    return cycles{0}.wrapping_sub(cycles{vcpu->cntvoff_el2});
+    RELOCO_UNSAFE("the caller passes a live vcpu") { return cycles{0}.wrapping_sub(cycles{vcpu->cntvoff_el2}); }
   }
 };
 

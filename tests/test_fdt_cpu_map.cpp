@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/array.hpp>
+#include <reloco/lifetime.hpp>
 #include <structo/arch/fdt_cpu_map.hpp>
 #include <structo/fdt_writer.hpp>
 
@@ -17,7 +19,8 @@ using structo::fdt::fdt_writer;
 
 namespace {
 
-result<span<const std::byte>> build_cpus_tree(span<std::byte> storage, uint32_t address_cells = 1) {
+result<span<const std::byte>> build_cpus_tree(span<std::byte> storage RELOCO_LIFETIMEBOUND,
+                                              uint32_t address_cells = 1) {
   auto made = fdt_writer::try_create(storage);
   if (!made)
     return reloco::unexpected(made.error());
@@ -42,8 +45,8 @@ result<span<const std::byte>> build_cpus_tree(span<std::byte> storage, uint32_t 
     if (auto r = w.property_u32_array("reg", span<const uint32_t>(&reg0, 1)); !r)
       return reloco::unexpected(r.error());
   } else {
-    const uint32_t reg0[2] = {0x0, 0x0};
-    if (auto r = w.property_u32_array("reg", span<const uint32_t>(reg0, 2)); !r)
+    const reloco::array<uint32_t, 2> reg0 = {0x0, 0x0};
+    if (auto r = w.property_u32_array("reg", span<const uint32_t>(reg0)); !r)
       return reloco::unexpected(r.error());
   }
   if (auto r = w.end_node(); !r)
@@ -56,8 +59,8 @@ result<span<const std::byte>> build_cpus_tree(span<std::byte> storage, uint32_t 
     if (auto r = w.property_u32_array("reg", span<const uint32_t>(&reg1, 1)); !r)
       return reloco::unexpected(r.error());
   } else {
-    const uint32_t reg1[2] = {0x0, 0x1};
-    if (auto r = w.property_u32_array("reg", span<const uint32_t>(reg1, 2)); !r)
+    const reloco::array<uint32_t, 2> reg1 = {0x0, 0x1};
+    if (auto r = w.property_u32_array("reg", span<const uint32_t>(reg1)); !r)
       return reloco::unexpected(r.error());
   }
   if (auto r = w.end_node(); !r)
@@ -83,7 +86,7 @@ result<span<const std::byte>> build_cpus_tree(span<std::byte> storage, uint32_t 
   return std::move(w).finish();
 }
 
-result<span<const std::byte>> build_tree_without_cpus(span<std::byte> storage) {
+result<span<const std::byte>> build_tree_without_cpus(span<std::byte> storage RELOCO_LIFETIMEBOUND) {
   auto made = fdt_writer::try_create(storage);
   if (!made)
     return reloco::unexpected(made.error());

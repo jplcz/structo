@@ -43,7 +43,8 @@ page_handle marker = daemon_marker_descriptor();            // allocated once pe
 std::size_t budget = structo::decay_scan_count(/* ... */);
 structo::page_queue_scan scan(ops, queue_lock, marker, budget);
 
-for (auto page : scan) {                                    // queue lock is NOT held in the body
+while (const auto next = scan.next()) {                     // queue lock is NOT held in the body
+  const auto page = *next;
   if (!try_lock_cache_of(page)) continue;                   // other locks are taken here, in lock order
   scan.locked([&] {                                         // queue lock again, to validate and to move
     if (!still_on_active_queue(page)) return;               // freed / isolated / moved meanwhile: skip
@@ -51,7 +52,8 @@ for (auto page : scan) {                                    // queue lock is NOT
   });
   unlock_cache_of(page);
 }
-// 'scan' going out of scope unlinks the marker; scan.finish() does it earlier.
+// 'scan' going out of scope unlinks the marker; scan.finish() does it earlier. A body that does not use 'scan'
+// itself can be a range-for (`for (auto page : scan)`); one that does calls next(), as a range-for borrows 'scan'.
 ```
 
 ## Early skip and chunked passes
@@ -91,7 +93,8 @@ wired, ...), move it within the queue. Requeued pages and skipped pages are not 
 // requeued; 256: hard cap on pages examined including requeued ones. The cap matters because requeueing to
 // the back of the same queue makes the scan meet the page again at the tail (0 = no cap).
 structo::page_queue_requeue_scan scan(ops, queue, queue_lock, marker, 32, 256);
-for (auto page : scan) {                                    // queue lock NOT held
+while (const auto next = scan.next()) {                     // queue lock NOT held
+  const auto page = *next;
   lock_cache_of(page);                                      // lock order: cache lock, then queue lock
   if (is_busy(page) || is_wired(page)) {
     scan.requeue([&](auto &q) { q.move_to_back(page); });   // queue lock held; refunds the visit

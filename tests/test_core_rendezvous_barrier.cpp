@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+
+#include "scoped_threads.hpp"
 #include <structo/sync/core_rendezvous_barrier.hpp>
 
 #include <atomic>
@@ -51,19 +53,18 @@ TEST_F(CoreRendezvousBarrierTest, ExactlyOneLeaderPerWaveAcrossTwoThreads) {
   core_rendezvous_barrier<fake_spin_traits> barrier(2);
   std::atomic<int> leader_count{0};
 
-  std::thread first([&] {
-    if (barrier.wait()) {
-      leader_count.fetch_add(1, std::memory_order_relaxed);
-    }
+  with_threads([&](scoped_threads &threads) {
+    threads.spawn([&]() noexcept {
+      if (barrier.wait()) {
+        leader_count.fetch_add(1, std::memory_order_relaxed);
+      }
+    });
+    threads.spawn([&]() noexcept {
+      if (barrier.wait()) {
+        leader_count.fetch_add(1, std::memory_order_relaxed);
+      }
+    });
   });
-  std::thread second([&] {
-    if (barrier.wait()) {
-      leader_count.fetch_add(1, std::memory_order_relaxed);
-    }
-  });
-
-  first.join();
-  second.join();
 
   EXPECT_EQ(leader_count.load(), 1);
 }
@@ -73,22 +74,23 @@ TEST_F(CoreRendezvousBarrierTest, NonLeaderInvokesOnSpinCallbackWhileWaiting) {
   std::atomic<std::size_t> spin_callback_invocations{0};
   std::atomic<bool> waiter_started{false};
 
-  std::thread waiter([&] {
-    waiter_started.store(true, std::memory_order_release);
-    const bool leader = barrier.wait([&] { spin_callback_invocations.fetch_add(1, std::memory_order_relaxed); });
-    EXPECT_FALSE(leader);
+  with_threads([&](scoped_threads &threads) {
+    threads.spawn([&]() noexcept {
+      waiter_started.store(true, std::memory_order_release);
+      const bool leader = barrier.wait([&] { spin_callback_invocations.fetch_add(1, std::memory_order_relaxed); });
+      EXPECT_FALSE(leader);
+    });
+
+    while (!waiter_started.load(std::memory_order_acquire)) {
+      std::this_thread::yield();
+    }
+    // Give the waiter a real chance to spin at least once before releasing it.
+    while (fake_spin_traits::spin_count.load(std::memory_order_relaxed) == 0) {
+      std::this_thread::yield();
+    }
+
+    EXPECT_TRUE(barrier.wait());
   });
-
-  while (!waiter_started.load(std::memory_order_acquire)) {
-    std::this_thread::yield();
-  }
-  // Give the waiter a real chance to spin at least once before releasing it.
-  while (fake_spin_traits::spin_count.load(std::memory_order_relaxed) == 0) {
-    std::this_thread::yield();
-  }
-
-  EXPECT_TRUE(barrier.wait());
-  waiter.join();
 
   EXPECT_GT(spin_callback_invocations.load(), 0U);
   EXPECT_GT(fake_spin_traits::spin_count.load(), 0U);
@@ -105,28 +107,29 @@ TEST_F(CoreRendezvousBarrierTest, OnSpinCallbackReceivesProvisionalArrivalCountW
   std::atomic<bool> saw_expected_count{false};
   std::atomic<bool> waiter_started{false};
 
-  std::thread waiter([&] {
-    waiter_started.store(true, std::memory_order_release);
-    barrier.wait([&](std::size_t arrived) {
-      if (arrived == 1) {
-        saw_expected_count.store(true, std::memory_order_relaxed);
-      }
+  with_threads([&](scoped_threads &threads) {
+    threads.spawn([&]() noexcept {
+      waiter_started.store(true, std::memory_order_release);
+      barrier.wait([&](std::size_t arrived) {
+        if (arrived == 1) {
+          saw_expected_count.store(true, std::memory_order_relaxed);
+        }
+      });
     });
+
+    while (!waiter_started.load(std::memory_order_acquire)) {
+      std::this_thread::yield();
+    }
+    // Only release the leader once the waiter has genuinely observed the
+    // expected provisional count at least once, instead of racing against
+    // `spin_count` alone (which only proves *a* spin happened, not that it
+    // happened with the value this test cares about).
+    while (!saw_expected_count.load(std::memory_order_relaxed)) {
+      std::this_thread::yield();
+    }
+
+    EXPECT_TRUE(barrier.wait());
   });
-
-  while (!waiter_started.load(std::memory_order_acquire)) {
-    std::this_thread::yield();
-  }
-  // Only release the leader once the waiter has genuinely observed the
-  // expected provisional count at least once, instead of racing against
-  // `spin_count` alone (which only proves *a* spin happened, not that it
-  // happened with the value this test cares about).
-  while (!saw_expected_count.load(std::memory_order_relaxed)) {
-    std::this_thread::yield();
-  }
-
-  EXPECT_TRUE(barrier.wait());
-  waiter.join();
 
   EXPECT_TRUE(saw_expected_count.load());
   EXPECT_GT(fake_spin_traits::spin_count.load(std::memory_order_relaxed), 0U);
@@ -138,19 +141,18 @@ TEST_F(CoreRendezvousBarrierTest, BarrierIsReusableAcrossMultipleWaves) {
   for (int wave = 0; wave < 3; ++wave) {
     std::atomic<int> leader_count{0};
 
-    std::thread first([&] {
-      if (barrier.wait()) {
-        leader_count.fetch_add(1, std::memory_order_relaxed);
-      }
+    with_threads([&](scoped_threads &threads) {
+      threads.spawn([&]() noexcept {
+        if (barrier.wait()) {
+          leader_count.fetch_add(1, std::memory_order_relaxed);
+        }
+      });
+      threads.spawn([&]() noexcept {
+        if (barrier.wait()) {
+          leader_count.fetch_add(1, std::memory_order_relaxed);
+        }
+      });
     });
-    std::thread second([&] {
-      if (barrier.wait()) {
-        leader_count.fetch_add(1, std::memory_order_relaxed);
-      }
-    });
-
-    first.join();
-    second.join();
 
     EXPECT_EQ(leader_count.load(), 1);
   }
@@ -162,19 +164,16 @@ TEST_F(CoreRendezvousBarrierTest, AllParticipantsAcrossManyThreadsCompleteTheWav
   std::atomic<int> leader_count{0};
   std::atomic<int> completed{0};
 
-  std::vector<std::thread> threads;
-  threads.reserve(num_threads);
-  for (std::size_t i = 0; i < num_threads; ++i) {
-    threads.emplace_back([&] {
-      if (barrier.wait()) {
-        leader_count.fetch_add(1, std::memory_order_relaxed);
-      }
-      completed.fetch_add(1, std::memory_order_relaxed);
-    });
-  }
-  for (auto &t : threads) {
-    t.join();
-  }
+  with_threads([&](scoped_threads &threads) {
+    for (std::size_t i = 0; i < num_threads; ++i) {
+      threads.spawn([&]() noexcept {
+        if (barrier.wait()) {
+          leader_count.fetch_add(1, std::memory_order_relaxed);
+        }
+        completed.fetch_add(1, std::memory_order_relaxed);
+      });
+    }
+  });
 
   EXPECT_EQ(leader_count.load(), 1);
   EXPECT_EQ(completed.load(), static_cast<int>(num_threads));

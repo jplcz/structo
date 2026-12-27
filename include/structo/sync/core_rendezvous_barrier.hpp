@@ -116,7 +116,7 @@ public:
    * @return `true` for exactly one arbitrarily-chosen core per wave (the
    * leader); `false` for every other participant in the same wave.
    */
-  template <typename F> bool wait(F &&on_spin) noexcept {
+  template <typename F> bool wait(F &&on_spin) const noexcept {
     const std::uint32_t generation = m_generation.load(std::memory_order_acquire);
 
     if (m_arrived.fetch_add(1, std::memory_order_acq_rel) + 1 == m_threshold) {
@@ -140,14 +140,14 @@ public:
   }
 
   /** @brief `wait(on_spin)` with a no-op spin callback. */
-  bool wait() noexcept {
+  bool wait() const noexcept {
     return wait([] {});
   }
 
 private:
   std::size_t m_threshold;
-  std::atomic<std::size_t> m_arrived{0};
-  std::atomic<std::uint32_t> m_generation{0};
+  mutable std::atomic<std::size_t> m_arrived{0};
+  mutable std::atomic<std::uint32_t> m_generation{0};
 };
 
 } // namespace structo::sync

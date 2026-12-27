@@ -4,6 +4,8 @@
 
 #if !defined(_MSC_VER) && defined(__LP64__)
 #include <gtest/gtest.h>
+
+#include "test_global.hpp"
 #include <reloco/inline_vector.hpp>
 #include <structo/compat_sg.hpp>
 #include <structo/slot_map_ptr.hpp>
@@ -11,6 +13,7 @@
 #include <array>
 #include <cstdint>
 
+#include <reloco/array.hpp>
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
@@ -265,109 +268,123 @@ template <std::size_t NumSlots, std::size_t BufSize> struct fake_page_hooks {
   static constexpr std::size_t slot_size = page_4k::page_size;
   static_assert(BufSize % slot_size == 0);
 
-  alignas(16) static inline std::byte backing[BufSize]{};
-  static inline std::size_t phys_offset[NumSlots] = {};
+  alignas(16) static inline const test_global<reloco::array<std::byte, BufSize>> backing;
+  static inline const test_global<reloco::array<std::size_t, NumSlots>> phys_offset;
   [[maybe_unused]] static inline int program_calls = 0;
   [[maybe_unused]] static inline int unprogram_calls = 0;
 
   static void reset_counters() noexcept {
-    program_calls = 0;
-    unprogram_calls = 0;
+    RELOCO_UNSAFE("only this thread uses the mock slots and memory") {
+      program_calls = 0;
+      unprogram_calls = 0;
+    }
   }
 
-  static void *slot_base(std::size_t slot) noexcept { return backing + phys_offset[slot]; }
+  static void *slot_base(std::size_t slot) noexcept {
+    RELOCO_UNSAFE("only this thread uses the mock slots and memory") {
+      return backing.get().data() + phys_offset.get()[slot];
+    }
+  }
 
   static result<void> program(std::size_t slot, std::uint64_t phys_aligned) noexcept {
-    if (phys_aligned >= BufSize)
-      return reloco::unexpected(error::out_of_range);
-    phys_offset[slot] = static_cast<std::size_t>(phys_aligned);
-    ++program_calls;
-    return {};
+    RELOCO_UNSAFE("only this thread uses the mock slots and memory") {
+      if (phys_aligned >= BufSize)
+        return reloco::unexpected(error::out_of_range);
+      phys_offset.get()[slot] = static_cast<std::size_t>(phys_aligned);
+      ++program_calls;
+      return {};
+    }
   }
 
-  static void unprogram(std::size_t /*slot*/) noexcept { ++unprogram_calls; }
+  static void unprogram(std::size_t /*slot*/) noexcept {
+    RELOCO_UNSAFE("only this thread uses the mock slots and memory") { ++unprogram_calls; }
+  }
 };
 
 TEST(CompactSgCodecTest, DecodesATableSpanningMultiplePagesViaABarePointerMapper) {
-  using packed_type = compact_codec::packed_type;
-  using paddr_type = phys_addr<void, dma_bus_space>;
-  constexpr size_t entries_per_page = page_4k::page_size / sizeof(packed_type);
+  RELOCO_UNSAFE("only this thread uses the mock slots and memory") {
+    using packed_type = compact_codec::packed_type;
+    using paddr_type = phys_addr<void, dma_bus_space>;
+    constexpr size_t entries_per_page = page_4k::page_size / sizeof(packed_type);
 
-  // A table spanning 2 pages: the first page is completely full of
-  // descriptors, and the final descriptor (the table's very first entry on
-  // the second page) carries `last_flag`.
-  reloco::array<packed_type, entries_per_page> page0{};
-  reloco::array<packed_type, entries_per_page> page1{};
-  // PFNs start at 1, not 0: physical frame 0 is reserved/null, so a decoded
-  // descriptor pointing at it would (correctly) be rejected by sg_list.
-  for (size_t i = 0; i < entries_per_page; ++i) {
-    page0[i].truncating_set<pfn_field>(i + 1);
-    page0[i].truncating_set<length_field>(1);
+    // A table spanning 2 pages: the first page is completely full of
+    // descriptors, and the final descriptor (the table's very first entry on
+    // the second page) carries `last_flag`.
+    reloco::array<packed_type, entries_per_page> page0{};
+    reloco::array<packed_type, entries_per_page> page1{};
+    // PFNs start at 1, not 0: physical frame 0 is reserved/null, so a decoded
+    // descriptor pointing at it would (correctly) be rejected by sg_list.
+    for (size_t i = 0; i < entries_per_page; ++i) {
+      page0[i].truncating_set<pfn_field>(i + 1);
+      page0[i].truncating_set<length_field>(1);
+    }
+    page1[0].truncating_set<pfn_field>(entries_per_page + 1);
+    page1[0].truncating_set<length_field>(1);
+    page1[0].truncating_set<last_field>(1);
+
+    auto map_page = [&](paddr_type address) -> result<const packed_type *> {
+      if (address.value == 0x1000)
+        return page0.data();
+      if (address.value == 0x2000)
+        return page1.data();
+      return reloco::unexpected(error::not_found);
+    };
+
+    sg_list<inline_vector<compact_codec::entry_type, 600>> decoded;
+    ASSERT_TRUE(compact_codec::decode(paddr_type{0x1000}, 2, decoded, map_page));
+    // Each descriptor's 1-byte length leaves a gap before the next
+    // pfn-aligned descriptor, so sg_list cannot coalesce them: every
+    // descriptor on both table pages must have been visited individually.
+    ASSERT_EQ(decoded.size(), entries_per_page + 1);
+    EXPECT_EQ(decoded.begin()->addr.value, 4096u);
+    EXPECT_EQ(decoded.begin()->length, 1u);
+    EXPECT_EQ(decoded.base().back().addr.value, (entries_per_page + 1) * 4096u);
+    EXPECT_EQ(decoded.base().back().length, 1u);
   }
-  page1[0].truncating_set<pfn_field>(entries_per_page + 1);
-  page1[0].truncating_set<length_field>(1);
-  page1[0].truncating_set<last_field>(1);
-
-  auto map_page = [&](paddr_type address) -> result<const packed_type *> {
-    if (address.value == 0x1000)
-      return page0.data();
-    if (address.value == 0x2000)
-      return page1.data();
-    return reloco::unexpected(error::not_found);
-  };
-
-  sg_list<inline_vector<compact_codec::entry_type, 600>> decoded;
-  ASSERT_TRUE(compact_codec::decode(paddr_type{0x1000}, 2, decoded, map_page));
-  // Each descriptor's 1-byte length leaves a gap before the next
-  // pfn-aligned descriptor, so sg_list cannot coalesce them: every
-  // descriptor on both table pages must have been visited individually.
-  ASSERT_EQ(decoded.size(), entries_per_page + 1);
-  EXPECT_EQ(decoded.begin()->addr.value, 4096u);
-  EXPECT_EQ(decoded.begin()->length, 1u);
-  EXPECT_EQ(decoded.base().back().addr.value, (entries_per_page + 1) * 4096u);
-  EXPECT_EQ(decoded.base().back().length, 1u);
 }
 
 TEST(CompactSgCodecTest, DecodesATableSpanningMultiplePagesViaASingleSlotRaiiMapper) {
-  using packed_type = compact_codec::packed_type;
-  using paddr_type = phys_addr<void, dma_bus_space>;
-  constexpr size_t entries_per_page = page_4k::page_size / sizeof(packed_type);
+  RELOCO_UNSAFE("only this thread uses the mock slots and memory") {
+    using packed_type = compact_codec::packed_type;
+    using paddr_type = phys_addr<void, dma_bus_space>;
+    constexpr size_t entries_per_page = page_4k::page_size / sizeof(packed_type);
 
-  // Only a *single* slot: proves `compact_sg_codec::decode`'s paged overload
-  // releases the previous page's handle before mapping the next one.
-  using hooks = fake_page_hooks<1, 0x3000>;
-  using mapper_type = slot_map_mapper<1, hooks, dma_bus_space>;
-  hooks::reset_counters();
+    // Only a *single* slot: proves `compact_sg_codec::decode`'s paged overload
+    // releases the previous page's handle before mapping the next one.
+    using hooks = fake_page_hooks<1, 0x3000>;
+    using mapper_type = slot_map_mapper<1, hooks, dma_bus_space>;
+    hooks::reset_counters();
 
-  auto *page0 = reinterpret_cast<packed_type *>(hooks::backing + 0x1000);
-  auto *page1 = reinterpret_cast<packed_type *>(hooks::backing + 0x2000);
-  // PFNs start at 1, not 0: physical frame 0 is reserved/null, so a decoded
-  // descriptor pointing at it would (correctly) be rejected by sg_list.
-  for (size_t i = 0; i < entries_per_page; ++i) {
-    page0[i].truncating_set<pfn_field>(i + 1);
-    page0[i].truncating_set<length_field>(1);
+    auto *page0 = reinterpret_cast<packed_type *>(hooks::backing.get().data() + 0x1000);
+    auto *page1 = reinterpret_cast<packed_type *>(hooks::backing.get().data() + 0x2000);
+    // PFNs start at 1, not 0: physical frame 0 is reserved/null, so a decoded
+    // descriptor pointing at it would (correctly) be rejected by sg_list.
+    for (size_t i = 0; i < entries_per_page; ++i) {
+      page0[i].truncating_set<pfn_field>(i + 1);
+      page0[i].truncating_set<length_field>(1);
+    }
+    page1[0].truncating_set<pfn_field>(entries_per_page + 1);
+    page1[0].truncating_set<length_field>(1);
+    page1[0].truncating_set<last_field>(1);
+
+    auto map_page = [](paddr_type address) -> result<slot_map_ptr<const packed_type, mapper_type>::guard> {
+      auto ptr = slot_map_ptr<const packed_type, mapper_type>::from_paddr(
+          phys_addr<const packed_type, dma_bus_space>{address.value});
+      if (!ptr)
+        return reloco::unexpected(ptr.error());
+      return ptr->try_map(page_4k::page_size);
+    };
+
+    sg_list<inline_vector<compact_codec::entry_type, 600>> decoded;
+    ASSERT_TRUE(compact_codec::decode(paddr_type{0x1000}, 2, decoded, map_page));
+    ASSERT_EQ(decoded.size(), entries_per_page + 1);
+    EXPECT_EQ(decoded.begin()->addr.value, 4096u);
+    EXPECT_EQ(decoded.begin()->length, 1u);
+    EXPECT_EQ(decoded.base().back().addr.value, (entries_per_page + 1) * 4096u);
+    EXPECT_EQ(decoded.base().back().length, 1u);
+    EXPECT_EQ(hooks::program_calls, 2);
+    EXPECT_EQ(hooks::unprogram_calls, 2);
   }
-  page1[0].truncating_set<pfn_field>(entries_per_page + 1);
-  page1[0].truncating_set<length_field>(1);
-  page1[0].truncating_set<last_field>(1);
-
-  auto map_page = [](paddr_type address) -> result<slot_map_ptr<const packed_type, mapper_type>::guard> {
-    auto ptr = slot_map_ptr<const packed_type, mapper_type>::from_paddr(
-        phys_addr<const packed_type, dma_bus_space>{address.value});
-    if (!ptr)
-      return reloco::unexpected(ptr.error());
-    return ptr->try_map(page_4k::page_size);
-  };
-
-  sg_list<inline_vector<compact_codec::entry_type, 600>> decoded;
-  ASSERT_TRUE(compact_codec::decode(paddr_type{0x1000}, 2, decoded, map_page));
-  ASSERT_EQ(decoded.size(), entries_per_page + 1);
-  EXPECT_EQ(decoded.begin()->addr.value, 4096u);
-  EXPECT_EQ(decoded.begin()->length, 1u);
-  EXPECT_EQ(decoded.base().back().addr.value, (entries_per_page + 1) * 4096u);
-  EXPECT_EQ(decoded.base().back().length, 1u);
-  EXPECT_EQ(hooks::program_calls, 2);
-  EXPECT_EQ(hooks::unprogram_calls, 2);
 }
 
 // `header_elements` here deliberately spans 2 whole table pages, so the
@@ -379,137 +396,145 @@ using huge_header_layout =
 using huge_header_codec = compact_sg_codec<huge_header_layout, page_4k>;
 
 TEST(CompactSgCodecTest, PagedDecodeSkipsAHeaderSpanningMultiplePages) {
-  using packed_type = huge_header_codec::packed_type;
-  using paddr_type = phys_addr<void, dma_bus_space>;
-  constexpr size_t entries_per_page = page_4k::page_size / sizeof(packed_type);
-  static_assert(huge_header_codec::header_elements == 2 * entries_per_page);
+  RELOCO_UNSAFE("only this thread uses the mock slots and memory") {
+    using packed_type = huge_header_codec::packed_type;
+    using paddr_type = phys_addr<void, dma_bus_space>;
+    constexpr size_t entries_per_page = page_4k::page_size / sizeof(packed_type);
+    static_assert(huge_header_codec::header_elements == 2 * entries_per_page);
 
-  reloco::array<packed_type, entries_per_page> page0{}; // all header
-  reloco::array<packed_type, entries_per_page> page1{}; // all header
-  reloco::array<packed_type, entries_per_page> page2{}; // first real descriptor
-  page2[0].truncating_set<pfn_field>(99);
-  page2[0].truncating_set<length_field>(10);
-  page2[0].truncating_set<last_field>(1);
+    reloco::array<packed_type, entries_per_page> page0{}; // all header
+    reloco::array<packed_type, entries_per_page> page1{}; // all header
+    reloco::array<packed_type, entries_per_page> page2{}; // first real descriptor
+    page2[0].truncating_set<pfn_field>(99);
+    page2[0].truncating_set<length_field>(10);
+    page2[0].truncating_set<last_field>(1);
 
-  auto map_page = [&](paddr_type address) -> result<const packed_type *> {
-    if (address.value == 0x1000)
-      return page0.data();
-    if (address.value == 0x2000)
-      return page1.data();
-    if (address.value == 0x3000)
-      return page2.data();
-    return reloco::unexpected(error::not_found);
-  };
+    auto map_page = [&](paddr_type address) -> result<const packed_type *> {
+      if (address.value == 0x1000)
+        return page0.data();
+      if (address.value == 0x2000)
+        return page1.data();
+      if (address.value == 0x3000)
+        return page2.data();
+      return reloco::unexpected(error::not_found);
+    };
 
-  sg_list<inline_vector<huge_header_codec::entry_type, 2>> decoded;
-  ASSERT_TRUE(huge_header_codec::decode(paddr_type{0x1000}, 3, decoded, map_page));
-  ASSERT_EQ(decoded.size(), 1u);
-  EXPECT_EQ(decoded.begin()->addr.value, uint64_t{99} << page_4k::page_shift);
-  EXPECT_EQ(decoded.begin()->length, 10u);
+    sg_list<inline_vector<huge_header_codec::entry_type, 2>> decoded;
+    ASSERT_TRUE(huge_header_codec::decode(paddr_type{0x1000}, 3, decoded, map_page));
+    ASSERT_EQ(decoded.size(), 1u);
+    EXPECT_EQ(decoded.begin()->addr.value, uint64_t{99} << page_4k::page_shift);
+    EXPECT_EQ(decoded.begin()->length, 10u);
+  }
 }
 
 TEST(CompactSgCodecTest, PagedDecodeRejectsNullOrZeroPageCount) {
-  using packed_type = compact_codec::packed_type;
-  using paddr_type = phys_addr<void, dma_bus_space>;
-  auto never_called = [](paddr_type) -> result<const packed_type *> {
-    ADD_FAILURE() << "mapper should not be invoked";
-    return reloco::unexpected(error::not_found);
-  };
+  RELOCO_UNSAFE("only this thread uses the mock slots and memory") {
+    using packed_type = compact_codec::packed_type;
+    using paddr_type = phys_addr<void, dma_bus_space>;
+    auto never_called = [](paddr_type) -> result<const packed_type *> {
+      ADD_FAILURE() << "mapper should not be invoked";
+      return reloco::unexpected(error::not_found);
+    };
 
-  sg_list<inline_vector<compact_codec::entry_type, 2>> decoded;
-  auto zero_pages = compact_codec::decode(paddr_type{0x1000}, 0, decoded, never_called);
-  ASSERT_FALSE(zero_pages);
-  EXPECT_EQ(zero_pages.error(), error::invalid_argument);
+    sg_list<inline_vector<compact_codec::entry_type, 2>> decoded;
+    auto zero_pages = compact_codec::decode(paddr_type{0x1000}, 0, decoded, never_called);
+    ASSERT_FALSE(zero_pages);
+    EXPECT_EQ(zero_pages.error(), error::invalid_argument);
 
-  auto null_base = compact_codec::decode(paddr_type{nullptr}, 1, decoded, never_called);
-  ASSERT_FALSE(null_base);
-  EXPECT_EQ(null_base.error(), error::invalid_argument);
+    auto null_base = compact_codec::decode(paddr_type{nullptr}, 1, decoded, never_called);
+    ASSERT_FALSE(null_base);
+    EXPECT_EQ(null_base.error(), error::invalid_argument);
+  }
 }
 
 TEST(ChainedSgCodecTest, LinksPagesWhenDescriptorPageFills) {
-  using layout = chained_sg_layout<uint64_t, pfn_field, offset_field, length_field, last_field, chain_field>;
-  using codec = chained_sg_codec<layout, page_4k, dma_bus_space>;
-  using packed_type = codec::packed_type;
-  using paddr_type = codec::paddr_type;
-  using entry_type = sg_entry<dma_bus_space, uint64_t>;
-  using page_type = reloco::array<packed_type, page_4k::page_size / sizeof(packed_type)>;
+  RELOCO_UNSAFE("only this thread uses the mock slots and memory") {
+    using layout = chained_sg_layout<uint64_t, pfn_field, offset_field, length_field, last_field, chain_field>;
+    using codec = chained_sg_codec<layout, page_4k, dma_bus_space>;
+    using packed_type = codec::packed_type;
+    using paddr_type = codec::paddr_type;
+    using entry_type = sg_entry<dma_bus_space, uint64_t>;
+    using page_type = reloco::array<packed_type, page_4k::page_size / sizeof(packed_type)>;
 
-  reloco::array<page_type, 2> pages{};
-  uint64_t next_page_address = 0x1000;
-  auto allocate = [&]() -> result<paddr_type> {
-    const auto address = paddr_type{next_page_address};
-    next_page_address += page_4k::page_size;
-    return address;
-  };
-  auto map_for_write = [&](paddr_type address) -> result<packed_type *> {
-    if (address.value == 0x1000)
-      return pages[0].data();
-    if (address.value == 0x2000)
-      return pages[1].data();
-    return reloco::unexpected(error::not_found);
-  };
+    reloco::array<page_type, 2> pages{};
+    uint64_t next_page_address = 0x1000;
+    auto allocate = [&]() -> result<paddr_type> {
+      const auto address = paddr_type{next_page_address};
+      next_page_address += page_4k::page_size;
+      return address;
+    };
+    auto map_for_write = [&](paddr_type address) -> result<packed_type *> {
+      if (address.value == 0x1000)
+        return pages[0].data();
+      if (address.value == 0x2000)
+        return pages[1].data();
+      return reloco::unexpected(error::not_found);
+    };
 
-  sg_list<inline_vector<entry_type, 512>> input;
-  for (uint64_t i = 0; i < 512; ++i) {
-    ASSERT_TRUE(input.try_push_back(phys_addr<void, dma_bus_space>{0x2100 + i * 0x2000}, 1));
+    sg_list<inline_vector<entry_type, 512>> input;
+    for (uint64_t i = 0; i < 512; ++i) {
+      ASSERT_TRUE(input.try_push_back(phys_addr<void, dma_bus_space>{0x2100 + i * 0x2000}, 1));
+    }
+    inline_vector<paddr_type, 2> allocated_pages;
+    auto root = codec::encode(input, allocate, map_for_write, allocated_pages);
+    ASSERT_TRUE(root);
+    EXPECT_EQ(root->value, 0x1000u);
+    ASSERT_EQ(allocated_pages.size(), 2u);
+
+    auto map_for_read = [&](paddr_type address) -> result<const packed_type *> {
+      if (address.value == 0x1000)
+        return pages[0].data();
+      if (address.value == 0x2000)
+        return pages[1].data();
+      return reloco::unexpected(error::not_found);
+    };
+    sg_list<inline_vector<entry_type, 512>> decoded;
+    ASSERT_TRUE(codec::decode(*root, decoded, map_for_read, 2));
+    ASSERT_EQ(decoded.size(), 512u);
+    EXPECT_EQ(decoded.begin()->addr.value, 0x2100u);
+    EXPECT_EQ(decoded.begin()->length, 1u);
+    EXPECT_EQ(decoded.base().back().addr.value, 0x2100u + 511 * 0x2000u);
   }
-  inline_vector<paddr_type, 2> allocated_pages;
-  auto root = codec::encode(input, allocate, map_for_write, allocated_pages);
-  ASSERT_TRUE(root);
-  EXPECT_EQ(root->value, 0x1000u);
-  ASSERT_EQ(allocated_pages.size(), 2u);
-
-  auto map_for_read = [&](paddr_type address) -> result<const packed_type *> {
-    if (address.value == 0x1000)
-      return pages[0].data();
-    if (address.value == 0x2000)
-      return pages[1].data();
-    return reloco::unexpected(error::not_found);
-  };
-  sg_list<inline_vector<entry_type, 512>> decoded;
-  ASSERT_TRUE(codec::decode(*root, decoded, map_for_read, 2));
-  ASSERT_EQ(decoded.size(), 512u);
-  EXPECT_EQ(decoded.begin()->addr.value, 0x2100u);
-  EXPECT_EQ(decoded.begin()->length, 1u);
-  EXPECT_EQ(decoded.base().back().addr.value, 0x2100u + 511 * 0x2000u);
 }
 
 TEST(TwoLevelSgCodecTest, RoundTripsRootAndLeafTables) {
-  using root_layout = sg_descriptor_layout<uint64_t, pfn_field, void, void, last_field>;
-  using codec = two_level_sg_codec<root_layout, compact_layout, page_4k, dma_bus_space>;
-  using packed_type = codec::l1_packed_type;
-  using paddr_type = codec::paddr_type;
-  using entry_type = sg_entry<dma_bus_space, uint64_t>;
-  using page_type = reloco::array<packed_type, page_4k::page_size / sizeof(packed_type)>;
+  RELOCO_UNSAFE("only this thread uses the mock slots and memory") {
+    using root_layout = sg_descriptor_layout<uint64_t, pfn_field, void, void, last_field>;
+    using codec = two_level_sg_codec<root_layout, compact_layout, page_4k, dma_bus_space>;
+    using packed_type = codec::l1_packed_type;
+    using paddr_type = codec::paddr_type;
+    using entry_type = sg_entry<dma_bus_space, uint64_t>;
+    using page_type = reloco::array<packed_type, page_4k::page_size / sizeof(packed_type)>;
 
-  reloco::array<page_type, 2> pages{};
-  uint64_t next_page_address = 0x1000;
-  auto allocate = [&]() -> result<paddr_type> {
-    const auto address = paddr_type{next_page_address};
-    next_page_address += page_4k::page_size;
-    return address;
-  };
-  auto map_page = [&](paddr_type address) -> result<void *> {
-    if (address.value == 0x1000)
-      return static_cast<void *>(pages[0].data());
-    if (address.value == 0x2000)
-      return static_cast<void *>(pages[1].data());
-    return reloco::unexpected(error::not_found);
-  };
+    reloco::array<page_type, 2> pages{};
+    uint64_t next_page_address = 0x1000;
+    auto allocate = [&]() -> result<paddr_type> {
+      const auto address = paddr_type{next_page_address};
+      next_page_address += page_4k::page_size;
+      return address;
+    };
+    auto map_page = [&](paddr_type address) -> result<void *> {
+      if (address.value == 0x1000)
+        return static_cast<void *>(pages[0].data());
+      if (address.value == 0x2000)
+        return static_cast<void *>(pages[1].data());
+      return reloco::unexpected(error::not_found);
+    };
 
-  sg_list<inline_vector<entry_type, 2>> input;
-  ASSERT_TRUE(input.try_push_back(phys_addr<void, dma_bus_space>{0x3450}, 48));
-  inline_vector<paddr_type, 3> allocated_pages;
-  auto root = codec::encode(input, allocate, map_page, allocated_pages);
-  ASSERT_TRUE(root);
-  EXPECT_EQ(root->value, 0x1000u);
-  ASSERT_EQ(allocated_pages.size(), 2u);
+    sg_list<inline_vector<entry_type, 2>> input;
+    ASSERT_TRUE(input.try_push_back(phys_addr<void, dma_bus_space>{0x3450}, 48));
+    inline_vector<paddr_type, 3> allocated_pages;
+    auto root = codec::encode(input, allocate, map_page, allocated_pages);
+    ASSERT_TRUE(root);
+    EXPECT_EQ(root->value, 0x1000u);
+    ASSERT_EQ(allocated_pages.size(), 2u);
 
-  sg_list<inline_vector<entry_type, 2>> decoded;
-  ASSERT_TRUE(codec::decode(*root, decoded, map_page, 4));
-  ASSERT_EQ(decoded.size(), 1u);
-  EXPECT_EQ(decoded.begin()->addr.value, 0x3450u);
-  EXPECT_EQ(decoded.begin()->length, 48u);
+    sg_list<inline_vector<entry_type, 2>> decoded;
+    ASSERT_TRUE(codec::decode(*root, decoded, map_page, 4));
+    ASSERT_EQ(decoded.size(), 1u);
+    EXPECT_EQ(decoded.begin()->addr.value, 0x3450u);
+    EXPECT_EQ(decoded.begin()->length, 48u);
+  }
 }
 
 // ============================================================================
@@ -521,108 +546,114 @@ TEST(TwoLevelSgCodecTest, RoundTripsRootAndLeafTables) {
 // ============================================================================
 
 TEST(ChainedSgCodecTest, WorksWithASingleSlotRaiiMapper) {
-  using layout = chained_sg_layout<uint64_t, pfn_field, offset_field, length_field, last_field, chain_field>;
-  using codec = chained_sg_codec<layout, page_4k, dma_bus_space>;
-  using packed_type = codec::packed_type;
-  using paddr_type = codec::paddr_type;
-  using entry_type = sg_entry<dma_bus_space, uint64_t>;
+  RELOCO_UNSAFE("only this thread uses the mock slots and memory") {
+    using layout = chained_sg_layout<uint64_t, pfn_field, offset_field, length_field, last_field, chain_field>;
+    using codec = chained_sg_codec<layout, page_4k, dma_bus_space>;
+    using packed_type = codec::packed_type;
+    using paddr_type = codec::paddr_type;
+    using entry_type = sg_entry<dma_bus_space, uint64_t>;
 
-  // Only a *single* slot: proves `chained_sg_codec` releases the previous
-  // page's handle before mapping the next one, rather than needing one
-  // slot per linked descriptor page.
-  using hooks = fake_page_hooks<1, 0x3000>;
-  using mapper_type = slot_map_mapper<1, hooks, dma_bus_space>;
-  hooks::reset_counters();
+    // Only a *single* slot: proves `chained_sg_codec` releases the previous
+    // page's handle before mapping the next one, rather than needing one
+    // slot per linked descriptor page.
+    using hooks = fake_page_hooks<1, 0x3000>;
+    using mapper_type = slot_map_mapper<1, hooks, dma_bus_space>;
+    hooks::reset_counters();
 
-  uint64_t next_page_address = 0x1000;
-  auto allocate = [&]() -> result<paddr_type> {
-    const auto address = paddr_type{next_page_address};
-    next_page_address += page_4k::page_size;
-    return address;
-  };
-  auto map_for_write = [](paddr_type address) -> result<slot_map_ptr<packed_type, mapper_type>::guard> {
-    auto ptr = slot_map_ptr<packed_type, mapper_type>::from_paddr(phys_addr<packed_type, dma_bus_space>{address.value});
-    if (!ptr)
-      return reloco::unexpected(ptr.error());
-    return ptr->try_map(page_4k::page_size);
-  };
+    uint64_t next_page_address = 0x1000;
+    auto allocate = [&]() -> result<paddr_type> {
+      const auto address = paddr_type{next_page_address};
+      next_page_address += page_4k::page_size;
+      return address;
+    };
+    auto map_for_write = [](paddr_type address) -> result<slot_map_ptr<packed_type, mapper_type>::guard> {
+      auto ptr =
+          slot_map_ptr<packed_type, mapper_type>::from_paddr(phys_addr<packed_type, dma_bus_space>{address.value});
+      if (!ptr)
+        return reloco::unexpected(ptr.error());
+      return ptr->try_map(page_4k::page_size);
+    };
 
-  sg_list<inline_vector<entry_type, 512>> input;
-  for (uint64_t i = 0; i < 512; ++i) {
-    ASSERT_TRUE(input.try_push_back(phys_addr<void, dma_bus_space>{0x2100 + i * 0x2000}, 1));
+    sg_list<inline_vector<entry_type, 512>> input;
+    for (uint64_t i = 0; i < 512; ++i) {
+      ASSERT_TRUE(input.try_push_back(phys_addr<void, dma_bus_space>{0x2100 + i * 0x2000}, 1));
+    }
+    inline_vector<paddr_type, 2> allocated_pages;
+    auto root = codec::encode(input, allocate, map_for_write, allocated_pages);
+    ASSERT_TRUE(root);
+    EXPECT_EQ(root->value, 0x1000u);
+    ASSERT_EQ(allocated_pages.size(), 2u);
+    // Both pages were mapped, and every mapping but the one still held when
+    // encode() returns was released -- i.e. no slot leak across the 2 pages
+    // despite only ever having 1 slot available.
+    EXPECT_EQ(hooks::program_calls, 2);
+    EXPECT_EQ(hooks::unprogram_calls, 2);
+
+    auto map_for_read = [](paddr_type address) -> result<slot_map_ptr<const packed_type, mapper_type>::guard> {
+      auto ptr = slot_map_ptr<const packed_type, mapper_type>::from_paddr(
+          phys_addr<const packed_type, dma_bus_space>{address.value});
+      if (!ptr)
+        return reloco::unexpected(ptr.error());
+      return ptr->try_map(page_4k::page_size);
+    };
+
+    sg_list<inline_vector<entry_type, 512>> decoded;
+    ASSERT_TRUE(codec::decode(*root, decoded, map_for_read, 2));
+    ASSERT_EQ(decoded.size(), 512u);
+    EXPECT_EQ(decoded.begin()->addr.value, 0x2100u);
+    EXPECT_EQ(decoded.begin()->length, 1u);
+    EXPECT_EQ(decoded.base().back().addr.value, 0x2100u + 511 * 0x2000u);
+    EXPECT_EQ(hooks::program_calls, 4); // 2 more, for decode()'s own re-mapping
+    EXPECT_EQ(hooks::unprogram_calls, 4);
   }
-  inline_vector<paddr_type, 2> allocated_pages;
-  auto root = codec::encode(input, allocate, map_for_write, allocated_pages);
-  ASSERT_TRUE(root);
-  EXPECT_EQ(root->value, 0x1000u);
-  ASSERT_EQ(allocated_pages.size(), 2u);
-  // Both pages were mapped, and every mapping but the one still held when
-  // encode() returns was released -- i.e. no slot leak across the 2 pages
-  // despite only ever having 1 slot available.
-  EXPECT_EQ(hooks::program_calls, 2);
-  EXPECT_EQ(hooks::unprogram_calls, 2);
-
-  auto map_for_read = [](paddr_type address) -> result<slot_map_ptr<const packed_type, mapper_type>::guard> {
-    auto ptr = slot_map_ptr<const packed_type, mapper_type>::from_paddr(
-        phys_addr<const packed_type, dma_bus_space>{address.value});
-    if (!ptr)
-      return reloco::unexpected(ptr.error());
-    return ptr->try_map(page_4k::page_size);
-  };
-
-  sg_list<inline_vector<entry_type, 512>> decoded;
-  ASSERT_TRUE(codec::decode(*root, decoded, map_for_read, 2));
-  ASSERT_EQ(decoded.size(), 512u);
-  EXPECT_EQ(decoded.begin()->addr.value, 0x2100u);
-  EXPECT_EQ(decoded.begin()->length, 1u);
-  EXPECT_EQ(decoded.base().back().addr.value, 0x2100u + 511 * 0x2000u);
-  EXPECT_EQ(hooks::program_calls, 4); // 2 more, for decode()'s own re-mapping
-  EXPECT_EQ(hooks::unprogram_calls, 4);
 }
 
 TEST(TwoLevelSgCodecTest, WorksWithATwoSlotRaiiMapper) {
-  using root_layout = sg_descriptor_layout<uint64_t, pfn_field, void, void, last_field>;
-  using codec = two_level_sg_codec<root_layout, compact_layout, page_4k, dma_bus_space>;
-  using packed_type = codec::l1_packed_type;
-  using paddr_type = codec::paddr_type;
-  using entry_type = sg_entry<dma_bus_space, uint64_t>;
+  RELOCO_UNSAFE("only this thread uses the mock slots and memory") {
+    using root_layout = sg_descriptor_layout<uint64_t, pfn_field, void, void, last_field>;
+    using codec = two_level_sg_codec<root_layout, compact_layout, page_4k, dma_bus_space>;
+    using packed_type = codec::l1_packed_type;
+    using paddr_type = codec::paddr_type;
+    using entry_type = sg_entry<dma_bus_space, uint64_t>;
 
-  // 2 slots: one held for the L1 Root Table for the whole call, one for
-  // whichever L2 Leaf page is currently being written/read.
-  using hooks = fake_page_hooks<2, 0x3000>;
-  using mapper_type = slot_map_mapper<2, hooks, dma_bus_space>;
-  hooks::reset_counters();
+    // 2 slots: one held for the L1 Root Table for the whole call, one for
+    // whichever L2 Leaf page is currently being written/read.
+    using hooks = fake_page_hooks<2, 0x3000>;
+    using mapper_type = slot_map_mapper<2, hooks, dma_bus_space>;
+    hooks::reset_counters();
 
-  uint64_t next_page_address = 0x1000;
-  auto allocate = [&]() -> result<paddr_type> {
-    const auto address = paddr_type{next_page_address};
-    next_page_address += page_4k::page_size;
-    return address;
-  };
-  auto map_page = [](paddr_type address) -> result<slot_map_ptr<packed_type, mapper_type>::guard> {
-    auto ptr = slot_map_ptr<packed_type, mapper_type>::from_paddr(phys_addr<packed_type, dma_bus_space>{address.value});
-    if (!ptr)
-      return reloco::unexpected(ptr.error());
-    return ptr->try_map(page_4k::page_size);
-  };
+    uint64_t next_page_address = 0x1000;
+    auto allocate = [&]() -> result<paddr_type> {
+      const auto address = paddr_type{next_page_address};
+      next_page_address += page_4k::page_size;
+      return address;
+    };
+    auto map_page = [](paddr_type address) -> result<slot_map_ptr<packed_type, mapper_type>::guard> {
+      auto ptr =
+          slot_map_ptr<packed_type, mapper_type>::from_paddr(phys_addr<packed_type, dma_bus_space>{address.value});
+      if (!ptr)
+        return reloco::unexpected(ptr.error());
+      return ptr->try_map(page_4k::page_size);
+    };
 
-  sg_list<inline_vector<entry_type, 2>> input;
-  ASSERT_TRUE(input.try_push_back(phys_addr<void, dma_bus_space>{0x3450}, 48));
-  inline_vector<paddr_type, 3> allocated_pages;
-  auto root = codec::encode(input, allocate, map_page, allocated_pages);
-  ASSERT_TRUE(root);
-  EXPECT_EQ(root->value, 0x1000u);
-  ASSERT_EQ(allocated_pages.size(), 2u);
-  EXPECT_EQ(hooks::program_calls, 2);
-  EXPECT_EQ(hooks::unprogram_calls, 2);
+    sg_list<inline_vector<entry_type, 2>> input;
+    ASSERT_TRUE(input.try_push_back(phys_addr<void, dma_bus_space>{0x3450}, 48));
+    inline_vector<paddr_type, 3> allocated_pages;
+    auto root = codec::encode(input, allocate, map_page, allocated_pages);
+    ASSERT_TRUE(root);
+    EXPECT_EQ(root->value, 0x1000u);
+    ASSERT_EQ(allocated_pages.size(), 2u);
+    EXPECT_EQ(hooks::program_calls, 2);
+    EXPECT_EQ(hooks::unprogram_calls, 2);
 
-  sg_list<inline_vector<entry_type, 2>> decoded;
-  ASSERT_TRUE(codec::decode(*root, decoded, map_page, 4));
-  ASSERT_EQ(decoded.size(), 1u);
-  EXPECT_EQ(decoded.begin()->addr.value, 0x3450u);
-  EXPECT_EQ(decoded.begin()->length, 48u);
-  EXPECT_EQ(hooks::program_calls, 4);
-  EXPECT_EQ(hooks::unprogram_calls, 4);
+    sg_list<inline_vector<entry_type, 2>> decoded;
+    ASSERT_TRUE(codec::decode(*root, decoded, map_page, 4));
+    ASSERT_EQ(decoded.size(), 1u);
+    EXPECT_EQ(decoded.begin()->addr.value, 0x3450u);
+    EXPECT_EQ(decoded.begin()->length, 48u);
+    EXPECT_EQ(hooks::program_calls, 4);
+    EXPECT_EQ(hooks::unprogram_calls, 4);
+  }
 }
 
 } // namespace

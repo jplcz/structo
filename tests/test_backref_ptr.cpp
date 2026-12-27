@@ -26,16 +26,18 @@ TYPED_TEST(BackrefPtrTest, DefaultConstructedPointsAtNothing) {
 }
 
 TYPED_TEST(BackrefPtrTest, ResetReassignsThePointer) {
-  structo::backref_ptr<owner, TypeParam> ref;
-  owner o{42};
-  {
-    auto g = ref.lock();
-    g.reset(&o);
+  RELOCO_UNSAFE("o is alive while the pointer is read") {
+    structo::backref_ptr<owner, TypeParam> ref;
+    owner o{42};
+    {
+      auto g = ref.lock();
+      g.reset(&o);
+    }
+    auto g2 = ref.lock();
+    ASSERT_EQ(g2.get(), &o);
+    EXPECT_EQ(g2->id, 42);
+    EXPECT_EQ((*g2).id, 42);
   }
-  auto g2 = ref.lock();
-  ASSERT_EQ(g2.get(), &o);
-  EXPECT_EQ(g2->id, 42);
-  EXPECT_EQ((*g2).id, 42);
 }
 
 TYPED_TEST(BackrefPtrTest, TryLockSucceedsWhenUncontended) {
@@ -95,8 +97,8 @@ TEST(BackrefPtrStripedRwTest, SharedLockObservesTheCurrentPointer) {
 // ----------------------------------------------------------------------
 
 TEST(BackrefPtrSeqlockTest, ReadUnlockedObservesTheCurrentPointer) {
-  structo::backref_ptr<owner, structo::embedded_seqlock_cell<owner>> ref;
   owner o{3};
+  structo::backref_ptr<owner, structo::embedded_seqlock_cell<owner>> ref;
   ref.lock().reset(&o);
 
   EXPECT_EQ(ref.read_unlocked(), &o);

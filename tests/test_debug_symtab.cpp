@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include <reloco/array.hpp>
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
@@ -29,7 +30,7 @@ namespace {
 // encoder (that's `scripts/elf_symtab_to_blob.py`'s job), just enough
 // to build well-formed test fixtures without duplicating
 // `docs/debug_symtab_format.md`'s encoding rules by hand in every test.
-class blob_builder {
+class RELOCO_OWNER blob_builder {
 public:
   explicit blob_builder(std::uint8_t max_name_len = 31, std::uint8_t truncation_marker = '~')
       : max_name_len_(max_name_len), truncation_marker_(truncation_marker) {}
@@ -40,9 +41,10 @@ public:
   // Huffman code (as `scripts/elf_symtab_to_blob.py`'s encoder would
   // build), caller-computed so each test can hand-pick a small,
   // easy-to-verify alphabet.
-  blob_builder &enable_huffman(std::uint8_t max_code_len, std::vector<std::uint8_t> length_counts,
-                               std::vector<std::uint8_t> sorted_symbols,
-                               std::map<std::uint8_t, std::pair<std::uint32_t, std::uint8_t>> codes) {
+  blob_builder &
+  enable_huffman(std::uint8_t max_code_len, std::vector<std::uint8_t> length_counts,
+                 std::vector<std::uint8_t> sorted_symbols,
+                 std::map<std::uint8_t, std::pair<std::uint32_t, std::uint8_t>> codes) RELOCO_LIFETIMEBOUND {
     huffman_enabled_ = true;
     huffman_max_code_len_ = max_code_len;
     huffman_codes_ = std::move(codes);
@@ -58,7 +60,7 @@ public:
   // Starts a new checkpoint group whose first entry is at `addr` with
   // `name`. Every group must start with begin_group(); subsequent
   // entries in the same group are added with add_entry().
-  blob_builder &begin_group(std::uint64_t addr, const char *name) {
+  blob_builder &begin_group(std::uint64_t addr, const char *name) RELOCO_LIFETIMEBOUND {
     checkpoints_.push_back({addr, stream_.size()});
     group_start_addr_ = addr;
     push_name(name);
@@ -68,7 +70,7 @@ public:
 
   // Adds a subsequent entry within the current group at `addr` (must be
   // strictly greater than the previous entry's address in this group).
-  blob_builder &add_entry(std::uint64_t addr, const char *name) {
+  blob_builder &add_entry(std::uint64_t addr, const char *name) RELOCO_LIFETIMEBOUND {
     push_uleb128(addr - group_start_addr_ - running_delta_base_);
     running_delta_base_ = addr - group_start_addr_;
     push_name(name);
@@ -78,7 +80,7 @@ public:
 
   // Adds a subsequent entry whose name should be encoded as
   // repeat_previous (must match the immediately preceding entry's name).
-  blob_builder &add_repeat_entry(std::uint64_t addr) {
+  blob_builder &add_repeat_entry(std::uint64_t addr) RELOCO_LIFETIMEBOUND {
     push_uleb128(addr - group_start_addr_ - running_delta_base_);
     running_delta_base_ = addr - group_start_addr_;
     stream_.push_back(static_cast<std::byte>(fmt::name_control_repeat_flag));
@@ -89,59 +91,61 @@ public:
   void end_group() { running_delta_base_ = 0; }
 
   vector<std::byte> build(bool build_id_present = false, bool corrupt_crc = false) {
-    std::vector<std::byte> build_id;
-    if (build_id_present)
-      for (std::uint8_t b : {std::uint8_t{0x11}, std::uint8_t{0x22}, std::uint8_t{0x33}, std::uint8_t{0x44}})
-        build_id.push_back(std::byte{b});
+    RELOCO_UNSAFE("the reads are within the tables the test built") {
+      std::vector<std::byte> build_id;
+      if (build_id_present)
+        for (std::uint8_t b : {std::uint8_t{0x11}, std::uint8_t{0x22}, std::uint8_t{0x33}, std::uint8_t{0x44}})
+          build_id.push_back(std::byte{b});
 
-    const std::size_t huffman_table_offset = huffman_enabled_ ? fmt::header_size : 0;
-    const std::size_t checkpoint_table_offset = fmt::header_size + huffman_table_.size();
-    const std::size_t checkpoint_table_bytes = checkpoints_.size() * fmt::checkpoint_record_size(8);
-    const std::size_t build_id_offset = checkpoint_table_offset + checkpoint_table_bytes;
-    const std::size_t entry_stream_offset = build_id_offset + build_id.size();
-    const std::size_t total_size = entry_stream_offset + stream_.size();
+      const std::size_t huffman_table_offset = huffman_enabled_ ? fmt::header_size : 0;
+      const std::size_t checkpoint_table_offset = fmt::header_size + huffman_table_.size();
+      const std::size_t checkpoint_table_bytes = checkpoints_.size() * fmt::checkpoint_record_size(8);
+      const std::size_t build_id_offset = checkpoint_table_offset + checkpoint_table_bytes;
+      const std::size_t entry_stream_offset = build_id_offset + build_id.size();
+      const std::size_t total_size = entry_stream_offset + stream_.size();
 
-    auto blob = vector<std::byte>::try_create(total_size).value();
-    (void)blob.try_resize(total_size, std::byte{0});
+      auto blob = vector<std::byte>::try_create(total_size).value();
+      (void)blob.try_resize(total_size, std::byte{0});
 
-    put32(blob, fmt::header_offset::magic, fmt::magic);
-    blob[fmt::header_offset::addr_width] = std::byte{8};
-    blob[fmt::header_offset::max_name_len] = std::byte{max_name_len_};
-    blob[fmt::header_offset::truncation_marker] = std::byte{truncation_marker_};
-    put16(blob, fmt::header_offset::group_size, group_size_);
-    put32(blob, fmt::header_offset::symbol_count, static_cast<std::uint32_t>(symbol_count_));
-    put32(blob, fmt::header_offset::checkpoint_count, static_cast<std::uint32_t>(checkpoints_.size()));
-    put32(blob, fmt::header_offset::checkpoint_table_offset, static_cast<std::uint32_t>(checkpoint_table_offset));
-    put32(blob, fmt::header_offset::entry_stream_offset, static_cast<std::uint32_t>(entry_stream_offset));
-    put32(blob, fmt::header_offset::entry_stream_size, static_cast<std::uint32_t>(stream_.size()));
-    put32(blob, fmt::header_offset::build_id_offset, static_cast<std::uint32_t>(build_id_offset));
-    blob[fmt::header_offset::build_id_size] = std::byte{static_cast<std::uint8_t>(build_id.size())};
-    put32(blob, fmt::header_offset::huffman_table_offset, static_cast<std::uint32_t>(huffman_table_offset));
-    put32(blob, fmt::header_offset::huffman_table_size, static_cast<std::uint32_t>(huffman_table_.size()));
-    put16(blob, fmt::header_offset::huffman_symbol_count, huffman_symbol_count_);
+      put32(blob, fmt::header_offset::magic, fmt::magic);
+      blob[fmt::header_offset::addr_width] = std::byte{8};
+      blob[fmt::header_offset::max_name_len] = std::byte{max_name_len_};
+      blob[fmt::header_offset::truncation_marker] = std::byte{truncation_marker_};
+      put16(blob, fmt::header_offset::group_size, group_size_);
+      put32(blob, fmt::header_offset::symbol_count, static_cast<std::uint32_t>(symbol_count_));
+      put32(blob, fmt::header_offset::checkpoint_count, static_cast<std::uint32_t>(checkpoints_.size()));
+      put32(blob, fmt::header_offset::checkpoint_table_offset, static_cast<std::uint32_t>(checkpoint_table_offset));
+      put32(blob, fmt::header_offset::entry_stream_offset, static_cast<std::uint32_t>(entry_stream_offset));
+      put32(blob, fmt::header_offset::entry_stream_size, static_cast<std::uint32_t>(stream_.size()));
+      put32(blob, fmt::header_offset::build_id_offset, static_cast<std::uint32_t>(build_id_offset));
+      blob[fmt::header_offset::build_id_size] = std::byte{static_cast<std::uint8_t>(build_id.size())};
+      put32(blob, fmt::header_offset::huffman_table_offset, static_cast<std::uint32_t>(huffman_table_offset));
+      put32(blob, fmt::header_offset::huffman_table_size, static_cast<std::uint32_t>(huffman_table_.size()));
+      put16(blob, fmt::header_offset::huffman_symbol_count, huffman_symbol_count_);
 
-    for (std::size_t i = 0; i < huffman_table_.size(); ++i)
-      blob[huffman_table_offset + i] = huffman_table_[i];
-    for (std::size_t i = 0; i < build_id.size(); ++i)
-      blob[build_id_offset + i] = build_id[i];
-    for (std::size_t i = 0; i < stream_.size(); ++i)
-      blob[entry_stream_offset + i] = stream_[i];
-    for (std::size_t i = 0; i < checkpoints_.size(); ++i) {
-      const std::size_t rec = checkpoint_table_offset + i * fmt::checkpoint_record_size(8);
-      put64(blob, rec, checkpoints_[i].first);
-      put32(blob, rec + 8, static_cast<std::uint32_t>(checkpoints_[i].second));
+      for (std::size_t i = 0; i < huffman_table_.size(); ++i)
+        blob[huffman_table_offset + i] = huffman_table_.at(i);
+      for (std::size_t i = 0; i < build_id.size(); ++i)
+        blob[build_id_offset + i] = build_id.at(i);
+      for (std::size_t i = 0; i < stream_.size(); ++i)
+        blob[entry_stream_offset + i] = stream_.at(i);
+      for (std::size_t i = 0; i < checkpoints_.size(); ++i) {
+        const std::size_t rec = checkpoint_table_offset + i * fmt::checkpoint_record_size(8);
+        put64(blob, rec, checkpoints_.at(i).first);
+        put32(blob, rec + 8, static_cast<std::uint32_t>(checkpoints_.at(i).second));
+      }
+
+      span<const std::byte> payload(blob.data() + fmt::header_size, blob.size() - fmt::header_size);
+      std::uint32_t crc = fmt::crc32_ieee(payload);
+      if (corrupt_crc)
+        crc ^= 0xFFFFFFFFu;
+      put32(blob, fmt::header_offset::payload_crc32, crc);
+
+      return blob;
     }
-
-    span<const std::byte> payload(blob.data() + fmt::header_size, blob.size() - fmt::header_size);
-    std::uint32_t crc = fmt::crc32_ieee(payload);
-    if (corrupt_crc)
-      crc ^= 0xFFFFFFFFu;
-    put32(blob, fmt::header_offset::payload_crc32, crc);
-
-    return blob;
   }
 
-  blob_builder &group_size(std::uint16_t n) {
+  blob_builder &group_size(std::uint16_t n) RELOCO_LIFETIMEBOUND {
     group_size_ = n;
     return *this;
   }
@@ -177,21 +181,23 @@ private:
   };
 
   void push_name(const char *name) {
-    const std::size_t len = std::strlen(name);
-    stream_.push_back(static_cast<std::byte>(len & 0x7F));
-    if (!huffman_enabled_) {
-      for (std::size_t i = 0; i < len; ++i)
-        stream_.push_back(static_cast<std::byte>(name[i]));
-      return;
+    RELOCO_UNSAFE("the names are literals, which end with a zero") {
+      const std::size_t len = std::strlen(name);
+      stream_.push_back(static_cast<std::byte>(len & 0x7F));
+      if (!huffman_enabled_) {
+        for (std::size_t i = 0; i < len; ++i)
+          stream_.push_back(static_cast<std::byte>(name[i]));
+        return;
+      }
+      bit_writer writer;
+      for (std::size_t i = 0; i < len; ++i) {
+        const auto [code, bits] = huffman_codes_.at(static_cast<std::uint8_t>(name[i]));
+        writer.write_bits(code, bits);
+      }
+      writer.align();
+      for (auto b : writer.out)
+        stream_.push_back(b);
     }
-    bit_writer writer;
-    for (std::size_t i = 0; i < len; ++i) {
-      const auto [code, bits] = huffman_codes_.at(static_cast<std::uint8_t>(name[i]));
-      writer.write_bits(code, bits);
-    }
-    writer.align();
-    for (auto b : writer.out)
-      stream_.push_back(b);
   }
 
   void push_uleb128(std::uint64_t value) {
@@ -248,7 +254,11 @@ vector<std::byte> make_standard_blob() {
   return b.build();
 }
 
-std::string resolved_name(const debug_symtab_view::resolved &r) { return std::string(r.name.data(), r.name.size()); }
+std::string resolved_name(const debug_symtab_view::resolved &r) {
+  RELOCO_UNSAFE("the name the lookup returned is still in the caller's buffer") {
+    return std::string(r.name.data(), r.name.size());
+  }
+}
 
 } // namespace
 
@@ -317,11 +327,11 @@ protected:
 
   vector<std::byte> blob_{vector<std::byte>::try_create().value()};
   debug_symtab_view view_{};
-  char scratch_[64]{};
+  reloco::array<char, 64> scratch_{};
 };
 
 TEST_F(DebugSymtabResolveTest, ExactMatchOnFirstEntryOfFirstGroup) {
-  auto r = view_.try_resolve(0x1000, span<char>(scratch_, sizeof(scratch_)));
+  auto r = view_.try_resolve(0x1000, span<char>(scratch_));
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(resolved_name(r.value()), "foo");
   EXPECT_EQ(r.value().symbol_base, 0x1000u);
@@ -329,14 +339,14 @@ TEST_F(DebugSymtabResolveTest, ExactMatchOnFirstEntryOfFirstGroup) {
 }
 
 TEST_F(DebugSymtabResolveTest, ExactMatchOnSecondEntryOfFirstGroup) {
-  auto r = view_.try_resolve(0x1010, span<char>(scratch_, sizeof(scratch_)));
+  auto r = view_.try_resolve(0x1010, span<char>(scratch_));
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(resolved_name(r.value()), "bar");
   EXPECT_TRUE(r.value().is_exact);
 }
 
 TEST_F(DebugSymtabResolveTest, MidGroupAddressResolvesToPrecedingSymbol) {
-  auto r = view_.try_resolve(0x1005, span<char>(scratch_, sizeof(scratch_)));
+  auto r = view_.try_resolve(0x1005, span<char>(scratch_));
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(resolved_name(r.value()), "foo");
   EXPECT_EQ(r.value().symbol_base, 0x1000u);
@@ -344,7 +354,7 @@ TEST_F(DebugSymtabResolveTest, MidGroupAddressResolvesToPrecedingSymbol) {
 }
 
 TEST_F(DebugSymtabResolveTest, AddressBetweenGroupsResolvesToLastEntryOfPrecedingGroup) {
-  auto r = view_.try_resolve(0x1018, span<char>(scratch_, sizeof(scratch_)));
+  auto r = view_.try_resolve(0x1018, span<char>(scratch_));
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(resolved_name(r.value()), "bar");
   EXPECT_EQ(r.value().symbol_base, 0x1010u);
@@ -352,14 +362,14 @@ TEST_F(DebugSymtabResolveTest, AddressBetweenGroupsResolvesToLastEntryOfPrecedin
 }
 
 TEST_F(DebugSymtabResolveTest, FirstEntryOfNonFirstGroupResolvesCorrectly) {
-  auto r = view_.try_resolve(0x1020, span<char>(scratch_, sizeof(scratch_)));
+  auto r = view_.try_resolve(0x1020, span<char>(scratch_));
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(resolved_name(r.value()), "baz");
   EXPECT_TRUE(r.value().is_exact);
 }
 
 TEST_F(DebugSymtabResolveTest, RepeatPreviousNameDecodesToSameNameAsPriorEntry) {
-  auto r = view_.try_resolve(0x1021, span<char>(scratch_, sizeof(scratch_)));
+  auto r = view_.try_resolve(0x1021, span<char>(scratch_));
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(resolved_name(r.value()), "baz");
   EXPECT_EQ(r.value().symbol_base, 0x1021u);
@@ -367,28 +377,30 @@ TEST_F(DebugSymtabResolveTest, RepeatPreviousNameDecodesToSameNameAsPriorEntry) 
 }
 
 TEST_F(DebugSymtabResolveTest, LastEntryOfLastGroupResolvesAndHandlesAfterLastLookup) {
-  auto exact = view_.try_resolve(0x1030, span<char>(scratch_, sizeof(scratch_)));
+  auto exact = view_.try_resolve(0x1030, span<char>(scratch_));
   ASSERT_TRUE(exact.has_value());
   EXPECT_EQ(resolved_name(exact.value()), "qux");
   EXPECT_TRUE(exact.value().is_exact);
 
-  auto after = view_.try_resolve(0x9999, span<char>(scratch_, sizeof(scratch_)));
+  auto after = view_.try_resolve(0x9999, span<char>(scratch_));
   ASSERT_TRUE(after.has_value());
   EXPECT_EQ(resolved_name(after.value()), "qux");
   EXPECT_FALSE(after.value().is_exact);
 }
 
 TEST_F(DebugSymtabResolveTest, AddressBeforeFirstSymbolFailsToResolve) {
-  auto r = view_.try_resolve(0x500, span<char>(scratch_, sizeof(scratch_)));
+  auto r = view_.try_resolve(0x500, span<char>(scratch_));
   EXPECT_FALSE(r.has_value());
 }
 
 TEST_F(DebugSymtabResolveTest, NameIsCopiedIntoCallerScratchBoundedBySmallerBuffer) {
-  char tiny[2];
-  auto r = view_.try_resolve(0x1000, span<char>(tiny, sizeof(tiny)));
-  ASSERT_TRUE(r.has_value());
-  EXPECT_EQ(r.value().name.size(), 2u);
-  EXPECT_EQ(std::string(r.value().name.data(), r.value().name.size()), "fo");
+  RELOCO_UNSAFE("the name the lookup returned is still in the caller's buffer") {
+    reloco::array<char, 2> tiny;
+    auto r = view_.try_resolve(0x1000, span<char>(tiny));
+    ASSERT_TRUE(r.has_value());
+    EXPECT_EQ(r.value().name.size(), 2u);
+    EXPECT_EQ(std::string(r.value().name.data(), r.value().name.size()), "fo");
+  }
 }
 
 TEST(DebugSymtabTruncationTest, TruncatedNameIsFlaggedWhenScratchFitsFullMarker) {
@@ -402,8 +414,8 @@ TEST(DebugSymtabTruncationTest, TruncatedNameIsFlaggedWhenScratchFitsFullMarker)
   auto view = debug_symtab_view::try_create(span<const std::byte>(blob.data(), blob.size()));
   ASSERT_TRUE(view.has_value());
 
-  char scratch[64];
-  auto r = view.value().try_resolve(0x2000, span<char>(scratch, sizeof(scratch)));
+  reloco::array<char, 64> scratch;
+  auto r = view.value().try_resolve(0x2000, span<char>(scratch));
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(resolved_name(r.value()), "abcd~");
   EXPECT_TRUE(r.value().name_truncated);
@@ -414,8 +426,8 @@ TEST(DebugSymtabBuildIdTest, TryMatchesBuildIdReturnsTrueWhenBlobHasNoBuildId) {
   auto view = debug_symtab_view::try_create(span<const std::byte>(blob.data(), blob.size()));
   ASSERT_TRUE(view.has_value());
 
-  std::byte running_id[4] = {std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
-  EXPECT_TRUE(view.value().try_matches_build_id(span<const std::byte>(running_id, 4)));
+  reloco::array<std::byte, 4> running_id = {std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4}};
+  EXPECT_TRUE(view.value().try_matches_build_id(span<const std::byte>(running_id)));
 }
 
 TEST(DebugSymtabBuildIdTest, TryMatchesBuildIdComparesByteForByte) {
@@ -427,14 +439,14 @@ TEST(DebugSymtabBuildIdTest, TryMatchesBuildIdComparesByteForByte) {
   auto view = debug_symtab_view::try_create(span<const std::byte>(blob.data(), blob.size()));
   ASSERT_TRUE(view.has_value());
 
-  std::byte matching[4] = {std::byte{0x11}, std::byte{0x22}, std::byte{0x33}, std::byte{0x44}};
-  EXPECT_TRUE(view.value().try_matches_build_id(span<const std::byte>(matching, 4)));
+  reloco::array<std::byte, 4> matching = {std::byte{0x11}, std::byte{0x22}, std::byte{0x33}, std::byte{0x44}};
+  EXPECT_TRUE(view.value().try_matches_build_id(span<const std::byte>(matching)));
 
-  std::byte mismatching[4] = {std::byte{0x11}, std::byte{0x22}, std::byte{0x33}, std::byte{0x45}};
-  EXPECT_FALSE(view.value().try_matches_build_id(span<const std::byte>(mismatching, 4)));
+  reloco::array<std::byte, 4> mismatching = {std::byte{0x11}, std::byte{0x22}, std::byte{0x33}, std::byte{0x45}};
+  EXPECT_FALSE(view.value().try_matches_build_id(span<const std::byte>(mismatching)));
 
-  std::byte wrong_length[3] = {std::byte{0x11}, std::byte{0x22}, std::byte{0x33}};
-  EXPECT_FALSE(view.value().try_matches_build_id(span<const std::byte>(wrong_length, 3)));
+  reloco::array<std::byte, 3> wrong_length = {std::byte{0x11}, std::byte{0x22}, std::byte{0x33}};
+  EXPECT_FALSE(view.value().try_matches_build_id(span<const std::byte>(wrong_length)));
 }
 
 namespace {
@@ -472,8 +484,8 @@ TEST(DebugSymtabHuffmanTest, SingleBitCodeDecodesLiteralName) {
   ASSERT_TRUE(view.has_value());
   EXPECT_EQ(view.value().symbol_count(), 1u);
 
-  char scratch[64];
-  auto r = view.value().try_resolve(0x1000, span<char>(scratch, sizeof(scratch)));
+  reloco::array<char, 64> scratch;
+  auto r = view.value().try_resolve(0x1000, span<char>(scratch));
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(resolved_name(r.value()), "abba");
 }
@@ -486,12 +498,12 @@ TEST(DebugSymtabHuffmanTest, RepeatPreviousStillWorksWithHuffmanCodedLiteral) {
   auto view = debug_symtab_view::try_create(span<const std::byte>(blob.data(), blob.size()));
   ASSERT_TRUE(view.has_value());
 
-  char scratch[64];
-  auto first = view.value().try_resolve(0x1000, span<char>(scratch, sizeof(scratch)));
+  reloco::array<char, 64> scratch;
+  auto first = view.value().try_resolve(0x1000, span<char>(scratch));
   ASSERT_TRUE(first.has_value());
   EXPECT_EQ(resolved_name(first.value()), "aabb");
 
-  auto second = view.value().try_resolve(0x1010, span<char>(scratch, sizeof(scratch)));
+  auto second = view.value().try_resolve(0x1010, span<char>(scratch));
   ASSERT_TRUE(second.has_value());
   EXPECT_EQ(resolved_name(second.value()), "aabb");
   EXPECT_TRUE(second.value().is_exact);
@@ -506,8 +518,8 @@ TEST(DebugSymtabHuffmanTest, NameCrossingMultipleByteBoundariesDecodesCorrectly)
   auto view = debug_symtab_view::try_create(span<const std::byte>(blob.data(), blob.size()));
   ASSERT_TRUE(view.has_value());
 
-  char scratch[64];
-  auto r = view.value().try_resolve(0x2000, span<char>(scratch, sizeof(scratch)));
+  reloco::array<char, 64> scratch;
+  auto r = view.value().try_resolve(0x2000, span<char>(scratch));
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(resolved_name(r.value()), "cccccccccc");
 }
@@ -524,8 +536,8 @@ TEST(DebugSymtabHuffmanTest, RecordAfterHuffmanCodedNameStaysByteAligned) {
   auto view = debug_symtab_view::try_create(span<const std::byte>(blob.data(), blob.size()));
   ASSERT_TRUE(view.has_value());
 
-  char scratch[64];
-  auto r = view.value().try_resolve(0x2010, span<char>(scratch, sizeof(scratch)));
+  reloco::array<char, 64> scratch;
+  auto r = view.value().try_resolve(0x2010, span<char>(scratch));
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(resolved_name(r.value()), "abc");
   EXPECT_TRUE(r.value().is_exact);
@@ -534,15 +546,15 @@ TEST(DebugSymtabHuffmanTest, RecordAfterHuffmanCodedNameStaysByteAligned) {
 TEST(DebugSymtabHuffmanTest, MaximalLengthNameDecodesCorrectly) {
   auto b = make_two_symbol_huffman_builder();
   std::string name(127, 'a');
-  name[126] = 'b';
+  name.at(126) = 'b';
   b.begin_group(0x3000, name.c_str()).end_group();
   auto blob = b.build();
 
   auto view = debug_symtab_view::try_create(span<const std::byte>(blob.data(), blob.size()));
   ASSERT_TRUE(view.has_value());
 
-  char scratch[200];
-  auto r = view.value().try_resolve(0x3000, span<char>(scratch, sizeof(scratch)));
+  reloco::array<char, 200> scratch;
+  auto r = view.value().try_resolve(0x3000, span<char>(scratch));
   ASSERT_TRUE(r.has_value());
   EXPECT_EQ(resolved_name(r.value()), name);
 }

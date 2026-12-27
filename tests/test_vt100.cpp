@@ -2,8 +2,10 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
 #include <gtest/gtest.h>
 #include <reloco/array.hpp>
+#include <reloco/lifetime.hpp>
 #include <structo/hw/vt100.hpp>
 
 #include <string>
@@ -240,12 +242,14 @@ namespace {
 void feed_str(vt100_terminal &t, const std::string &s) { t.feed(reloco::string_view(s)); }
 
 std::string row_text(const console_ref &c, std::size_t y) {
-  std::string s;
-  for (std::size_t x = 0; x < kCols; ++x)
-    s += cell_at(c, x, y).ch;
-  while (!s.empty() && s.back() == ' ')
-    s.pop_back();
-  return s;
+  RELOCO_UNSAFE("the text is within the screen's cells") {
+    std::string s;
+    for (std::size_t x = 0; x < kCols; ++x)
+      s += cell_at(c, x, y).ch;
+    while (!s.empty() && s.back() == ' ')
+      s.pop_back();
+    return s;
+  }
 }
 
 // One letter per row: row 0 = 'A', row 1 = 'B', ...
@@ -267,13 +271,17 @@ struct event_log {
   std::string replies;
 
   void on_bell() noexcept { ++bells; }
-  void on_title(reloco::string_view s) noexcept { title.assign(s.data(), s.size()); }
+  void on_title(reloco::string_view s) noexcept {
+    RELOCO_UNSAFE("the text is within the screen's cells") { title.assign(s.data(), s.size()); }
+  }
   void on_osc(std::uint32_t code, reloco::string_view s) noexcept {
-    oscs.emplace_back(code, std::string(s.data(), s.size()));
+    RELOCO_UNSAFE("the text is within the screen's cells") { oscs.emplace_back(code, std::string(s.data(), s.size())); }
   }
   void on_mode(vt100_mode m, bool on) noexcept { modes.emplace_back(m, on); }
   void on_cursor_style(std::uint32_t s) noexcept { styles.push_back(s); }
-  void on_reply(reloco::string_view s) noexcept { replies.append(s.data(), s.size()); }
+  void on_reply(reloco::string_view s) noexcept {
+    RELOCO_UNSAFE("the text is within the screen's cells") { replies.append(s.data(), s.size()); }
+  }
   void on_reset() noexcept { ++resets; }
 };
 
@@ -377,68 +385,68 @@ TEST_F(Vt100Test, RelativeAndAbsoluteCursorForms) {
 }
 
 TEST_F(Vt100Test, OscIsConsumedAndReportedWithEitherTerminator) {
-  event_log log;
-  term.set_callbacks(make_callbacks(log));
+  const test_cell<event_log> log{};
+  term.set_callbacks(make_callbacks(*log));
   term.feed("A\x1b]0;my title\x07"
             "B\x1b]2;second\x1b\\"
             "C\x1b]7;file:///tmp\x07");
   EXPECT_EQ(row_text(term.console(), 0), "ABC"); // no payload leaked onto the screen
-  EXPECT_EQ(log.title, "second");
-  ASSERT_EQ(log.oscs.size(), 1u);
-  EXPECT_EQ(log.oscs[0].first, 7u);
-  EXPECT_EQ(log.oscs[0].second, "file:///tmp");
+  EXPECT_EQ(log->title, "second");
+  ASSERT_EQ(log->oscs.size(), 1u);
+  EXPECT_EQ(log->oscs.at(0).first, 7u);
+  EXPECT_EQ(log->oscs.at(0).second, "file:///tmp");
 }
 
 TEST_F(Vt100Test, OscSplitAcrossFeedsAndTruncated) {
-  event_log log;
-  term.set_callbacks(make_callbacks(log));
+  const test_cell<event_log> log{};
+  term.set_callbacks(make_callbacks(*log));
   term.feed("\x1b]0;ab");
   term.feed("cd\x07");
-  EXPECT_EQ(log.title, "abcd");
+  EXPECT_EQ(log->title, "abcd");
   feed_str(term, "\x1b]0;" + std::string(400, 'z') + "\x07");
-  EXPECT_EQ(log.title.size(), 255u);
+  EXPECT_EQ(log->title.size(), 255u);
 }
 
 TEST_F(Vt100Test, BellAndResetCallbacks) {
-  event_log log;
-  term.set_callbacks(make_callbacks(log));
+  const test_cell<event_log> log{};
+  term.set_callbacks(make_callbacks(*log));
   term.feed("a\x07\x07");
-  EXPECT_EQ(log.bells, 2);
+  EXPECT_EQ(log->bells, 2);
   EXPECT_EQ(term.console().cursor_x(), 1u); // BEL draws nothing
   term.feed("\x1b[31m\x1b[3;3H\x1b"
             "c");
-  EXPECT_EQ(log.resets, 1);
+  EXPECT_EQ(log->resets, 1);
   EXPECT_EQ(row_text(term.console(), 0), "");
   EXPECT_EQ(term.console().cursor_x(), 0u);
   EXPECT_EQ(term.console().foreground(), console_color::light_gray);
 }
 
 TEST_F(Vt100Test, PrivateModeAndStyleCallbacks) {
-  event_log log;
-  term.set_callbacks(make_callbacks(log));
+  const test_cell<event_log> log{};
+  term.set_callbacks(make_callbacks(*log));
   term.feed("\x1b[?2004h\x1b[?1;25l\x1b=\x1b>\x1b[5 q");
-  ASSERT_EQ(log.modes.size(), 5u);
-  EXPECT_EQ(log.modes[0], std::make_pair(vt100_mode::bracketed_paste, true));
-  EXPECT_EQ(log.modes[1], std::make_pair(vt100_mode::application_cursor_keys, false));
-  EXPECT_EQ(log.modes[2], std::make_pair(vt100_mode::cursor_visible, false));
-  EXPECT_EQ(log.modes[3], std::make_pair(vt100_mode::application_keypad, true));
-  EXPECT_EQ(log.modes[4], std::make_pair(vt100_mode::application_keypad, false));
-  ASSERT_EQ(log.styles.size(), 1u);
-  EXPECT_EQ(log.styles[0], 5u);
+  ASSERT_EQ(log->modes.size(), 5u);
+  EXPECT_EQ(log->modes.at(0), std::make_pair(vt100_mode::bracketed_paste, true));
+  EXPECT_EQ(log->modes.at(1), std::make_pair(vt100_mode::application_cursor_keys, false));
+  EXPECT_EQ(log->modes.at(2), std::make_pair(vt100_mode::cursor_visible, false));
+  EXPECT_EQ(log->modes.at(3), std::make_pair(vt100_mode::application_keypad, true));
+  EXPECT_EQ(log->modes.at(4), std::make_pair(vt100_mode::application_keypad, false));
+  ASSERT_EQ(log->styles.size(), 1u);
+  EXPECT_EQ(log->styles.at(0), 5u);
   EXPECT_EQ(row_text(term.console(), 0), "");
 }
 
 TEST_F(Vt100Test, StatusAndAttributeQueriesProduceReplies) {
-  event_log log;
-  term.set_callbacks(make_callbacks(log));
+  const test_cell<event_log> log{};
+  term.set_callbacks(make_callbacks(*log));
   term.feed("\x1b[3;5H\x1b[6n");
-  EXPECT_EQ(log.replies, "\x1b[3;5R");
-  log.replies.clear();
+  EXPECT_EQ(log->replies, "\x1b[3;5R");
+  log->replies.clear();
   term.feed("\x1b[5n\x1b[c");
-  EXPECT_EQ(log.replies, "\x1b[0n\x1b[?1;2c");
-  log.replies.clear();
+  EXPECT_EQ(log->replies, "\x1b[0n\x1b[?1;2c");
+  log->replies.clear();
   term.feed("\x1b[>c"); // secondary DA is not implemented: no reply, and nothing printed
-  EXPECT_EQ(log.replies, "");
+  EXPECT_EQ(log->replies, "");
   EXPECT_EQ(row_text(term.console(), 0), "");
 }
 
@@ -473,7 +481,7 @@ TEST_F(Vt100Test, ModeGettersTrackProgramRequests) {
 
 TEST_F(Vt100Test, AlternateScreenSavesAndRestoresMainScreen) {
   reloco::array<console_cell, kCols * kRows> storage{};
-  term.set_alternate_screen_storage(reloco::span<console_cell>(storage.data(), storage.size()));
+  RELOCO_UNSAFE("the terminal is not fed after the test body") { term.set_alternate_screen_storage(test_pin(storage)); }
   term.feed("main\x1b[3;3H");
   term.feed("\x1b[?1049h");
   EXPECT_TRUE(term.alternate_screen());
@@ -488,13 +496,13 @@ TEST_F(Vt100Test, AlternateScreenSavesAndRestoresMainScreen) {
 }
 
 TEST_F(Vt100Test, AlternateScreenWithoutStorageIsOnlyReported) {
-  event_log log;
-  term.set_callbacks(make_callbacks(log));
+  const test_cell<event_log> log{};
+  term.set_callbacks(make_callbacks(*log));
   term.feed("keep\x1b[?1049h");
   EXPECT_FALSE(term.alternate_screen());
   EXPECT_EQ(row_text(term.console(), 0), "keep");
-  ASSERT_EQ(log.modes.size(), 1u);
-  EXPECT_EQ(log.modes[0], std::make_pair(vt100_mode::alt_screen_save, true));
+  ASSERT_EQ(log->modes.size(), 1u);
+  EXPECT_EQ(log->modes.at(0), std::make_pair(vt100_mode::alt_screen_save, true));
 }
 
 TEST_F(Vt100Test, MouseModesAreTracked) {
@@ -567,10 +575,12 @@ template <> struct structo::hw::console_traits<rich_console> {
 
 namespace {
 
-struct Vt100RichTest : ::testing::Test {
+struct RELOCO_OWNER Vt100RichTest : ::testing::Test {
   rich_console backend;
   vt100_terminal term{console_ref(backend)};
-  [[nodiscard]] const console_rich_cell &at(std::size_t x, std::size_t y) const { return backend.cells[y * kCols + x]; }
+  [[nodiscard]] const console_rich_cell &at(std::size_t x, std::size_t y) const RELOCO_LIFETIMEBOUND {
+    return backend.cells[y * kCols + x];
+  }
 };
 
 } // namespace
@@ -630,7 +640,7 @@ TEST_F(Vt100RichTest, ErasingScrollingAndEditingKeepRichCells) {
 
 TEST_F(Vt100RichTest, AlternateScreenKeepsRichCells) {
   reloco::array<console_rich_cell, kCols * kRows> storage{};
-  term.set_alternate_screen_storage(reloco::span<console_rich_cell>(storage.data(), storage.size()));
+  RELOCO_UNSAFE("the terminal is not fed after the test body") { term.set_alternate_screen_storage(test_pin(storage)); }
   term.feed("\x1b[32m\xe4\xb8\xad\x1b[?1049h");
   EXPECT_EQ(at(0, 0).ch, U' ');
   term.feed("alt\x1b[?1049l");
@@ -698,16 +708,17 @@ TEST_F(Vt100Test, RowsScrollingOffTheTopAreReportedFirst) {
     void on_scrolled_off(std::size_t row, const console_ref &console) noexcept {
       rows.push_back(row_text(console, row)); // still on screen when reported
     }
-  } sb;
-  term.set_callbacks(vt100_callbacks::bind(sb));
+  };
+  const test_cell<scrollback> sb{};
+  term.set_callbacks(vt100_callbacks::bind(*sb));
   fill_rows(term);
   term.feed("\x1b[6;1H\n"); // LF on the last row: row 0 ("A") goes
-  ASSERT_EQ(sb.rows.size(), 1u);
-  EXPECT_EQ(sb.rows[0], "A");
+  ASSERT_EQ(sb->rows.size(), 1u);
+  EXPECT_EQ(sb->rows.at(0), "A");
   term.feed("\x1b[2S"); // SU 2: "B", then "C"
-  ASSERT_EQ(sb.rows.size(), 3u);
-  EXPECT_EQ(sb.rows[1], "B");
-  EXPECT_EQ(sb.rows[2], "C");
+  ASSERT_EQ(sb->rows.size(), 3u);
+  EXPECT_EQ(sb->rows.at(1), "B");
+  EXPECT_EQ(sb->rows.at(2), "C");
   term.feed("\x1b[2;4r\x1b[4;1H\n"); // a region below the top: nothing leaves the screen
-  EXPECT_EQ(sb.rows.size(), 3u);
+  EXPECT_EQ(sb->rows.size(), 3u);
 }

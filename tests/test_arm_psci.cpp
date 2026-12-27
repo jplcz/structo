@@ -7,6 +7,7 @@
 
 #include <cstdint>
 
+#include <reloco/array.hpp>
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
@@ -22,7 +23,7 @@ TEST(ArmPsciTest, DecodesCpuOnSmc64FunctionId) {
 }
 
 TEST(ArmPsciTest, DecodesAllDefinedFunctionNumbers) {
-  const psci_function expected[] = {
+  const reloco::array<psci_function, 21> expected = {
       psci_function::version,
       psci_function::cpu_suspend,
       psci_function::cpu_off,

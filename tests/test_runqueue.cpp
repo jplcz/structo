@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
 #include <gtest/gtest.h>
 #include <structo/runqueue.hpp>
 
@@ -33,57 +34,63 @@ TEST(FifoRunqueueTest, StartsEmpty) {
 }
 
 TEST(FifoRunqueueTest, DequeuesInEnqueueOrderIgnoringPriority) {
-  fifo_queue q;
-  task a{{}, /*priority=*/5, /*id=*/1};
-  task b{{}, /*priority=*/0, /*id=*/2};
-  task c{{}, /*priority=*/9, /*id=*/3};
+  RELOCO_UNSAFE("the entries outlive the queue, and only this thread runs") {
+    fifo_queue q;
+    const test_cell<task> a{task{{}, /*priority=*/5, /*id=*/1}};
+    const test_cell<task> b{task{{}, /*priority=*/0, /*id=*/2}};
+    task c{{}, /*priority=*/9, /*id=*/3};
 
-  q.enqueue(a);
-  q.enqueue(b);
-  q.enqueue(c);
-  EXPECT_FALSE(q.empty());
-  EXPECT_EQ(q.size(), 3u);
+    q.enqueue(*a);
+    q.enqueue(*b);
+    q.enqueue(c);
+    EXPECT_FALSE(q.empty());
+    EXPECT_EQ(q.size(), 3u);
 
-  EXPECT_EQ(q.peek(), &a);
-  EXPECT_EQ(q.dequeue(), &a);
-  EXPECT_EQ(q.dequeue(), &b);
-  EXPECT_EQ(q.size(), 1u);
-  EXPECT_EQ(q.dequeue(), &c);
-  EXPECT_TRUE(q.empty());
-  EXPECT_EQ(q.dequeue(), nullptr);
+    EXPECT_EQ(q.peek(), &*a);
+    EXPECT_EQ(q.dequeue(), &*a);
+    EXPECT_EQ(q.dequeue(), &*b);
+    EXPECT_EQ(q.size(), 1u);
+    EXPECT_EQ(q.dequeue(), &c);
+    EXPECT_TRUE(q.empty());
+    EXPECT_EQ(q.dequeue(), nullptr);
+  }
 }
 
 TEST(FifoRunqueueTest, RemoveDetachesArbitraryEntry) {
-  fifo_queue q;
-  task a{{}, 0, 1};
-  task b{{}, 0, 2};
-  task c{{}, 0, 3};
-  q.enqueue(a);
-  q.enqueue(b);
-  q.enqueue(c);
+  RELOCO_UNSAFE("the entries outlive the queue, and only this thread runs") {
+    fifo_queue q;
+    const test_cell<task> a{task{{}, 0, 1}};
+    const test_cell<task> b{task{{}, 0, 2}};
+    task c{{}, 0, 3};
+    q.enqueue(*a);
+    q.enqueue(*b);
+    q.enqueue(c);
 
-  q.remove(b);
-  EXPECT_EQ(q.size(), 2u);
-  EXPECT_EQ(q.dequeue(), &a);
-  EXPECT_EQ(q.dequeue(), &c);
-  EXPECT_TRUE(q.empty());
+    q.remove(*b);
+    EXPECT_EQ(q.size(), 2u);
+    EXPECT_EQ(q.dequeue(), &*a);
+    EXPECT_EQ(q.dequeue(), &c);
+    EXPECT_TRUE(q.empty());
+  }
 }
 
 TEST(FifoRunqueueTest, IsLinkedTracksEnqueueLifecycle) {
-  fifo_queue q;
-  task a{{}, 0, 1};
-  EXPECT_FALSE(fifo_queue::is_linked(a));
+  RELOCO_UNSAFE("the entries outlive the queue, and only this thread runs") {
+    fifo_queue q;
+    const test_cell<task> a{task{{}, 0, 1}};
+    EXPECT_FALSE(fifo_queue::is_linked(*a));
 
-  q.enqueue(a);
-  EXPECT_TRUE(fifo_queue::is_linked(a));
+    q.enqueue(*a);
+    EXPECT_TRUE(fifo_queue::is_linked(*a));
 
-  q.remove(a);
-  EXPECT_FALSE(fifo_queue::is_linked(a));
+    q.remove(*a);
+    EXPECT_FALSE(fifo_queue::is_linked(*a));
 
-  q.enqueue(a);
-  EXPECT_TRUE(fifo_queue::is_linked(a));
-  EXPECT_EQ(q.dequeue(), &a);
-  EXPECT_FALSE(fifo_queue::is_linked(a));
+    q.enqueue(*a);
+    EXPECT_TRUE(fifo_queue::is_linked(*a));
+    EXPECT_EQ(q.dequeue(), &*a);
+    EXPECT_FALSE(fifo_queue::is_linked(*a));
+  }
 }
 
 // --------------------------------------------------------------------
@@ -101,64 +108,72 @@ TEST(PriorityListRunqueueTest, StartsEmpty) {
 }
 
 TEST(PriorityListRunqueueTest, DequeuesLowestPriorityValueFirst) {
-  priority_list_queue q;
-  task low{{}, /*priority=*/1, /*id=*/1};
-  task mid{{}, /*priority=*/5, /*id=*/2};
-  task high{{}, /*priority=*/0, /*id=*/3};
+  RELOCO_UNSAFE("the entries outlive the queue, and only this thread runs") {
+    priority_list_queue q;
+    const test_cell<task> low{task{{}, /*priority=*/1, /*id=*/1}};
+    task mid{{}, /*priority=*/5, /*id=*/2};
+    task high{{}, /*priority=*/0, /*id=*/3};
 
-  // Enqueued out of order; must come out sorted ascending by priority.
-  q.enqueue(mid);
-  q.enqueue(low);
-  q.enqueue(high);
-  EXPECT_EQ(q.size(), 3u);
+    // Enqueued out of order; must come out sorted ascending by priority.
+    q.enqueue(mid);
+    q.enqueue(*low);
+    q.enqueue(high);
+    EXPECT_EQ(q.size(), 3u);
 
-  EXPECT_EQ(q.peek(), &high);
-  EXPECT_EQ(q.dequeue(), &high);
-  EXPECT_EQ(q.dequeue(), &low);
-  EXPECT_EQ(q.dequeue(), &mid);
-  EXPECT_TRUE(q.empty());
+    EXPECT_EQ(q.peek(), &high);
+    EXPECT_EQ(q.dequeue(), &high);
+    EXPECT_EQ(q.dequeue(), &*low);
+    EXPECT_EQ(q.dequeue(), &mid);
+    EXPECT_TRUE(q.empty());
+  }
 }
 
 TEST(PriorityListRunqueueTest, TiesResolveFifo) {
-  priority_list_queue q;
-  task a{{}, 3, 1};
-  task b{{}, 3, 2};
-  task c{{}, 3, 3};
-  q.enqueue(a);
-  q.enqueue(b);
-  q.enqueue(c);
+  RELOCO_UNSAFE("the entries outlive the queue, and only this thread runs") {
+    priority_list_queue q;
+    const test_cell<task> a{task{{}, 3, 1}};
+    const test_cell<task> b{task{{}, 3, 2}};
+    task c{{}, 3, 3};
+    q.enqueue(*a);
+    q.enqueue(*b);
+    q.enqueue(c);
 
-  EXPECT_EQ(q.dequeue(), &a);
-  EXPECT_EQ(q.dequeue(), &b);
-  EXPECT_EQ(q.dequeue(), &c);
+    EXPECT_EQ(q.dequeue(), &*a);
+    EXPECT_EQ(q.dequeue(), &*b);
+    EXPECT_EQ(q.dequeue(), &c);
+  }
 }
 
 TEST(PriorityListRunqueueTest, RemoveDetachesArbitraryEntry) {
-  priority_list_queue q;
-  task low{{}, 1, 1};
-  task mid{{}, 5, 2};
-  task high{{}, 0, 3};
-  q.enqueue(mid);
-  q.enqueue(low);
-  q.enqueue(high);
+  RELOCO_UNSAFE("the entries outlive the queue, and only this thread runs") {
+    priority_list_queue q;
+    const test_cell<task> low{task{{}, 1, 1}};
+    task mid{{}, 5, 2};
+    task high{{}, 0, 3};
+    q.enqueue(mid);
+    q.enqueue(*low);
+    q.enqueue(high);
 
-  q.remove(low);
-  EXPECT_EQ(q.size(), 2u);
-  EXPECT_EQ(q.dequeue(), &high);
-  EXPECT_EQ(q.dequeue(), &mid);
-  EXPECT_TRUE(q.empty());
+    q.remove(*low);
+    EXPECT_EQ(q.size(), 2u);
+    EXPECT_EQ(q.dequeue(), &high);
+    EXPECT_EQ(q.dequeue(), &mid);
+    EXPECT_TRUE(q.empty());
+  }
 }
 
 TEST(PriorityListRunqueueTest, IsLinkedTracksEnqueueLifecycle) {
-  priority_list_queue q;
-  task a{{}, 2, 1};
-  EXPECT_FALSE(priority_list_queue::is_linked(a));
+  RELOCO_UNSAFE("the entries outlive the queue, and only this thread runs") {
+    priority_list_queue q;
+    const test_cell<task> a{task{{}, 2, 1}};
+    EXPECT_FALSE(priority_list_queue::is_linked(*a));
 
-  q.enqueue(a);
-  EXPECT_TRUE(priority_list_queue::is_linked(a));
+    q.enqueue(*a);
+    EXPECT_TRUE(priority_list_queue::is_linked(*a));
 
-  q.remove(a);
-  EXPECT_FALSE(priority_list_queue::is_linked(a));
+    q.remove(*a);
+    EXPECT_FALSE(priority_list_queue::is_linked(*a));
+  }
 }
 
 // --------------------------------------------------------------------
@@ -179,85 +194,97 @@ TEST(PriorityBucketRunqueueTest, StartsEmpty) {
 }
 
 TEST(PriorityBucketRunqueueTest, DequeuesLowestPriorityBucketFirst) {
-  bucket_queue q;
-  task low{{}, /*priority=*/10, /*id=*/1};
-  task mid{{}, /*priority=*/70, /*id=*/2};
-  task high{{}, /*priority=*/0, /*id=*/3};
+  RELOCO_UNSAFE("the entries outlive the queue, and only this thread runs") {
+    bucket_queue q;
+    const test_cell<task> low{task{{}, /*priority=*/10, /*id=*/1}};
+    task mid{{}, /*priority=*/70, /*id=*/2};
+    task high{{}, /*priority=*/0, /*id=*/3};
 
-  q.enqueue(mid);
-  q.enqueue(low);
-  q.enqueue(high);
-  EXPECT_EQ(q.size(), 3u);
+    q.enqueue(mid);
+    q.enqueue(*low);
+    q.enqueue(high);
+    EXPECT_EQ(q.size(), 3u);
 
-  EXPECT_EQ(q.peek(), &high);
-  EXPECT_EQ(q.dequeue(), &high);
-  EXPECT_EQ(q.dequeue(), &low);
-  EXPECT_EQ(q.dequeue(), &mid);
-  EXPECT_TRUE(q.empty());
+    EXPECT_EQ(q.peek(), &high);
+    EXPECT_EQ(q.dequeue(), &high);
+    EXPECT_EQ(q.dequeue(), &*low);
+    EXPECT_EQ(q.dequeue(), &mid);
+    EXPECT_TRUE(q.empty());
+  }
 }
 
 TEST(PriorityBucketRunqueueTest, SamePriorityBucketIsFifo) {
-  bucket_queue q;
-  task a{{}, 42, 1};
-  task b{{}, 42, 2};
-  task c{{}, 42, 3};
-  q.enqueue(a);
-  q.enqueue(b);
-  q.enqueue(c);
+  RELOCO_UNSAFE("the entries outlive the queue, and only this thread runs") {
+    bucket_queue q;
+    const test_cell<task> a{task{{}, 42, 1}};
+    const test_cell<task> b{task{{}, 42, 2}};
+    task c{{}, 42, 3};
+    q.enqueue(*a);
+    q.enqueue(*b);
+    q.enqueue(c);
 
-  EXPECT_EQ(q.dequeue(), &a);
-  EXPECT_EQ(q.dequeue(), &b);
-  EXPECT_EQ(q.dequeue(), &c);
+    EXPECT_EQ(q.dequeue(), &*a);
+    EXPECT_EQ(q.dequeue(), &*b);
+    EXPECT_EQ(q.dequeue(), &c);
+  }
 }
 
 TEST(PriorityBucketRunqueueTest, HighestWordBucketIsFound) {
-  // Priority 139 lives in the second 64-bit bitmap word (bit 11 of
-  // word 2); verifies the multi-word scan doesn't stop at word 0.
-  bucket_queue q;
-  task last{{}, /*priority=*/139, /*id=*/1};
-  q.enqueue(last);
-  EXPECT_EQ(q.peek(), &last);
-  EXPECT_EQ(q.dequeue(), &last);
-  EXPECT_TRUE(q.empty());
+  RELOCO_UNSAFE("the entries outlive the queue, and only this thread runs") {
+    // Priority 139 lives in the second 64-bit bitmap word (bit 11 of
+    // word 2); verifies the multi-word scan doesn't stop at word 0.
+    bucket_queue q;
+    task last{{}, /*priority=*/139, /*id=*/1};
+    q.enqueue(last);
+    EXPECT_EQ(q.peek(), &last);
+    EXPECT_EQ(q.dequeue(), &last);
+    EXPECT_TRUE(q.empty());
+  }
 }
 
 TEST(PriorityBucketRunqueueTest, RemoveClearsBucketBit) {
-  bucket_queue q;
-  task only{{}, 5, 1};
-  q.enqueue(only);
-  q.remove(only);
-  EXPECT_TRUE(q.empty());
-  EXPECT_EQ(q.dequeue(), nullptr); // would return stale `only` if the bit wasn't cleared
+  RELOCO_UNSAFE("the entries outlive the queue, and only this thread runs") {
+    bucket_queue q;
+    const test_cell<task> only{task{{}, 5, 1}};
+    q.enqueue(*only);
+    q.remove(*only);
+    EXPECT_TRUE(q.empty());
+    EXPECT_EQ(q.dequeue(), nullptr); // would return stale `only` if the bit wasn't cleared
+  }
 }
 
 TEST(PriorityBucketRunqueueTest, RemoveLeavesBucketBitSetWhenSiblingsRemain) {
-  bucket_queue q;
-  task a{{}, 7, 1};
-  task b{{}, 7, 2};
-  q.enqueue(a);
-  q.enqueue(b);
+  RELOCO_UNSAFE("the entries outlive the queue, and only this thread runs") {
+    bucket_queue q;
+    const test_cell<task> a{task{{}, 7, 1}};
+    const test_cell<task> b{task{{}, 7, 2}};
+    q.enqueue(*a);
+    q.enqueue(*b);
 
-  q.remove(a);
-  EXPECT_EQ(q.size(), 1u);
-  EXPECT_EQ(q.peek(), &b);
-  EXPECT_EQ(q.dequeue(), &b);
-  EXPECT_TRUE(q.empty());
+    q.remove(*a);
+    EXPECT_EQ(q.size(), 1u);
+    EXPECT_EQ(q.peek(), &*b);
+    EXPECT_EQ(q.dequeue(), &*b);
+    EXPECT_TRUE(q.empty());
+  }
 }
 
 TEST(PriorityBucketRunqueueTest, IsLinkedTracksEnqueueLifecycle) {
-  bucket_queue q;
-  task a{{}, 3, 1};
-  EXPECT_FALSE(bucket_queue::is_linked(a));
+  RELOCO_UNSAFE("the entries outlive the queue, and only this thread runs") {
+    bucket_queue q;
+    const test_cell<task> a{task{{}, 3, 1}};
+    EXPECT_FALSE(bucket_queue::is_linked(*a));
 
-  q.enqueue(a);
-  EXPECT_TRUE(bucket_queue::is_linked(a));
+    q.enqueue(*a);
+    EXPECT_TRUE(bucket_queue::is_linked(*a));
 
-  q.remove(a);
-  EXPECT_FALSE(bucket_queue::is_linked(a));
+    q.remove(*a);
+    EXPECT_FALSE(bucket_queue::is_linked(*a));
 
-  q.enqueue(a);
-  EXPECT_EQ(q.dequeue(), &a);
-  EXPECT_FALSE(bucket_queue::is_linked(a));
+    q.enqueue(*a);
+    EXPECT_EQ(q.dequeue(), &*a);
+    EXPECT_FALSE(bucket_queue::is_linked(*a));
+  }
 }
 
 } // namespace

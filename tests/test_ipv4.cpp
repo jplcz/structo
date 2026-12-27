@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
 #include <gtest/gtest.h>
 #include <structo/hw/polled_net_device.hpp>
 #include <structo/hw/slip_device.hpp>
@@ -162,8 +163,8 @@ reloco::local_task<std::uint8_t> first_udp_byte(const ipv4_node<128> &ip) {
 }
 
 TEST_F(Ipv4Node, AnswersPingAndDeliversUdp) {
-  stack s;
-  auto t = first_udp_byte(s.ip);
+  const test_cell<stack> s{};
+  auto t = first_udp_byte(s->ip);
   t.resume();
   EXPECT_FALSE(t.done());
 
@@ -171,10 +172,10 @@ TEST_F(Ipv4Node, AnswersPingAndDeliversUdp) {
   reloco::array<std::uint8_t, 32> icmp{};
   const bytes data = make_bytes({1, 2, 3});
   auto m = build_icmp_echo(icmp_echo_request, 5, 6, data, icmp);
-  s.inject(make_ip(ip_proto_icmp, peer, me, make_bytes(reloco::span<const std::uint8_t>(icmp.data(), m.value()))));
-  s.pnd.poll();
+  s->inject(make_ip(ip_proto_icmp, peer, me, make_bytes(reloco::span<const std::uint8_t>(icmp.data(), m.value()))));
+  s->pnd.poll();
   EXPECT_FALSE(t.done());
-  const bytes sent = s.sent_packet();
+  const bytes sent = s->sent_packet();
   auto reply = parse_ipv4(sent);
   ASSERT_TRUE(reply.has_value());
   EXPECT_EQ(reply->header.src, me);
@@ -187,21 +188,21 @@ TEST_F(Ipv4Node, AnswersPingAndDeliversUdp) {
   EXPECT_TRUE(bytes_equal(echo->data, data));
 
   // Packets for another host are dropped; one for us completes the task.
-  s.inject(make_ip(ip_proto_udp, peer, ipv4_address{10, 0, 0, 99}, make_bytes({0x11})));
-  s.inject(make_ip(ip_proto_udp, peer, me, make_bytes({0x42})));
-  s.pnd.poll();
+  s->inject(make_ip(ip_proto_udp, peer, ipv4_address{10, 0, 0, 99}, make_bytes({0x11})));
+  s->inject(make_ip(ip_proto_udp, peer, me, make_bytes({0x42})));
+  s->pnd.poll();
   ASSERT_TRUE(t.done());
   EXPECT_EQ(t.take().value(), 0x42);
 }
 
 TEST_F(Ipv4Node, SendBuildsDatagram) {
-  stack s;
+  const test_cell<stack> s{};
   const bytes small = make_bytes({7, 7});
-  auto t = s.ip.send(ip_proto_udp, peer, small);
+  auto t = s->ip.send(ip_proto_udp, peer, small);
   t.resume();
   ASSERT_TRUE(t.done());
   EXPECT_TRUE(t.take().has_value());
-  const bytes sent = s.sent_packet();
+  const bytes sent = s->sent_packet();
   auto p = parse_ipv4(sent);
   ASSERT_TRUE(p.has_value());
   EXPECT_EQ(p->header.dst, peer);
@@ -209,7 +210,7 @@ TEST_F(Ipv4Node, SendBuildsDatagram) {
   EXPECT_EQ(p->payload.size(), 2u);
 
   const bytes too_big = make_bytes(200, 0);
-  auto t2 = s.ip.send(ip_proto_udp, peer, too_big);
+  auto t2 = s->ip.send(ip_proto_udp, peer, too_big);
   t2.resume();
   ASSERT_TRUE(t2.done());
   EXPECT_EQ(t2.take().error(), reloco::error::out_of_range);

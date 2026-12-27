@@ -87,21 +87,25 @@ def main():
         " * pointer table whose relocated values are listed in `expected` (link-time addresses). Do not edit by hand.",
         " */",
         "",
+        "#include <reloco/array.hpp>",
+        "#include <reloco/span.hpp>",
+        "#include <reloco/string_view.hpp>",
+        "",
         "#include <cstddef>",
         "#include <cstdint>",
         "",
         "namespace structo::boot::elf::test {",
         "",
         "struct elf_fixture {",
-        "  const char *name;",
-        "  const std::byte *bytes;",
-        "  std::size_t size;",
+        "  reloco::string_view name;",
+        "  reloco::span<const std::byte> bytes;",
         "  std::uint64_t table;  ///< Link-time address of the pointer table.",
         "  std::uint64_t entry;  ///< Link-time address of _start (Thumb bit cleared).",
-        "  const std::uint64_t *expected; ///< 40 link-time addresses the table entries point to.",
+        "  reloco::span<const std::uint64_t> expected; ///< The 40 link-time addresses the table entries point to.",
         "};",
         "",
         "inline constexpr std::size_t elf_fixture_table_entries = 40;",
+        "using elf_fixture_targets = reloco::array<std::uint64_t, elf_fixture_table_entries>;",
         "",
     ]
     names = []
@@ -110,22 +114,19 @@ def main():
         for name, target, cflags, lflags in TARGETS:
             data, table, entry, expected = build(args, tmp, name, target, cflags, lflags)
             names.append((name, table, entry))
-            lines.append(f"// NOLINTNEXTLINE(reloco-no-c-array): embedded file bytes")
-            lines.append(f"inline constexpr std::byte {name}_bytes[{len(data)}] = {{")
+            lines.append(f"inline constexpr reloco::array<std::byte, {len(data)}> {name}_bytes = {{{{")
             for i in range(0, len(data), 12):
                 lines.append("    " + " ".join(f"std::byte{{0x{b:02x}}}," for b in data[i:i + 12]))
-            lines.append("};")
-            lines.append(f"// NOLINTNEXTLINE(reloco-no-c-array): expected relocated targets")
-            lines.append(f"inline constexpr std::uint64_t {name}_expected[elf_fixture_table_entries] = {{")
+            lines.append("}};")
+            lines.append(f"inline constexpr elf_fixture_targets {name}_expected = {{{{")
             for i in range(0, len(expected), 6):
                 lines.append("    " + " ".join(f"0x{v:x}," for v in expected[i:i + 6]))
-            lines.append("};")
+            lines.append("}};")
             lines.append("")
-    lines.append("// NOLINTNEXTLINE(reloco-no-c-array): fixture list")
-    lines.append(f"inline constexpr elf_fixture elf_fixtures[{len(names)}] = {{")
+    lines.append(f"inline constexpr reloco::array<elf_fixture, {len(names)}> elf_fixtures = {{{{")
     for name, table, entry in names:
-        lines.append(f'    {{"{name}", {name}_bytes, sizeof({name}_bytes), 0x{table:x}, 0x{entry:x}, {name}_expected}},')
-    lines.append("};")
+        lines.append(f'    {{"{name}", {name}_bytes, 0x{table:x}, 0x{entry:x}, {name}_expected}},')
+    lines.append("}};")
     lines.append("")
     lines.append("} // namespace structo::boot::elf::test")
     lines.append("")

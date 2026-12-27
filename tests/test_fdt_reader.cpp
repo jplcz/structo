@@ -58,7 +58,7 @@ TEST(FdtReaderTest, TryCreateRejectsSpanTooSmallForHeader) {
 
 TEST(FdtReaderTest, TryCreateRejectsBadMagic) {
   auto blob = build_sample_blob();
-  blob[0] = std::byte{0xff};
+  blob.at(0) = std::byte{0xff};
   auto made = fdt_reader::try_create(span<const std::byte>(blob.data(), blob.size()));
   ASSERT_FALSE(made);
   EXPECT_EQ(made.error(), error::invalid_argument);
@@ -81,7 +81,7 @@ TEST(FdtReaderTest, TryProbeSizeRejectsSpanTooSmallForHeader) {
 
 TEST(FdtReaderTest, TryProbeSizeRejectsBadMagic) {
   auto blob = build_sample_blob();
-  blob[0] = std::byte{0xff};
+  blob.at(0) = std::byte{0xff};
   auto probed = fdt_reader::try_probe_size(span<const std::byte>(blob.data(), blob.size()));
   ASSERT_FALSE(probed);
   EXPECT_EQ(probed.error(), error::invalid_argument);
@@ -133,52 +133,54 @@ TEST(FdtReaderTest, MemReservesIterateInOrderAndTerminate) {
     reserves.emplace_back(entry->address, entry->size);
   }
   ASSERT_EQ(reserves.size(), 2u);
-  EXPECT_EQ(reserves[0].first, 0x1000u);
-  EXPECT_EQ(reserves[0].second, 0x2000u);
-  EXPECT_EQ(reserves[1].first, 0x5000u);
-  EXPECT_EQ(reserves[1].second, 0x100u);
+  EXPECT_EQ(reserves.at(0).first, 0x1000u);
+  EXPECT_EQ(reserves.at(0).second, 0x2000u);
+  EXPECT_EQ(reserves.at(1).first, 0x5000u);
+  EXPECT_EQ(reserves.at(1).second, 0x100u);
 }
 
 TEST(FdtReaderTest, StructureEventsRoundTripInDepthFirstOrder) {
-  auto blob = build_sample_blob();
-  auto made = fdt_reader::try_create(span<const std::byte>(blob.data(), blob.size()));
-  ASSERT_TRUE(made);
-  auto r = std::move(made).value();
+  RELOCO_UNSAFE("the offsets are within the blob the test built") {
+    auto blob = build_sample_blob();
+    auto made = fdt_reader::try_create(span<const std::byte>(blob.data(), blob.size()));
+    ASSERT_TRUE(made);
+    auto r = std::move(made).value();
 
-  struct expected_event {
-    fdt_event_kind kind;
-    const char *name; // node name (begin_node) or property name (property); unused for end_node.
-  };
-  const reloco::array<expected_event, 9> expected = {{
-      {fdt_event_kind::begin_node, ""},
-      {fdt_event_kind::property, "#address-cells"},
-      {fdt_event_kind::property, "compatible"},
-      {fdt_event_kind::begin_node, "cpus"},
-      {fdt_event_kind::begin_node, "cpu@0"},
-      {fdt_event_kind::property, "reg"},
-      {fdt_event_kind::end_node, nullptr},
-      {fdt_event_kind::end_node, nullptr},
-      {fdt_event_kind::end_node, nullptr},
-  }};
+    struct expected_event {
+      fdt_event_kind kind;
+      const char *name; // node name (begin_node) or property name (property); unused for end_node.
+    };
+    const reloco::array<expected_event, 9> expected = {{
+        {fdt_event_kind::begin_node, ""},
+        {fdt_event_kind::property, "#address-cells"},
+        {fdt_event_kind::property, "compatible"},
+        {fdt_event_kind::begin_node, "cpus"},
+        {fdt_event_kind::begin_node, "cpu@0"},
+        {fdt_event_kind::property, "reg"},
+        {fdt_event_kind::end_node, nullptr},
+        {fdt_event_kind::end_node, nullptr},
+        {fdt_event_kind::end_node, nullptr},
+    }};
 
-  std::size_t i = 0;
-  for (auto ev : r) {
-    ASSERT_TRUE(ev) << "event #" << i << " failed with error " << static_cast<int>(ev.error());
-    ASSERT_LT(i, expected.size());
-    EXPECT_EQ(ev->kind, expected[i].kind) << "event #" << i;
-    switch (ev->kind) {
-    case fdt_event_kind::begin_node:
-      EXPECT_EQ(ev->node_name, expected[i].name) << "event #" << i;
-      break;
-    case fdt_event_kind::property:
-      EXPECT_EQ(ev->prop.name, expected[i].name) << "event #" << i;
-      break;
-    case fdt_event_kind::end_node:
-      break;
+    std::size_t i = 0;
+    for (auto ev : r) {
+      ASSERT_TRUE(ev) << "event #" << i << " failed with error " << static_cast<int>(ev.error());
+      ASSERT_LT(i, expected.size());
+      EXPECT_EQ(ev->kind, expected[i].kind) << "event #" << i;
+      switch (ev->kind) {
+      case fdt_event_kind::begin_node:
+        EXPECT_EQ(ev->node_name, expected[i].name) << "event #" << i;
+        break;
+      case fdt_event_kind::property:
+        EXPECT_EQ(ev->prop.name, expected[i].name) << "event #" << i;
+        break;
+      case fdt_event_kind::end_node:
+        break;
+      }
+      ++i;
     }
-    ++i;
+    EXPECT_EQ(i, std::size(expected));
   }
-  EXPECT_EQ(i, std::size(expected));
 }
 
 TEST(FdtReaderTest, PropertyValueHelpersDecodeCorrectly) {
@@ -233,96 +235,101 @@ TEST(FdtReaderTest, PropertyValueHelpersRejectWrongSizedValues) {
 }
 
 TEST(FdtReaderTest, UnknownTokenInStructBlockFailsThatEventThenExhausts) {
-  auto blob = build_sample_blob();
+  RELOCO_UNSAFE("the offsets are within the blob the test built") {
+    auto blob = build_sample_blob();
 
-  // Locate the struct block via the header and stomp the very first token
-  // (the root node's FDT_BEGIN_NODE) with an invalid token value.
-  auto load_be32 = [&](std::size_t off) {
-    return (static_cast<uint32_t>(blob[off]) << 24) | (static_cast<uint32_t>(blob[off + 1]) << 16) |
-           (static_cast<uint32_t>(blob[off + 2]) << 8) | static_cast<uint32_t>(blob[off + 3]);
-  };
-  const uint32_t off_dt_struct = load_be32(8);
-  blob[off_dt_struct] = std::byte{0xff};
-  blob[off_dt_struct + 1] = std::byte{0xff};
-  blob[off_dt_struct + 2] = std::byte{0xff};
-  blob[off_dt_struct + 3] = std::byte{0xff};
+    // Locate the struct block via the header and stomp the very first token
+    // (the root node's FDT_BEGIN_NODE) with an invalid token value.
+    auto load_be32 = [](const std::vector<std::byte> &from, std::size_t off) {
+      return (static_cast<uint32_t>(from.at(off)) << 24) | (static_cast<uint32_t>(from[off + 1]) << 16) |
+             (static_cast<uint32_t>(from.at(off + 2)) << 8) | static_cast<uint32_t>(from[off + 3]);
+    };
+    const uint32_t off_dt_struct = load_be32(blob, 8);
+    blob.at(off_dt_struct) = std::byte{0xff};
+    blob.at(off_dt_struct + 1) = std::byte{0xff};
+    blob.at(off_dt_struct + 2) = std::byte{0xff};
+    blob.at(off_dt_struct + 3) = std::byte{0xff};
 
-  auto made = fdt_reader::try_create(span<const std::byte>(blob.data(), blob.size()));
-  ASSERT_TRUE(made);
-  auto r = std::move(made).value();
+    auto made = fdt_reader::try_create(span<const std::byte>(blob.data(), blob.size()));
+    ASSERT_TRUE(made);
+    auto r = std::move(made).value();
 
-  auto first = r.next();
-  ASSERT_TRUE(first.has_value());
-  EXPECT_FALSE(*first);
-  EXPECT_EQ(first->error(), error::invalid_argument);
+    auto first = r.next();
+    ASSERT_TRUE(first.has_value());
+    EXPECT_FALSE(*first);
+    EXPECT_EQ(first->error(), error::invalid_argument);
 
-  // Fused: every subsequent poll must keep returning empty, never re-parsing.
-  EXPECT_FALSE(r.next().has_value());
-  EXPECT_FALSE(r.next().has_value());
+    // Fused: every subsequent poll must keep returning empty, never re-parsing.
+    EXPECT_FALSE(r.next().has_value());
+    EXPECT_FALSE(r.next().has_value());
+  }
 }
 
 TEST(FdtReaderTest, UnbalancedEndNodeFailsThatEventThenExhausts) {
-  reloco::array<std::byte, 256> storage{};
-  auto made_writer = fdt_writer::try_create(span<std::byte>(storage.data(), storage.size()));
-  auto w = std::move(made_writer).value();
-  // A single, correctly-balanced empty root node; we then hand-splice an
-  // extra FDT_END_NODE token into the struct block (adjusting every header
-  // field that records a size/offset past the insertion point) so the
-  // reader sees an END_NODE with depth already back at 0.
-  (void)w.begin_node("");
-  (void)w.end_node();
-  auto blob_r = std::move(w).finish();
-  ASSERT_TRUE(blob_r);
-  std::vector<std::byte> blob(blob_r->begin(), blob_r->end());
+  RELOCO_UNSAFE("the offsets are within the blob the test built") {
+    reloco::array<std::byte, 256> storage{};
+    auto made_writer = fdt_writer::try_create(span<std::byte>(storage.data(), storage.size()));
+    auto w = std::move(made_writer).value();
+    // A single, correctly-balanced empty root node; we then hand-splice an
+    // extra FDT_END_NODE token into the struct block (adjusting every header
+    // field that records a size/offset past the insertion point) so the
+    // reader sees an END_NODE with depth already back at 0.
+    (void)w.begin_node("");
+    (void)w.end_node();
+    auto blob_r = std::move(w).finish();
+    ASSERT_TRUE(blob_r);
+    std::vector<std::byte> blob(blob_r->begin(), blob_r->end());
 
-  auto load_be32 = [&](std::size_t off) {
-    return (static_cast<uint32_t>(blob[off]) << 24) | (static_cast<uint32_t>(blob[off + 1]) << 16) |
-           (static_cast<uint32_t>(blob[off + 2]) << 8) | static_cast<uint32_t>(blob[off + 3]);
-  };
-  auto store_be32 = [&](std::size_t off, uint32_t v) {
-    blob[off + 0] = static_cast<std::byte>((v >> 24) & 0xffu);
-    blob[off + 1] = static_cast<std::byte>((v >> 16) & 0xffu);
-    blob[off + 2] = static_cast<std::byte>((v >> 8) & 0xffu);
-    blob[off + 3] = static_cast<std::byte>(v & 0xffu);
-  };
+    auto load_be32 = [](const std::vector<std::byte> &from, std::size_t off) {
+      return (static_cast<uint32_t>(from.at(off)) << 24) | (static_cast<uint32_t>(from[off + 1]) << 16) |
+             (static_cast<uint32_t>(from.at(off + 2)) << 8) | static_cast<uint32_t>(from[off + 3]);
+    };
+    auto store_be32 = [](std::vector<std::byte> &to, std::size_t off, uint32_t v) {
+      to[off + 0] = static_cast<std::byte>((v >> 24) & 0xffu);
+      to.at(off + 1) = static_cast<std::byte>((v >> 16) & 0xffu);
+      to.at(off + 2) = static_cast<std::byte>((v >> 8) & 0xffu);
+      to.at(off + 3) = static_cast<std::byte>(v & 0xffu);
+    };
 
-  const uint32_t off_dt_struct = load_be32(8);
-  const uint32_t off_dt_strings = load_be32(12);
-  const uint32_t size_dt_struct = load_be32(36);
-  // Struct block layout for `begin_node(""); end_node();` is exactly:
-  // FDT_BEGIN_NODE, name (4 padded bytes), FDT_END_NODE, FDT_END -- insert
-  // the extra FDT_END_NODE right before the final FDT_END token.
-  const std::size_t insert_at = off_dt_struct + size_dt_struct - 4;
-  const reloco::array<std::byte, 4> extra_end_node = {std::byte{0}, std::byte{0}, std::byte{0}, std::byte{2}};
-  blob.insert(blob.begin() + static_cast<std::ptrdiff_t>(insert_at), extra_end_node.begin(), extra_end_node.end());
+    const uint32_t off_dt_struct = load_be32(blob, 8);
+    const uint32_t off_dt_strings = load_be32(blob, 12);
+    const uint32_t size_dt_struct = load_be32(blob, 36);
+    // Struct block layout for `begin_node(""); end_node();` is exactly:
+    // FDT_BEGIN_NODE, name (4 padded bytes), FDT_END_NODE, FDT_END -- insert
+    // the extra FDT_END_NODE right before the final FDT_END token.
+    const std::size_t insert_at = off_dt_struct + size_dt_struct - 4;
+    const reloco::array<std::byte, 4> extra_end_node = {std::byte{0}, std::byte{0}, std::byte{0}, std::byte{2}};
+    blob.insert(blob.begin() + static_cast<std::ptrdiff_t>(insert_at), extra_end_node.begin(), extra_end_node.end());
 
-  // Fix up every header field that counts bytes at or after the insertion
-  // point: totalsize, off_dt_strings (strings follow the struct block),
-  // and size_dt_struct.
-  store_be32(4, load_be32(4) + 4);
-  store_be32(12, off_dt_strings + 4);
-  store_be32(36, size_dt_struct + 4);
+    // Fix up every header field that counts bytes at or after the insertion
+    // point: totalsize, off_dt_strings (strings follow the struct block),
+    // and size_dt_struct.
+    const uint32_t total = load_be32(blob, 4);
+    store_be32(blob, 4, total + 4);
+    store_be32(blob, 12, off_dt_strings + 4);
+    store_be32(blob, 36, size_dt_struct + 4);
 
-  auto reader_made = fdt_reader::try_create(span<const std::byte>(blob.data(), blob.size()));
-  ASSERT_TRUE(reader_made);
-  auto r = std::move(reader_made).value();
+    auto reader_made = fdt_reader::try_create(span<const std::byte>(blob.data(), blob.size()));
+    ASSERT_TRUE(reader_made);
+    auto r = std::move(reader_made).value();
 
-  auto begin_ev = r.next();
-  ASSERT_TRUE(begin_ev.has_value());
-  ASSERT_TRUE(*begin_ev);
-  EXPECT_EQ((*begin_ev)->kind, fdt_event_kind::begin_node);
+    auto begin_ev = r.next();
+    ASSERT_TRUE(begin_ev.has_value());
+    ASSERT_TRUE(*begin_ev);
+    EXPECT_EQ((*begin_ev)->kind, fdt_event_kind::begin_node);
 
-  auto first_end = r.next();
-  ASSERT_TRUE(first_end.has_value());
-  ASSERT_TRUE(*first_end);
-  EXPECT_EQ((*first_end)->kind, fdt_event_kind::end_node);
+    auto first_end = r.next();
+    ASSERT_TRUE(first_end.has_value());
+    ASSERT_TRUE(*first_end);
+    EXPECT_EQ((*first_end)->kind, fdt_event_kind::end_node);
 
-  auto second_end = r.next();
-  ASSERT_TRUE(second_end.has_value());
-  EXPECT_FALSE(*second_end);
-  EXPECT_EQ(second_end->error(), error::invalid_argument);
+    auto second_end = r.next();
+    ASSERT_TRUE(second_end.has_value());
+    EXPECT_FALSE(*second_end);
+    EXPECT_EQ(second_end->error(), error::invalid_argument);
 
-  EXPECT_FALSE(r.next().has_value());
+    EXPECT_FALSE(r.next().has_value());
+  }
 }
 
 TEST(FdtReaderTest, InteroperatesWithFdtWriterRoundTripAcrossMultipleSizes) {

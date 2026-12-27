@@ -87,12 +87,15 @@
 // early_rendezvous_barrier.hpp does); the state members are zero-initialized even at automatic storage.
 #define STRUCTO_EARLY_RENDEZVOUS_NOEXCEPT noexcept
 #define STRUCTO_EARLY_RENDEZVOUS_ZERO = 0u
+// The participants share the state and change it with atomic operations, as an AtomicU32 behind Rust's `&self`.
+#define STRUCTO_EARLY_RENDEZVOUS_SHARED RELOCO_UNSAFE("changed only with atomic operations") mutable
 #define STRUCTO_EARLY_RENDEZVOUS_UNSAFE                                                                                \
   RELOCO_UNSAFE("state points to a live barrier state every participant shares; user_data is what on_spin expects")
 extern "C" {
 #else
 #define STRUCTO_EARLY_RENDEZVOUS_NOEXCEPT
 #define STRUCTO_EARLY_RENDEZVOUS_ZERO
+#define STRUCTO_EARLY_RENDEZVOUS_SHARED
 #define STRUCTO_EARLY_RENDEZVOUS_UNSAFE
 #endif
 
@@ -103,8 +106,8 @@ extern "C" {
  * guidance (section attributes, etc.).
  */
 struct structo_early_rendezvous_state {
-  unsigned int arrived STRUCTO_EARLY_RENDEZVOUS_ZERO;
-  unsigned int generation STRUCTO_EARLY_RENDEZVOUS_ZERO;
+  STRUCTO_EARLY_RENDEZVOUS_SHARED unsigned int arrived STRUCTO_EARLY_RENDEZVOUS_ZERO;
+  STRUCTO_EARLY_RENDEZVOUS_SHARED unsigned int generation STRUCTO_EARLY_RENDEZVOUS_ZERO;
 };
 
 /** @brief Designated-initializer-friendly zero value, equivalent to the implicit zero-initialization of a static

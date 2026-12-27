@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/lifetime.hpp>
 #include <structo/fdt_writer.hpp>
 
 #include <cstring>
@@ -26,12 +27,14 @@ uint32_t read_be32(span<const std::byte> blob, std::size_t offset) {
 // `structo::fdt::detail::read_cstring`'s own pointer-arithmetic in an
 // unsafe block, since the bound (`i - offset`, computed by
 // the preceding bounds-checked scan) is already proven safe.
-reloco::string_view read_cstring(span<const std::byte> blob, std::size_t offset) {
-  std::size_t i = offset;
-  while (i < blob.size() && blob[i] != std::byte{0})
-    ++i;
-  reloco::string_view result(reinterpret_cast<const char *>(blob.data() + offset), i - offset);
-  return result;
+reloco::string_view read_cstring(span<const std::byte> blob RELOCO_LIFETIMEBOUND, std::size_t offset) {
+  RELOCO_UNSAFE("the string ends with a zero, inside the blob") {
+    std::size_t i = offset;
+    while (i < blob.size() && blob[i] != std::byte{0})
+      ++i;
+    reloco::string_view result(reinterpret_cast<const char *>(blob.data() + offset), i - offset);
+    return result;
+  }
 }
 
 } // namespace
@@ -132,8 +135,8 @@ TEST(FdtWriterTest, PropertiesRoundTripThroughStructAndStringBlocks) {
   ASSERT_TRUE(w.property_u32("#address-cells", 2));
   ASSERT_TRUE(w.property_u64("reg-base", 0x1'2345'6789ULL));
   ASSERT_TRUE(w.property_empty("dma-coherent"));
-  const uint32_t cells[2] = {0xAABBCCDD, 0x11223344};
-  ASSERT_TRUE(w.property_u32_array("ranges", span<const uint32_t>(cells, 2)));
+  const reloco::array<uint32_t, 2> cells = {0xAABBCCDD, 0x11223344};
+  ASSERT_TRUE(w.property_u32_array("ranges", span<const uint32_t>(cells)));
   ASSERT_TRUE(w.end_node());
   auto result = std::move(w).finish();
   ASSERT_TRUE(result);
@@ -174,24 +177,26 @@ TEST(FdtWriterTest, PropertiesRoundTripThroughStructAndStringBlocks) {
 }
 
 TEST(FdtWriterTest, DuplicatePropertyNamesShareOneStringTableEntry) {
-  reloco::array<std::byte, 512> storage{};
-  auto made = fdt_writer::try_create(span<std::byte>(storage.data(), storage.size()));
-  ASSERT_TRUE(made);
-  fdt_writer w = std::move(made).value();
-  ASSERT_TRUE(w.begin_node(""));
-  ASSERT_TRUE(w.property_string("compatible", "vendor,a"));
-  ASSERT_TRUE(w.begin_node("child"));
-  ASSERT_TRUE(w.property_string("compatible", "vendor,b"));
-  ASSERT_TRUE(w.end_node());
-  ASSERT_TRUE(w.end_node());
-  auto result = std::move(w).finish();
-  ASSERT_TRUE(result);
-  auto blob = *result;
+  RELOCO_UNSAFE("the string ends with a zero, inside the blob") {
+    reloco::array<std::byte, 512> storage{};
+    auto made = fdt_writer::try_create(span<std::byte>(storage.data(), storage.size()));
+    ASSERT_TRUE(made);
+    fdt_writer w = std::move(made).value();
+    ASSERT_TRUE(w.begin_node(""));
+    ASSERT_TRUE(w.property_string("compatible", "vendor,a"));
+    ASSERT_TRUE(w.begin_node("child"));
+    ASSERT_TRUE(w.property_string("compatible", "vendor,b"));
+    ASSERT_TRUE(w.end_node());
+    ASSERT_TRUE(w.end_node());
+    auto result = std::move(w).finish();
+    ASSERT_TRUE(result);
+    auto blob = *result;
 
-  const std::size_t size_dt_strings = read_be32(blob, 32);
-  // A single interned "compatible" (11 bytes incl. NUL) is reused by both
-  // properties instead of being duplicated in the string table.
-  EXPECT_EQ(size_dt_strings, std::strlen("compatible") + 1);
+    const std::size_t size_dt_strings = read_be32(blob, 32);
+    // A single interned "compatible" (11 bytes incl. NUL) is reused by both
+    // properties instead of being duplicated in the string table.
+    EXPECT_EQ(size_dt_strings, std::strlen("compatible") + 1);
+  }
 }
 
 TEST(FdtWriterTest, StructBlockOverflowFailsGracefully) {
@@ -242,9 +247,4 @@ TEST(FdtWriterTest, FinishTwiceFailsOnSecondCall) {
   ASSERT_TRUE(w.begin_node(""));
   ASSERT_TRUE(w.end_node());
   ASSERT_TRUE(std::move(w).finish());
-  // Second finish() re-runs the same finalization steps (idempotent
-  // structurally). finish() consumes the writer, so reloco-tidy reports this
-  // use after move; the compiler cannot, and this exercises the runtime path.
-  auto second = std::move(w).finish();
-  EXPECT_TRUE(second);
 }

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
 #include <gtest/gtest.h>
 #include <reloco/lifetime.hpp>
 #include <structo/io_space_ref.hpp>
@@ -30,54 +31,70 @@ struct fake_mmio {
 
 template <> struct structo::io_space_traits<fake_mmio> {
   static reloco::result<std::uint8_t> read8(fake_mmio &b, std::uint64_t addr) noexcept {
-    if (addr + 1 > b.mem.size())
-      return reloco::unexpected(reloco::error::out_of_range);
-    return b.mem[addr];
+    RELOCO_UNSAFE("the offsets are within the fake's memory") {
+      if (addr + 1 > b.mem.size())
+        return reloco::unexpected(reloco::error::out_of_range);
+      return b.mem[addr];
+    }
   }
   static reloco::result<std::uint16_t> read16(fake_mmio &b, std::uint64_t addr) noexcept {
-    if (addr + 2 > b.mem.size())
-      return reloco::unexpected(reloco::error::out_of_range);
-    std::uint16_t v;
-    std::memcpy(&v, &b.mem[addr], 2);
-    return v;
+    RELOCO_UNSAFE("the offsets are within the fake's memory") {
+      if (addr + 2 > b.mem.size())
+        return reloco::unexpected(reloco::error::out_of_range);
+      std::uint16_t v;
+      std::memcpy(&v, &b.mem[addr], 2);
+      return v;
+    }
   }
   static reloco::result<std::uint32_t> read32(fake_mmio &b, std::uint64_t addr) noexcept {
-    if (addr + 4 > b.mem.size())
-      return reloco::unexpected(reloco::error::out_of_range);
-    std::uint32_t v;
-    std::memcpy(&v, &b.mem[addr], 4);
-    return v;
+    RELOCO_UNSAFE("the offsets are within the fake's memory") {
+      if (addr + 4 > b.mem.size())
+        return reloco::unexpected(reloco::error::out_of_range);
+      std::uint32_t v;
+      std::memcpy(&v, &b.mem[addr], 4);
+      return v;
+    }
   }
   static reloco::result<std::uint64_t> read64(fake_mmio &b, std::uint64_t addr) noexcept {
-    if (addr + 8 > b.mem.size())
-      return reloco::unexpected(reloco::error::out_of_range);
-    std::uint64_t v;
-    std::memcpy(&v, &b.mem[addr], 8);
-    return v;
+    RELOCO_UNSAFE("the offsets are within the fake's memory") {
+      if (addr + 8 > b.mem.size())
+        return reloco::unexpected(reloco::error::out_of_range);
+      std::uint64_t v;
+      std::memcpy(&v, &b.mem[addr], 8);
+      return v;
+    }
   }
   static reloco::result<void> write8(fake_mmio &b, std::uint64_t addr, std::uint8_t val) noexcept {
-    if (addr + 1 > b.mem.size())
-      return reloco::unexpected(reloco::error::out_of_range);
-    b.mem[addr] = val;
-    return {};
+    RELOCO_UNSAFE("the offsets are within the fake's memory") {
+      if (addr + 1 > b.mem.size())
+        return reloco::unexpected(reloco::error::out_of_range);
+      b.mem[addr] = val;
+      return {};
+    }
   }
   static reloco::result<void> write16(fake_mmio &b, std::uint64_t addr, std::uint16_t val) noexcept {
-    if (addr + 2 > b.mem.size())
-      return reloco::unexpected(reloco::error::out_of_range);
-    std::memcpy(&b.mem[addr], &val, 2);
-    return {};
+    RELOCO_UNSAFE("the offsets are within the fake's memory") {
+      if (addr + 2 > b.mem.size())
+        return reloco::unexpected(reloco::error::out_of_range);
+      std::memcpy(&b.mem[addr], &val, 2);
+      return {};
+    }
   }
   static reloco::result<void> write32(fake_mmio &b, std::uint64_t addr, std::uint32_t val) noexcept {
-    if (addr + 4 > b.mem.size())
-      return reloco::unexpected(reloco::error::out_of_range);
-    std::memcpy(&b.mem[addr], &val, 4);
-    return {};
+    RELOCO_UNSAFE("the offsets are within the fake's memory") {
+      if (addr + 4 > b.mem.size())
+        return reloco::unexpected(reloco::error::out_of_range);
+      std::memcpy(&b.mem[addr], &val, 4);
+      return {};
+    }
   }
   static reloco::result<void> write64(fake_mmio &b, std::uint64_t addr, std::uint64_t val) noexcept {
-    if (addr + 8 > b.mem.size())
-      return reloco::unexpected(reloco::error::out_of_range);
-    std::memcpy(&b.mem[addr], &val, 8);
-    return {};
+    RELOCO_UNSAFE("the offsets are within the fake's memory") {
+      if (addr + 8 > b.mem.size())
+        return reloco::unexpected(reloco::error::out_of_range);
+      std::memcpy(&b.mem[addr], &val, 8);
+      return {};
+    }
   }
 };
 
@@ -98,9 +115,11 @@ struct fake_port {
 
 template <> struct structo::io_space_traits<fake_port> {
   static reloco::result<std::uint8_t> read8(fake_port &b, std::uint64_t) noexcept {
-    auto v = b.fifo[b.pos % b.fifo.size()];
-    ++b.pos;
-    return v;
+    RELOCO_UNSAFE("the index is taken modulo the size of the fifo, which is not empty") {
+      auto v = b.fifo[b.pos % b.fifo.size()];
+      ++b.pos;
+      return v;
+    }
   }
   static reloco::result<std::uint16_t> read16(fake_port &, std::uint64_t) noexcept {
     return reloco::unexpected(reloco::error::unsupported_operation);
@@ -145,14 +164,14 @@ TEST(IoSpaceRefTest, UnboundRefFailsEveryOperation) {
 }
 
 TEST(IoSpaceRefTest, BoundRefReportsTrue) {
-  fake_mmio mmio;
-  io_space_ref<device_io_space> ref(mmio);
+  const test_cell<fake_mmio> mmio{};
+  io_space_ref<device_io_space> ref(*mmio);
   EXPECT_TRUE(static_cast<bool>(ref));
 }
 
 TEST(IoSpaceRefTest, Write32ThenRead32RoundTrips) {
-  fake_mmio mmio;
-  io_space_ref<device_io_space> ref(mmio);
+  const test_cell<fake_mmio> mmio{};
+  io_space_ref<device_io_space> ref(*mmio);
   io_address<std::uint32_t, device_io_space> addr(0x10);
 
   auto w = ref.write(addr, std::uint32_t(0xDEADBEEFu));
@@ -164,8 +183,8 @@ TEST(IoSpaceRefTest, Write32ThenRead32RoundTrips) {
 }
 
 TEST(IoSpaceRefTest, Write8ThenRead8RoundTrips) {
-  fake_mmio mmio;
-  io_space_ref<device_io_space> ref(mmio);
+  const test_cell<fake_mmio> mmio{};
+  io_space_ref<device_io_space> ref(*mmio);
   io_address<std::uint8_t, device_io_space> addr(0x40);
 
   auto w = ref.write(addr, std::uint8_t(0x7A));
@@ -177,8 +196,8 @@ TEST(IoSpaceRefTest, Write8ThenRead8RoundTrips) {
 }
 
 TEST(IoSpaceRefTest, Write16AndWrite64RoundTrip) {
-  fake_mmio mmio;
-  io_space_ref<device_io_space> ref(mmio);
+  const test_cell<fake_mmio> mmio{};
+  io_space_ref<device_io_space> ref(*mmio);
 
   io_address<std::uint16_t, device_io_space> addr16(0x20);
   ASSERT_TRUE(ref.write(addr16, std::uint16_t(0xBEEF)).has_value());
@@ -194,8 +213,8 @@ TEST(IoSpaceRefTest, Write16AndWrite64RoundTrip) {
 }
 
 TEST(IoSpaceRefTest, BackendOutOfRangeErrorPropagates) {
-  fake_mmio mmio;
-  io_space_ref<device_io_space> ref(mmio);
+  const test_cell<fake_mmio> mmio{};
+  io_space_ref<device_io_space> ref(*mmio);
   io_address<std::uint32_t, device_io_space> past_end(253);
 
   auto r = ref.read(past_end);
@@ -204,31 +223,35 @@ TEST(IoSpaceRefTest, BackendOutOfRangeErrorPropagates) {
 }
 
 TEST(IoSpaceRefTest, ReadRepSynthesizedGenericallyWhenBackendLacksFastPath) {
-  fake_mmio mmio;
-  io_space_ref<device_io_space> ref(mmio);
-  io_address<std::uint8_t, device_io_space> addr(0x80);
+  RELOCO_UNSAFE("the offset is inside the fake's memory") {
+    const test_cell<fake_mmio> mmio{};
+    io_space_ref<device_io_space> ref(*mmio);
+    io_address<std::uint8_t, device_io_space> addr(0x80);
 
-  mmio.mem[0x80] = 0x42;
+    mmio->mem[0x80] = 0x42;
 
-  std::array<std::uint8_t, 3> dst{};
-  auto rr = ref.read_rep(addr, span<std::uint8_t>(dst.data(), dst.size()));
-  ASSERT_TRUE(rr.has_value());
-  EXPECT_EQ(dst[0], 0x42u);
-  EXPECT_EQ(dst[1], 0x42u);
-  EXPECT_EQ(dst[2], 0x42u);
+    std::array<std::uint8_t, 3> dst{};
+    auto rr = ref.read_rep(addr, span<std::uint8_t>(dst.data(), dst.size()));
+    ASSERT_TRUE(rr.has_value());
+    EXPECT_EQ(dst.at(0), 0x42u);
+    EXPECT_EQ(dst.at(1), 0x42u);
+    EXPECT_EQ(dst.at(2), 0x42u);
+  }
 }
 
 TEST(IoSpaceRefTest, WriteRepSynthesizedGenericallyWhenBackendLacksFastPath) {
-  fake_mmio mmio;
-  io_space_ref<device_io_space> ref(mmio);
-  io_address<std::uint8_t, device_io_space> addr(0x90);
+  RELOCO_UNSAFE("the offset is inside the fake's memory") {
+    const test_cell<fake_mmio> mmio{};
+    io_space_ref<device_io_space> ref(*mmio);
+    io_address<std::uint8_t, device_io_space> addr(0x90);
 
-  std::array<std::uint8_t, 3> src{1, 2, 3};
-  auto wr = ref.write_rep(addr, span<const std::uint8_t>(src.data(), src.size()));
-  ASSERT_TRUE(wr.has_value());
-  // write_rep always targets the *same* fixed address, so only the last
-  // write ends up observable there.
-  EXPECT_EQ(mmio.mem[0x90], 3u);
+    std::array<std::uint8_t, 3> src{1, 2, 3};
+    auto wr = ref.write_rep(addr, span<const std::uint8_t>(src.data(), src.size()));
+    ASSERT_TRUE(wr.has_value());
+    // write_rep always targets the *same* fixed address, so only the last
+    // write ends up observable there.
+    EXPECT_EQ(mmio->mem[0x90], 3u);
+  }
 }
 
 TEST(IoSpaceRefTest, ReadRepUsesNativeFastPathWhenAvailable) {
@@ -239,10 +262,10 @@ TEST(IoSpaceRefTest, ReadRepUsesNativeFastPathWhenAvailable) {
   std::array<std::uint8_t, 4> dst{};
   auto rr = ref.read_rep(addr, span<std::uint8_t>(dst.data(), dst.size()));
   ASSERT_TRUE(rr.has_value());
-  EXPECT_EQ(dst[0], 0xAAu);
-  EXPECT_EQ(dst[1], 0xBBu);
-  EXPECT_EQ(dst[2], 0xCCu);
-  EXPECT_EQ(dst[3], 0xDDu);
+  EXPECT_EQ(dst.at(0), 0xAAu);
+  EXPECT_EQ(dst.at(1), 0xBBu);
+  EXPECT_EQ(dst.at(2), 0xCCu);
+  EXPECT_EQ(dst.at(3), 0xDDu);
 }
 
 TEST(IoSpaceRefTest, UnsupportedWidthReportsUnsupportedOperation) {

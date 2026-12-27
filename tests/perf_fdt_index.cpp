@@ -216,7 +216,7 @@ void run_path_translation_benchmark(const void *fdt, const index_type &idx, std:
 int main() {
   // Both engines decode the exact same bytes: libfdt operates on the
   // blob directly, fdt_index via structo::fdt_reader over the same span.
-  const void *fdt = qemu_virt_dtb;
+  const void *fdt = qemu_virt_dtb.data();
   if (fdt_check_full(fdt, qemu_virt_dtb_size) != 0) {
     std::cerr << "fdt_check_full rejected the embedded blob unexpectedly\n";
     return 1;

@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/array.hpp>
+#include <reloco/lifetime.hpp>
 #include <structo/fdt_memory.hpp>
 #include <structo/fdt_writer.hpp>
 
@@ -17,7 +19,7 @@ using structo::fdt::try_extract_memory;
 
 namespace {
 
-result<span<const std::byte>> build_full_tree(span<std::byte> storage) {
+result<span<const std::byte>> build_full_tree(span<std::byte> storage RELOCO_LIFETIMEBOUND) {
   auto made = fdt_writer::try_create(storage);
   if (!made)
     return reloco::unexpected(made.error());
@@ -37,8 +39,8 @@ result<span<const std::byte>> build_full_tree(span<std::byte> storage) {
     return reloco::unexpected(r.error());
   if (auto r = w.property_string("device_type", "memory"); !r)
     return reloco::unexpected(r.error());
-  const uint32_t reg[3] = {0x0, 0x40000000, 0x40000000};
-  if (auto r = w.property_u32_array("reg", span<const uint32_t>(reg, 3)); !r)
+  const reloco::array<uint32_t, 3> reg = {0x0, 0x40000000, 0x40000000};
+  if (auto r = w.property_u32_array("reg", span<const uint32_t>(reg)); !r)
     return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
     return reloco::unexpected(r.error());
@@ -52,8 +54,8 @@ result<span<const std::byte>> build_full_tree(span<std::byte> storage) {
 
   if (auto r = w.begin_node("carveout@40000000"); !r)
     return reloco::unexpected(r.error());
-  const uint32_t carveout_reg[3] = {0x0, 0x40000000, 0x1000};
-  if (auto r = w.property_u32_array("reg", span<const uint32_t>(carveout_reg, 3)); !r)
+  const reloco::array<uint32_t, 3> carveout_reg = {0x0, 0x40000000, 0x1000};
+  if (auto r = w.property_u32_array("reg", span<const uint32_t>(carveout_reg)); !r)
     return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
     return reloco::unexpected(r.error());
@@ -62,8 +64,8 @@ result<span<const std::byte>> build_full_tree(span<std::byte> storage) {
     return reloco::unexpected(r.error());
   if (auto r = w.property_string("status", "disabled"); !r)
     return reloco::unexpected(r.error());
-  const uint32_t disabled_reg[3] = {0x0, 0x40010000, 0x1000};
-  if (auto r = w.property_u32_array("reg", span<const uint32_t>(disabled_reg, 3)); !r)
+  const reloco::array<uint32_t, 3> disabled_reg = {0x0, 0x40010000, 0x1000};
+  if (auto r = w.property_u32_array("reg", span<const uint32_t>(disabled_reg)); !r)
     return reloco::unexpected(r.error());
   if (auto r = w.end_node(); !r)
     return reloco::unexpected(r.error());
@@ -135,8 +137,8 @@ TEST(FdtMemoryTest, RecognizesSecureMemoryNodeByNameWithoutDeviceType) {
   ASSERT_TRUE(w.property_u32("#address-cells", 2));
   ASSERT_TRUE(w.property_u32("#size-cells", 1));
   ASSERT_TRUE(w.begin_node("secure-memory@e0000000"));
-  const uint32_t reg[3] = {0x0, 0xe0000000, 0x100000};
-  ASSERT_TRUE(w.property_u32_array("reg", span<const uint32_t>(reg, 3)));
+  const reloco::array<uint32_t, 3> reg = {0x0, 0xe0000000, 0x100000};
+  ASSERT_TRUE(w.property_u32_array("reg", span<const uint32_t>(reg)));
   ASSERT_TRUE(w.end_node());
   ASSERT_TRUE(w.end_node());
   auto blob = std::move(w).finish();
@@ -171,15 +173,15 @@ TEST(FdtMemoryTest, SecureMemoryNodeIsGatedBySecureStatusNotStatus) {
   // "status" would've been absent/"okay" -- secure-status must win.
   ASSERT_TRUE(w.begin_node("secure-memory@e0000000"));
   ASSERT_TRUE(w.property_string("secure-status", "disabled"));
-  const uint32_t unclaimed_reg[3] = {0x0, 0xe0000000, 0x100000};
-  ASSERT_TRUE(w.property_u32_array("reg", span<const uint32_t>(unclaimed_reg, 3)));
+  const reloco::array<uint32_t, 3> unclaimed_reg = {0x0, 0xe0000000, 0x100000};
+  ASSERT_TRUE(w.property_u32_array("reg", span<const uint32_t>(unclaimed_reg)));
   ASSERT_TRUE(w.end_node());
 
   // Claimed by the TEE.
   ASSERT_TRUE(w.begin_node("secure-memory@e0100000"));
   ASSERT_TRUE(w.property_string("secure-status", "okay"));
-  const uint32_t claimed_reg[3] = {0x0, 0xe0100000, 0x100000};
-  ASSERT_TRUE(w.property_u32_array("reg", span<const uint32_t>(claimed_reg, 3)));
+  const reloco::array<uint32_t, 3> claimed_reg = {0x0, 0xe0100000, 0x100000};
+  ASSERT_TRUE(w.property_u32_array("reg", span<const uint32_t>(claimed_reg)));
   ASSERT_TRUE(w.end_node());
 
   ASSERT_TRUE(w.end_node());
@@ -211,14 +213,14 @@ TEST(FdtMemoryTest, MemoryNodeWithNonOkayStatusOtherThanDisabledIsSkipped) {
   // "reserved" (not "okay", not literally "disabled") must still be excluded.
   ASSERT_TRUE(w.begin_node("memory@f0000000"));
   ASSERT_TRUE(w.property_string("status", "reserved"));
-  const uint32_t reserved_reg[3] = {0x0, 0xf0000000, 0x1000};
-  ASSERT_TRUE(w.property_u32_array("reg", span<const uint32_t>(reserved_reg, 3)));
+  const reloco::array<uint32_t, 3> reserved_reg = {0x0, 0xf0000000, 0x1000};
+  ASSERT_TRUE(w.property_u32_array("reg", span<const uint32_t>(reserved_reg)));
   ASSERT_TRUE(w.end_node());
 
   ASSERT_TRUE(w.begin_node("memory@40000000"));
   ASSERT_TRUE(w.property_string("status", "okay"));
-  const uint32_t reg[3] = {0x0, 0x40000000, 0x1000};
-  ASSERT_TRUE(w.property_u32_array("reg", span<const uint32_t>(reg, 3)));
+  const reloco::array<uint32_t, 3> reg = {0x0, 0x40000000, 0x1000};
+  ASSERT_TRUE(w.property_u32_array("reg", span<const uint32_t>(reg)));
   ASSERT_TRUE(w.end_node());
 
   ASSERT_TRUE(w.end_node());

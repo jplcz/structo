@@ -4,9 +4,13 @@
 
 #pragma once
 
+#include "../test_global.hpp"
+
 #include <structo/runtime/kasan.hpp>
 
+#include <atomic>
 #include <cstddef>
+#include <string>
 
 namespace kasan_test {
 
@@ -16,12 +20,17 @@ inline constexpr std::uintptr_t shadow_offset = 0x7fff8000;
 
 bool shadow_ready() noexcept; ///< Maps the shadow on first use; false if the address range is taken.
 
-extern reloco::array<char, 8192> log_storage;
-extern std::size_t log_size;
-extern structo::rt::kasan_report last;
-extern std::size_t report_count;
+extern const test_global<reloco::array<char, 8192>> log_storage;
+extern std::atomic<std::size_t> log_size;
+extern const test_global<structo::rt::kasan_report> last;
+extern std::atomic<std::size_t> report_count;
 
-inline microfmt::string_view log() noexcept { return microfmt::string_view(log_storage.data(), log_size); }
+/** @brief A copy of the log. */
+inline std::string log() {
+  RELOCO_UNSAFE("only the test's own thread uses the log") {
+    return std::string(reloco::string_view(reloco::span<const char>(log_storage.get()).first(log_size)).to_std());
+  }
+}
 inline void clear_log() noexcept {
   log_size = 0;
   report_count = 0;

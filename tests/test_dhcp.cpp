@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
+#include "test_cell.hpp"
 #include <gtest/gtest.h>
 #include <structo/hw/polled_net_device.hpp>
 #include <structo/hw/slip_device.hpp>
@@ -43,14 +44,14 @@ bytes server_reply(std::uint8_t type, std::uint32_t xid, std::uint32_t lease_s, 
       b[16 + i] = leased.octets[i];
   for (std::size_t i = 0; i < 6; ++i)
     b[28 + i] = mac[i];
+  const bytes cookie = make_bytes({0x63, 0x82, 0x53, 0x63});
+  append(b, cookie);
   auto opt = [&](std::uint8_t code, std::initializer_list<std::uint8_t> v) {
     push(b, code);
     push(b, static_cast<std::uint8_t>(v.size()));
     for (auto x : v)
       push(b, x);
   };
-  const bytes cookie = make_bytes({0x63, 0x82, 0x53, 0x63});
-  append(b, cookie);
   opt(53, {type});
   opt(54, {10, 0, 0, 1});
   opt(1, {255, 255, 255, 0});
@@ -156,55 +157,57 @@ struct handshake {
 };
 
 TEST_F(DhcpClient, FullLeaseCycleWithRenewAndExpiry) {
-  handshake h;
-  EXPECT_EQ(h.c.state(), dhcp_state::init);
-  const auto xid = h.discover();
-  EXPECT_EQ(h.c.state(), dhcp_state::selecting);
-  EXPECT_EQ(h.c.poll(h.now + 1000).error(), reloco::error::try_again);
+  RELOCO_UNSAFE("the options are within the packet") {
+    handshake h;
+    EXPECT_EQ(h.c.state(), dhcp_state::init);
+    const auto xid = h.discover();
+    EXPECT_EQ(h.c.state(), dhcp_state::selecting);
+    EXPECT_EQ(h.c.poll(h.now + 1000).error(), reloco::error::try_again);
 
-  // Retransmission with backoff: 4 s, then 8 s.
-  h.now = 4000;
-  ASSERT_TRUE(h.c.poll(h.now).has_value());
-  EXPECT_EQ(h.c.poll(h.now + 7999).error(), reloco::error::try_again);
+    // Retransmission with backoff: 4 s, then 8 s.
+    h.now = 4000;
+    ASSERT_TRUE(h.c.poll(h.now).has_value());
+    EXPECT_EQ(h.c.poll(h.now + 7999).error(), reloco::error::try_again);
 
-  // Reply for a foreign transaction is consumed but ignored.
-  EXPECT_TRUE(h.feed(wrap(server_reply(dhcp_offer, xid + 1, 600))));
-  EXPECT_EQ(h.c.state(), dhcp_state::selecting);
+    // Reply for a foreign transaction is consumed but ignored.
+    EXPECT_TRUE(h.feed(wrap(server_reply(dhcp_offer, xid + 1, 600))));
+    EXPECT_EQ(h.c.state(), dhcp_state::selecting);
 
-  EXPECT_TRUE(h.feed(wrap(server_reply(dhcp_offer, xid, 600))));
-  EXPECT_EQ(h.c.state(), dhcp_state::requesting);
-  auto req = h.c.poll(h.now);
-  ASSERT_TRUE(req.has_value());
-  EXPECT_EQ((*req)[dhcp_fixed_size + 6], dhcp_request);
-  EXPECT_EQ(h.c.config(), nullptr);
+    EXPECT_TRUE(h.feed(wrap(server_reply(dhcp_offer, xid, 600))));
+    EXPECT_EQ(h.c.state(), dhcp_state::requesting);
+    auto req = h.c.poll(h.now);
+    ASSERT_TRUE(req.has_value());
+    EXPECT_EQ((*req)[dhcp_fixed_size + 6], dhcp_request);
+    EXPECT_EQ(h.c.config(), nullptr);
 
-  EXPECT_TRUE(h.feed(wrap(server_reply(dhcp_ack, xid, 600, 100))));
-  EXPECT_EQ(h.c.state(), dhcp_state::bound);
-  ASSERT_NE(h.c.config(), nullptr);
-  EXPECT_EQ(h.c.config()->address, leased);
-  EXPECT_EQ(h.c.config()->gateway, server);
-  EXPECT_EQ(h.c.config()->lease_seconds, 600u);
+    EXPECT_TRUE(h.feed(wrap(server_reply(dhcp_ack, xid, 600, 100))));
+    EXPECT_EQ(h.c.state(), dhcp_state::bound);
+    ASSERT_NE(h.c.config(), nullptr);
+    EXPECT_EQ(h.c.config()->address, leased);
+    EXPECT_EQ(h.c.config()->gateway, server);
+    EXPECT_EQ(h.c.config()->lease_seconds, 600u);
 
-  // T1 (100 s) -> renewing: REQUEST with ciaddr, no requested-ip/server-id options.
-  EXPECT_EQ(h.c.poll(h.now + 99'999).error(), reloco::error::try_again);
-  auto renew = h.c.poll(h.now + 100'000);
-  ASSERT_TRUE(renew.has_value());
-  EXPECT_EQ(h.c.state(), dhcp_state::renewing);
-  EXPECT_EQ((*renew)[12], 10);
-  EXPECT_EQ((*renew)[15], 50);
-  const std::uint64_t t_renew = h.now + 100'000;
+    // T1 (100 s) -> renewing: REQUEST with ciaddr, no requested-ip/server-id options.
+    EXPECT_EQ(h.c.poll(h.now + 99'999).error(), reloco::error::try_again);
+    auto renew = h.c.poll(h.now + 100'000);
+    ASSERT_TRUE(renew.has_value());
+    EXPECT_EQ(h.c.state(), dhcp_state::renewing);
+    EXPECT_EQ((*renew)[12], 10);
+    EXPECT_EQ((*renew)[15], 50);
+    const std::uint64_t t_renew = h.now + 100'000;
 
-  h.now = t_renew;
-  EXPECT_TRUE(h.feed(wrap(server_reply(dhcp_ack, xid, 600), leased)));
-  EXPECT_EQ(h.c.state(), dhcp_state::bound);
+    h.now = t_renew;
+    EXPECT_TRUE(h.feed(wrap(server_reply(dhcp_ack, xid, 600), leased)));
+    EXPECT_EQ(h.c.state(), dhcp_state::bound);
 
-  // Lease runs out while renewing -> config dropped, back to discovering.
-  ASSERT_TRUE(h.c.poll(t_renew + 300'000).has_value()); // renew attempt
-  auto lost = h.c.poll(t_renew + 600'000);
-  ASSERT_TRUE(lost.has_value());
-  EXPECT_EQ((*lost)[dhcp_fixed_size + 6], dhcp_discover);
-  EXPECT_EQ(h.c.config(), nullptr);
-  EXPECT_EQ(h.c.state(), dhcp_state::selecting);
+    // Lease runs out while renewing -> config dropped, back to discovering.
+    ASSERT_TRUE(h.c.poll(t_renew + 300'000).has_value()); // renew attempt
+    auto lost = h.c.poll(t_renew + 600'000);
+    ASSERT_TRUE(lost.has_value());
+    EXPECT_EQ((*lost)[dhcp_fixed_size + 6], dhcp_discover);
+    EXPECT_EQ(h.c.config(), nullptr);
+    EXPECT_EQ(h.c.state(), dhcp_state::selecting);
+  }
 }
 
 TEST_F(DhcpClient, NakRestartsAndIgnoresOtherTraffic) {
@@ -252,12 +255,12 @@ template <> struct structo::hw::uart_traits<fake_uart> {
 namespace {
 
 TEST_F(DhcpNode, LeasesAddressOverSlip) {
-  fake_uart uart;
-  hw::slip_device<600> slip{hw::uart_ref{uart}};
-  hw::polled_net_device<hw::slip_device<600>> pnd{slip};
-  hw::net_device_ref nic{pnd};
+  const test_cell<fake_uart> uart{};
+  hw::slip_device<600> slip{hw::uart_ref{*uart}};
+  const test_cell<hw::polled_net_device<hw::slip_device<600>>> pnd{slip};
+  hw::net_device_ref nic{*pnd};
   ipv4_node<600> ip{nic}; // unconfigured
-  dhcp_client dhcp{mac, 99};
+  const test_cell<dhcp_client> dhcp{mac, 99u};
   EXPECT_FALSE(ip.configured());
 
   // Application task: consume DHCP replies, hand everything else back.
@@ -268,10 +271,10 @@ TEST_F(DhcpNode, LeasesAddressOverSlip) {
       (void)d.handle(n, pkt, 0);
     }
   };
-  auto rx = app(ip, dhcp);
+  auto rx = app(ip, *dhcp);
   rx.resume();
 
-  auto tx = dhcp_send_due(ip, dhcp, 0);
+  auto tx = dhcp_send_due(ip, *dhcp, 0);
   tx.resume();
   ASSERT_TRUE(tx.done());
   EXPECT_TRUE(tx.take().has_value());
@@ -280,12 +283,12 @@ TEST_F(DhcpNode, LeasesAddressOverSlip) {
   reloco::array<std::uint8_t, 700> buf{};
   hw::slip_decoder dec(buf);
   bytes frame;
-  for (std::size_t i = 0; i < uart.tx.size(); ++i)
-    if (dec.push(uart.tx[i])) {
+  for (std::size_t i = 0; i < uart->tx.size(); ++i)
+    if (dec.push(uart->tx[i])) {
       auto f = dec.frame();
       frame = make_bytes(f);
     }
-  uart.tx.clear();
+  uart->tx.clear();
   auto ipp = parse_ipv4(frame);
   ASSERT_TRUE(ipp.has_value());
   EXPECT_TRUE(ipp->header.src.is_unspecified());
@@ -302,17 +305,17 @@ TEST_F(DhcpNode, LeasesAddressOverSlip) {
     auto n = hw::slip_encode(pkt, w);
     ASSERT_TRUE(n.has_value());
     for (std::size_t i = 0; i < n.value(); ++i)
-      ASSERT_TRUE(uart.rx.try_push_back(w[i]).has_value());
-    pnd.poll();
+      ASSERT_TRUE(uart->rx.try_push_back(w[i]).has_value());
+    pnd->poll();
   };
   inject(wrap(server_reply(dhcp_offer, xid, 3600)));
-  auto tx2 = dhcp_send_due(ip, dhcp, 0); // sends the REQUEST
+  auto tx2 = dhcp_send_due(ip, *dhcp, 0); // sends the REQUEST
   tx2.resume();
   ASSERT_TRUE(tx2.done());
-  uart.tx.clear();
+  uart->tx.clear();
   inject(wrap(server_reply(dhcp_ack, xid, 3600)));
 
-  EXPECT_EQ(dhcp.state(), dhcp_state::bound);
+  EXPECT_EQ(dhcp->state(), dhcp_state::bound);
   EXPECT_TRUE(ip.configured());
   EXPECT_EQ(ip.address(), leased);
   EXPECT_EQ(ip.config().netmask, (ipv4_address{255, 255, 255, 0}));
@@ -320,10 +323,10 @@ TEST_F(DhcpNode, LeasesAddressOverSlip) {
 }
 
 TEST_F(IpConfig, StaticConfigurationAndUnconfiguredNodeIgnoresPing) {
-  fake_uart uart;
-  hw::slip_device<128> slip{hw::uart_ref{uart}};
-  hw::polled_net_device<hw::slip_device<128>> pnd{slip};
-  hw::net_device_ref nic{pnd};
+  const test_cell<fake_uart> uart{};
+  hw::slip_device<128> slip{hw::uart_ref{*uart}};
+  const test_cell<hw::polled_net_device<hw::slip_device<128>>> pnd{slip};
+  hw::net_device_ref nic{*pnd};
   ipv4_node<128> ip{nic};
   EXPECT_FALSE(ip.configured());
   ip.configure(ipv4_config::make_static({192, 168, 7, 2}, {255, 255, 255, 0}, {192, 168, 7, 1}));

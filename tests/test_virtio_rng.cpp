@@ -4,6 +4,7 @@
 
 #include "virtio_mmio_fixture.hpp"
 
+#include <reloco/lifetime.hpp>
 #include <structo/virtio/virtio_rng.hpp>
 
 namespace {
@@ -32,14 +33,14 @@ struct source_holder {
 class VirtioRngTest : private source_holder, public mmio_fixture<rng_t, 1> {
 protected:
   VirtioRngTest() : mmio_fixture<rng_t, 1>(src) {}
-  counting_source &source() { return src; }
+  counting_source &source() RELOCO_LIFETIMEBOUND { return src; }
 };
 
 TEST_F(VirtioRngTest, Identity) {
   EXPECT_EQ(rd(reg::device_id), 4u);
   wr(reg::device_features_sel, 0);
   EXPECT_EQ(rd(reg::device_features) & 0x0fffffffu, 0u); // only transport bits (EVENT_IDX, INDIRECT)
-  EXPECT_EQ(dev_.size(), reg::config);
+  EXPECT_EQ(dev_->size(), reg::config);
 }
 
 TEST_F(VirtioRngTest, FillsBufferFromSource) {
@@ -51,7 +52,7 @@ TEST_F(VirtioRngTest, FillsBufferFromSource) {
   get(0, got.data(), got.size());
   for (std::size_t i = 0; i < got.size(); ++i)
     ASSERT_EQ(got[i], static_cast<std::byte>(i)) << i;
-  EXPECT_TRUE(dev_.irq_asserted());
+  EXPECT_TRUE(dev_->irq_asserted());
   EXPECT_EQ(fn_.bytes_served(), 64u);
 }
 

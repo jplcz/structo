@@ -10,6 +10,7 @@
 #include <structo/sync/spinlock_entry_guard.hpp>
 #include <structo/sync/ticket_spin_lock.hpp>
 
+#include <atomic>
 #include <cstdint>
 #include <utility>
 
@@ -27,7 +28,7 @@ namespace {
 struct fake_owner_traits {
   using owner_type = std::uintptr_t;
 
-  static inline owner_type current = 1;
+  static inline std::atomic<owner_type> current{1};
 
   static owner_type current_owner() noexcept { return current; }
 };
@@ -38,9 +39,9 @@ struct fake_owner_traits {
 struct fake_irq_traits {
   using flags_type = int;
 
-  static inline int depth = 0;
-  static inline int save_count = 0;
-  static inline int restore_count = 0;
+  static inline std::atomic<int> depth{0};
+  static inline std::atomic<int> save_count{0};
+  static inline std::atomic<int> restore_count{0};
 
   static flags_type hw_save_irqs() noexcept {
     ++save_count;
@@ -62,7 +63,7 @@ struct fake_irq_traits {
 // Fake kernel backend for `spinlock_entry_guard`-flavored tests: tracks
 // nesting via a plain counter instead of saved/restored flags.
 struct fake_spinlock_entry_traits {
-  static inline int depth = 0;
+  static inline std::atomic<int> depth{0};
 
   static void spinlock_enter() noexcept { ++depth; }
   static void spinlock_exit() noexcept { --depth; }

@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <reloco/lifetime.hpp>
 #include <structo/arch/riscv/sbi.hpp>
 #include <structo/boot/arm_tf_fip.hpp>
 #include <structo/boot/linux_arm.hpp>
@@ -27,8 +28,8 @@ using string_view_t = reloco::string_view;
 
 template <std::size_t N> struct buffer {
   reloco::array<std::byte, N> data = {};
-  bytes_t rw() noexcept { return bytes_t(data); }
-  cbytes_t ro() const noexcept { return cbytes_t(data); }
+  bytes_t rw() noexcept RELOCO_LIFETIMEBOUND { return bytes_t(data); }
+  cbytes_t ro() const noexcept RELOCO_LIFETIMEBOUND { return cbytes_t(data); }
 };
 
 void put_le(bytes_t b, std::size_t off, std::uint64_t v, int n) {

@@ -440,24 +440,24 @@ RELOCO_UNSAFE("callers pass a readable type_info")
 STRUCTO_RT_NO_SANITIZE inline itanium_class_kind ubsan_class_kind(const itanium_class_type_info *ti) noexcept {
   RELOCO_UNSAFE("callers pass a readable type_info") {
 #if defined(__clang__) || defined(__GNUC__)
-  // A type_info object's vptr points two words into its class's vtable (past offset-to-top and the type_info).
-  const auto points_into = [ti](const char &vtable) noexcept {
-    const auto base = reinterpret_cast<std::uintptr_t>(&vtable);
-    return base != 0 && reinterpret_cast<std::uintptr_t>(ti->vptr) == base + 2 * sizeof(void *);
-  };
-  if (points_into(itanium_si_class_type_info_vtable)) {
-    return itanium_class_kind::single_base;
-  }
-  if (points_into(itanium_vmi_class_type_info_vtable)) {
-    return itanium_class_kind::multiple_bases;
-  }
-  if (points_into(itanium_class_type_info_vtable)) {
-    return itanium_class_kind::no_bases;
-  }
+    // A type_info object's vptr points two words into its class's vtable (past offset-to-top and the type_info).
+    const auto points_into = [ti](const char &vtable) noexcept {
+      const auto base = reinterpret_cast<std::uintptr_t>(&vtable);
+      return base != 0 && reinterpret_cast<std::uintptr_t>(ti->vptr) == base + 2 * sizeof(void *);
+    };
+    if (points_into(itanium_si_class_type_info_vtable)) {
+      return itanium_class_kind::single_base;
+    }
+    if (points_into(itanium_vmi_class_type_info_vtable)) {
+      return itanium_class_kind::multiple_bases;
+    }
+    if (points_into(itanium_class_type_info_vtable)) {
+      return itanium_class_kind::no_bases;
+    }
 #else
-  static_cast<void>(ti);
+    static_cast<void>(ti);
 #endif
-  return itanium_class_kind::not_a_class;
+    return itanium_class_kind::not_a_class;
   }
 }
 
@@ -636,7 +636,8 @@ template <typename Traits> struct ubsan_vptr_seen {
 } // namespace structo::rt
 
 /** @brief The compiler's inline vptr check cache; defined by `STRUCTO_UBSAN_VPTR_RUNTIME`. Its size is ABI. */
-extern "C" RELOCO_UNSAFE("compiler ABI: instrumented code indexes it by hash modulo its size") std::uintptr_t
+extern "C" RELOCO_UNSAFE_ATTR("a compiler ABI symbol, defined once in the image")
+    RELOCO_UNSAFE("compiler ABI: instrumented code indexes it by hash modulo its size") std::uintptr_t
     __ubsan_vptr_type_cache[structo::rt::detail::ubsan_vptr_cache_size]; // NOLINT
 
 namespace structo::rt {
@@ -663,9 +664,9 @@ STRUCTO_RT_NO_SANITIZE bool ubsan_vptr_check(std::uintptr_t object, const void *
       seen->store(hash, std::memory_order_relaxed);
     }
 #if defined(__clang__) || defined(__GNUC__)
-  __atomic_store_n(&__ubsan_vptr_type_cache[hash % ubsan_vptr_cache_size], hash, __ATOMIC_RELAXED);
+    __atomic_store_n(&__ubsan_vptr_type_cache[hash % ubsan_vptr_cache_size], hash, __ATOMIC_RELAXED);
 #endif
-  return true;
+    return true;
   }
 }
 
@@ -909,12 +910,12 @@ private:
   STRUCTO_RT_NO_SANITIZE static bool claim(raw_location *loc, std::uint32_t &column) noexcept {
     RELOCO_UNSAFE("loc is the compiler's location record for a check site") {
 #if defined(__clang__) || defined(__GNUC__)
-    column = __atomic_exchange_n(&loc->column, ~std::uint32_t{0}, __ATOMIC_RELAXED);
+      column = __atomic_exchange_n(&loc->column, ~std::uint32_t{0}, __ATOMIC_RELAXED);
 #else
-    column = loc->column;
-    loc->column = ~std::uint32_t{0};
+      column = loc->column;
+      loc->column = ~std::uint32_t{0};
 #endif
-    return column != ~std::uint32_t{0};
+      return column != ~std::uint32_t{0};
     }
   }
 
@@ -1039,25 +1040,25 @@ STRUCTO_RT_NO_SANITIZE inline ubsan_int_value ubsan_decode_int(const ubsan_type_
       const std::uint64_t first = ubsan_read_bytes(p, 8);
       const std::uint64_t second = ubsan_read_bytes(p + 8, 8);
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-    raw = second;
-    v.high = first;
+      raw = second;
+      v.high = first;
 #else
-    raw = first;
-    v.high = second;
+      raw = first;
+      v.high = second;
 #endif
-    const bool low_negative = (raw >> 63) != 0;
-    v.fits = is_signed ? (v.high == (low_negative ? ~std::uint64_t{0} : 0)) : v.high == 0;
-  } else {
-    v.fits = false;
-  }
-  if (bits < 64) {
-    const unsigned extra = 64 - bits;
-    raw = is_signed ? static_cast<std::uint64_t>(static_cast<std::int64_t>(raw << extra) >> extra)
-                    : (raw << extra) >> extra;
-  }
-  v.u = raw;
-  v.s = static_cast<std::int64_t>(raw);
-  return v;
+      const bool low_negative = (raw >> 63) != 0;
+      v.fits = is_signed ? (v.high == (low_negative ? ~std::uint64_t{0} : 0)) : v.high == 0;
+    } else {
+      v.fits = false;
+    }
+    if (bits < 64) {
+      const unsigned extra = 64 - bits;
+      raw = is_signed ? static_cast<std::uint64_t>(static_cast<std::int64_t>(raw << extra) >> extra)
+                      : (raw << extra) >> extra;
+    }
+    v.u = raw;
+    v.s = static_cast<std::int64_t>(raw);
+    return v;
   }
 }
 
@@ -1484,58 +1485,76 @@ template <> struct formatter<structo::rt::ubsan_report> {
 #define STRUCTO_DETAIL_UBSAN_D(T) ::structo::rt::detail::T
 // The compiler calls the handlers (Rust's `unsafe extern "C" fn`), passing the record it emitted for the site.
 #define STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER                                                                        \
+  RELOCO_UNSAFE_ATTR("a compiler ABI symbol, defined once in the image")                                               \
   RELOCO_UNSAFE("only the compiler's instrumentation calls this, with its own records for the failing site")
+#define STRUCTO_DETAIL_UBSAN_CALL RELOCO_UNSAFE("the record is the compiler's own, for the failing site")
 
 // Recoverable handler plus its `_abort` twin, with 0-3 value arguments.
 #define STRUCTO_DETAIL_UBSAN_H0(Traits, name, method, DataT)                                                           \
   extern "C" STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void __ubsan_handle_##name(            \
       DataT *data) {                                                                                                   \
-    ::structo::rt::ubsan_runtime<Traits>::method(data, false, STRUCTO_DETAIL_UBSAN_RET);                               \
+    STRUCTO_DETAIL_UBSAN_CALL { ::structo::rt::ubsan_runtime<Traits>::method(data, false, STRUCTO_DETAIL_UBSAN_RET); } \
   }                                                                                                                    \
   extern "C" [[noreturn]] STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void                      \
   __ubsan_handle_##name##_abort(DataT *data) {                                                                         \
-    ::structo::rt::ubsan_runtime<Traits>::method(data, true, STRUCTO_DETAIL_UBSAN_RET);                                \
+    STRUCTO_DETAIL_UBSAN_CALL { ::structo::rt::ubsan_runtime<Traits>::method(data, true, STRUCTO_DETAIL_UBSAN_RET); }  \
     __builtin_trap();                                                                                                  \
   }
 #define STRUCTO_DETAIL_UBSAN_H1(Traits, name, method, DataT)                                                           \
   extern "C" STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void __ubsan_handle_##name(            \
       DataT *data, ::std::uintptr_t a) {                                                                               \
-    ::structo::rt::ubsan_runtime<Traits>::method(data, a, false, STRUCTO_DETAIL_UBSAN_RET);                            \
+    STRUCTO_DETAIL_UBSAN_CALL {                                                                                        \
+      ::structo::rt::ubsan_runtime<Traits>::method(data, a, false, STRUCTO_DETAIL_UBSAN_RET);                          \
+    }                                                                                                                  \
   }                                                                                                                    \
   extern "C" [[noreturn]] STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void                      \
   __ubsan_handle_##name##_abort(DataT *data, ::std::uintptr_t a) {                                                     \
-    ::structo::rt::ubsan_runtime<Traits>::method(data, a, true, STRUCTO_DETAIL_UBSAN_RET);                             \
+    STRUCTO_DETAIL_UBSAN_CALL {                                                                                        \
+      ::structo::rt::ubsan_runtime<Traits>::method(data, a, true, STRUCTO_DETAIL_UBSAN_RET);                           \
+    }                                                                                                                  \
     __builtin_trap();                                                                                                  \
   }
 #define STRUCTO_DETAIL_UBSAN_H2(Traits, name, method, DataT)                                                           \
   extern "C" STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void __ubsan_handle_##name(            \
       DataT *data, ::std::uintptr_t a, ::std::uintptr_t b) {                                                           \
-    ::structo::rt::ubsan_runtime<Traits>::method(data, a, b, false, STRUCTO_DETAIL_UBSAN_RET);                         \
+    STRUCTO_DETAIL_UBSAN_CALL {                                                                                        \
+      ::structo::rt::ubsan_runtime<Traits>::method(data, a, b, false, STRUCTO_DETAIL_UBSAN_RET);                       \
+    }                                                                                                                  \
   }                                                                                                                    \
   extern "C" [[noreturn]] STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void                      \
   __ubsan_handle_##name##_abort(DataT *data, ::std::uintptr_t a, ::std::uintptr_t b) {                                 \
-    ::structo::rt::ubsan_runtime<Traits>::method(data, a, b, true, STRUCTO_DETAIL_UBSAN_RET);                          \
+    STRUCTO_DETAIL_UBSAN_CALL {                                                                                        \
+      ::structo::rt::ubsan_runtime<Traits>::method(data, a, b, true, STRUCTO_DETAIL_UBSAN_RET);                        \
+    }                                                                                                                  \
     __builtin_trap();                                                                                                  \
   }
 #define STRUCTO_DETAIL_UBSAN_H3(Traits, name, method, DataT)                                                           \
   extern "C" STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void __ubsan_handle_##name(            \
       DataT *data, ::std::uintptr_t a, ::std::uintptr_t b, ::std::uintptr_t c) {                                       \
-    ::structo::rt::ubsan_runtime<Traits>::method(data, a, b, c, false, STRUCTO_DETAIL_UBSAN_RET);                      \
+    STRUCTO_DETAIL_UBSAN_CALL {                                                                                        \
+      ::structo::rt::ubsan_runtime<Traits>::method(data, a, b, c, false, STRUCTO_DETAIL_UBSAN_RET);                    \
+    }                                                                                                                  \
   }                                                                                                                    \
   extern "C" [[noreturn]] STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void                      \
   __ubsan_handle_##name##_abort(DataT *data, ::std::uintptr_t a, ::std::uintptr_t b, ::std::uintptr_t c) {             \
-    ::structo::rt::ubsan_runtime<Traits>::method(data, a, b, c, true, STRUCTO_DETAIL_UBSAN_RET);                       \
+    STRUCTO_DETAIL_UBSAN_CALL {                                                                                        \
+      ::structo::rt::ubsan_runtime<Traits>::method(data, a, b, c, true, STRUCTO_DETAIL_UBSAN_RET);                     \
+    }                                                                                                                  \
     __builtin_trap();                                                                                                  \
   }
 #define STRUCTO_DETAIL_UBSAN_RETURN(Traits, name, method)                                                              \
   extern "C" STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void __ubsan_handle_##name(            \
       STRUCTO_DETAIL_UBSAN_D(ubsan_nonnull_return_data) * data, STRUCTO_DETAIL_UBSAN_D(ubsan_raw_location) * loc) {    \
-    ::structo::rt::ubsan_runtime<Traits>::method(data, loc, false, STRUCTO_DETAIL_UBSAN_RET);                          \
+    STRUCTO_DETAIL_UBSAN_CALL {                                                                                        \
+      ::structo::rt::ubsan_runtime<Traits>::method(data, loc, false, STRUCTO_DETAIL_UBSAN_RET);                        \
+    }                                                                                                                  \
   }                                                                                                                    \
   extern "C" [[noreturn]] STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void                      \
   __ubsan_handle_##name##_abort(STRUCTO_DETAIL_UBSAN_D(ubsan_nonnull_return_data) * data,                              \
                                 STRUCTO_DETAIL_UBSAN_D(ubsan_raw_location) * loc) {                                    \
-    ::structo::rt::ubsan_runtime<Traits>::method(data, loc, true, STRUCTO_DETAIL_UBSAN_RET);                           \
+    STRUCTO_DETAIL_UBSAN_CALL {                                                                                        \
+      ::structo::rt::ubsan_runtime<Traits>::method(data, loc, true, STRUCTO_DETAIL_UBSAN_RET);                         \
+    }                                                                                                                  \
     __builtin_trap();                                                                                                  \
   }
 #define STRUCTO_DETAIL_UBSAN_RETURN_ALIGN(Traits)                                                                      \
@@ -1543,29 +1562,35 @@ template <> struct formatter<structo::rt::ubsan_report> {
   __ubsan_handle_return_alignment_assumption(STRUCTO_DETAIL_UBSAN_D(ubsan_return_alignment_assumption_data) * data,    \
                                              STRUCTO_DETAIL_UBSAN_D(ubsan_raw_location) * loc, ::std::uintptr_t p,     \
                                              ::std::uintptr_t a, ::std::uintptr_t o) {                                 \
-    ::structo::rt::ubsan_runtime<Traits>::return_alignment_assumption(data, loc, p, a, o, false,                       \
-                                                                      STRUCTO_DETAIL_UBSAN_RET);                       \
+    STRUCTO_DETAIL_UBSAN_CALL {                                                                                        \
+      ::structo::rt::ubsan_runtime<Traits>::return_alignment_assumption(data, loc, p, a, o, false,                     \
+                                                                        STRUCTO_DETAIL_UBSAN_RET);                     \
+    }                                                                                                                  \
   }                                                                                                                    \
   extern "C" [[noreturn]] STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void                      \
   __ubsan_handle_return_alignment_assumption_abort(                                                                    \
       STRUCTO_DETAIL_UBSAN_D(ubsan_return_alignment_assumption_data) * data,                                           \
       STRUCTO_DETAIL_UBSAN_D(ubsan_raw_location) * loc, ::std::uintptr_t p, ::std::uintptr_t a, ::std::uintptr_t o) {  \
-    ::structo::rt::ubsan_runtime<Traits>::return_alignment_assumption(data, loc, p, a, o, true,                        \
-                                                                      STRUCTO_DETAIL_UBSAN_RET);                       \
+    STRUCTO_DETAIL_UBSAN_CALL {                                                                                        \
+      ::structo::rt::ubsan_runtime<Traits>::return_alignment_assumption(data, loc, p, a, o, true,                      \
+                                                                        STRUCTO_DETAIL_UBSAN_RET);                     \
+    }                                                                                                                  \
     __builtin_trap();                                                                                                  \
   }
 #define STRUCTO_DETAIL_UBSAN_LOCAL_BOUNDS(Traits)                                                                      \
-  extern "C" STRUCTO_DETAIL_UBSAN_ENTRY void __ubsan_handle_local_out_of_bounds() {                                    \
+  extern "C" STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void                                   \
+  __ubsan_handle_local_out_of_bounds() {                                                                               \
     ::structo::rt::ubsan_runtime<Traits>::local_out_of_bounds(false, STRUCTO_DETAIL_UBSAN_RET);                        \
   }                                                                                                                    \
-  extern "C" [[noreturn]] STRUCTO_DETAIL_UBSAN_ENTRY void __ubsan_handle_local_out_of_bounds_abort() {                 \
+  extern "C" [[noreturn]] STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void                      \
+  __ubsan_handle_local_out_of_bounds_abort() {                                                                         \
     ::structo::rt::ubsan_runtime<Traits>::local_out_of_bounds(true, STRUCTO_DETAIL_UBSAN_RET);                         \
     __builtin_trap();                                                                                                  \
   }
 #define STRUCTO_DETAIL_UBSAN_FATAL(Traits, name, method)                                                               \
   extern "C" [[noreturn]] STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void                      \
   __ubsan_handle_##name(STRUCTO_DETAIL_UBSAN_D(ubsan_location_data) * data) {                                          \
-    ::structo::rt::ubsan_runtime<Traits>::method(data, STRUCTO_DETAIL_UBSAN_RET);                                      \
+    STRUCTO_DETAIL_UBSAN_CALL { ::structo::rt::ubsan_runtime<Traits>::method(data, STRUCTO_DETAIL_UBSAN_RET); }        \
     __builtin_trap();                                                                                                  \
   }
 
@@ -1611,7 +1636,8 @@ template <> struct formatter<structo::rt::ubsan_report> {
 // `-fsanitize-handler-preserve-all-regs`: recoverable handlers that save every register themselves, so the
 // instrumented code need not spill around the call. Only x86-64 and AArch64, as in compiler-rt.
 #define STRUCTO_DETAIL_UBSAN_MIN_PRESERVE(Traits, name, check)                                                         \
-  extern "C" STRUCTO_DETAIL_UBSAN_ENTRY void __ubsan_handle_##name##_minimal_preserve() [[clang::preserve_all]] {      \
+  extern "C" STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void                                   \
+  __ubsan_handle_##name##_minimal_preserve() [[clang::preserve_all]] {                                                 \
     ::structo::rt::ubsan_runtime<Traits>::minimal(::structo::rt::ubsan_check::check, false, STRUCTO_DETAIL_UBSAN_RET); \
   }
 #endif
@@ -1629,26 +1655,33 @@ template <> struct formatter<structo::rt::ubsan_report> {
  */
 #define STRUCTO_UBSAN_VPTR_RUNTIME(Traits)                                                                             \
   extern "C" {                                                                                                         \
+  RELOCO_UNSAFE_ATTR("a compiler ABI symbol, defined once in the image")                                               \
   RELOCO_UNSAFE("compiler ABI: instrumented code indexes it by hash modulo its size")                                  \
   __attribute__((used)) ::std::uintptr_t __ubsan_vptr_type_cache[::structo::rt::detail::ubsan_vptr_cache_size];        \
   }                                                                                                                    \
   extern "C" STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void                                   \
   __ubsan_handle_dynamic_type_cache_miss(STRUCTO_DETAIL_UBSAN_D(ubsan_dynamic_type_cache_miss_data) * data,            \
                                          ::std::uintptr_t p, ::std::uintptr_t h) {                                     \
-    ::structo::rt::ubsan_runtime<Traits>::dynamic_type_cache_miss(data, p, h, false, STRUCTO_DETAIL_UBSAN_RET);        \
+    STRUCTO_DETAIL_UBSAN_CALL {                                                                                        \
+      ::structo::rt::ubsan_runtime<Traits>::dynamic_type_cache_miss(data, p, h, false, STRUCTO_DETAIL_UBSAN_RET);      \
+    }                                                                                                                  \
   }                                                                                                                    \
   /* Returns when the type was right after all: only a real mismatch halts. */                                         \
   extern "C" STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void                                   \
   __ubsan_handle_dynamic_type_cache_miss_abort(STRUCTO_DETAIL_UBSAN_D(ubsan_dynamic_type_cache_miss_data) * data,      \
                                                ::std::uintptr_t p, ::std::uintptr_t h) {                               \
-    ::structo::rt::ubsan_runtime<Traits>::dynamic_type_cache_miss(data, p, h, true, STRUCTO_DETAIL_UBSAN_RET);         \
+    STRUCTO_DETAIL_UBSAN_CALL {                                                                                        \
+      ::structo::rt::ubsan_runtime<Traits>::dynamic_type_cache_miss(data, p, h, true, STRUCTO_DETAIL_UBSAN_RET);       \
+    }                                                                                                                  \
   }
 
 #define STRUCTO_DETAIL_UBSAN_MIN_AS(Traits, name, check)                                                               \
-  extern "C" STRUCTO_DETAIL_UBSAN_ENTRY void __ubsan_handle_##name##_minimal() {                                       \
+  extern "C" STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void                                   \
+  __ubsan_handle_##name##_minimal() {                                                                                  \
     ::structo::rt::ubsan_runtime<Traits>::minimal(::structo::rt::ubsan_check::check, false, STRUCTO_DETAIL_UBSAN_RET); \
   }                                                                                                                    \
-  extern "C" [[noreturn]] STRUCTO_DETAIL_UBSAN_ENTRY void __ubsan_handle_##name##_minimal_abort() {                    \
+  extern "C" [[noreturn]] STRUCTO_DETAIL_UBSAN_CALLED_BY_COMPILER STRUCTO_DETAIL_UBSAN_ENTRY void                      \
+  __ubsan_handle_##name##_minimal_abort() {                                                                            \
     ::structo::rt::ubsan_runtime<Traits>::minimal(::structo::rt::ubsan_check::check, true, STRUCTO_DETAIL_UBSAN_RET);  \
     __builtin_trap();                                                                                                  \
   }                                                                                                                    \

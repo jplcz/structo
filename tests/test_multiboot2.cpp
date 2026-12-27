@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/lifetime.hpp>
 #include <structo/arch/x86/multiboot2.hpp>
 
 #include <vector>
@@ -36,10 +37,10 @@ void pad_to_8(std::vector<std::byte> &buf) {
 // Patches the leading `total_size` field (offset 0) to the blob's current length.
 void finalize_total_size(std::vector<std::byte> &buf) {
   auto total = static_cast<std::uint32_t>(buf.size());
-  buf[0] = static_cast<std::byte>(total & 0xFF);
-  buf[1] = static_cast<std::byte>((total >> 8) & 0xFF);
-  buf[2] = static_cast<std::byte>((total >> 16) & 0xFF);
-  buf[3] = static_cast<std::byte>((total >> 24) & 0xFF);
+  buf.at(0) = static_cast<std::byte>(total & 0xFF);
+  buf.at(1) = static_cast<std::byte>((total >> 8) & 0xFF);
+  buf.at(2) = static_cast<std::byte>((total >> 16) & 0xFF);
+  buf.at(3) = static_cast<std::byte>((total >> 24) & 0xFF);
 }
 
 // Builds a minimal, well-formed boot information blob:
@@ -73,7 +74,9 @@ std::vector<std::byte> build_sample_blob() {
   return blob;
 }
 
-span<const std::byte> as_span(const std::vector<std::byte> &v) { return span<const std::byte>(v.data(), v.size()); }
+span<const std::byte> as_span(const std::vector<std::byte> &v RELOCO_LIFETIMEBOUND) {
+  return span<const std::byte>(v.data(), v.size());
+}
 
 } // namespace
 
