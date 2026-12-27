@@ -70,6 +70,7 @@
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 
+#include "dwc2_regs.hpp"
 #include "usb_hcd_env.hpp"
 #include "usb_host_controller_ref.hpp"
 
@@ -77,137 +78,7 @@
 #include <cstdint>
 #include <type_traits>
 
-namespace structo::hw::dwc2 {
-
-// ---- register offsets (bytes from the start of the MMIO window) ----
-inline constexpr std::size_t reg_gotgctl = 0x000;
-inline constexpr std::size_t reg_gahbcfg = 0x008;
-inline constexpr std::size_t reg_gusbcfg = 0x00C;
-inline constexpr std::size_t reg_grstctl = 0x010;
-inline constexpr std::size_t reg_gintsts = 0x014;
-inline constexpr std::size_t reg_gintmsk = 0x018;
-inline constexpr std::size_t reg_grxfsiz = 0x024;
-inline constexpr std::size_t reg_gnptxfsiz = 0x028;
-inline constexpr std::size_t reg_gsnpsid = 0x040;
-inline constexpr std::size_t reg_ghwcfg2 = 0x048;
-inline constexpr std::size_t reg_ghwcfg3 = 0x04C;
-inline constexpr std::size_t reg_hptxfsiz = 0x100;
-inline constexpr std::size_t reg_hcfg = 0x400;
-inline constexpr std::size_t reg_hfir = 0x404;
-inline constexpr std::size_t reg_hfnum = 0x408;
-inline constexpr std::size_t reg_haint = 0x414;
-inline constexpr std::size_t reg_haintmsk = 0x418;
-inline constexpr std::size_t reg_hprt = 0x440;
-inline constexpr std::size_t reg_hc_base = 0x500; ///< Channel n registers start at reg_hc_base + n * reg_hc_stride.
-inline constexpr std::size_t reg_hc_stride = 0x20;
-inline constexpr std::size_t hc_hcchar = 0x00;
-inline constexpr std::size_t hc_hcsplt = 0x04;
-inline constexpr std::size_t hc_hcint = 0x08;
-inline constexpr std::size_t hc_hcintmsk = 0x0C;
-inline constexpr std::size_t hc_hctsiz = 0x10;
-inline constexpr std::size_t hc_hcdma = 0x14;
-
-// GAHBCFG
-inline constexpr std::uint32_t ahb_glbl_intr_msk = 1u << 0;
-inline constexpr unsigned ahb_hbstlen_shift = 1;
-inline constexpr std::uint32_t ahb_dma_en = 1u << 5;
-
-// GUSBCFG
-inline constexpr std::uint32_t usb_phyif16 = 1u << 3;
-inline constexpr std::uint32_t usb_ulpi_utmi_sel = 1u << 4;
-inline constexpr std::uint32_t usb_physel = 1u << 6;
-inline constexpr std::uint32_t usb_srp_cap = 1u << 8;
-inline constexpr std::uint32_t usb_hnp_cap = 1u << 9;
-inline constexpr unsigned usb_trdtim_shift = 10;
-inline constexpr std::uint32_t usb_trdtim_mask = 0xFu << usb_trdtim_shift;
-inline constexpr std::uint32_t usb_force_host = 1u << 29;
-inline constexpr std::uint32_t usb_force_device = 1u << 30;
-
-// GRSTCTL
-inline constexpr std::uint32_t rst_csftrst = 1u << 0;
-inline constexpr std::uint32_t rst_rxfflsh = 1u << 4;
-inline constexpr std::uint32_t rst_txfflsh = 1u << 5;
-inline constexpr unsigned rst_txfnum_shift = 6;
-inline constexpr std::uint32_t rst_ahbidle = 1u << 31;
-
-// GINTSTS / GINTMSK
-inline constexpr std::uint32_t int_curmod_host = 1u << 0;
-inline constexpr std::uint32_t int_sof = 1u << 3;
-inline constexpr std::uint32_t int_prtint = 1u << 24;
-inline constexpr std::uint32_t int_hchint = 1u << 25;
-inline constexpr std::uint32_t int_disconn = 1u << 29;
-/// Read-only status bits (writing 1 has no effect); everything else in GINTSTS is write-1-to-clear.
-inline constexpr std::uint32_t int_read_only =
-    int_curmod_host | (1u << 4) | (1u << 5) | int_prtint | int_hchint | (1u << 26);
-
-// GHWCFG2 / GHWCFG3
-inline constexpr unsigned hw2_arch_shift = 3;
-inline constexpr std::uint32_t hw2_arch_internal_dma = 2;
-inline constexpr unsigned hw2_numhstchnl_shift = 14;
-inline constexpr unsigned hw3_dfifo_depth_shift = 16;
-
-// HCFG
-inline constexpr std::uint32_t hcfg_fslspclksel_mask = 3u;
-inline constexpr std::uint32_t hcfg_fslssupp = 1u << 2;
-
-// HPRT
-inline constexpr std::uint32_t prt_conn_sts = 1u << 0;
-inline constexpr std::uint32_t prt_conn_det = 1u << 1;
-inline constexpr std::uint32_t prt_ena = 1u << 2;
-inline constexpr std::uint32_t prt_en_chng = 1u << 3;
-inline constexpr std::uint32_t prt_ovrcurr_chng = 1u << 5;
-inline constexpr std::uint32_t prt_rst = 1u << 8;
-inline constexpr std::uint32_t prt_pwr = 1u << 12;
-inline constexpr unsigned prt_spd_shift = 17;
-/// Bits that clear when 1 is written (PrtEna: written 1 DISABLES the port): masked in every read-modify-write.
-inline constexpr std::uint32_t prt_w1c = prt_conn_det | prt_ena | prt_en_chng | prt_ovrcurr_chng;
-
-// HCCHAR
-inline constexpr unsigned chr_epnum_shift = 11;
-inline constexpr std::uint32_t chr_epdir_in = 1u << 15;
-inline constexpr std::uint32_t chr_lspddev = 1u << 17;
-inline constexpr unsigned chr_eptype_shift = 18;
-inline constexpr std::uint32_t chr_mc_one = 1u << 20;
-inline constexpr unsigned chr_devaddr_shift = 22;
-inline constexpr std::uint32_t chr_oddfrm = 1u << 29;
-inline constexpr std::uint32_t chr_chdis = 1u << 30;
-inline constexpr std::uint32_t chr_chena = 1u << 31;
-
-// HCINT / HCINTMSK
-inline constexpr std::uint32_t hci_xfercompl = 1u << 0;
-inline constexpr std::uint32_t hci_chhltd = 1u << 1;
-inline constexpr std::uint32_t hci_ahberr = 1u << 2;
-inline constexpr std::uint32_t hci_stall = 1u << 3;
-inline constexpr std::uint32_t hci_nak = 1u << 4;
-inline constexpr std::uint32_t hci_ack = 1u << 5;
-inline constexpr std::uint32_t hci_nyet = 1u << 6;
-inline constexpr std::uint32_t hci_xacterr = 1u << 7;
-inline constexpr std::uint32_t hci_bblerr = 1u << 8;
-inline constexpr std::uint32_t hci_frmovrun = 1u << 9;
-inline constexpr std::uint32_t hci_datatglerr = 1u << 10;
-
-// HCTSIZ
-inline constexpr std::uint32_t tsiz_xfersize_mask = 0x7FFFFu;
-inline constexpr unsigned tsiz_pktcnt_shift = 19;
-inline constexpr std::uint32_t tsiz_pktcnt_mask = 0x3FFu;
-inline constexpr unsigned tsiz_pid_shift = 29;
-inline constexpr std::uint32_t tsiz_dopng = 1u << 31;
-inline constexpr std::uint32_t pid_data0 = 0;
-inline constexpr std::uint32_t pid_data2 = 1;
-inline constexpr std::uint32_t pid_data1 = 2;
-inline constexpr std::uint32_t pid_setup = 3; ///< MDATA for non-control endpoints, SETUP for control.
-
-} // namespace structo::hw::dwc2
-
 namespace structo::hw {
-
-/** @brief PHY interface the core is wired to. */
-enum class dwc2_phy : std::uint8_t {
-  utmi_8bit,  ///< High-speed UTMI+, 8-bit data (60 MHz PHY clock).
-  utmi_16bit, ///< High-speed UTMI+, 16-bit data (30 MHz PHY clock).
-  ulpi,       ///< High-speed ULPI (60 MHz).
-  fs_serial,  ///< Dedicated full-speed serial transceiver (48 MHz, no high speed).
-};
 
 /** @brief Board configuration of the core; every field has a value that suits a typical UTMI+ SoC. */
 struct dwc2_config {
@@ -249,13 +120,9 @@ public:
   [[nodiscard]] reloco::result<void> start() noexcept {
     if (started_)
       return {};
-    const std::uint32_t id = regs_.rd(dwc2::reg_gsnpsid);
-    const std::uint32_t id_hi = id >> 16;
-    if (id_hi != 0x4F54u && id_hi != 0x5531u && id_hi != 0x5532u)
-      return reloco::unexpected(reloco::error::unsupported_operation);
+    if (auto r = regs_.identify(); !r)
+      return r;
     const std::uint32_t hw2 = regs_.rd(dwc2::reg_ghwcfg2);
-    if (((hw2 >> dwc2::hw2_arch_shift) & 3u) != dwc2::hw2_arch_internal_dma)
-      return reloco::unexpected(reloco::error::unsupported_operation);
     const std::size_t hw_channels = ((hw2 >> dwc2::hw2_numhstchnl_shift) & 0xFu) + 1u;
     channels_ = hw_channels < MaxTransfers ? hw_channels : MaxTransfers;
     hw_channels_ = hw_channels;
@@ -266,26 +133,8 @@ public:
         (depth != 0 && fifo_total > depth) || cfg_.ahb_burst > 0xFu)
       return reloco::unexpected(reloco::error::invalid_argument);
 
-    std::uint32_t usb = regs_.rd(dwc2::reg_gusbcfg);
-    usb &= ~(dwc2::usb_phyif16 | dwc2::usb_ulpi_utmi_sel | dwc2::usb_physel | dwc2::usb_trdtim_mask |
-             dwc2::usb_srp_cap | dwc2::usb_hnp_cap | dwc2::usb_force_device);
-    std::uint32_t trdtim = 9;
-    switch (cfg_.phy) {
-    case dwc2_phy::utmi_8bit:
-      break;
-    case dwc2_phy::utmi_16bit:
-      usb |= dwc2::usb_phyif16;
-      trdtim = 5;
-      break;
-    case dwc2_phy::ulpi:
-      usb |= dwc2::usb_ulpi_utmi_sel;
-      break;
-    case dwc2_phy::fs_serial:
-      usb |= dwc2::usb_physel;
-      break;
-    }
-    regs_.wr(dwc2::reg_gusbcfg, usb | (trdtim << dwc2::usb_trdtim_shift));
-    if (auto r = core_reset(); !r)
+    regs_.select_phy(cfg_.phy);
+    if (auto r = regs_.reset(); !r)
       return r;
 
     regs_.wr(dwc2::reg_gusbcfg, (regs_.rd(dwc2::reg_gusbcfg) & ~dwc2::usb_force_device) | dwc2::usb_force_host);
@@ -300,7 +149,7 @@ public:
     regs_.wr(dwc2::reg_gnptxfsiz, (std::uint32_t{cfg_.np_tx_fifo_words} << 16) | cfg_.rx_fifo_words);
     regs_.wr(dwc2::reg_hptxfsiz,
              (std::uint32_t{cfg_.p_tx_fifo_words} << 16) | (std::uint32_t{cfg_.rx_fifo_words} + cfg_.np_tx_fifo_words));
-    if (!flush_fifos())
+    if (!regs_.flush_fifos())
       return reloco::unexpected(reloco::error::timed_out);
 
     const bool fs_only = cfg_.phy == dwc2_phy::fs_serial;
@@ -336,7 +185,7 @@ public:
     regs_.wr(dwc2::reg_gahbcfg, regs_.rd(dwc2::reg_gahbcfg) & ~dwc2::ahb_glbl_intr_msk);
     for (std::size_t c = 0; c < hw_channels_; ++c)
       (void)regs_.halt_channel(c);
-    (void)core_reset(); // stops any DMA a channel that refused to halt might still be doing
+    (void)regs_.reset(); // stops any DMA a channel that refused to halt might still be doing
     started_ = false;
     for (std::size_t c = 0; c < channels_; ++c) {
       resource &r = res_[c];
@@ -550,7 +399,6 @@ private:
   using table_type = usb_transfer_table<xstate, MaxTransfers>;
   static constexpr std::size_t no_slot = MaxTransfers;
 
-  static constexpr unsigned spin_limit = 100000;
   static constexpr unsigned mode_spin_limit = 1000000;
   static constexpr unsigned reset_ms = 60;
   static constexpr unsigned enable_wait_ms = 100;
@@ -597,12 +445,12 @@ private:
 
   /// The core's registers, through the shared Env: a field of its own with `&self` accessors, so a channel's
   /// resource held meanwhile is a disjoint borrow (Rust: methods of `self.regs`, not of `self`).
-  class RELOCO_POINTER registers {
+  class RELOCO_POINTER registers : public dwc2::core<Env> {
   public:
-    explicit registers(const Env &env RELOCO_LIFETIMEBOUND) noexcept : env_(env) {}
-    [[nodiscard]] std::uint32_t rd(std::size_t off) const noexcept { return env_.read32(off); }
-    void wr(std::size_t off, std::uint32_t v) const noexcept { env_.write32(off, v); }
-    void barrier() const noexcept { env_.barrier(); }
+    using dwc2::core<Env>::rd;
+    using dwc2::core<Env>::wr;
+    using dwc2::core<Env>::spin_until;
+    explicit registers(const Env &env RELOCO_LIFETIMEBOUND) noexcept : dwc2::core<Env>(env) {}
     /** @brief HPRT value safe to write back: the write-1-to-clear bits (and the write-1-to-disable PrtEna) are 0. */
     [[nodiscard]] std::uint32_t hprt_base() const noexcept { return rd(dwc2::reg_hprt) & ~dwc2::prt_w1c; }
     [[nodiscard]] bool port_down() const noexcept {
@@ -616,9 +464,6 @@ private:
       wr(ch_reg(c, dwc2::hc_hcchar), ch | dwc2::chr_chena | dwc2::chr_chdis);
       return spin_until([this, c] { return (rd(ch_reg(c, dwc2::hc_hcchar)) & dwc2::chr_chena) == 0; });
     }
-
-  private:
-    const Env &env_;
   };
   [[nodiscard]] static usb_speed speed_of(std::uint32_t hprt) noexcept {
     switch ((hprt >> dwc2::prt_spd_shift) & 3u) {
@@ -630,33 +475,6 @@ private:
       return usb_speed::low;
     }
   }
-
-  template <typename Pred> [[nodiscard]] static bool spin_until(Pred pred) noexcept {
-    for (unsigned i = 0; i < spin_limit; ++i)
-      if (pred())
-        return true;
-    return false;
-  }
-
-  [[nodiscard]] reloco::result<void> core_reset() noexcept {
-    if (!spin_until([this] { return (regs_.rd(dwc2::reg_grstctl) & dwc2::rst_ahbidle) != 0; }))
-      return reloco::unexpected(reloco::error::timed_out);
-    regs_.wr(dwc2::reg_grstctl, dwc2::rst_csftrst);
-    if (!spin_until([this] { return (regs_.rd(dwc2::reg_grstctl) & dwc2::rst_csftrst) == 0; }))
-      return reloco::unexpected(reloco::error::timed_out);
-    if (!spin_until([this] { return (regs_.rd(dwc2::reg_grstctl) & dwc2::rst_ahbidle) != 0; }))
-      return reloco::unexpected(reloco::error::timed_out);
-    return {};
-  }
-
-  [[nodiscard]] bool flush_fifos() noexcept {
-    regs_.wr(dwc2::reg_grstctl, dwc2::rst_txfflsh | (0x10u << dwc2::rst_txfnum_shift));
-    if (!spin_until([this] { return (regs_.rd(dwc2::reg_grstctl) & dwc2::rst_txfflsh) == 0; }))
-      return false;
-    regs_.wr(dwc2::reg_grstctl, dwc2::rst_rxfflsh);
-    return spin_until([this] { return (regs_.rd(dwc2::reg_grstctl) & dwc2::rst_rxfflsh) == 0; });
-  }
-
 
   // ---- clocks ----
 

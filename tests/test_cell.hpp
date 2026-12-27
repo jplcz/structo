@@ -32,7 +32,7 @@ public:
   T *operator->() const noexcept { return &**this; }
 
 private:
-  template <typename... Args> static T make(Args &&...args) {
+  template <typename... Args> RELOCO_CORO_WRAPPER static T make(Args &&...args) {
     if constexpr (std::is_constructible_v<T, Args &&...>)
       return T(std::forward<Args>(args)...);
     else

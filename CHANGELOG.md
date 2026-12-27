@@ -15,6 +15,9 @@
 - USB hubs: `bootldr::usb_stack` manages them by itself, `usb/hub.hpp` does it without the stack (`docs/usb_host.md`).
 - USB keyboards, mice, tablets and gamepads (`usb/hid.hpp`), over a HID report decoder for any transport
   (`hw/hid_report.hpp`, `docs/hid.md`).
+- USB device mode: the board as a serial port, a disk or both (`usb/gadget*.hpp`), with a driver for DWC2 cores
+  (`hw/dwc2_udc.hpp`, `docs/usb_device.md`).
+- `usb::event` forgets a task that is destroyed while it waits; `notify()` resumed freed memory.
 - `xhci_hcd::stop()` resets the controller: a transfer that was still pending could write to freed memory.
 - `dma_region.hpp`: memory shared with a device.
 - `examples/baremetal_qemu_virt_drivers` runs the device drivers on QEMU's `virt` board.

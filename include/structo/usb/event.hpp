@@ -34,9 +34,17 @@ public:
   class [[nodiscard]] RELOCO_POINTER awaiter {
   public:
     explicit awaiter(const event &e RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept : e_(e) {}
+    awaiter(const awaiter &) = delete;
+    awaiter &operator=(const awaiter &) = delete;
+    // A task destroyed while it waits must not be resumed.
+    ~awaiter() {
+      if (void *mine = parked_.address(); mine != nullptr)
+        (void)e_.waiter_.compare_exchange_strong(mine, nullptr, std::memory_order_acq_rel);
+    }
     bool await_ready() noexcept { return e_.signaled_.exchange(false, std::memory_order_acq_rel); }
-    bool await_suspend(std::coroutine_handle<> h) noexcept {
+    bool await_suspend(std::coroutine_handle<> h RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
       e_.waiter_.store(h.address(), std::memory_order_release);
+      parked_ = h;
       if (e_.signaled_.exchange(false, std::memory_order_acq_rel)) {
         // Signalled while parking: continue unless notify() already took the waiter and resumed us.
         return e_.waiter_.exchange(nullptr, std::memory_order_acq_rel) == nullptr;
@@ -47,6 +55,7 @@ public:
 
   private:
     const event &e_;
+    std::coroutine_handle<> parked_{};
   };
 
   [[nodiscard]] awaiter wait() const & noexcept RELOCO_LIFETIMEBOUND { return awaiter{*this}; }
@@ -64,7 +73,8 @@ private:
   mutable std::atomic<void *> waiter_{nullptr};
 };
 
-/** @brief Lock-free single-producer/single-consumer byte ring of capacity `N` bytes (N a power of two). */
+/** @brief Lock-free single-producer/single-consumer byte ring of capacity `N` bytes (N a power of two). Shared (Rust's
+ * `&self`) by the one side that pushes and the one that pops. */
 template <std::size_t N> class byte_ring {
   static_assert(N > 0 && (N & (N - 1)) == 0, "capacity must be a power of two");
 
@@ -76,26 +86,26 @@ public:
   [[nodiscard]] bool empty() const noexcept { return size() == 0; }
   [[nodiscard]] static constexpr std::size_t capacity() noexcept { return N; }
 
-  bool push(std::uint8_t b) noexcept {
+  bool push(std::uint8_t b) const noexcept {
     const std::size_t h = head_.load(std::memory_order_relaxed);
     if (h - tail_.load(std::memory_order_acquire) == N)
       return false;
-    buf_[h & (N - 1)] = b;
+    buf_[h & (N - 1)].value.store(b, std::memory_order_relaxed);
     head_.store(h + 1, std::memory_order_release);
     return true;
   }
 
-  bool pop(std::uint8_t &b) noexcept {
+  bool pop(std::uint8_t &b) const noexcept {
     const std::size_t t = tail_.load(std::memory_order_relaxed);
     if (head_.load(std::memory_order_acquire) == t)
       return false;
-    b = buf_[t & (N - 1)];
+    b = buf_[t & (N - 1)].value.load(std::memory_order_relaxed);
     tail_.store(t + 1, std::memory_order_release);
     return true;
   }
 
   /** @brief Pushes up to `src.size()` bytes; returns how many fit. */
-  std::size_t push(reloco::span<const std::uint8_t> src) noexcept {
+  std::size_t push(reloco::span<const std::uint8_t> src) const noexcept {
     std::size_t i = 0;
     while (i < src.size() && push(src[i]))
       ++i;
@@ -103,7 +113,7 @@ public:
   }
 
   /** @brief Pops up to `dst.size()` bytes; returns how many were available. */
-  std::size_t pop(reloco::span<std::uint8_t> dst) noexcept {
+  std::size_t pop(reloco::span<std::uint8_t> dst) const noexcept {
     std::size_t i = 0;
     while (i < dst.size() && pop(dst[i]))
       ++i;
@@ -111,9 +121,12 @@ public:
   }
 
 private:
-  std::atomic<std::size_t> head_{0};
-  std::atomic<std::size_t> tail_{0};
-  reloco::array<std::uint8_t, N> buf_{};
+  struct shared_byte {
+    mutable std::atomic<std::uint8_t> value{0};
+  };
+  mutable std::atomic<std::size_t> head_{0};
+  mutable std::atomic<std::size_t> tail_{0};
+  reloco::array<shared_byte, N> buf_{};
 };
 
 } // namespace structo::usb

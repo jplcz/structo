@@ -41,6 +41,7 @@ namespace cdc {
 inline constexpr std::uint8_t subclass_acm = 0x02;
 inline constexpr std::uint8_t subclass_ecm = 0x06;
 inline constexpr std::uint8_t req_set_line_coding = 0x20;
+inline constexpr std::uint8_t req_get_line_coding = 0x21;
 inline constexpr std::uint8_t req_set_control_line_state = 0x22;
 inline constexpr std::uint8_t req_set_ethernet_packet_filter = 0x43;
 } // namespace cdc

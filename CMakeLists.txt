@@ -560,6 +560,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_arp.cpp
         tests/test_ethernet_device.cpp
         tests/test_ethernet_nic.cpp
+        tests/test_usb_gadget.cpp
         tests/test_usb_host.cpp
         tests/test_ohci_hcd.cpp
         tests/test_ehci_hcd.cpp

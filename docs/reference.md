@@ -139,6 +139,11 @@ have a linked, standalone page going into more depth.
 | [`hw/ehci_hcd.hpp`](ehci_hcd.md) | `structo::hw::ehci_hcd<Env>` | C++20-only generic EHCI (USB 2.0) host controller: control/bulk/interrupt, root ports, companion handoff |
 | [`hw/xhci_hcd.hpp`](xhci_hcd.md) | `structo::hw::xhci_hcd<Env>` | C++20-only generic xHCI (USB 3.x) host controller: control/bulk/interrupt, root ports |
 | [`hw/dwc2_hcd.hpp`](dwc2_hcd.md) | `structo::hw::dwc2_hcd<Env>` | C++20-only generic DWC2 (Synopsys DesignWare USB 2.0 OTG, host mode, Internal DMA) host controller: control/bulk/interrupt, root port, high/full/low speed |
+| [`hw/dwc2_udc.hpp`](usb_device.md) | `structo::hw::dwc2_udc<Env>` | C++20-only DWC2 device mode: control/bulk/interrupt endpoints, high/full speed, Internal DMA |
+| [`hw/usb_device_controller_ref.hpp`](usb_device.md) | `structo::hw::usb_device_controller_ref`, `structo::hw::usb_device_traits<Backend>` | C++20-only USB device controller contract |
+| [`usb/gadget.hpp`](usb_device.md) | `structo::usb::usb_gadget`, `structo::usb::descriptor_writer` | C++20-only USB device mode: enumeration, descriptors and standard requests for composite devices |
+| [`usb/gadget_serial.hpp`](usb_device.md) | `structo::usb::usb_serial_function`, `structo::usb::usb_serial_port` | C++20-only: the board as a USB serial port (CDC-ACM), a `uart_ref` backend |
+| [`usb/gadget_disk.hpp`](usb_device.md) | `structo::usb::usb_disk_function` | C++20-only: any `block_device_ref` as a USB disk (mass storage, SCSI) |
 | [`usb/usb_host.hpp`](usb_host.md) | `structo::usb::usb_host`, `structo::usb::usb_device` | C++20-only enumeration (reset, address, descriptors, SET_CONFIGURATION) and control helpers; plus `usb/usb_defs.hpp` descriptor parsing (`config_view`) |
 | [`usb/cdc_acm.hpp`](usb_host.md) | `structo::usb::cdc_acm<RxCap, TxCap>` | C++20-only USB serial port as a `uart_ref` backend (ring-buffered, line coding, back-pressure) |
 | [`usb/cdc_ecm.hpp`](usb_host.md) | `structo::usb::cdc_ecm` | C++20-only USB Ethernet adapter (ECM, no RNDIS) as a raw-frame `net_device_ref` backend |

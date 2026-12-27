@@ -44,6 +44,7 @@ inline constexpr std::uint8_t standard_out_interface = 0x01;
 inline constexpr std::uint8_t standard_out_endpoint = 0x02;
 inline constexpr std::uint8_t standard_in_device = 0x80;
 inline constexpr std::uint8_t standard_in_interface = 0x81;
+inline constexpr std::uint8_t standard_in_endpoint = 0x82;
 inline constexpr std::uint8_t class_out_interface = 0x21;
 inline constexpr std::uint8_t class_in_interface = 0xA1;
 } // namespace request_type
@@ -54,6 +55,9 @@ inline constexpr std::uint8_t configuration = 2;
 inline constexpr std::uint8_t string = 3;
 inline constexpr std::uint8_t interface = 4;
 inline constexpr std::uint8_t endpoint = 5;
+inline constexpr std::uint8_t device_qualifier = 6;
+inline constexpr std::uint8_t other_speed_configuration = 7;
+inline constexpr std::uint8_t interface_association = 11;
 inline constexpr std::uint8_t hid = 0x21;
 inline constexpr std::uint8_t hid_report = 0x22;
 inline constexpr std::uint8_t cs_interface =

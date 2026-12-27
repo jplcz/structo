@@ -75,6 +75,8 @@ demonstrated in [examples/](examples):
   [`docs/usb_host_raspberry_pi.md`](docs/usb_host_raspberry_pi.md) for wiring it on a Raspberry Pi and
   [`docs/usb_ethernet.md`](docs/usb_ethernet.md) for IPv4 over a USB Ethernet adapter, and
   [`docs/usb_serial_ip.md`](docs/usb_serial_ip.md) for PPP/SLIP over a USB serial adapter.
+- **[`docs/usb_device.md`](docs/usb_device.md)** -- C++20-only USB device mode:
+  the board as a serial port, a disk or both (`usb_gadget`, DWC2 driver)
 - **[`callout_scheduler_demo.cpp`](examples/callout_scheduler_demo.cpp)**
   -- a toy, single-core `callout` subsystem built on
   `reloco::c_tailq`/`structo::callout`'s `hook_type` customization point,
