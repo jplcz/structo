@@ -20,6 +20,8 @@
 - TCP: `bootldr::tcp_connect` and `tcp_listener` on the network stack, with streams that reloco's TLS, HTTP and MQTT run
   on (`bootldr/tcp_socket.hpp`); `net::tcp_connection` is the protocol without I/O (`docs/tcp.md`). `udp_demux`'s
   `send_datagram` hook is now `send_ip`.
+- `debug::gdb_stub`: GDB on a running kernel over a serial port or UDP, for AArch64, RISC-V and x86
+  (`docs/gdb_stub.md`).
 - `usb::event` forgets a task that is destroyed while it waits; `notify()` resumed freed memory.
 - `xhci_hcd::stop()` resets the controller: a transfer that was still pending could write to freed memory.
 - `dma_region.hpp`: memory shared with a device.

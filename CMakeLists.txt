@@ -377,6 +377,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_fat.cpp
         tests/test_ext4.cpp
         tests/test_recursive_remapper.cpp
+        tests/test_gdb_stub.cpp
         tests/test_uart_ref.cpp
         tests/test_uart_input.cpp
         tests/test_input_device_ref.cpp
@@ -557,6 +558,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_ipv4.cpp
         tests/test_tcp.cpp
         tests/test_tcp_socket.cpp
+        tests/test_gdb_udp_port.cpp
         tests/test_dhcp.cpp
         tests/test_tftp.cpp
         tests/test_arp.cpp

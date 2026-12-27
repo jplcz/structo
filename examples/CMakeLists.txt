@@ -76,6 +76,22 @@ if(UNIX)
         endforeach()
     endif()
 
+    # A process that GDB debugs through debug::gdb_stub, x86-64 only; a test of it if there is a GDB.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
+        add_jplcz_structo_example(gdb_stub_linux_demo)
+        target_compile_options(gdb_stub_linux_demo PRIVATE -g -O1 -fno-pie)
+        target_link_options(gdb_stub_linux_demo PRIVATE -no-pie) # at the addresses that GDB expects
+        add_dependencies(jplcz_structo_examples gdb_stub_linux_demo)
+        find_program(JPLCZ_STRUCTO_GDB gdb)
+        mark_as_advanced(JPLCZ_STRUCTO_GDB)
+        if(JPLCZ_STRUCTO_GDB)
+            add_test(NAME GdbStub.linux_demo
+                COMMAND ${JPLCZ_STRUCTO_GDB} -nx -batch -x "${CMAKE_CURRENT_SOURCE_DIR}/gdb_stub_linux_demo.py"
+                    $<TARGET_FILE:gdb_stub_linux_demo>)
+            set_tests_properties(GdbStub.linux_demo PROPERTIES TIMEOUT 60)
+        endif()
+    endif()
+
     # C++20-only terminal demo of bootldr::edit_text.
     add_executable(text_editor_linux_demo text_editor_linux_demo.cpp)
     target_link_libraries(text_editor_linux_demo PRIVATE jplcz_structo jplcz_structo_warnings)
