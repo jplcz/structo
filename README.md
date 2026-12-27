@@ -69,6 +69,8 @@ demonstrated in [examples/](examples):
 - **[`docs/i2c_spi.md`](docs/i2c_spi.md)** -- I2C and SPI buses
   (`hw::i2c_ref`, `hw::spi_ref`) with drivers for common controllers, and
   `hw::spi_nor`: flash for reloco's `flash_store` and the boot loader.
+- **[`docs/mmc.md`](docs/mmc.md)** -- `hw::mmc_card` on `hw::sdhci`: SD cards
+  and eMMC as disks, with an eMMC's boot partitions and RPMB.
 - **[`docs/iommu.md`](docs/iommu.md)** -- `iommu::smmuv3`,
   `iommu::riscv_iommu` and `iommu::vtd`: devices reach only the memory they
   are given; with [PCI passthrough](docs/pci_passthrough.md) to guests.

@@ -37,7 +37,7 @@ nothing to go back to until the next update. Have a way to recover.
 
 | Part | Choices |
 |---|---|
-| Program | `hw/spi_nor.hpp` (SPI NOR), `hw/cfi_flash.hpp` (parallel NOR), `boot/block_flash.hpp` (eMMC, NVMe, any `block_device_ref`), or any `Flash` of reloco |
+| Program | `hw/spi_nor.hpp` (SPI NOR), `hw/cfi_flash.hpp` (parallel NOR), `boot/block_flash.hpp` ([eMMC, SD cards](mmc.md), NVMe, any `block_device_ref`), or any `Flash` of reloco |
 | Counter | `otp_rollback_counter` (fuses), `rpmb_rollback_counter` (RPMB of eMMC or UFS), or a class with `read()` and `advance_to()` |
 
 - Lock the fuses after `choose()`, if the hardware can. A program could burn all of them otherwise.
@@ -48,10 +48,12 @@ nothing to go back to until the next update. Have a way to recover.
 ## RPMB (`hw/rpmb.hpp`)
 
 `hw::rpmb<Transport, Env>` reads and writes authenticated blocks of 256 bytes. `Transport` sends and receives frames of
-512 bytes; `Env` makes the HMAC, with `rpmb_key` or a crypto unit, and random numbers. `program_key()` works once in the
-life of a device. NVMe's RPMB has another format and is not supported.
+512 bytes: `mmc_card::rpmb_port()` for an [eMMC](mmc.md). `Env` makes the HMAC, with `rpmb_key` or a crypto unit, and
+random numbers. `program_key()` works once in the life of a device. NVMe's RPMB has another format and is not supported.
 
 ## Tested
 
 [`examples/baremetal_qemu_virt_ab_boot`](../examples/baremetal_qemu_virt_ab_boot) goes through updates, a broken version
-and a rollback on QEMU, on AArch64, 32-bit Arm, RV64, RV32, x86-64 and i386. Fuses and RPMB were only simulated.
+and a rollback on QEMU, on AArch64, 32-bit Arm, RV64, RV32, x86-64 and i386. Fuses were only simulated;
+the RPMB counter runs on QEMU's eMMC in
+[`examples/baremetal_qemu_virt_sdhci`](../examples/baremetal_qemu_virt_sdhci).

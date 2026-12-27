@@ -18,6 +18,8 @@
   (`hw/rpmb.hpp`), and programs in parallel NOR flash (`hw/cfi_flash.hpp`) or on a disk (`boot/block_flash.hpp`).
 - I2C and SPI buses with drivers for common controllers, EEPROMs, and SPI NOR flash for reloco's `flash_store` and the
   boot loader (`hw/i2c_ref.hpp`, `hw/spi_ref.hpp`, `hw/spi_nor.hpp`, `docs/i2c_spi.md`).
+- SD cards and eMMC as `block_device_ref` disks, with boot partitions and RPMB, on SDHCI controllers
+  (`hw/mmc_card.hpp`, `hw/sdhci.hpp`, `docs/mmc.md`).
 - USB hubs: `bootldr::usb_stack` manages them by itself, `usb/hub.hpp` does it without the stack (`docs/usb_host.md`).
 - USB keyboards, mice, tablets and gamepads (`usb/hid.hpp`), over a HID report decoder for any transport
   (`hw/hid_report.hpp`, `docs/hid.md`).

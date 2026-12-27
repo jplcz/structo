@@ -42,6 +42,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/constant_time.hpp>
+#include <reloco/detail/compat.hpp>
 #include <reloco/digest.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
@@ -113,8 +114,7 @@ public:
     put(at_address, 2, block);
     put(at_block_count, 2, 1);
     put(at_type, 2, static_cast<std::uint32_t>(request::write_data));
-    RELOCO_ASSIGN_OR_RETURN(const reloco::sha256_digest mac, env_.mac(part(at_data, signed_size)));
-    part(at_mac, mac.size()).copy_from(mac.as_span());
+    RELOCO_RETURN_IF_ERROR(sign());
     RELOCO_RETURN_IF_ERROR(transport_.rpmb_send(frame_.as_span(), true));
     RELOCO_RETURN_IF_ERROR(read_result(request::write_data));
     RELOCO_RETURN_IF_ERROR(authenticate());
@@ -163,7 +163,7 @@ private:
   }
 
   /** Sends a request with a fresh nonce and receives the answer, which has to have the same. */
-  [[nodiscard]] reloco::result<void> ask(request r) noexcept {
+  [[nodiscard]] RELOCO_NOINLINE reloco::result<void> ask(request r) noexcept {
     reloco::array<std::byte, nonce_size> nonce{};
     RELOCO_RETURN_IF_ERROR(env_.random(nonce));
     part(at_nonce, nonce_size).copy_from(nonce.as_span());
@@ -176,7 +176,7 @@ private:
                : reloco::unexpected(reloco::error::security_violation);
   }
 
-  [[nodiscard]] reloco::result<void> read_result(request r) noexcept {
+  [[nodiscard]] RELOCO_NOINLINE reloco::result<void> read_result(request r) noexcept {
     clear();
     put(at_type, 2, static_cast<std::uint32_t>(request::result));
     RELOCO_RETURN_IF_ERROR(transport_.rpmb_send(frame_.as_span(), false));
@@ -208,7 +208,12 @@ private:
     }
   }
 
-  [[nodiscard]] reloco::result<void> authenticate() noexcept {
+  [[nodiscard]] RELOCO_NOINLINE reloco::result<void> sign() noexcept {
+    RELOCO_ASSIGN_OR_RETURN(const reloco::sha256_digest mac, env_.mac(part(at_data, signed_size)));
+    part(at_mac, mac.size()).copy_from(mac.as_span());
+    return {};
+  }
+  [[nodiscard]] RELOCO_NOINLINE reloco::result<void> authenticate() noexcept {
     RELOCO_ASSIGN_OR_RETURN(const reloco::sha256_digest mac, env_.mac(part(at_data, signed_size)));
     return reloco::ct_eq(part(at_mac, mac.size()), mac.as_span()).declassify()
                ? reloco::result<void>()
