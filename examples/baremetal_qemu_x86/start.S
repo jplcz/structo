@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 // i386 and x86-64 entry of a test kernel for QEMU, as a PVH guest: `qemu-system-x86_64 -kernel` starts it in 32-bit
-// protected mode without paging. The first GiB is mapped to itself, and the 4 MiB with the I/O APIC and the local APIC;
-// an access to anything else faults. Every exception and interrupt saves all registers as a
-// structo::debug::x86_64_frame or i386_frame and calls trap(vector, frame).
+// protected mode without paging. The first GiB is mapped to itself, and the 4 MiB with the I/O APIC and the local APIC,
+// and the last 4 MiB, with flash memory; an access to anything else faults. Every exception and interrupt saves all
+// registers as a structo::debug::x86_64_frame or i386_frame and calls trap(vector, frame).
 
 #if defined(__x86_64__)
 #define PTR .quad
@@ -46,6 +46,8 @@ _start:
     jne     1b
     movl    $0xFEC0009B, pd_high + 502 * 8 // not cached
     movl    $0xFEE0009B, pd_high + 503 * 8
+    movl    $0xFFC0009B, pd_high + 510 * 8
+    movl    $0xFFE0009B, pd_high + 511 * 8
 #else
     mov     $page_directory, %edi
     mov     $0x83, %eax                 // present, writable, 4 MiB
@@ -55,6 +57,7 @@ _start:
     cmp     $(page_directory + 256 * 4), %edi
     jne     1b
     movl    $0xFEC0009B, page_directory + 1019 * 4 // not cached
+    movl    $0xFFC0009B, page_directory + 1023 * 4
 #endif
     mov     $__stack_top, %esp
     mov     $first_cpu, %ebx

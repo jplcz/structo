@@ -14,6 +14,8 @@
 - NVMe driver whose namespaces are `block_device_ref` disks (`hw/nvme.hpp`).
 - IOMMUs: Arm SMMUv3, the RISC-V IOMMU and Intel VT-d with interrupt remapping (`iommu/`, `docs/iommu.md`), and PCI
   passthrough to guests (`hypervisor/pci_passthrough.hpp`).
+- A/B boot with rollback protection (`boot/ab_loader.hpp`, `docs/ab_boot.md`), with counters in fuses or RPMB
+  (`hw/rpmb.hpp`), and programs in parallel NOR flash (`hw/cfi_flash.hpp`) or on a disk (`boot/block_flash.hpp`).
 - USB hubs: `bootldr::usb_stack` manages them by itself, `usb/hub.hpp` does it without the stack (`docs/usb_host.md`).
 - USB keyboards, mice, tablets and gamepads (`usb/hid.hpp`), over a HID report decoder for any transport
   (`hw/hid_report.hpp`, `docs/hid.md`).

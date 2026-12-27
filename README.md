@@ -63,6 +63,9 @@ demonstrated in [examples/](examples):
 - **[`docs/tcp.md`](docs/tcp.md)** -- C++20-only TCP for the network stack:
   `bootldr::tcp_connect` and `tcp_listener`, whose streams carry reloco's TLS,
   HTTP and MQTT.
+- **[`docs/ab_boot.md`](docs/ab_boot.md)** -- `boot::ab_loader`: two slots for
+  a signed program, going back from one that does not work, and rollback
+  protection.
 - **[`docs/iommu.md`](docs/iommu.md)** -- `iommu::smmuv3`,
   `iommu::riscv_iommu` and `iommu::vtd`: devices reach only the memory they
   are given; with [PCI passthrough](docs/pci_passthrough.md) to guests.
