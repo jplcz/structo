@@ -2,13 +2,22 @@
 //
 // SPDX-License-Identifier: BSD-2-Clause
 
-// virtio-net over PCI: a packet to QEMU's user-mode network and its answer, first polled, then by MSI-X.
+// virtio-net over PCI: a packet to QEMU's user-mode network and its answer, first polled, then by MSI-X. Then TCP over
+// it, with QEMU's TCP and the host's programs at the other end.
 
 #include "board.hpp"
 
+#include <structo/bootldr/netstack.hpp>
 #include <structo/dma_region.hpp>
+#include <structo/hw/ethernet_device.hpp>
+#include <structo/hw/ethernet_nic.hpp>
+#include <structo/hw/polled_net_device.hpp>
 #include <structo/virtio/pci_transport.hpp>
 #include <structo/virtio/virtio_net_driver.hpp>
+
+#include <reloco/default_allocator.hpp>
+#include <reloco/io/http_server.hpp>
+#include <reloco/io/stream.hpp>
 
 #include <cstdint>
 
@@ -56,6 +65,102 @@ bool take_answer(driver &drv) noexcept {
   return found;
 }
 
+using stack = structo::bootldr::netstack<1500>;
+using structo::bootldr::tcp_stream;
+
+/** What the tasks report. */
+struct tcp_seen {
+  mutable std::size_t echoed = 0;
+  mutable bool echo_ok = false;
+  mutable bool refused = false;
+  mutable unsigned served = 0;
+  mutable bool done = false; ///< The host got its answers.
+};
+
+constexpr std::size_t echo_bytes = 200'000;
+std::byte pattern(std::size_t i) noexcept { return static_cast<std::byte>(i * 13 + (i >> 8)); }
+
+reloco::local_task<void> send_pattern(const stack &net, const tcp_stream &s) {
+  reloco::array<std::byte, 128> buf{};
+  for (std::size_t at = 0; at < echo_bytes; at += buf.size()) {
+    for (std::size_t i = 0; i < buf.size(); ++i)
+      buf[i] = pattern(at + i);
+    const std::size_t n = echo_bytes - at < buf.size() ? echo_bytes - at : buf.size();
+    co_await co_await reloco::io::async_write(net.io(), s, reloco::span<const std::byte>(buf.as_span().first(n)));
+  }
+  co_await co_await reloco::io::async_finish(net.io(), s);
+}
+
+/** Through `cat` on the host (see run.sh): sends and receives at once, and ends its half first. */
+reloco::local_task<void> echo(const stack &net, const tcp_seen &seen) {
+  const auto s = co_await co_await structo::bootldr::tcp_connect(net, {10, 0, 2, 100}, 7);
+  structo::bootldr::task_handle<> sender(net.io());
+  co_await sender.spawn(send_pattern(net, s));
+  reloco::array<std::byte, 128> buf{};
+  bool ok = true;
+  while (const std::size_t n = co_await co_await reloco::io::async_read_some(net.io(), s, buf.as_span())) {
+    for (std::size_t i = 0; i < n; ++i)
+      ok = ok && buf[i] == pattern(seen.echoed + i);
+    seen.echoed += n;
+  }
+  seen.echo_ok = ok && seen.echoed == echo_bytes;
+  const auto none = co_await structo::bootldr::tcp_connect(net, {10, 0, 2, 100}, 8);
+  seen.refused = !none;
+}
+
+/** Answers curl on the host. */
+reloco::local_task<void> serve(const stack &net, const tcp_seen &seen) {
+  structo::bootldr::tcp_listener l(net);
+  co_await l.listen(80);
+  const reloco::io::http_server_options options;
+  while (!seen.done) {
+    const auto s = co_await co_await l.accept();
+    reloco::io::http_server_connection<tcp_stream> c(options);
+    co_await c.open(net.io(), s);
+    for (;;) {
+      const auto more = co_await c.next();
+      if (!more || !*more)
+        break;
+      if (co_await c.respond(200, "text/plain", "hello from the guest\n"))
+        ++seen.served;
+      seen.done = seen.done || c.request().target == "/done";
+    }
+  }
+}
+
+void test_tcp(driver &drv) noexcept {
+  structo::bootldr::reactor r;
+  (void)r.open();
+  structo::hw::ethernet_nic<driver> nic(drv);
+  structo::hw::polled_net_device<decltype(nic)> frames(nic);
+  const auto clock = []() noexcept -> std::uint64_t { return board::now_ms(); };
+  structo::hw::ethernet_device<1500> eth(structo::hw::net_device_ref(frames), clock);
+  structo::bootldr::netstack_config cfg;
+  cfg.dhcp = true;
+  cfg.tcp.secret = reloco::siphash_key{board::now_ms(), 1}; // a real kernel has better
+  const tcp_seen seen;
+  stack net(r, structo::hw::net_device_ref(eth), cfg);
+  if (!board::check(static_cast<bool>(net.start()), "tcp: stack started"))
+    return;
+  const auto run_until = [&](auto done, std::uint32_t ms) noexcept {
+    return board::wait_until(
+        [&] {
+          (void)r.poll();
+          return done();
+        },
+        ms);
+  };
+  board::check(run_until([&] { return net.ready(); }, 5000), "tcp: address by DHCP");
+  structo::bootldr::task_handle<> client(r), server(r);
+  (void)server.spawn(serve(net, seen));
+  (void)client.spawn(echo(net, seen));
+  board::check(run_until([&] { return seen.echo_ok; }, 10'000), "tcp: 200 kB to the host and back");
+  board::check(run_until([&] { return seen.refused; }, 5000), "tcp: a connection nobody takes fails");
+  board::check(run_until([&] { return seen.done && seen.served >= 3; }, 10'000),
+               "tcp: HTTP requests from the host answered");
+  (void)run_until([] { return false; }, 100); // the last answer, and the end of the connection
+}
+
 } // namespace
 
 void test_virtio_net() noexcept {
@@ -91,6 +196,7 @@ void test_virtio_net() noexcept {
     for (int i = 0; i < 100 && all; ++i)
       all = send_arp(*drv) && board::wait_until([&] { return take_answer(*drv); });
     board::check(all, "virtio-net: 100 round trips");
+    test_tcp(*drv);
     (void)drv->stop();
   }
 

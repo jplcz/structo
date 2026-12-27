@@ -66,9 +66,9 @@ reloco::local_task<void> ppp_driver(void *ctx, structo::bootldr::usb_stack &stac
     // pcfg.local_address = ...;              // request a specific address; default 0.0.0.0 = let the peer choose
     // pcfg.peer_address = ...;               // address to hand to the peer if it asks us for one
 
-    // 3. PPP over the serial line. Arguments: the UART (hw::uart_ref of the ACM device), a millisecond clock for the
-    //    protocol timers + its context pointer (nullptr = none). It starts negotiating immediately.
-    structo::hw::ppp_device<ip_mtu> ppp{structo::hw::uart_ref{parts.port}, &now_ms, nullptr, pcfg};
+    // 3. PPP over the serial line. Arguments: the UART (hw::uart_ref of the ACM device), a millisecond clock (any
+    //    callable) for the protocol timers. It starts negotiating immediately.
+    structo::hw::ppp_device<ip_mtu> ppp{structo::hw::uart_ref{parts.port}, now_ms, pcfg};
     structo::hw::polled_net_device<decltype(ppp)> pnd{ppp};   // adds coroutine send/receive to the polled device
     structo::hw::net_device_ref nic{pnd};                     // what the IP stack consumes
 

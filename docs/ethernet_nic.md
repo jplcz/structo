@@ -69,8 +69,8 @@ structo::hw::ethernet_nic<my_mac_driver> nic{drv};      // validated raw-frame b
 structo::hw::polled_net_device<decltype(nic)> pnd{nic}; // coroutine send/receive; pnd.poll() retries try_again
 structo::hw::net_device_ref raw{pnd};                   // raw Ethernet frames in/out
 
-std::uint64_t now_ms(void *) noexcept;                  // monotonic ms clock for ARP timers
-structo::hw::ethernet_device<1500, 8> eth{raw, now_ms, nullptr}; // MAC comes from drv.read_mac()
+std::uint64_t now_ms() noexcept;                        // monotonic ms clock for ARP timers
+structo::hw::ethernet_device<1500, 8> eth{raw, now_ms}; // MAC comes from drv.read_mac()
 structo::hw::net_device_ref ip_side{eth};               // IPv4 datagrams, what netstack consumes
 
 // Then, as in ethernet_device.md: netstack{sched, ip_side, cfg}; net.start() polls and services it through ip_side.

@@ -17,12 +17,14 @@
  * applies a static address or runs a DHCP client, answers ICMP echo (ping),
  * and queues UDP datagrams on bound `udp_socket`s (see `udp_socket.hpp`;
  * sockets are owned by the client and use heap memory). Everything else goes
- * to `set_packet_handler()` or is counted as dropped. No TCP yet.
+ * to `set_packet_handler()` or is counted as dropped. TCP connections and
+ * listeners are in `tcp_socket.hpp`.
  *
  * Tasks (frames come from `reloco::default_allocator()`):
  * - *rx*: loops on `ipv4_node::receive()`, feeds DHCP, passes the rest to the
  *   packet handler (or drops it). Receive errors back off for
  *   `error_backoff_ms` so a faulty link cannot starve other tasks.
+ * - *tcp*: sends what the TCP connections have to send, and runs their timers.
  * - *timer*: every `tick_ms` lets the DHCP client retransmit/renew.
  *
  * The stack holds the one handle to the device and reaches its services through it: a `polled_net_device` is
@@ -56,6 +58,7 @@
  */
 
 #include "reactor.hpp"
+#include "tcp_socket.hpp"
 #include "udp_socket.hpp"
 #include <reloco/cell.hpp>
 #include <reloco/inplace_function.hpp>
@@ -81,6 +84,7 @@ struct netstack_config {
   std::uint32_t xid_seed = 1;          ///< DHCP transaction id seed.
   std::uint32_t tick_ms = 100;         ///< Period of the timer task.
   std::uint32_t error_backoff_ms = 50; ///< Pause after a failed receive.
+  tcp_options tcp{};                   ///< Of all TCP connections.
 };
 
 /** @brief Counters kept by `netstack`. */
@@ -101,22 +105,24 @@ using packet_handler = reloco::inplace_function<void(const net::ipv4_packet &), 
  * @brief The stack: the rx and timer tasks and every socket share it (Rust's `&NetStack` with cells inside), so its
  * operations take `const` once it runs.
  */
-template <std::size_t Mtu = 1006> class RELOCO_POINTER netstack final : public udp_demux {
+template <std::size_t Mtu = 1006> class RELOCO_OWNER netstack final : public tcp_demux {
+  static_assert(Mtu >= 100, "no room for a TCP segment");
+
 public:
   /** @param alloc Heap of the sockets' queues and send buffers. */
   netstack(const reactor &r RELOCO_LIFETIMEBOUND, hw::net_device_ref dev RELOCO_LIFETIMEBOUND,
            const netstack_config &cfg = {},
            reloco::allocator_ref alloc RELOCO_LIFETIMEBOUND = reloco::default_allocator()) noexcept
-      : udp_demux(r, alloc), cfg_(cfg), ip_(dev, cfg.static_ip),
-        dhcp_(net::dhcp_client(resolve_mac(dev, cfg), cfg.xid_seed)), rx_(r), tick_(r) {}
+      : tcp_demux(r, alloc, cfg.tcp, Mtu), cfg_(cfg), ip_(dev, cfg.static_ip),
+        dhcp_(net::dhcp_client(resolve_mac(dev, cfg), cfg.xid_seed)), rx_(r), tick_(r), tcp_(r) {}
   netstack(const netstack &) = delete;
   netstack &operator=(const netstack &) = delete;
   ~netstack() = default; // the task handles, declared last, end the tasks first
 
-  /** @brief Spawns the rx and timer tasks, and polls a polled device every reactor round. `error::invalid_state` if
+  /** @brief Spawns its tasks, and polls a polled device every reactor round. `error::invalid_state` if
    * already started. */
   [[nodiscard]] reloco::result<void> start() noexcept {
-    if (rx_.running() || tick_.running())
+    if (rx_.running() || tick_.running() || tcp_.running())
       return reloco::unexpected(reloco::error::invalid_state);
     if (const hw::net_device_ref dev = ip_.device(); dev.pollable()) {
       poller_.on_poll([dev]() noexcept { dev.poll(); });
@@ -135,17 +141,23 @@ public:
       rx_.abort_now();
       return reloco::unexpected(tick.error());
     }
+    if (auto tcp = tcp_.spawn(run_tcp(*self)); !tcp) {
+      rx_.abort_now();
+      tick_.abort_now();
+      return reloco::unexpected(tcp.error());
+    }
     return {};
   }
 
-  /** @brief Ends both tasks at once (also done by the destructor). Not from inside them. */
+  /** @brief Ends the tasks at once (also done by the destructor). Not from inside them. */
   void stop() noexcept {
     rx_.abort_now();
     tick_.abort_now();
+    tcp_.abort_now();
     (void)poller_.stop();
   }
 
-  [[nodiscard]] bool running() const noexcept { return rx_.running() && tick_.running(); }
+  [[nodiscard]] bool running() const noexcept { return rx_.running() && tick_.running() && tcp_.running(); }
   /** @brief True once the node has an address (static or leased). */
   [[nodiscard]] bool ready() const noexcept { return ip_.configured(); }
   [[nodiscard]] net::ipv4_config config() const noexcept { return ip_.config(); }
@@ -157,7 +169,7 @@ public:
   /** @brief The IPv4 endpoint, for future protocol layers. */
   [[nodiscard]] const net::ipv4_node<Mtu> &ip() const & noexcept RELOCO_LIFETIMEBOUND { return ip_; }
 
-  /** @brief Receives every datagram that is not DHCP, ICMP echo or UDP for a bound `udp_socket` (an empty handler
+  /** @brief Receives every datagram that is not DHCP, ICMP echo, TCP or UDP for a bound `udp_socket` (an empty handler
    * drops them). */
   void set_packet_handler(packet_handler fn RELOCO_LIFETIME_CAPTURE_BY_THIS) const noexcept {
     (void)handler_.replace(std::move(fn));
@@ -175,10 +187,10 @@ private:
     return {0x02, 0x00, 0x00, 0x00, 0x00, 0x01}; // locally administered
   }
 
-  // udp_demux hooks: transmit a UDP datagram as IPv4, and report our address.
-  [[nodiscard]] reloco::local_task<void> send_datagram(net::ipv4_address dst,
-                                                       reloco::span<const std::uint8_t> udp) const noexcept override {
-    auto sent = co_await ip_.send(net::ip_proto_udp, dst, udp);
+  // The sockets' hooks: transmit as IPv4, and report our address.
+  [[nodiscard]] reloco::local_task<void> send_ip(std::uint8_t protocol, net::ipv4_address dst,
+                                                 reloco::span<const std::uint8_t> payload) const noexcept override {
+    auto sent = co_await ip_.send(protocol, dst, payload);
     co_await std::move(sent);
   }
   [[nodiscard]] net::ipv4_address local_address() const noexcept override { return ip_.address(); }
@@ -215,8 +227,8 @@ private:
         (void)co_await n.pause(n.cfg_.error_backoff_ms);
         continue;
       }
-      if (n.dhcp_handles(*pkt) || n.deliver_udp(*pkt) || n.handled(*pkt))
-        n.count(&netstack_stats::rx_handled); // DHCP, a bound udp_socket or the handler took it
+      if (n.dhcp_handles(*pkt) || n.deliver_udp(*pkt) || n.deliver_tcp(*pkt) || n.handled(*pkt))
+        n.count(&netstack_stats::rx_handled); // DHCP, a socket or the handler took it
       else
         n.count(&netstack_stats::rx_dropped);
       co_await reloco::io::schedule(n.io()); // let other tasks run between datagrams
@@ -281,6 +293,7 @@ private:
   reactor::poller poller_{};
   task_handle<> rx_;
   task_handle<> tick_;
+  task_handle<> tcp_;
 };
 
 } // namespace structo::bootldr

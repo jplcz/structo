@@ -178,9 +178,21 @@ public:
 protected:
   ~udp_demux() = default;
 
-  /** @brief Transmits one UDP datagram (header included) as IPv4 to `dst`. */
-  [[nodiscard]] virtual reloco::local_task<void> send_datagram(net::ipv4_address dst,
-                                                               reloco::span<const std::uint8_t> udp) const noexcept = 0;
+  /** @brief Transmits one IPv4 packet to `dst`. */
+  [[nodiscard]] virtual reloco::local_task<void> send_ip(std::uint8_t protocol, net::ipv4_address dst,
+                                                         reloco::span<const std::uint8_t> payload) const noexcept = 0;
+  /** @brief The same, but waits while another sender is in flight. */
+  [[nodiscard]] reloco::local_task<void> send_ip_in_turn(std::uint8_t protocol, net::ipv4_address dst,
+                                                         reloco::span<const std::uint8_t> payload) const noexcept {
+    for (;;) {
+      auto sent = co_await send_ip(protocol, dst, payload);
+      if (sent)
+        co_return;
+      if (sent.error() != reloco::error::busy)
+        co_await reloco::unexpected(sent.error());
+      co_await reloco::io::schedule(io_);
+    }
+  }
   /** @brief Our current address (0.0.0.0 while unconfigured). */
   [[nodiscard]] virtual net::ipv4_address local_address() const noexcept = 0;
 
@@ -336,14 +348,8 @@ inline reloco::local_task<void> udp_socket::send_to(net::ipv4_address dst, std::
   if (!n)
     co_await reloco::unexpected(n.error());
 
-  for (;;) {
-    auto sent = co_await stack_.send_datagram(dst, reloco::span<const std::uint8_t>(pkt).first(n.value()));
-    if (sent)
-      co_return;
-    if (sent.error() != reloco::error::busy)
-      co_await reloco::unexpected(sent.error());
-    co_await reloco::io::schedule(stack_.io()); // another sender is in flight: retry next round
-  }
+  co_await co_await stack_.send_ip_in_turn(net::ip_proto_udp, dst,
+                                           reloco::span<const std::uint8_t>(pkt).first(n.value()));
 }
 
 } // namespace structo::bootldr

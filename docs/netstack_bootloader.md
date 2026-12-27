@@ -12,11 +12,11 @@ C++20 only. `bootldr::netstack` (`bootldr/netstack.hpp`) runs the network
 stack as two tasks on the boot loader's reactor (`bootldr::reactor`, the build's
 `reloco::io::reactor`), over a SLIP link on a polled
 UART. Today it provides a static or DHCP-assigned IPv4 address and answers
-ping and queues UDP datagrams for `bootldr::udp_socket`s (section 6); there is
-no TCP yet, and anything else goes to a raw packet hook.
+ping, queues UDP datagrams for `bootldr::udp_socket`s (section 6) and carries
+[TCP connections](tcp.md); anything else goes to a raw packet hook.
 
 ```
-netstack           (bootldr/netstack.hpp)       rx task + timer task, DHCP, ping
+netstack           (bootldr/netstack.hpp)       rx, TCP and timer tasks, DHCP, ping
 reactor            (bootldr/reactor.hpp)        runs tasks, timers and pollers
 ipv4_node          (net/ipv4_node.hpp)          IPv4 carrier
 polled_net_device  (hw/polled_net_device.hpp)   parks coroutines until poll()
@@ -181,13 +181,13 @@ point for other protocols and can be used today to experiment:
 ```cpp
 // Called from the rx task for every other IPv4 datagram addressed to us.
 // `pkt` (and its payload view) is valid only during the call: copy what you need.
-void on_packet(void *ctx, const net::ipv4_packet &pkt) noexcept {
-  if (pkt.header.protocol == net::ip_proto_udp) {
-    // parse_udp(pkt.payload, pkt.header.src, pkt.header.dst) ...
+void on_packet(const net::ipv4_packet &pkt) noexcept {
+  if (pkt.header.protocol == 47) { // GRE
+    // pkt.payload ...
   }
 }
 
-net.set_packet_handler(on_packet, /*ctx=*/nullptr);
+net.set_packet_handler(&on_packet);
 ```
 
 The handler must not block (no waiting inside it); hand the data to another
@@ -219,14 +219,14 @@ pppd /dev/ttyUSB0 115200 192.168.7.1:192.168.7.2 noauth local nodetach
 ```
 
 ```cpp
-std::uint64_t now_ms(void *) noexcept;                  // monotonic ms clock, drives PPP retransmit timers
+std::uint64_t now_ms() noexcept;                        // monotonic ms clock, drives PPP retransmit timers
 
 structo::bootldr::reactor r;
 (void)r.open();
 
 structo::hw::uart_ref uart{my_uart};                    // the serial line, 115200 8N1
 structo::net::ppp_config pcfg;                          // defaults: ask the peer for our address and DNS
-structo::hw::ppp_device<1500> ppp{uart, now_ms, nullptr, pcfg}; // 1500 = largest IP datagram; starts LCP right away
+structo::hw::ppp_device<1500> ppp{uart, now_ms, pcfg}; // 1500 = largest IP datagram; starts LCP right away
 structo::hw::polled_net_device<decltype(ppp)> pnd{ppp}; // coroutine send/receive on top of the polled backend
 structo::hw::net_device_ref nic{pnd};                   // what the netstack consumes
 

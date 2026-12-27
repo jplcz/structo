@@ -48,7 +48,7 @@
  * structo::hw::ethernet_nic<my_mac_driver> nic{drv};     // validated raw-frame backend
  * structo::hw::polled_net_device<decltype(nic)> pnd{nic};// coroutine interface, retried by pnd.poll()
  * structo::hw::net_device_ref raw{pnd};
- * structo::hw::ethernet_device<1500> eth{raw, now_ms, nullptr}; // ARP + IPv4 on top
+ * structo::hw::ethernet_device<1500> eth{raw, now_ms}; // ARP + IPv4 on top
  * @endcode
  */
 

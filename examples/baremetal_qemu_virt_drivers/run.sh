@@ -19,8 +19,10 @@ set -- -M virt,gic-version=3 -cpu cortex-a53 -m 128 -display none -serial stdio 
     -semihosting-config enable=on,target=native -kernel "$build/drivers_test.elf"
 # PCI: a device with an MSI and a DMA engine, behind a root port.
 set -- "$@" -device pcie-root-port,id=rp0,chassis=1 -device edu,bus=rp0,dma_mask=0xffffffffff
-# Network: QEMU's user-mode network behind virtio-net.
-set -- "$@" -netdev user,id=net0,restrict=on -device pcie-root-port,id=rp1,chassis=2 \
+# Network: QEMU's user-mode network behind virtio-net. Port 7 of 10.0.2.100 is `cat` on this machine, and a free port
+# here is port 80 of the kernel.
+port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+set -- "$@" -netdev "user,id=net0,restrict=on,guestfwd=tcp:10.0.2.100:7-cmd:cat,hostfwd=tcp:127.0.0.1:$port-:80" -device pcie-root-port,id=rp1,chassis=2 \
     -device virtio-net-pci,bus=rp1,netdev=net0,mac=52:54:00:12:34:99,romfile=
 # NVMe: a 4 MiB disk that starts with "nvme".
 truncate -s 0 "$build/nvme.img" && truncate -s 4M "$build/nvme.img"
@@ -45,7 +47,17 @@ cat "$build/monitor.out" >/dev/null &
 output=$!
 while sleep 0.2; do printf 'sendkey a\nmouse_move 7 -3\n'; done >"$build/monitor.in" &
 input=$!
+# And somebody with a browser: two requests on one connection, and a third once both are answered.
+while ! { curl -sf --fail-early -m 1 "http://127.0.0.1:$port/one" "http://127.0.0.1:$port/two" >"$build/http.out" &&
+    curl -sf -m 1 "http://127.0.0.1:$port/done" >/dev/null; } 2>/dev/null; do
+    sleep 0.1
+done &
+browser=$!
 status=0
 timeout 60 qemu-system-aarch64 "$@" || status=$?
-kill "$input" "$output" 2>/dev/null || :
+kill "$input" "$output" "$browser" 2>/dev/null || :
+if [ "$status" = 0 ] && [ "$(grep -c 'hello from the guest' "$build/http.out")" != 2 ]; then
+    echo "the host did not get the kernel's HTTP answers"
+    status=1
+fi
 exit "$status"

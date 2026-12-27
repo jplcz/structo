@@ -65,8 +65,8 @@ reloco::local_task<void> ecm_driver(void *ctx, structo::bootldr::usb_stack &stac
 
   // 3. Ethernet layer on top of the raw device: adds/strips Ethernet headers, answers/sends ARP, drops frames not for
   //    our MAC. Template arguments: <ip_mtu = largest IP packet, 8 = ARP cache entries>. Arguments: the raw device,
-  //    a millisecond clock (ARP timeouts) and its context pointer (nullptr = the clock needs none).
-  structo::hw::ethernet_device<ip_mtu, 8> eth{raw, &now_ms, nullptr};
+  //    a millisecond clock (any callable; ARP timeouts).
+  structo::hw::ethernet_device<ip_mtu, 8> eth{raw, now_ms};
   structo::hw::net_device_ref ip_side{eth};      // what the netstack sees: IPv4 datagrams in and out
 
   // 4. IPv4 + UDP on top. Either a fixed address (static_ip) or DHCP; with `dhcp = true` the lease overrides static_ip.

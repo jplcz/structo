@@ -38,11 +38,11 @@ my_nic nic;
 structo::hw::polled_net_device<my_nic> pnd{nic};
 structo::hw::net_device_ref raw{pnd};                 // frames in/out
 
-std::uint64_t now_ms(void *) noexcept;                // monotonic ms clock; drives ARP retries and the 3 s park timeout
+std::uint64_t now_ms() noexcept;                      // monotonic ms clock; drives ARP retries and the 3 s park timeout
                                                       // (a clock_reader/atomic_clock_reader can be passed instead)
 
 // 1500 = largest IPv4 datagram (the IP MTU); 8 = ARP cache slots.
-structo::hw::ethernet_device<1500, 8> eth{raw, now_ms, nullptr};
+structo::hw::ethernet_device<1500, 8> eth{raw, now_ms};
 structo::hw::net_device_ref ip_side{eth};             // what the netstack/ipv4_node consumes
 
 structo::bootldr::reactor r;                          // the build's reactor; see netstack_bootloader.md

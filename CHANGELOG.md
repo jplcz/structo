@@ -17,6 +17,9 @@
   (`hw/hid_report.hpp`, `docs/hid.md`).
 - USB device mode: the board as a serial port, a disk or both (`usb/gadget*.hpp`), with a driver for DWC2 cores
   (`hw/dwc2_udc.hpp`, `docs/usb_device.md`).
+- TCP: `bootldr::tcp_connect` and `tcp_listener` on the network stack, with streams that reloco's TLS, HTTP and MQTT run
+  on (`bootldr/tcp_socket.hpp`); `net::tcp_connection` is the protocol without I/O (`docs/tcp.md`). `udp_demux`'s
+  `send_datagram` hook is now `send_ip`.
 - `usb::event` forgets a task that is destroyed while it waits; `notify()` resumed freed memory.
 - `xhci_hcd::stop()` resets the controller: a transfer that was still pending could write to freed memory.
 - `dma_region.hpp`: memory shared with a device.

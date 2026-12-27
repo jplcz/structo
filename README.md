@@ -60,6 +60,9 @@ demonstrated in [examples/](examples):
 - **[`docs/ethernet_nic.md`](docs/ethernet_nic.md)** -- C++20-only
   `hw::ethernet_nic`: the small driver contract (descriptor-ring primitives)
   for writing real Ethernet MAC drivers; the TAP demo is its reference driver.
+- **[`docs/tcp.md`](docs/tcp.md)** -- C++20-only TCP for the network stack:
+  `bootldr::tcp_connect` and `tcp_listener`, whose streams carry reloco's TLS,
+  HTTP and MQTT.
 - **[`docs/mii_phy.md`](docs/mii_phy.md)** -- `hw::mii_phy` generic
   Clause 22 PHY driver over an `mdio_bus_ref` (autonegotiation, debounced
   link/speed/duplex, quirk hooks) for MAC drivers; C++17.
@@ -67,7 +70,7 @@ demonstrated in [examples/](examples):
   controller driver contract (interrupt-completed coroutine transfers),
   root-port enumeration, and class drivers for CDC-ACM (`uart_ref`), CDC-ECM
   (`net_device_ref`) and mass storage (`block_device_ref`), plus `bootldr::usb_stack`
-  for reactor-based hot-plug with a coroutine per device. No hubs, no RNDIS.
+  for reactor-based hot-plug with a coroutine per device. Hubs, but no RNDIS.
   Generic OHCI, EHCI, xHCI and DWC2 (DesignWare USB 2.0 OTG, host mode) host controller drivers
   ([`ohci_hcd`](docs/ohci_hcd.md), [`ehci_hcd`](docs/ehci_hcd.md), [`xhci_hcd`](docs/xhci_hcd.md),
   [`dwc2_hcd`](docs/dwc2_hcd.md))

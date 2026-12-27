@@ -555,6 +555,8 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_polled_net_device.cpp
         tests/test_slip_device.cpp
         tests/test_ipv4.cpp
+        tests/test_tcp.cpp
+        tests/test_tcp_socket.cpp
         tests/test_dhcp.cpp
         tests/test_tftp.cpp
         tests/test_arp.cpp
