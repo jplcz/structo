@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Needs reloco 0.12.0 and microfmt 0.10.0 or newer.
+
 - `boot/decompress.hpp` decompresses zstd, with the new `payload_workspace`; a `reloco::inflate_workspace` still does for
   the other formats.
 - `crypto/backends/reloco.hpp`: hashes and ECDSA P-256 over reloco's `digest.hpp` and `signature.hpp`, so with any crypto
