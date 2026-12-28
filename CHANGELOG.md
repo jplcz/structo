@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.9.0
+
 Needs reloco 0.12.0 and microfmt 0.10.0 or newer.
 
 - `boot/decompress.hpp` decompresses zstd, with the new `payload_workspace`; a `reloco::inflate_workspace` still does for
