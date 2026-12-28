@@ -241,8 +241,19 @@ TEST_F(LogRingSink, CorruptWrittenTagIsCountedAndSkipped) {
   sink_t sink(*ring);
   sink.log_impl(make_msg("a", false));
   sink.log_impl(make_msg("b", false));
-  // Flip the first frame's written tag (right after its packed header).
-  const auto tag_at = ring->find('W');
+  // Flip the first frame's written tag (right after its packed header, whose time may have a 'W' too).
+  const auto is_tag = [&ring](std::size_t at) {
+    for (std::size_t i = 0; i < log_ring_written_tag_size; ++i) {
+      if (at + i >= ring->size() || (*ring)[at + i] != log_ring_written_tag[i]) {
+        return false;
+      }
+    }
+    return true;
+  };
+  auto tag_at = ring->find('W');
+  while (tag_at.has_value() && !is_tag(*tag_at)) {
+    tag_at = ring->find('W', *tag_at + 1);
+  }
   ASSERT_TRUE(tag_at.has_value());
   (*ring)[*tag_at] = 0;
 
