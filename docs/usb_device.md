@@ -6,13 +6,14 @@ SPDX-License-Identifier: BSD-2-Clause
 
 # USB device mode
 
-The board is the device on the cable: a PC sees it as a serial port, a disk, or both. C++20 (coroutines).
+The board is the device on the cable: a PC sees it as a serial port, a disk, or both; or it takes new firmware. C++20 (coroutines).
 
 | Header | What it is |
 |---|---|
 | `usb/gadget.hpp` | `usb_gadget`: enumeration, descriptors and standard requests, over any device controller |
 | `usb/gadget_serial.hpp` | `usb_serial_function`: a serial port (CDC-ACM), as a [`uart_ref`](uart_ref.md) backend |
 | `usb/gadget_disk.hpp` | `usb_disk_function`: a disk (mass storage) over any [`block_device_ref`](block_device_ref.md) |
+| `usb/gadget_dfu.hpp` | `usb_dfu_function`, `usb_dfu_runtime_function`: takes new firmware (DFU 1.1, `dfu-util`) |
 | `hw/dwc2_udc.hpp` | `dwc2_udc<Env>`: device mode of the Synopsys DWC2 core |
 | `hw/usb_device_controller_ref.hpp` | The contract for other controllers |
 
@@ -57,6 +58,19 @@ To stop: `gadget.stop()` first, then `serial.stop()` and `disk.stop()`; after th
 - **Disk:** the host caches file system state, so the board must keep off the disk while `gadget.configured()`, until
   `disk.ejected()`. A read-only block device appears write protected.
 - **Vendor and product IDs** must be yours to use. The ones in the tests are for tests.
+
+## New firmware (DFU)
+
+`dfu-util -D firmware.bin` sends firmware to a `usb_dfu_function`. The target is a class with `write` and `finish`, as
+`reloco/dfu.hpp` shows; `finish` should check a signature, since anybody at the port can send something.
+
+```cpp
+usb::usb_dfu_runtime_function detach;      // in the program, beside other functions
+co_await detach.wanted();                  // the host wants to send firmware: restart in DFU mode
+
+usb::usb_dfu_function dfu(target);         // in DFU mode, the only function; descriptors need 1024 bytes
+co_await dfu.finished();                   // all of it is there; go on running for some 10 ms, then restart
+```
 
 ## Your own function
 

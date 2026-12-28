@@ -15,6 +15,7 @@
 #include <structo/hw/ram_disk.hpp>
 #include <structo/usb/cdc_acm.hpp>
 #include <structo/usb/gadget.hpp>
+#include <structo/usb/gadget_dfu.hpp>
 #include <structo/usb/gadget_disk.hpp>
 #include <structo/usb/gadget_serial.hpp>
 #include <structo/usb/mass_storage.hpp>
@@ -1119,6 +1120,109 @@ TYPED_TEST(UsbGadget, FullSpeedBus) {
   ASSERT_TRUE(b.run(msc->attach(b.dev)).has_value());
   const test_cell<reloco::array<u8, 8192>> data{};
   EXPECT_TRUE(b.run(msc->read_blocks(3, data->as_span())).has_value());
+  b.finish();
+}
+
+/** Where firmware goes. */
+struct dfu_target {
+  reloco::array<std::byte, 700> data{};
+  std::size_t size = 0;
+  bool finished = false;
+  reloco::result<void> write(std::size_t offset, reloco::span<const std::byte> piece) noexcept {
+    if (offset + piece.size() > data.size())
+      return reloco::unexpected(reloco::error::capacity_exceeded);
+    data.as_span().subspan(offset, piece.size()).copy_from(piece);
+    return {};
+  }
+  reloco::result<void> finish(std::size_t n) noexcept {
+    size = n;
+    finished = true;
+    return {};
+  }
+  reloco::result<std::size_t> read(std::size_t offset, reloco::span<std::byte> out) noexcept {
+    const std::size_t n = size - offset < out.size() ? size - offset : out.size();
+    out.first(n).copy_from(data.as_span().subspan(offset, n));
+    return n;
+  }
+};
+
+TYPED_TEST(UsbGadget, TakesFirmware) {
+  const test_cell<dfu_target> target{};
+  reloco::dfu_options options;
+  options.transfer_size = 128; // the gadget's buffer has 256
+  const usb::usb_dfu_function<dfu_target> dfu{*target, options};
+  const usb::usb_dfu_runtime_function runtime{options};
+  const board<TypeParam> b;
+  ASSERT_TRUE(b.gadget.add(dfu).has_value());
+  ASSERT_TRUE(b.gadget.add(runtime).has_value());
+  b.start(false, false);
+  ASSERT_TRUE(b.enumerate());
+  const auto itf = b.dev.config().find_interface(usb::usb_class::application_specific, 1, 2);
+  ASSERT_TRUE(itf.has_value());
+  EXPECT_EQ(itf->number, 0);
+
+  const test_cell<reloco::array<u8, 300>> d{};
+  auto ask = [&](u8 type, u8 request, std::uint16_t value, std::uint16_t length, u8 interface = 0) {
+    return b.run(b.dev.control({type, request, value, interface, length}, d->as_span().first(length)));
+  };
+  auto state = [&]() { return ask(0xA1, 3, 0, 6).value_or(0) == 6 ? (*d)[4] : u8{0xFF}; };
+  EXPECT_EQ(state(), 2);
+  reloco::local_task<void> done = dfu.finished();
+  done.resume();
+  for (std::uint16_t block = 0; block < 5; ++block) {
+    for (std::size_t i = 0; i < 128; ++i)
+      (*d)[i] = static_cast<u8>(i + block);
+    ASSERT_TRUE(ask(0x21, 1, block, block == 4 ? 50 : 128).has_value());
+    EXPECT_EQ(state(), 5);
+  }
+  EXPECT_EQ(dfu.received(), 562u);
+  EXPECT_FALSE(done.done());
+  ASSERT_TRUE(ask(0x21, 1, 5, 0).has_value());
+  EXPECT_FALSE(target->finished);
+  EXPECT_EQ(state(), 8);
+  EXPECT_TRUE(target->finished);
+  EXPECT_TRUE(done.done());
+  EXPECT_TRUE(dfu.done());
+  EXPECT_EQ(target->size, 562u);
+  for (std::size_t i = 0; i < 562; ++i)
+    ASSERT_EQ(target->data[i], static_cast<std::byte>(i % 128 + i / 128)) << i;
+  EXPECT_FALSE(ask(0x21, 1, 0, 128).has_value()); // it waits to be restarted
+  EXPECT_FALSE(ask(0xA1, 1, 0, 128).has_value()); // the wrong way round
+
+  // The interface that is there before that.
+  EXPECT_FALSE(runtime.is_wanted());
+  ASSERT_TRUE(ask(0xA1, 5, 0, 1, 1).has_value());
+  EXPECT_EQ((*d)[0], 0);
+  EXPECT_FALSE(ask(0x21, 1, 0, 8, 1).has_value());
+  reloco::local_task<void> wanted = runtime.wanted();
+  wanted.resume();
+  EXPECT_FALSE(wanted.done());
+  ASSERT_TRUE(ask(0x21, 0, 1000, 0, 1).has_value());
+  EXPECT_TRUE(wanted.done());
+  b.finish();
+}
+
+TYPED_TEST(UsbGadget, SendsFirmware) {
+  const test_cell<dfu_target> target{};
+  target->size = 300;
+  for (std::size_t i = 0; i < 300; ++i)
+    target->data[i] = static_cast<std::byte>(i);
+  const usb::usb_dfu_function<dfu_target> dfu{*target};
+  const board<TypeParam> b;
+  ASSERT_TRUE(b.gadget.add(dfu).has_value());
+  b.start(false, false);
+  ASSERT_TRUE(b.enumerate());
+  const test_cell<reloco::array<u8, 300>> d{};
+  auto ask = [&](std::uint16_t block, std::uint16_t length) {
+    return b.run(b.dev.control({0xA1, 2, block, 0, length}, d->as_span().first(length)));
+  };
+  EXPECT_FALSE(ask(0, 300).has_value()); // more than the gadget has room for
+  EXPECT_EQ(ask(0, 200).value_or(0), 200u);
+  EXPECT_EQ(ask(1, 200).value_or(0), 100u);
+  EXPECT_EQ((*d)[99], static_cast<u8>(299));
+  ASSERT_TRUE(ask(0, 200).has_value());
+  ASSERT_TRUE(b.enumerate()); // the host starts over
+  EXPECT_EQ(ask(0, 200).value_or(0), 200u);
   b.finish();
 }
 

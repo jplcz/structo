@@ -72,6 +72,7 @@ inline constexpr std::uint8_t hid = 0x03;
 inline constexpr std::uint8_t mass_storage = 0x08;
 inline constexpr std::uint8_t hub = 0x09;
 inline constexpr std::uint8_t cdc_data = 0x0A;
+inline constexpr std::uint8_t application_specific = 0xFE;
 } // namespace usb_class
 
 /** @brief "Don't care" for `config_view::find_interface` filters (0xFF is a valid vendor class code). */

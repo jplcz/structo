@@ -151,6 +151,7 @@ have a linked, standalone page going into more depth.
 | [`usb/gadget.hpp`](usb_device.md) | `structo::usb::usb_gadget`, `structo::usb::descriptor_writer` | C++20-only USB device mode: enumeration, descriptors and standard requests for composite devices |
 | [`usb/gadget_serial.hpp`](usb_device.md) | `structo::usb::usb_serial_function`, `structo::usb::usb_serial_port` | C++20-only: the board as a USB serial port (CDC-ACM), a `uart_ref` backend |
 | [`usb/gadget_disk.hpp`](usb_device.md) | `structo::usb::usb_disk_function` | C++20-only: any `block_device_ref` as a USB disk (mass storage, SCSI) |
+| [`usb/gadget_dfu.hpp`](usb_device.md) | `structo::usb::usb_dfu_function`, `structo::usb::usb_dfu_runtime_function` | C++20-only: takes new firmware over USB (DFU 1.1) |
 | [`usb/usb_host.hpp`](usb_host.md) | `structo::usb::usb_host`, `structo::usb::usb_device` | C++20-only enumeration (reset, address, descriptors, SET_CONFIGURATION) and control helpers; plus `usb/usb_defs.hpp` descriptor parsing (`config_view`) |
 | [`usb/cdc_acm.hpp`](usb_host.md) | `structo::usb::cdc_acm<RxCap, TxCap>` | C++20-only USB serial port as a `uart_ref` backend (ring-buffered, line coding, back-pressure) |
 | [`usb/cdc_ecm.hpp`](usb_host.md) | `structo::usb::cdc_ecm` | C++20-only USB Ethernet adapter (ECM, no RNDIS) as a raw-frame `net_device_ref` backend |

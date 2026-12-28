@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Needs reloco 0.13.0 or newer.
+
+- `usb/gadget_dfu.hpp`: a USB gadget that takes new firmware (DFU 1.1, `dfu-util`).
+
 ## v0.9.0
 
 Needs reloco 0.12.0 and microfmt 0.10.0 or newer.
