@@ -285,7 +285,7 @@ struct event_log {
   void on_reset() noexcept { ++resets; }
 };
 
-vt100_callbacks make_callbacks(event_log &log) { return vt100_callbacks::bind(log); }
+vt100_callbacks make_callbacks(event_log &log RELOCO_LIFETIMEBOUND) { return vt100_callbacks::bind(log); }
 
 } // namespace
 

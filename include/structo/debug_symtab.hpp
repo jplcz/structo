@@ -290,137 +290,99 @@ public:
     const auto stream = blob_.subspan(entry_stream_offset_, entry_stream_size_);
     std::size_t pos = group_stream_offset;
 
-    // Thread "previous decoded name in this scan" through explicit local
-    // state (not member state) so concurrent try_resolve() calls on the
-    // same view from different threads never race or leak state into
-    // each other. `name_buffer` backs Huffman-decoded names (raw-mode
-    // names instead alias the blob directly, as before); it only needs
-    // to be overwritten on an actual (non-`repeat_previous`) decode, so
-    // a `repeat_previous` entry can keep reusing its predecessor's bytes
-    // without redoing any work.
-    reloco::array<std::byte, debug_symtab::detail::max_name_len_limit> name_buffer{};
-    reloco::span<const std::byte> last_name{};
-    bool last_name_truncated = false;
-    bool last_name_valid = false;
-
-    // Entry 0: name record only, address == group_start_addr.
-    auto entry0 = read_name_record(stream, pos, name_buffer, last_name, last_name_truncated, last_name_valid);
-    if (!entry0)
+    // The scan's state is local, so that calls from different threads do not share it. Each name that may be the
+    // result is copied to `scratch` at once: a damaged name after it then leaves it alone.
+    name_scan scan;
+    if (!read_name_record(stream, pos, scan)) // Entry 0: name record only, address == group_start_addr.
       return reloco::nullopt;
 
     std::uint64_t current_addr = group_start_addr;
-    reloco::span<const std::byte> best_name = entry0->name;
-    bool best_truncated = entry0->truncated;
     std::uint64_t best_addr = current_addr;
+    std::size_t best_size = scan.size;
+    bool best_truncated = scan.truncated;
+    std::size_t copy_len = copy_name(scan, scratch);
     bool is_exact = (addr == current_addr);
 
-    if (!is_exact) {
-      for (std::uint32_t i = 1; i < entries_in_group; ++i) {
-        auto delta = debug_symtab::detail::read_uleb128(stream, pos);
-        if (!delta)
-          break; // Malformed/truncated stream: stop, keep best-so-far.
-        current_addr += delta.value();
+    for (std::uint32_t i = 1; !is_exact && i < entries_in_group; ++i) {
+      auto delta = debug_symtab::detail::read_uleb128(stream, pos);
+      if (!delta)
+        break; // Malformed/truncated stream: stop, keep best-so-far.
+      current_addr += delta.value();
+      // Addresses only increase: no later entry in this group can match.
+      if (current_addr > addr || !read_name_record(stream, pos, scan))
+        break;
 
-        reloco::optional<name_record> record;
-        if (current_addr <= addr) {
-          record = read_name_record(stream, pos, name_buffer, last_name, last_name_truncated, last_name_valid);
-          if (!record)
-            break;
-        } else {
-          // Still need to skip over this entry's name bytes could matter
-          // for later entries, but since current_addr already exceeds
-          // addr and addresses only increase, no later entry in this
-          // group can match either -- stop without decoding it.
-          break;
-        }
-
-        best_name = record->name;
-        best_truncated = record->truncated;
-        best_addr = current_addr;
-        if (current_addr == addr) {
-          is_exact = true;
-          break;
-        }
-      }
+      best_addr = current_addr;
+      best_size = scan.size;
+      best_truncated = scan.truncated;
+      copy_len = copy_name(scan, scratch);
+      is_exact = current_addr == addr;
     }
-
-    const std::size_t copy_len = best_name.size() < scratch.size() ? best_name.size() : scratch.size();
-    for (std::size_t i = 0; i < copy_len; ++i)
-      scratch[i] = static_cast<char>(best_name[i]);
 
     resolved out{};
     out.symbol_base = best_addr;
     out.name = reloco::string_view(scratch.data(), copy_len);
     out.is_exact = is_exact;
-    out.name_truncated = best_truncated && copy_len == best_name.size();
+    out.name_truncated = best_truncated && copy_len == best_size;
     return out;
   }
 
 private:
-  struct RELOCO_POINTER name_record {
-    reloco::span<const std::byte> name;
+  /** @brief The last name that a scan of a group has read. */
+  struct name_scan {
+    reloco::array<std::byte, debug_symtab::detail::max_name_len_limit> buffer{};
+    std::uint8_t size{0};
     bool truncated{false};
+    bool valid{false};
   };
 
-  /** @brief Decodes one name record at `*pos` within `stream`, advancing
-   * `*pos` past it (or past the single control byte when repeating).
-   * `last_name`/`last_name_truncated`/`last_name_valid` are the calling
-   * scan's own local "previous entry in this group" state, threaded
-   * through explicitly rather than held in `this` so this method stays
-   * safely callable concurrently from several threads sharing one
-   * `debug_symtab_view`. `name_buffer` is the calling scan's own
-   * scratch storage for Huffman-decoded bytes (unused, and untouched,
-   * in raw-fallback mode, where a name aliases `stream`/the blob
-   * directly instead). */
-  [[nodiscard]] reloco::optional<name_record>
-  read_name_record(reloco::span<const std::byte> stream RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY(last_name),
-                   std::size_t &pos, reloco::array<std::byte, debug_symtab::detail::max_name_len_limit> &name_buffer,
-                   reloco::span<const std::byte> &last_name, bool &last_name_truncated,
-                   bool &last_name_valid) const noexcept {
+  [[nodiscard]] static std::size_t copy_name(const name_scan &scan, reloco::span<char> scratch) noexcept {
+    const std::size_t n = scan.size < scratch.size() ? scan.size : scratch.size();
+    for (std::size_t i = 0; i < n; ++i)
+      scratch[i] = static_cast<char>(scan.buffer[i]);
+    return n;
+  }
+
+  /** @brief Decodes one name record at `pos` within `stream` into `scan`, and advances `pos` past it (or past the
+   * single control byte when repeating). False if it is malformed; `scan` then holds no name. */
+  [[nodiscard]] bool read_name_record(reloco::span<const std::byte> stream, std::size_t &pos,
+                                      name_scan &scan) const noexcept {
     if (pos >= stream.size())
-      return reloco::nullopt;
+      return false;
     const auto control = static_cast<std::uint8_t>(stream[pos]);
     ++pos;
 
-    if ((control & debug_symtab::detail::name_control_repeat_flag) != 0) {
-      if (!last_name_valid)
-        return reloco::nullopt; // Malformed: entry 0 may never repeat.
-      return name_record{last_name, last_name_truncated};
-    }
+    if ((control & debug_symtab::detail::name_control_repeat_flag) != 0)
+      return scan.valid; // Malformed if not: entry 0 may never repeat.
 
+    scan.valid = false;
     const std::uint8_t length = control & debug_symtab::detail::name_control_length_mask;
-
-    reloco::span<const std::byte> decoded;
     if (huffman_symbol_count_ == 0) {
-      // Raw fallback: `length` bytes, byte-aligned already, aliasing the
-      // blob directly (no copy needed).
-      auto bytes = stream.try_subspan(pos, length);
+      // Raw fallback: `length` bytes, byte-aligned already.
+      const auto bytes = stream.try_subspan(pos, length);
       if (!bytes)
-        return reloco::nullopt;
+        return false;
+      scan.buffer.as_span().first(length).copy_from(*bytes);
       pos += length;
-      decoded = *bytes;
     } else {
-      // Huffman-coded: bit-unpack `length` symbols starting at `pos`,
-      // into the scan's own buffer, then byte-align `pos` past them.
+      // Huffman-coded: bit-unpack `length` symbols starting at `pos`, then byte-align `pos` past them.
       debug_symtab::detail::bit_reader reader(stream, pos);
       for (std::uint8_t i = 0; i < length; ++i) {
         auto symbol = debug_symtab::detail::decode_huffman_symbol(reader, huffman_length_counts_,
                                                                   huffman_sorted_symbols_, huffman_max_code_len_);
         if (!symbol)
-          return reloco::nullopt;
-        name_buffer[i] = static_cast<std::byte>(symbol.value());
+          return false;
+        scan.buffer[i] = static_cast<std::byte>(symbol.value());
       }
       reader.align();
       pos = reader.byte_position();
-      decoded = reloco::span<const std::byte>(name_buffer.data(), length);
     }
 
-    last_name = decoded;
-    last_name_truncated =
-        length > 0 && length == max_name_len_ &&
-        static_cast<std::uint8_t>(decoded[static_cast<std::size_t>(length - 1)]) == truncation_marker_;
-    last_name_valid = true;
-    return name_record{decoded, last_name_truncated};
+    scan.size = length;
+    scan.truncated = length > 0 && length == max_name_len_ &&
+                     static_cast<std::uint8_t>(scan.buffer[static_cast<std::size_t>(length - 1)]) == truncation_marker_;
+    scan.valid = true;
+    return true;
   }
 
   [[nodiscard]] static constexpr bool fits(std::uint32_t offset, std::size_t size, std::size_t blob_size) noexcept {

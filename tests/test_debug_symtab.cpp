@@ -90,6 +90,9 @@ public:
 
   void end_group() { running_delta_base_ = 0; }
 
+  // Cuts the last byte off the entry stream, as in a damaged table.
+  void cut_last_byte() { stream_.resize(stream_.size() - 1); }
+
   vector<std::byte> build(bool build_id_present = false, bool corrupt_crc = false) {
     RELOCO_UNSAFE("the reads are within the tables the test built") {
       std::vector<std::byte> build_id;
@@ -474,6 +477,24 @@ blob_builder make_three_symbol_huffman_builder() {
 }
 
 } // namespace
+
+TEST(DebugSymtabHuffmanTest, DamagedNameLeavesTheOneBeforeItAlone) {
+  blob_builder b = make_two_symbol_huffman_builder();
+  b.group_size(2);
+  b.begin_group(0x1000, "aaaa");
+  b.add_entry(0x2000, "bbbbbbbbbbbbbbbb");
+  b.end_group();
+  b.cut_last_byte();
+  const auto blob = b.build();
+  const auto view = debug_symtab_view::try_create(span<const std::byte>(blob.data(), blob.size()));
+  ASSERT_TRUE(view.has_value());
+  reloco::array<char, 32> scratch{};
+  const auto found = view->try_resolve(0x2000, scratch.as_span());
+  ASSERT_TRUE(found.has_value());
+  EXPECT_EQ(found->name, "aaaa");
+  EXPECT_EQ(found->symbol_base, 0x1000u);
+  EXPECT_FALSE(found->is_exact);
+}
 
 TEST(DebugSymtabHuffmanTest, SingleBitCodeDecodesLiteralName) {
   auto b = make_two_symbol_huffman_builder();
