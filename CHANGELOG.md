@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.11.0
+
 - `bootldr/ymodem.hpp`: YMODEM, which sends several files over a serial line with their names and exact sizes.
 
 ## v0.10.0
