@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.20)
 project(jplcz_structo VERSION 0.9.0 LANGUAGES CXX)
 
 # The oldest releases that work; also in conanfile.py and packaging/vcpkg.
-set(JPLCZ_STRUCTO_RELOCO_VERSION 0.12.0)
+set(JPLCZ_STRUCTO_RELOCO_VERSION 0.13.0)
 set(JPLCZ_STRUCTO_MICROFMT_VERSION 0.10.0)
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
