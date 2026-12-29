@@ -37,6 +37,7 @@
  */
 
 #include "gdb_arch.hpp"
+#include "stack_walk.hpp"
 
 #include <reloco/array.hpp>
 #include <reloco/crc.hpp>
@@ -63,18 +64,7 @@ enum class crash_note : std::uint32_t {
   done = 6,   ///< Empty: the dump is complete.
 };
 
-/** @brief Whose registers a `crash_note::cpu` has. */
-enum class crash_arch : std::uint32_t { arm64 = 1, riscv64 = 2, riscv32 = 3, x86_64 = 4, i386 = 5, arm = 6 };
-
 namespace detail {
-
-template <typename Arch> struct crash_arch_of;
-template <> struct crash_arch_of<gdb_arm64> : std::integral_constant<crash_arch, crash_arch::arm64> {};
-template <> struct crash_arch_of<gdb_riscv<std::uint64_t>> : std::integral_constant<crash_arch, crash_arch::riscv64> {};
-template <> struct crash_arch_of<gdb_riscv<std::uint32_t>> : std::integral_constant<crash_arch, crash_arch::riscv32> {};
-template <> struct crash_arch_of<gdb_x86_64> : std::integral_constant<crash_arch, crash_arch::x86_64> {};
-template <> struct crash_arch_of<gdb_arm> : std::integral_constant<crash_arch, crash_arch::arm> {};
-template <> struct crash_arch_of<gdb_i386> : std::integral_constant<crash_arch, crash_arch::i386> {};
 
 inline constexpr reloco::string_view crash_magic = "SCRASH01"; ///< Then the notes.
 inline constexpr std::size_t crash_note_header = 12;           ///< Kind, length, CRC-32 of both and the data.
@@ -117,34 +107,6 @@ constexpr void crash_put(reloco::span<std::uint8_t> out, std::uint64_t v) noexce
   }
   return 0;
 }
-/** Registers that a report and a backtrace need by their meaning. */
-struct crash_layout {
-  unsigned pc;
-  unsigned sp;
-  unsigned frame_pointer;
-  int link;            ///< The register with the return address, or -1.
-  std::size_t word;    ///< Bytes of a word on the stack.
-  int previous_offset; ///< Where the caller's frame pointer is, from the frame pointer,
-  int return_offset;   ///< and the return address.
-};
-[[nodiscard]] constexpr crash_layout crash_layout_of(crash_arch arch) noexcept {
-  switch (arch) {
-  case crash_arch::arm64:
-    return {32, 31, 29, 30, 8, 0, 8};
-  case crash_arch::riscv64:
-    return {32, 2, 8, 1, 8, -16, -8};
-  case crash_arch::riscv32:
-    return {32, 2, 8, 1, 4, -8, -4};
-  case crash_arch::x86_64:
-    return {16, 7, 6, -1, 8, 0, 8};
-  case crash_arch::arm:
-    return {15, 13, 11, 14, 4, 0, 4};
-  case crash_arch::i386:
-    break;
-  }
-  return {8, 4, 5, -1, 4, 0, 4};
-}
-
 inline constexpr reloco::array<reloco::string_view, 34> crash_arm64_names{
     "x0",  "x1",  "x2",  "x3",  "x4",  "x5",  "x6",  "x7",  "x8",  "x9",    "x10", "x11",
     "x12", "x13", "x14", "x15", "x16", "x17", "x18", "x19", "x20", "x21",   "x22", "x23",
@@ -453,31 +415,9 @@ public:
    * place in the first function again: what its last call returned to.
    */
   template <typename F> void backtrace(const cpu &from, F &&f, unsigned limit = 32) const noexcept {
-    detail::crash_layout l = detail::crash_layout_of(from.arch);
-    if (from.arch == crash_arch::arm && (from.get(16) & gdb_arm::thumb) != 0)
-      l.frame_pointer = 7;
-    const auto call = [&from](std::uint64_t to) noexcept { // within the call, not behind it
-      return (from.arch == crash_arch::arm ? to & ~std::uint64_t{1} : to) - 1;
-    };
-    f(from.pc());
-    std::uint64_t frame = from.get(l.frame_pointer);
-    // In a function that has not made a call yet, the return address is still only in its register.
-    const std::uint64_t link = l.link < 0 ? 0 : from.get(static_cast<unsigned>(l.link));
-    auto up = caller(from.arch, l, frame);
-    if (up && from.arch == crash_arch::arm && up->address != link && up->address - frame < 0x1'0000) {
-      // The stack is no code: GCC's functions that call nobody save the frame pointer alone.
-      f(call(link));
-      frame = up->frame;
-      up = caller(from.arch, l, frame);
-    } else if (link != 0 && (!up || (up->address != link && link != from.pc())))
-      f(call(link));
-    for (unsigned n = 0; n < limit && up && up->address != 0; ++n) {
-      f(call(up->address));
-      if (up->frame <= frame)
-        return; // stacks grow down: a caller's frame is above
-      frame = up->frame;
-      up = caller(from.arch, l, frame);
-    }
+    detail::walk_frames(
+        from.arch, [&from](unsigned n) noexcept { return from.get(n); },
+        [this](std::uint64_t at, reloco::span<std::uint8_t> out) noexcept { return read_memory(at, out); }, f, limit);
   }
 
 private:
@@ -498,35 +438,6 @@ private:
       return reloco::nullopt;
     return note{kind, data};
   }
-  struct return_to {
-    std::uint64_t frame = 0;
-    std::uint64_t address = 0;
-  };
-  /** What the function with this frame pointer has saved of its caller. */
-  [[nodiscard]] reloco::optional<return_to> caller(crash_arch arch, const detail::crash_layout &l,
-                                                   std::uint64_t frame) const noexcept {
-    return_to to;
-    if (!word(frame + static_cast<std::uint64_t>(std::int64_t{l.previous_offset}), l.word, to.frame))
-      return reloco::nullopt;
-    if (arch == crash_arch::arm && to.frame != 0 && (to.frame <= frame || to.frame - frame > 0x10'0000)) {
-      // No frame there: GCC's frame pointer is one word higher in A32 code, on the return address.
-      to.address = to.frame;
-      if (!word(frame - 4, l.word, to.frame))
-        return reloco::nullopt;
-      return to;
-    }
-    if (!word(frame + static_cast<std::uint64_t>(std::int64_t{l.return_offset}), l.word, to.address))
-      return reloco::nullopt;
-    return to;
-  }
-  [[nodiscard]] bool word(std::uint64_t at, std::size_t size, std::uint64_t &v) const noexcept {
-    reloco::array<std::uint8_t, 8> b{};
-    if (!read_memory(at, b.as_span().first(size)))
-      return false;
-    v = detail::crash_get(b.as_span().first(size));
-    return true;
-  }
-
   reloco::span<const std::uint8_t> bytes_{};
   bool complete_ = false;
 };

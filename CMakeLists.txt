@@ -379,6 +379,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_read_only_fs.cpp
         tests/test_recursive_remapper.cpp
         tests/test_crash_dump.cpp
+        tests/test_profiler.cpp
         tests/test_gdb_stub.cpp
         tests/test_uart_ref.cpp
         tests/test_uart_input.cpp
@@ -733,6 +734,41 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         target_link_libraries(jplcz_structo_sim_rpmb_tests PRIVATE
             jplcz_structo jplcz_structo_warnings GTest::gtest_main mbedcrypto)
         gtest_discover_tests(jplcz_structo_sim_rpmb_tests)
+    endif()
+endif()
+
+if(JPLCZ_STRUCTO_BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+    # debug/coverage.hpp and debug/coverage_gcov.hpp: a program compiled for coverage, whose data the tools of this very
+    # compiler have to read.
+    string(REGEX MATCH "^[0-9]+" JPLCZ_COMPILER_MAJOR "${CMAKE_CXX_COMPILER_VERSION}")
+    set(JPLCZ_COVERAGE_CHECK "${CMAKE_CURRENT_SOURCE_DIR}/tests/coverage_check.sh")
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND JPLCZ_COMPILER_MAJOR GREATER_EQUAL 17)
+        find_program(JPLCZ_LLVM_PROFDATA NAMES llvm-profdata-${JPLCZ_COMPILER_MAJOR})
+        find_program(JPLCZ_LLVM_COV NAMES llvm-cov-${JPLCZ_COMPILER_MAJOR})
+        if(JPLCZ_LLVM_PROFDATA AND JPLCZ_LLVM_COV)
+            add_executable(jplcz_structo_coverage_image tests/coverage_image.cpp)
+            target_compile_options(jplcz_structo_coverage_image PRIVATE
+                -O0 -fprofile-instr-generate -fcoverage-mapping -fno-sanitize=all)
+            add_test(NAME Coverage.llvm COMMAND "${JPLCZ_COVERAGE_CHECK}" llvm
+                $<TARGET_FILE:jplcz_structo_coverage_image> "${JPLCZ_LLVM_PROFDATA}" "${JPLCZ_LLVM_COV}")
+        endif()
+    elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND JPLCZ_COMPILER_MAJOR GREATER_EQUAL 13)
+        find_program(JPLCZ_GCOV_TOOL NAMES gcov-tool-${JPLCZ_COMPILER_MAJOR})
+        find_program(JPLCZ_GCOV NAMES gcov-${JPLCZ_COMPILER_MAJOR})
+        if(JPLCZ_GCOV_TOOL AND JPLCZ_GCOV)
+            add_executable(jplcz_structo_coverage_image tests/coverage_image.cpp)
+            target_compile_options(jplcz_structo_coverage_image PRIVATE
+                -O0 -fprofile-arcs -ftest-coverage -fprofile-info-section -fno-sanitize=all)
+            target_link_options(jplcz_structo_coverage_image PRIVATE
+                "LINKER:-T,${CMAKE_CURRENT_SOURCE_DIR}/tests/coverage_image.ld")
+            target_link_libraries(jplcz_structo_coverage_image PRIVATE gcov)
+            add_test(NAME Coverage.gcov COMMAND "${JPLCZ_COVERAGE_CHECK}" gcc
+                $<TARGET_FILE:jplcz_structo_coverage_image> "${JPLCZ_GCOV_TOOL}" "${JPLCZ_GCOV}"
+                $<TARGET_OBJECTS:jplcz_structo_coverage_image>)
+        endif()
+    endif()
+    if(TARGET jplcz_structo_coverage_image)
+        target_link_libraries(jplcz_structo_coverage_image PRIVATE jplcz_structo)
     endif()
 endif()
 

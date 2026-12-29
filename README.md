@@ -82,6 +82,8 @@ demonstrated in [examples/](examples):
 - **[`docs/crash_dump.md`](docs/crash_dump.md)** -- `debug::crash_writer` and
   `debug::crash_dump`: registers, stacks and log that survive a reset, and a
   script that makes core files for GDB of them.
+- **[`docs/profiling.md`](docs/profiling.md)** -- `debug::profiler`: where a
+  kernel spends its time, as a flame graph; and which lines its tests have run.
 - **[`docs/mii_phy.md`](docs/mii_phy.md)** -- `hw::mii_phy` generic
   Clause 22 PHY driver over an `mdio_bus_ref` (autonegotiation, debounced
   link/speed/duplex, quirk hooks) for MAC drivers; C++17.
