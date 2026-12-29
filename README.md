@@ -69,6 +69,9 @@ demonstrated in [examples/](examples):
 - **[`docs/i2c_spi.md`](docs/i2c_spi.md)** -- I2C and SPI buses
   (`hw::i2c_ref`, `hw::spi_ref`) with drivers for common controllers, and
   `hw::spi_nor`: flash for reloco's `flash_store` and the boot loader.
+- **[`docs/nand.md`](docs/nand.md)** -- `hw::nand_disk`: raw NAND flash as a
+  disk, with wear levelling, bad blocks and error correction, for SPI NAND and
+  ONFI chips.
 - **[`docs/mmc.md`](docs/mmc.md)** -- `hw::mmc_card` on `hw::sdhci`: SD cards
   and eMMC as disks, with an eMMC's boot partitions and RPMB.
 - **[`docs/iommu.md`](docs/iommu.md)** -- `iommu::smmuv3`,

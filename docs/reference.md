@@ -171,6 +171,10 @@ have a linked, standalone page going into more depth.
 | [`hw/rpmb.hpp`](ab_boot.md) | `hw::rpmb<Transport, Env>`, `hw::rpmb_key` | Replay-protected memory of eMMC and UFS devices |
 | [`hw/cfi_flash.hpp`](ab_boot.md) | `hw::cfi_flash<Env>`, `hw::cfi_flash_options` | Parallel NOR flash (JEDEC CFI, Intel and AMD commands) as the `Flash` of reloco's stores |
 | [`hw/spi_nor.hpp`](i2c_spi.md) | `hw::spi_nor<Env>`, `hw::spi_nor_options` | SPI NOR flash (SFDP) as the `Flash` of reloco's stores |
+| [`hw/nand_disk.hpp`](nand.md) | `hw::nand_disk<Pages>`, `hw::nand_disk_options` | Raw NAND flash as a `block_device_ref`: wear levelling, bad blocks, safe against loss of power |
+| [`hw/nand.hpp`](nand.md) | `hw::nand_bch<Chip, Bits>`, `hw::nand_geometry` | Error correction in software (BCH), and what a NAND chip is for the others |
+| [`hw/spi_nand.hpp`](nand.md) | `hw::spi_nand<Env>`, `hw::spi_nand_options`, `hw::nand_ecc_status` | SPI NAND flash that corrects errors itself |
+| [`hw/onfi_nand.hpp`](nand.md) | `hw::onfi_nand<Bus>`, `hw::onfi_nand_options` | NAND flash on a parallel 8-bit bus (ONFI) |
 | [`hw/spi_ref.hpp`](i2c_spi.md) | `hw::spi_ref`, `hw::spi_device`, `hw::spi_config`, `hw::spi_transfer`, `hw::spi_traits` | Type-erased SPI device, and one behind a controller |
 | [`hw/spi_gpio.hpp`](i2c_spi.md), [`hw/spi_cadence.hpp`](i2c_spi.md), [`hw/spi_sifive.hpp`](i2c_spi.md), [`hw/spi_designware.hpp`](i2c_spi.md) | `hw::spi_gpio`, `hw::spi_cadence`, `hw::spi_sifive`, `hw::spi_designware` | SPI controllers |
 | [`hw/i2c_ref.hpp`](i2c_spi.md) | `hw::i2c_ref`, `hw::i2c_transfer`, `hw::i2c_traits` | Type-erased I2C bus |
