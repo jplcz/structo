@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `bootldr/ymodem.hpp`: YMODEM, which sends several files over a serial line with their names and exact sizes.
+
 ## v0.10.0
 
 Needs reloco 0.13.0 or newer.

@@ -62,6 +62,9 @@ using namespace reloco;
 /** @brief Boot-loader facilities (image transfer protocols, ...). */
 namespace bootldr {
 
+class ymodem_receiver; // ymodem.hpp, which reuses the engines below
+class ymodem_sender;
+
 /** @brief XMODEM control bytes. */
 namespace xmodem_ctl {
 inline constexpr std::uint8_t soh = 0x01;
@@ -226,7 +229,16 @@ public:
   [[nodiscard]] constexpr bool crc_mode() const noexcept { return crc_; }
 
 private:
+  friend class ymodem_receiver;
   enum class state : std::uint8_t { header, blk, cblk, data, check, finished };
+
+  /** @brief Waits for block @p first, and asks for it until it comes. */
+  void restart(std::uint8_t first) noexcept {
+    state_ = state::header;
+    expected_ = first;
+    started_ = false;
+    errors_ = 0;
+  }
 
   xmodem_event on_header(std::uint8_t b) noexcept {
     switch (b) {
@@ -402,7 +414,17 @@ public:
   [[nodiscard]] constexpr std::size_t bytes_acked() const noexcept { return offset_; }
 
 private:
+  friend class ymodem_sender;
   enum class stage : std::uint8_t { wait_start, wait_ack, wait_eot_ack, finished };
+
+  /** @brief Another transfer, of @p image. */
+  void restart(span<const std::uint8_t> image RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept {
+    image_ = image;
+    stage_ = stage::wait_start;
+    blk_ = 1;
+    offset_ = 0;
+    errors_ = 0;
+  }
 
   xmodem_event build_next() noexcept {
     if (offset_ >= image_.size()) {
@@ -424,7 +446,14 @@ private:
     for (std::size_t i = 0; i < size; ++i)
       data[i] = i < last_payload_ ? image_[offset_ + i] : xmodem_ctl::sub;
 
-    const span<const std::uint8_t> payload(data.data(), size);
+    seal(size);
+    stage_ = stage::wait_ack;
+    return xmodem_event::transmit;
+  }
+
+  /** @brief Completes the packet that has its header and @p size bytes of data. */
+  void seal(std::size_t size) noexcept {
+    const span<const std::uint8_t> payload = span<const std::uint8_t>(pkt_.data(), pkt_.size()).subspan(3, size);
     pkt_len_ = 3 + size;
     // The check value is computed while `payload` (a view of pkt_) is alive; pkt_ is only written afterwards.
     const std::uint16_t check = crc_ ? xmodem_crc16(payload) : static_cast<std::uint16_t>(xmodem_checksum(payload));
@@ -434,8 +463,6 @@ private:
     } else {
       pkt_[pkt_len_++] = static_cast<std::uint8_t>(check & 0xFFu);
     }
-    stage_ = stage::wait_ack;
-    return xmodem_event::transmit;
   }
 
   xmodem_event retry() noexcept {

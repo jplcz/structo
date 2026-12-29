@@ -66,3 +66,41 @@ documentation in the header for complete loops.
 - Sender picks 1024-byte packets only in CRC mode and when more than 128
   bytes remain; the tail is padded with `SUB`.
 - Block numbers wrap modulo 256.
+
+## YMODEM
+
+`include/structo/bootldr/ymodem.hpp` sends several files at once, each with its name, time and exact size, so that no
+padding is left. On a PC, `sb kernel.bin initrd.img` of lrzsz sends them and `rb` receives them; minicom and other
+terminal programs call it `ymodem`.
+
+```cpp
+#include <structo/bootldr/ymodem.hpp>
+
+struct loader {
+  bool begin(const structo::bootldr::ymodem_file &f) noexcept {      // f.name, f.size, f.modified
+    used = 0;
+    return f.name == "kernel.bin" && f.size && *f.size <= room.size(); // false ends the transfer
+  }
+  bool data(reloco::span<const std::uint8_t> d) noexcept {
+    if (d.size() > room.size() - used)
+      return false;
+    room.subspan(used, d.size()).copy_from(d);
+    used += d.size();
+    return true;
+  }
+  bool end() noexcept { return true; }
+  reloco::span<std::uint8_t> room;
+  std::size_t used = 0;
+};
+
+loader into{memory};
+auto files = structo::bootldr::receive_files(uart, into);            // how many
+
+const reloco::array<structo::bootldr::ymodem_source, 1> logs{{{"log.txt", log_bytes}}};
+auto sent = structo::bootldr::send_files(uart, logs.as_span());
+```
+
+- The sender chooses the names. Check a name before it becomes part of a path.
+- `ymodem_receiver` and `ymodem_sender` are the engines, used like those of XMODEM.
+- A file that ends early is an error. The size is optional in YMODEM: without it, the padding stays, and `size` is empty.
+- YMODEM-g, which sends without waiting for answers, is not supported.
