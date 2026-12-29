@@ -101,6 +101,10 @@ have a linked, standalone page going into more depth.
 | [`fs/filesystem_ref.hpp`](filesystem_ref.md) | `filesystem_ref`, `filesystem_traits`, `file`, `directory`, `open_flags` | Type-erased read/write filesystem accessor with owning file/directory objects; no concrete filesystem |
 | [`fs/fat.hpp`](fat_filesystem.md) | `fat_filesystem`, `fat_type` | Read-only FAT12/16/32 reader with long file names; implements `filesystem_traits` over a `block_device_ref` |
 | [`fs/ext4.hpp`](ext4_filesystem.md) | `ext4_filesystem` | Read-only ext2/3/4 reader (extents, block maps, symlinks); implements `filesystem_traits` over a `block_device_ref` |
+| [`fs/squashfs.hpp`](read_only_filesystems.md) | `squashfs_filesystem`, `compressed_room`, `compressed_sizes` | squashfs 4.0 reader (gzip, xz, LZ4, zstd); implements `filesystem_traits` over a `block_device_ref` |
+| [`fs/erofs.hpp`](read_only_filesystems.md) | `erofs_filesystem`, `erofs_packed_extra` | EROFS reader, compressed or not (LZ4, LZMA, DEFLATE, zstd, chunks, fragments); implements `filesystem_traits` over a `block_device_ref` |
+| [`fs/cpio.hpp`](read_only_filesystems.md) | `cpio_filesystem`, `cpio_node` | A cpio archive in memory (initramfs) as a filesystem, without copying files |
+| [`fs/block_decompressor.hpp`](read_only_filesystems.md) | `block_decompressor<Codecs...>`, `block_codec`, `decompress_ref` | The decompression formats that a squashfs or EROFS reader has |
 | [`hw/nvme.hpp`](nvme.md) | `nvme_controller<Env>`, `nvme_namespace<Env>`, `nvme_options` | NVM Express driver, polled or by interrupt; each namespace is a `block_device_ref` backend |
 | [`iommu/smmuv3.hpp`](iommu.md), [`iommu/riscv_iommu.hpp`](iommu.md), [`iommu/vtd.hpp`](iommu.md) | `iommu::smmuv3`, `iommu::riscv_iommu`, `iommu::vtd` | IOMMU drivers: which memory each device reaches, and faults; `vtd` also remaps interrupts |
 | [`iommu/iommu.hpp`](iommu.md), [`iommu/page_table.hpp`](iommu.md) | `iommu::page_table`, `iommu::domain`, `iommu::fault`, `iommu::map`, `iommu::unmap` | The address space of a device, in the format of any of these IOMMUs |

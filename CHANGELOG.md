@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Needs reloco 0.15.0 or newer.
+
+- `fs/squashfs.hpp`, `fs/erofs.hpp`, `fs/cpio.hpp`: the read-only filesystems of root partitions and of Linux's
+  initramfs, behind `filesystem_ref`. `fs/block_decompressor.hpp` picks the compression formats that are built in.
+
 ## v0.11.0
 
 - `bootldr/ymodem.hpp`: YMODEM, which sends several files over a serial line with their names and exact sizes.
