@@ -376,6 +376,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_filesystem_ref.cpp
         tests/test_fat.cpp
         tests/test_ext4.cpp
+        tests/test_iso9660.cpp
         tests/test_read_only_fs.cpp
         tests/test_recursive_remapper.cpp
         tests/test_crash_dump.cpp

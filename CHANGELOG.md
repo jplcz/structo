@@ -6,6 +6,7 @@ Needs reloco 0.15.0 or newer.
 
 - `fs/squashfs.hpp`, `fs/erofs.hpp`, `fs/cpio.hpp`: the read-only filesystems of root partitions and of Linux's
   initramfs, behind `filesystem_ref`. `fs/block_decompressor.hpp` picks the compression formats that are built in.
+- `fs/iso9660.hpp`: reads CDs, DVDs and their images, with Rock Ridge and Joliet, and finds what a BIOS or UEFI starts.
 - Raw NAND flash as a `block_device_ref` disk, which spreads the wear, replaces bad blocks and survives a loss of power
   (`hw/nand_disk.hpp`), with drivers for SPI NAND and ONFI chips and error correction in software (`docs/nand.md`).
 - A sampling profiler, for flame graphs of a kernel (`debug/profiler.hpp`), and code coverage without a C library, for
