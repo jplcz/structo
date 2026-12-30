@@ -113,6 +113,7 @@ public:
    * ticket behind one's own would otherwise self-deadlock forever.
    */
   RELOCO_ENTER_ATOMIC void lock() const & noexcept {
+    detail::note_lock<Traits>(*this, lock_event::acquiring);
     STRUCTO_SYNC_LOCK_ASSERT(
         Traits, *this, !is_locked_by_current(),
         "ticket_spin_lock: lock() called while already held by the calling context (self-deadlock)");
@@ -143,6 +144,7 @@ public:
       return false;
     }
     owner_.store(owner_value(), std::memory_order_relaxed);
+    detail::note_lock<Traits>(*this, lock_event::acquired);
     return true;
   }
 
@@ -155,6 +157,7 @@ public:
   RELOCO_LEAVE_ATOMIC void unlock() const & noexcept {
     STRUCTO_SYNC_LOCK_ASSERT(Traits, *this, owner_.load(std::memory_order_relaxed) == owner_value(),
                              "ticket_spin_lock: unlock() by non-owner (or already unlocked)");
+    detail::note_lock<Traits>(*this, lock_event::releasing);
     owner_.store(0, std::memory_order_relaxed);
     now_serving_.fetch_add(1, std::memory_order_release);
   }

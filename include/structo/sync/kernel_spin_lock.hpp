@@ -125,6 +125,7 @@ public:
    * itself can clear).
    */
   RELOCO_ENTER_ATOMIC void lock() const & noexcept {
+    detail::note_lock<Traits>(*this, lock_event::acquiring);
     const std::uintptr_t self = owner_value();
     STRUCTO_SYNC_LOCK_ASSERT(
         Traits, *this, owner_.load(std::memory_order_relaxed) != self,
@@ -152,8 +153,12 @@ public:
   /** @brief Attempts to acquire the lock without spinning; returns whether it succeeded. */
   [[nodiscard]] bool try_lock() const & noexcept {
     std::uintptr_t expected = 0;
-    return owner_.compare_exchange_strong(expected, owner_value(), std::memory_order_acquire,
-                                          std::memory_order_relaxed);
+    if (!owner_.compare_exchange_strong(expected, owner_value(), std::memory_order_acquire,
+                                        std::memory_order_relaxed)) {
+      return false;
+    }
+    detail::note_lock<Traits>(*this, lock_event::acquired);
+    return true;
   }
 
   /**
@@ -164,6 +169,7 @@ public:
   RELOCO_LEAVE_ATOMIC void unlock() const & noexcept {
     STRUCTO_SYNC_LOCK_ASSERT(Traits, *this, owner_.load(std::memory_order_relaxed) == owner_value(),
                              "kernel_spin_lock: unlock() by non-owner (or already unlocked)");
+    detail::note_lock<Traits>(*this, lock_event::releasing);
     owner_.store(0, std::memory_order_release);
   }
 

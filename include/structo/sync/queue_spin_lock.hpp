@@ -79,6 +79,8 @@
 
 namespace structo::sync {
 
+template <typename Traits> class queue_rw_spin_lock;
+
 /**
  * @brief MCS-style queue lock; see this file's top-level docs.
  * @tparam Traits Kernel policy providing `owner_type` and
@@ -142,30 +144,8 @@ public:
    * own already-held lock would otherwise self-deadlock forever.
    */
   RELOCO_ENTER_ATOMIC void lock(node &n) const & noexcept {
-    STRUCTO_SYNC_LOCK_ASSERT(
-        Traits, *this, !is_locked_by_current(),
-        "queue_spin_lock: lock() called while already held by the calling context (self-deadlock)");
-
-    n.next_.store(nullptr, std::memory_order_relaxed);
-    n.waiting_.store(true, std::memory_order_relaxed);
-
-    node *prev = tail_.exchange(&n, std::memory_order_acq_rel);
-    if (prev != nullptr) {
-      RELOCO_UNSAFE("prev was the queue's tail: its owner holds or waits for the lock and does not leave unlock() "
-                    "before it hands over to the node it links, n") {
-        prev->next_.store(&n, std::memory_order_release);
-      }
-
-      backoff bo;
-      softlock_detector lockup(detail::softlock_limit_for<Traits>::value());
-      while (n.waiting_.load(std::memory_order_acquire)) {
-        lockup.tick();
-        bo.spin();
-      }
-    }
-
-    n.waiting_.store(false, std::memory_order_relaxed);
-    owner_.store(owner_value(), std::memory_order_relaxed);
+    detail::note_lock<Traits>(*this, lock_event::acquiring);
+    wait_in_queue(n);
   }
 
   /**
@@ -176,13 +156,10 @@ public:
    * jump the queue.
    */
   [[nodiscard]] bool try_lock(node &n) const & noexcept {
-    node *expected = nullptr;
-    n.next_.store(nullptr, std::memory_order_relaxed);
-    n.waiting_.store(false, std::memory_order_relaxed);
-    if (!tail_.compare_exchange_strong(expected, &n, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+    if (!try_enter(n)) {
       return false;
     }
-    owner_.store(owner_value(), std::memory_order_relaxed);
+    detail::note_lock<Traits>(*this, lock_event::acquired);
     return true;
   }
 
@@ -196,33 +173,8 @@ public:
    * current owner (double-unlock, or unlock from the wrong context).
    */
   RELOCO_LEAVE_ATOMIC void unlock(node &n) const & noexcept {
-    STRUCTO_SYNC_LOCK_ASSERT(Traits, *this, owner_.load(std::memory_order_relaxed) == owner_value(),
-                             "queue_spin_lock: unlock() by non-owner (or already unlocked)");
-    owner_.store(0, std::memory_order_relaxed);
-
-    node *expected = &n;
-    if (tail_.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel, std::memory_order_relaxed)) {
-      // Nobody was queued behind us: the queue is now empty.
-      return;
-    }
-
-    // Someone already won the race to become the new tail (via lock()'s
-    // exchange()) but may not yet have published its node's address into
-    // our `next_` -- a tiny, bounded window inherent to the two-step
-    // enqueue (exchange tail, then link predecessor). Spin briefly for it
-    // to land; this is never a true deadlock risk (no softlock_detector
-    // needed), since whichever core is publishing it is, by construction,
-    // not itself blocked on anything.
-    node *successor = n.next_.load(std::memory_order_acquire);
-    while (successor == nullptr) {
-      reloco::hint::spin_loop();
-      successor = n.next_.load(std::memory_order_acquire);
-    }
-
-    n.next_.store(nullptr, std::memory_order_relaxed);
-    RELOCO_UNSAFE("successor linked itself behind n and spins on its waiting_ flag: alive until this store frees it") {
-      successor->waiting_.store(false, std::memory_order_release);
-    }
+    detail::note_lock<Traits>(*this, lock_event::releasing);
+    leave(n);
   }
 
   /** @brief RAII guard of the exclusive lock; `n` must outlive the returned guard. */
@@ -256,6 +208,77 @@ public:
   }
 
 private:
+  /// A `queue_rw_spin_lock` has one of these inside, whose events are not a lock's.
+  template <typename> friend class queue_rw_spin_lock;
+
+  RELOCO_ENTER_ATOMIC void wait_in_queue(node &n) const & noexcept {
+    STRUCTO_SYNC_LOCK_ASSERT(
+        Traits, *this, !is_locked_by_current(),
+        "queue_spin_lock: lock() called while already held by the calling context (self-deadlock)");
+
+    n.next_.store(nullptr, std::memory_order_relaxed);
+    n.waiting_.store(true, std::memory_order_relaxed);
+
+    node *prev = tail_.exchange(&n, std::memory_order_acq_rel);
+    if (prev != nullptr) {
+      RELOCO_UNSAFE("prev was the queue's tail: its owner holds or waits for the lock and does not leave unlock() "
+                    "before it hands over to the node it links, n") {
+        prev->next_.store(&n, std::memory_order_release);
+      }
+
+      backoff bo;
+      softlock_detector lockup(detail::softlock_limit_for<Traits>::value());
+      while (n.waiting_.load(std::memory_order_acquire)) {
+        lockup.tick();
+        bo.spin();
+      }
+    }
+
+    n.waiting_.store(false, std::memory_order_relaxed);
+    owner_.store(owner_value(), std::memory_order_relaxed);
+  }
+
+  [[nodiscard]] bool try_enter(node &n) const & noexcept {
+    node *expected = nullptr;
+    n.next_.store(nullptr, std::memory_order_relaxed);
+    n.waiting_.store(false, std::memory_order_relaxed);
+    if (!tail_.compare_exchange_strong(expected, &n, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+      return false;
+    }
+    owner_.store(owner_value(), std::memory_order_relaxed);
+    return true;
+  }
+
+  RELOCO_LEAVE_ATOMIC void leave(node &n) const & noexcept {
+    STRUCTO_SYNC_LOCK_ASSERT(Traits, *this, owner_.load(std::memory_order_relaxed) == owner_value(),
+                             "queue_spin_lock: unlock() by non-owner (or already unlocked)");
+    owner_.store(0, std::memory_order_relaxed);
+
+    node *expected = &n;
+    if (tail_.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+      // Nobody was queued behind us: the queue is now empty.
+      return;
+    }
+
+    // Someone already won the race to become the new tail (via lock()'s
+    // exchange()) but may not yet have published its node's address into
+    // our `next_` -- a tiny, bounded window inherent to the two-step
+    // enqueue (exchange tail, then link predecessor). Spin briefly for it
+    // to land; this is never a true deadlock risk (no softlock_detector
+    // needed), since whichever core is publishing it is, by construction,
+    // not itself blocked on anything.
+    node *successor = n.next_.load(std::memory_order_acquire);
+    while (successor == nullptr) {
+      reloco::hint::spin_loop();
+      successor = n.next_.load(std::memory_order_acquire);
+    }
+
+    n.next_.store(nullptr, std::memory_order_relaxed);
+    RELOCO_UNSAFE("successor linked itself behind n and spins on its waiting_ flag: alive until this store frees it") {
+      successor->waiting_.store(false, std::memory_order_release);
+    }
+  }
+
   /** @brief `Traits::current_owner()`, converted to the raw `uintptr_t` stamp, asserting it isn't the reserved `0`. */
   [[nodiscard]] static std::uintptr_t owner_value() noexcept {
     const auto value = static_cast<std::uintptr_t>(Traits::current_owner());

@@ -57,13 +57,31 @@
  *   }
  * };
  * @endcode
+ *
+ * ## `Traits::lock_event(self, event)` -- optional
+ *
+ * Called for each acquisition and release of a lock, for tools that follow which locks are held together: see
+ * `lock_order.hpp`, whose `ordered_traits` provides it. Without it nothing is left of these calls.
  */
 
 #include <reloco/detail/assert.hpp>
 #include <reloco/detail/compat.hpp>
 
+#include <cstdint>
 #include <type_traits>
 #include <utility>
+
+namespace structo::sync {
+
+/** @brief What `Traits::lock_event` is told. Readers and writers are not told apart: in this family a reader waits for
+ * a waiting writer, so both can deadlock alike. */
+enum class lock_event : std::uint8_t {
+  acquiring, ///< Before it begins to wait for the lock.
+  acquired,  ///< It got the lock without waiting (`try_lock`).
+  releasing, ///< Before it lets go of it.
+};
+
+} // namespace structo::sync
 
 namespace structo::sync::detail {
 
@@ -81,6 +99,25 @@ template <typename Traits>
 struct has_lock_panic<Traits,
                       std::void_t<decltype(Traits::panic(std::declval<const char *>(), std::declval<const char *>()))>>
     : std::true_type {};
+
+/** @brief True if `Traits::lock_event(self, event)` is callable for a given `Self`. */
+template <typename Traits, typename Self, typename = void> struct has_lock_event : std::false_type {};
+
+template <typename Traits, typename Self>
+struct has_lock_event<Traits, Self,
+                      std::void_t<decltype(Traits::lock_event(std::declval<const Self &>(),
+                                                              std::declval<::structo::sync::lock_event>()))>>
+    : std::true_type {};
+
+/** @brief Tells `Traits`, if it wants to know. */
+template <typename Traits, typename Self> void note_lock(const Self &self, lock_event event) noexcept {
+  if constexpr (has_lock_event<Traits, Self>::value) {
+    Traits::lock_event(self, event);
+  } else {
+    (void)self;
+    (void)event;
+  }
+}
 
 /**
  * @brief Resolves `Traits::name(self)` if provided, else `nullptr`.

@@ -471,6 +471,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_boot_decompress.cpp
         tests/test_softlock_detector.cpp
         tests/test_kernel_spin_lock.cpp
+        tests/test_lock_order.cpp
         tests/test_ticket_spin_lock.cpp
         tests/test_queue_spin_lock.cpp
         tests/test_rw_spin_lock.cpp

@@ -111,6 +111,7 @@ public:
    * already won admission and is waiting for readers to drain.
    */
   RELOCO_ENTER_ATOMIC void read_lock() const & noexcept {
+    detail::note_lock<Traits>(*this, lock_event::acquiring);
     backoff bo;
     softlock_detector lockup(detail::softlock_limit_for<Traits>::value());
     for (;;) {
@@ -139,7 +140,11 @@ public:
     if ((expected & (writer_bit | writer_waiting_bit)) != 0) {
       return false;
     }
-    return state_.compare_exchange_strong(expected, expected + 1, std::memory_order_acquire, std::memory_order_relaxed);
+    if (!state_.compare_exchange_strong(expected, expected + 1, std::memory_order_acquire, std::memory_order_relaxed)) {
+      return false;
+    }
+    detail::note_lock<Traits>(*this, lock_event::acquired);
+    return true;
   }
 
   /**
@@ -148,6 +153,7 @@ public:
    * or the writer bit is somehow set (corrupted state/misuse).
    */
   RELOCO_LEAVE_ATOMIC void read_unlock() const & noexcept {
+    detail::note_lock<Traits>(*this, lock_event::releasing);
     state_type expected = state_.load(std::memory_order_relaxed);
     for (;;) {
       STRUCTO_SYNC_LOCK_ASSERT(
@@ -173,10 +179,11 @@ public:
    * non-recursive lock, so that would otherwise self-deadlock.
    */
   RELOCO_ENTER_ATOMIC void write_lock(node &n) const & noexcept {
+    detail::note_lock<Traits>(*this, lock_event::acquiring);
     // Writer-vs-writer admission is fully delegated to writer_queue_:
     // its own self-deadlock assert (keyed to the same Traits::current_owner())
     // covers a recursive write_lock() by the current writer for free.
-    writer_queue_.lock(n);
+    writer_queue_.wait_in_queue(n);
 
     state_.fetch_or(writer_waiting_bit, std::memory_order_relaxed);
 
@@ -202,17 +209,18 @@ public:
    * readers already racing it.
    */
   [[nodiscard]] bool try_write_lock(node &n) const & noexcept {
-    if (!writer_queue_.try_lock(n)) {
+    if (!writer_queue_.try_enter(n)) {
       return false;
     }
 
     state_type expected = 0;
     if (!state_.compare_exchange_strong(expected, writer_bit, std::memory_order_acquire, std::memory_order_relaxed)) {
-      writer_queue_.unlock(n);
+      writer_queue_.leave(n);
       return false;
     }
 
     owner_.store(owner_value(), std::memory_order_relaxed);
+    detail::note_lock<Traits>(*this, lock_event::acquired);
     return true;
   }
 
@@ -228,9 +236,10 @@ public:
   RELOCO_LEAVE_ATOMIC void write_unlock(node &n) const & noexcept {
     STRUCTO_SYNC_LOCK_ASSERT(Traits, *this, owner_.load(std::memory_order_relaxed) == owner_value(),
                              "queue_rw_spin_lock: write_unlock() by non-owner (or already unlocked)");
+    detail::note_lock<Traits>(*this, lock_event::releasing);
     owner_.store(0, std::memory_order_relaxed);
     state_.store(0, std::memory_order_release);
-    writer_queue_.unlock(n);
+    writer_queue_.leave(n);
   }
 
   /** @brief RAII guard of the shared (read) lock. */

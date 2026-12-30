@@ -125,6 +125,7 @@ public:
    * starvation).
    */
   RELOCO_ENTER_ATOMIC void read_lock() const & noexcept {
+    detail::note_lock<Traits>(*this, lock_event::acquiring);
     backoff bo;
     softlock_detector lockup(detail::softlock_limit_for<Traits>::value());
     for (;;) {
@@ -153,7 +154,11 @@ public:
     if ((expected & (writer_bit | writer_waiting_bit)) != 0) {
       return false;
     }
-    return state_.compare_exchange_strong(expected, expected + 1, std::memory_order_acquire, std::memory_order_relaxed);
+    if (!state_.compare_exchange_strong(expected, expected + 1, std::memory_order_acquire, std::memory_order_relaxed)) {
+      return false;
+    }
+    detail::note_lock<Traits>(*this, lock_event::acquired);
+    return true;
   }
 
   /**
@@ -162,6 +167,7 @@ public:
    * or the writer bit is somehow set (corrupted state/misuse).
    */
   RELOCO_LEAVE_ATOMIC void read_unlock() const & noexcept {
+    detail::note_lock<Traits>(*this, lock_event::releasing);
     state_type expected = state_.load(std::memory_order_relaxed);
     for (;;) {
       STRUCTO_SYNC_LOCK_ASSERT(
@@ -186,6 +192,7 @@ public:
    * state only the caller itself can clear).
    */
   RELOCO_ENTER_ATOMIC void write_lock() const & noexcept {
+    detail::note_lock<Traits>(*this, lock_event::acquiring);
     const std::uintptr_t self = owner_value();
     STRUCTO_SYNC_LOCK_ASSERT(
         Traits, *this, owner_.load(std::memory_order_relaxed) != self,
@@ -226,6 +233,7 @@ public:
       return false;
     }
     owner_.store(owner_value(), std::memory_order_relaxed);
+    detail::note_lock<Traits>(*this, lock_event::acquired);
     return true;
   }
 
@@ -238,6 +246,7 @@ public:
   RELOCO_LEAVE_ATOMIC void write_unlock() const & noexcept {
     STRUCTO_SYNC_LOCK_ASSERT(Traits, *this, owner_.load(std::memory_order_relaxed) == owner_value(),
                              "rw_spin_lock: write_unlock() by non-owner (or already unlocked)");
+    detail::note_lock<Traits>(*this, lock_event::releasing);
     owner_.store(0, std::memory_order_relaxed);
     state_.store(0, std::memory_order_release);
   }
