@@ -107,6 +107,7 @@ have a linked, standalone page going into more depth.
 | [`fs/cpio.hpp`](read_only_filesystems.md) | `cpio_filesystem`, `cpio_node` | A cpio archive in memory (initramfs) as a filesystem, without copying files |
 | [`fs/block_decompressor.hpp`](read_only_filesystems.md) | `block_decompressor<Codecs...>`, `block_codec`, `decompress_ref` | The decompression formats that a squashfs or EROFS reader has |
 | [`hw/nvme.hpp`](nvme.md) | `nvme_controller<Env>`, `nvme_namespace<Env>`, `nvme_options` | NVM Express driver, polled or by interrupt; each namespace is a `block_device_ref` backend |
+| [`hw/ahci.hpp`](ahci.md) | `ahci_controller<Env>`, `ahci_port<Env>`, `ahci_options` | SATA driver for AHCI controllers, polled or by interrupt; the disk or CD/DVD drive on each port is a `block_device_ref` backend |
 | [`iommu/smmuv3.hpp`](iommu.md), [`iommu/riscv_iommu.hpp`](iommu.md), [`iommu/vtd.hpp`](iommu.md) | `iommu::smmuv3`, `iommu::riscv_iommu`, `iommu::vtd` | IOMMU drivers: which memory each device reaches, and faults; `vtd` also remaps interrupts |
 | [`iommu/iommu.hpp`](iommu.md), [`iommu/page_table.hpp`](iommu.md) | `iommu::page_table`, `iommu::domain`, `iommu::fault`, `iommu::map`, `iommu::unmap` | The address space of a device, in the format of any of these IOMMUs |
 | [`hw/ram_disk.hpp`](ram_disk.md) | `ram_disk` | RAM-backed block device |

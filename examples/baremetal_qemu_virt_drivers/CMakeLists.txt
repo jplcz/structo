@@ -35,6 +35,7 @@ add_executable(drivers_test
     test_pci.cpp
     test_virtio_net.cpp
     test_nvme.cpp
+    test_ahci.cpp
     test_usb.cpp
     ${libc_dir}/memchr.c
     ${libc_dir}/memcmp.c

@@ -14,6 +14,7 @@ Needs reloco 0.15.0 or newer.
 - IPv6 on Ethernet: neighbour discovery, SLAAC, DHCPv6 and multicast listener reports, for TCP and UDP sockets
   (`netstack<Mtu, true>`, `docs/ipv6.md`). Sockets take a `net::ip_address` now, which IPv4 addresses turn into, and
   packet handlers a `net::ip_packet`.
+- `hw/ahci.hpp`: a driver for SATA disks and CD/DVD drives on AHCI controllers (`docs/ahci.md`).
 
 ## v0.11.0
 

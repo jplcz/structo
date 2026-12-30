@@ -29,6 +29,14 @@ truncate -s 0 "$build/nvme.img" && truncate -s 4M "$build/nvme.img"
 printf nvme | dd of="$build/nvme.img" conv=notrunc status=none
 set -- "$@" -drive if=none,id=disk0,format=raw,file="$build/nvme.img" -device pcie-root-port,id=rp2,chassis=3 \
     -device nvme,bus=rp2,drive=disk0,serial=structo
+# SATA: a 4 MiB disk that starts with "sata", a 1 MiB CD with "cd" in its block 16, and nothing on the other ports.
+truncate -s 0 "$build/sata.img" && truncate -s 4M "$build/sata.img"
+printf sata | dd of="$build/sata.img" conv=notrunc status=none
+truncate -s 0 "$build/cd.img" && truncate -s 1M "$build/cd.img"
+printf cd | dd of="$build/cd.img" bs=2048 seek=16 conv=notrunc status=none
+set -- "$@" -device ahci,id=sata -drive if=none,id=disk1,format=raw,file="$build/sata.img" \
+    -device ide-hd,bus=sata.0,drive=disk1,serial=sata1 \
+    -drive if=none,id=cd0,format=raw,media=cdrom,readonly=on,file="$build/cd.img" -device ide-cd,bus=sata.1,drive=cd0
 # USB: the same tree on an xHCI and on an OHCI: a hub on the hub on a root port, and a disk on that.
 usb_disk() { # controller, image
     truncate -s 0 "$build/$2.img" && truncate -s 1M "$build/$2.img"

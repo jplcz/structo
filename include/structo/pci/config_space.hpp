@@ -120,6 +120,7 @@ inline constexpr std::uint16_t single_root_io_virtualization = 0x0010;
 
 /** @brief Class codes (class and subclass, programming interface) drivers here match on. */
 namespace class_code {
+inline constexpr std::uint32_t ahci = 0x01'06'01;
 inline constexpr std::uint32_t nvme = 0x01'08'02;
 inline constexpr std::uint32_t host_bridge = 0x06'00;
 inline constexpr std::uint32_t pci_bridge = 0x06'04;

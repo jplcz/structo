@@ -21,6 +21,7 @@
 void test_pci() noexcept;
 void test_virtio_net() noexcept;
 void test_nvme() noexcept;
+void test_ahci() noexcept;
 void test_usb() noexcept;
 
 namespace {
@@ -181,6 +182,7 @@ extern "C" void test_main() {
   test_pci();
   test_virtio_net();
   test_nvme();
+  test_ahci();
   test_usb();
   finish();
 }
