@@ -76,7 +76,9 @@ times (RFC 6298), slow start, congestion avoidance and fast recovery (RFC 5681, 
 resets and SYNs get an answer instead of an effect (RFC 5961). At most `backlog` connections of a listener wait to be
 opened or accepted; there are no SYN cookies.
 
-Not supported: selective acknowledgements, timestamps, urgent data, path MTU discovery, IPv6.
+Path MTU discovery works with IPv6; IPv4 routers' "fragmentation needed" is ignored.
+
+Not supported: selective acknowledgements, timestamps, urgent data.
 
 ## Without the stack
 

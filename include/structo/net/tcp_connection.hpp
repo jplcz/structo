@@ -41,7 +41,7 @@
 namespace structo::net {
 
 struct tcp_config {
-  std::uint16_t mss = 536;             ///< The largest payload to receive in a segment: the MTU less 40.
+  std::uint16_t mss = 536;             ///< The largest payload to receive in a segment over IPv4: the MTU less 40.
   bool nodelay = true;                 ///< Send small pieces at once. False: collect them while data is on its way.
   std::uint8_t retries = 8;            ///< Of one segment, before the connection fails with `timed_out`.
   std::uint8_t connect_retries = 5;    ///< The same for the first segment.
@@ -55,8 +55,8 @@ struct tcp_config {
 
 /** @brief Both ends of a connection. */
 struct tcp_endpoints {
-  ipv4_address local{};
-  ipv4_address remote{};
+  ip_address local{};
+  ip_address remote{};
   std::uint16_t local_port = 0;
   std::uint16_t remote_port = 0;
   [[nodiscard]] friend constexpr bool operator==(const tcp_endpoints &a, const tcp_endpoints &b) noexcept {
@@ -201,6 +201,22 @@ public:
     receive_synchronized(s, now);
   }
 
+  /** @brief A router says that packets larger than @p mtu do not get through (ICMPv6 "packet too big"), and quotes one
+   * that begins with sequence number @p seq. Segments are smaller from now on. */
+  void path_mtu(std::uint32_t mtu, std::uint32_t seq, std::uint64_t now) noexcept {
+    const std::uint32_t headers =
+        static_cast<std::uint32_t>(at_.remote.is_ipv6() ? ipv6_header_size : ipv4_header_size) + tcp_header_size;
+    const std::uint32_t least = at_.remote.is_ipv6() ? ipv6_min_mtu : 576;
+    const std::uint32_t mss = (mtu < least ? least : mtu) - headers;
+    // Only for what is on its way: others cannot know its numbers.
+    if (!synchronized() || tcp_before(seq, una_) || !tcp_before(seq, max_) || mss >= segment_size())
+      return;
+    peer_mss_ = static_cast<std::uint16_t>(mss);
+    timing_ = false;
+    next_ = una_; // all of it again, in smaller pieces
+    resend_at_ = now + rto();
+  }
+
   /**
    * @brief The segment to send now, written to @p out with room for `mss` + 28 bytes: its size, or 0 if there is
    * nothing to send before `deadline()`. Call it again until then, and after every other call.
@@ -266,7 +282,7 @@ private:
   void begin(const tcp_endpoints &e, std::uint32_t iss, std::uint64_t now) noexcept {
     at_ = e;
     iss_ = una_ = next_ = max_ = recover_ = iss;
-    peer_mss_ = 536;
+    peer_mss_ = e.remote.is_ipv6() ? std::uint16_t{1220} : std::uint16_t{536};
     heard_at_ = now;
   }
   void closed(reloco::optional<error> why) noexcept {
@@ -415,7 +431,12 @@ private:
 
   // ---- what we sent ----
 
-  [[nodiscard]] std::uint32_t segment_size() const noexcept { return peer_mss_ < cfg_.mss ? peer_mss_ : cfg_.mss; }
+  /** What we take in a segment: IPv6's header is longer. */
+  [[nodiscard]] std::uint16_t own_mss() const noexcept {
+    constexpr std::uint16_t more = ipv6_header_size - ipv4_header_size;
+    return at_.remote.is_ipv6() && cfg_.mss > more ? static_cast<std::uint16_t>(cfg_.mss - more) : cfg_.mss;
+  }
+  [[nodiscard]] std::uint32_t segment_size() const noexcept { return peer_mss_ < own_mss() ? peer_mss_ : own_mss(); }
   [[nodiscard]] std::uint32_t in_flight() const noexcept { return next_ - una_; }
 
   void take_ack(const tcp_segment &s, std::uint64_t now) noexcept {
@@ -566,7 +587,7 @@ private:
     tcp_segment s = header(iss_, static_cast<std::uint8_t>(tcp_flag::syn | (reply ? tcp_flag::ack : 0)));
     const std::uint32_t window = room();
     s.window = static_cast<std::uint16_t>(window < 0xFFFF ? window : 0xFFFF);
-    s.mss = cfg_.mss;
+    s.mss = own_mss();
     if (!reply) {
       s.ack = 0;
       s.window_scale = shift_;
@@ -648,7 +669,7 @@ private:
   /** Whether the window can open far enough to be worth telling. */
   [[nodiscard]] bool window_grew() const noexcept {
     const std::uint32_t half = static_cast<std::uint32_t>(rx_.size() / 2);
-    const std::uint32_t step = half < cfg_.mss ? half : cfg_.mss;
+    const std::uint32_t step = half < own_mss() ? half : own_mss();
     return static_cast<std::int32_t>(rcv_next_ + room() - edge_) >= static_cast<std::int32_t>(step);
   }
 

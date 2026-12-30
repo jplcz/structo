@@ -53,8 +53,9 @@ reloco::local_task<void> echo_task(bootldr::udp_socket &s) noexcept {
     auto rx = co_await s.receive_from(reloco::span<std::uint8_t>(buf));
     if (!rx)
       co_return;
-    logger.info("udp echo: {} bytes from {}.{}.{}.{}:{}", rx->size, rx->source.octets[0], rx->source.octets[1],
-                rx->source.octets[2], rx->source.octets[3], rx->source_port);
+    const net::ipv4_address from = rx->source.ipv4().value_or(net::ipv4_address{});
+    logger.info("udp echo: {} bytes from {}.{}.{}.{}:{}", rx->size, from.octets[0], from.octets[1], from.octets[2],
+                from.octets[3], rx->source_port);
     (void)co_await s.send_to(rx->source, rx->source_port, reloco::span<const std::uint8_t>(buf).first(rx->size));
   }
 }

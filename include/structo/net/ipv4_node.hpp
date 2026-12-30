@@ -31,6 +31,11 @@
  * `configure()` applies a static or DHCP-learned `ipv4_config` at any time
  * (see `dhcp_client.hpp`); `configure({})` returns to the unconfigured state.
  *
+ * ## IPv6
+ *
+ * `receive_ip()` and `send_from()` are the same for both families, on a device that speaks IPv6 (an `ethernet_device`
+ * with an `ipv6_port`, which has the addresses). Programs that do not call them pay nothing for it.
+ *
  * @code
  * structo::hw::slip_device<1006> slip{uart};
  * structo::hw::polled_net_device<decltype(slip)> pnd{slip};
@@ -53,7 +58,10 @@
  */
 
 #include "icmp.hpp"
+#include "icmpv6.hpp"
+#include "ip_address.hpp"
 #include "ipv4_config.hpp"
+#include "ipv6_interface.hpp"
 
 #if RELOCO_HAS_COROUTINES
 
@@ -111,6 +119,84 @@ public:
     }
   }
 
+  /** @brief `receive` for both families: IPv6 packets for an address or group of the device come, too, but for echo
+   * requests, which are answered. */
+  [[nodiscard]] reloco::local_task<ip_packet> receive_ip(span<std::uint8_t> buf RELOCO_LIFETIMEBOUND) const noexcept {
+    if (rx_busy_.get())
+      co_await reloco::unexpected(error::busy);
+    const flag_guard guard{rx_busy_};
+    for (;;) {
+      auto frame = co_await dev_.receive(buf);
+      const span<const std::uint8_t> got = span<const std::uint8_t>(buf).first(co_await std::move(frame));
+      if (!got.empty() && (got[0] >> 4) == 6) {
+        const auto v6 = dev_.ipv6();
+        const auto pkt = parse_ipv6(got);
+        if (!v6 || !pkt || !v6->borrow()->accepts(pkt->header.dst))
+          continue;
+        if (pkt->header.protocol == ip_proto_icmpv6) {
+          const auto m = parse_icmpv6(pkt->payload, pkt->header.src, pkt->header.dst);
+          if (!m)
+            continue;
+          if (m->type == icmpv6_type::echo_request) {
+            (void)co_await reply_echo(pkt->header, *m); // a failed reply is just a lost ping
+            continue;
+          }
+        }
+        co_return ip_packet(*pkt);
+      }
+      const auto pkt = parse_ipv4(got);
+      if (!pkt || (configured() && pkt->header.dst != address() && !pkt->header.dst.is_broadcast()))
+        continue;
+      if (pkt->header.protocol == ip_proto_icmp) {
+        const auto echo = parse_icmp_echo(pkt->payload);
+        if (configured() && echo && echo->type == icmp_echo_request)
+          (void)co_await reply_echo(pkt->header.src, *echo);
+        continue;
+      }
+      co_return ip_packet(*pkt);
+    }
+  }
+
+  /** @brief The address of ours to talk to @p dst from; unspecified if there is none. */
+  [[nodiscard]] ip_address source_for(const ip_address &dst) const noexcept {
+    const auto to = dst.ipv6();
+    if (!to)
+      return address();
+    const auto v6 = dev_.ipv6();
+    return v6 ? v6->borrow()->source_for(*to).value_or(ipv6_address{}) : ipv6_address{};
+  }
+
+  /** @brief Builds and sends one datagram of either family, as `send`, but from an address that is given: checksums
+   * in @p payload cover it. `error::invalid_state` without an IPv6 address: see `source_for`. */
+  [[nodiscard]] reloco::local_task<void> send_from(std::uint8_t protocol, ip_address src, ip_address dst,
+                                                   span<const std::uint8_t> payload) const noexcept {
+    auto tx = tx_.try_borrow_mut();
+    if (!tx)
+      co_await reloco::unexpected(error::busy);
+    const span<std::uint8_t> out = (**tx).as_span();
+    std::size_t n = 0;
+    if (const auto from = src.ipv6(), to = dst.ipv6(); from && to) {
+      if (from->is_unspecified()) // nobody could answer
+        co_await reloco::unexpected(error::invalid_state);
+      ipv6_header h;
+      h.protocol = protocol;
+      h.hop_limit = hop_limit();
+      h.src = *from;
+      h.dst = *to;
+      n = co_await build_ipv6(h, payload, out);
+    } else if (const auto from4 = src.ipv4(), to4 = dst.ipv4(); from4 && to4) {
+      ipv4_header h;
+      h.protocol = protocol;
+      h.src = *from4;
+      h.dst = *to4;
+      h.identification = take_id();
+      n = co_await build_ipv4(h, payload, out);
+    } else {
+      co_await reloco::unexpected(error::invalid_argument);
+    }
+    co_await co_await dev_.send(span<const std::uint8_t>(out).first(n));
+  }
+
   /** @brief Builds and sends one datagram to `dst`; completes once the device accepted it. */
   [[nodiscard]] reloco::local_task<void> send(std::uint8_t protocol, ipv4_address dst,
                                               span<const std::uint8_t> payload) const noexcept {
@@ -131,6 +217,9 @@ public:
 
   /** @brief The device the node runs on: the one handle through which the stack also polls and services it. */
   [[nodiscard]] hw::net_device_ref device() const noexcept { return dev_; } // what the handle borrows, not the node
+
+  /** @brief What the device knows of IPv6 on its link; empty if it does not speak it. */
+  [[nodiscard]] reloco::optional<const ipv6_port &> ipv6() const noexcept RELOCO_LIFETIMEBOUND { return dev_.ipv6(); }
 
 private:
   // Clears the in-flight flag on every exit path, including destruction of a parked coroutine.
@@ -166,6 +255,34 @@ private:
     std::size_t n = co_await build_ipv4(h, reloco::span<const std::uint8_t>(icmp.as_span()).first(m), out.as_span());
     auto sent = co_await dev_.send(reloco::span<const std::uint8_t>(out.as_span()).first(n));
     co_await std::move(sent);
+  }
+
+  [[nodiscard]] std::uint8_t hop_limit() const noexcept {
+    const auto v6 = dev_.ipv6();
+    return v6 ? v6->borrow()->hop_limit() : std::uint8_t{64};
+  }
+
+  // Put together in tx_: the data first, then the headers in front of it.
+  reloco::local_task<void> reply_echo(ipv6_header request, icmpv6_message m) const noexcept {
+    const ip_address from = request.dst.is_multicast() ? source_for(request.src) : ip_address(request.dst);
+    auto tx = tx_.try_borrow_mut();
+    if (!tx)
+      co_await reloco::unexpected(error::busy);
+    const span<std::uint8_t> out = (**tx).as_span();
+    constexpr std::size_t data_at = ipv6_header_size + icmpv6_header_size;
+    if (from.is_unspecified() || request.src.is_multicast() || request.src.is_unspecified() ||
+        out.size() < data_at + m.body.size())
+      co_await reloco::unexpected(error::invalid_argument);
+    ipv6_header h;
+    h.protocol = ip_proto_icmpv6;
+    h.hop_limit = hop_limit();
+    h.src = from.ipv6().value_or(ipv6_address{});
+    h.dst = request.src;
+    out.subspan(data_at, m.body.size()).copy_from(m.body);
+    const std::size_t size = co_await build_icmpv6(icmpv6_type::echo_reply, 0, m.rest, m.body.size(), h.src, h.dst,
+                                                   out.subspan(ipv6_header_size));
+    const std::size_t n = co_await build_ipv6_header(h, size, out);
+    co_await co_await dev_.send(span<const std::uint8_t>(out).first(n));
   }
 
   hw::net_device_ref dev_;

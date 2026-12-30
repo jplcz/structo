@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 // virtio-net over PCI: a packet to QEMU's user-mode network and its answer, first polled, then by MSI-X. Then TCP over
-// it, with QEMU's TCP and the host's programs at the other end.
+// it, with QEMU's TCP and the host's programs at the other end, and IPv6 with QEMU as the router.
 
 #include "board.hpp"
 
@@ -65,7 +65,7 @@ bool take_answer(driver &drv) noexcept {
   return found;
 }
 
-using stack = structo::bootldr::netstack<1500>;
+using stack = structo::bootldr::netstack<1500, true>;
 using structo::bootldr::tcp_stream;
 
 /** What the tasks report. */
@@ -74,6 +74,7 @@ struct tcp_seen {
   mutable bool echo_ok = false;
   mutable bool refused = false;
   mutable unsigned served = 0;
+  mutable bool pinged = false;
   mutable bool done = false; ///< The host got its answers.
 };
 
@@ -128,13 +129,32 @@ reloco::local_task<void> serve(const stack &net, const tcp_seen &seen) {
   }
 }
 
+constexpr structo::net::ipv6_address router{0xFEC0, 0, 0, 0, 0, 0, 0, 2};
+
+/** Asks the router for an echo until one comes. */
+reloco::local_task<void> ping(const stack &net, const tcp_seen &seen) {
+  while (!seen.pinged) {
+    reloco::array<std::uint8_t, 64> m{};
+    const auto from = net.ip().source_for(router).ipv6();
+    if (from) {
+      const std::size_t n = co_await structo::net::build_icmpv6(structo::net::icmpv6_type::echo_request, 0, 0x00010002,
+                                                                m.size() - 8, *from, router, m.as_span());
+      (void)co_await net.ip().send_from(structo::net::ip_proto_icmpv6, *from, router,
+                                        reloco::span<const std::uint8_t>(m.as_span()).first(n));
+    }
+    (void)co_await reloco::io::sleep_for(net.io(), reloco::duration::from_millis(200));
+  }
+}
+
 void test_tcp(driver &drv) noexcept {
   structo::bootldr::reactor r;
   (void)r.open();
   structo::hw::ethernet_nic<driver> nic(drv);
   structo::hw::polled_net_device<decltype(nic)> frames(nic);
   const auto clock = []() noexcept -> std::uint64_t { return board::now_ms(); };
-  structo::hw::ethernet_device<1500> eth(structo::hw::net_device_ref(frames), clock);
+  reloco::array<structo::net::ipv6_neighbor, 8> neighbors{};
+  const structo::net::ipv6_port v6(drv.read_mac(), neighbors.as_span());
+  structo::hw::ethernet_device<1500, 8, true> eth(structo::hw::net_device_ref(frames), clock, v6);
   structo::bootldr::netstack_config cfg;
   cfg.dhcp = true;
   cfg.tcp.secret = reloco::siphash_key{board::now_ms(), 1}; // a real kernel has better
@@ -154,6 +174,14 @@ void test_tcp(driver &drv) noexcept {
   structo::bootldr::task_handle<> client(r), server(r);
   (void)server.spawn(serve(net, seen));
   (void)client.spawn(echo(net, seen));
+  net.set_packet_handler([&seen](const structo::net::ip_packet &p) noexcept {
+    if (p.protocol == structo::net::ip_proto_icmpv6 && p.src == structo::net::ip_address(router) && p.payload[0] == 129)
+      seen.pinged = true;
+  });
+  structo::bootldr::task_handle<> pinger(r);
+  (void)pinger.spawn(ping(net, seen));
+  board::check(run_until([&] { return net.ready_ipv6(); }, 10'000), "ipv6: address from the router's prefix");
+  board::check(run_until([&] { return seen.pinged; }, 10'000), "ipv6: the router answers a ping");
   board::check(run_until([&] { return seen.echo_ok; }, 10'000), "tcp: 200 kB to the host and back");
   board::check(run_until([&] { return seen.refused; }, 5000), "tcp: a connection nobody takes fails");
   board::check(run_until([&] { return seen.done && seen.served >= 3; }, 10'000),

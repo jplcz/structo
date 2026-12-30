@@ -179,10 +179,10 @@ to the packet handler (or is counted in `stats().rx_dropped`). It is the attach
 point for other protocols and can be used today to experiment:
 
 ```cpp
-// Called from the rx task for every other IPv4 datagram addressed to us.
+// Called from the rx task for every other IP datagram addressed to us.
 // `pkt` (and its payload view) is valid only during the call: copy what you need.
-void on_packet(const net::ipv4_packet &pkt) noexcept {
-  if (pkt.header.protocol == 47) { // GRE
+void on_packet(const net::ip_packet &pkt) noexcept {
+  if (pkt.protocol == 47) { // GRE
     // pkt.payload ...
   }
 }

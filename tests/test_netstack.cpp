@@ -83,7 +83,7 @@ protected:
   }
 };
 
-bytes ip_packet(std::uint8_t proto, ipv4_address src, ipv4_address dst, const bytes &payload) {
+bytes ipv4_bytes(std::uint8_t proto, ipv4_address src, ipv4_address dst, const bytes &payload) {
   bytes ip = make_bytes(ipv4_header_size + payload.size(), 0);
   ipv4_header h;
   h.protocol = proto;
@@ -97,7 +97,7 @@ bytes echo_request(ipv4_address src, ipv4_address dst) {
   bytes icmp = make_bytes(icmp_echo_header_size + 2, 0);
   const bytes data = make_bytes({0xAB, 0xCD});
   EXPECT_TRUE(build_icmp_echo(icmp_echo_request, 7, 1, data, icmp).has_value());
-  return ip_packet(ip_proto_icmp, src, dst, icmp);
+  return ipv4_bytes(ip_proto_icmp, src, dst, icmp);
 }
 
 // A DHCP server reply (OFFER/ACK) carrying `leased`.
@@ -133,7 +133,7 @@ bytes dhcp_packet(const bytes &bootp) {
   bytes udp = make_bytes(udp_header_size + bootp.size(), 0);
   const ipv4_address bcast{255, 255, 255, 255};
   EXPECT_TRUE(build_udp(dhcp_server_port, dhcp_client_port, bootp, server, bcast, udp).has_value());
-  return ip_packet(ip_proto_udp, server, bcast, udp);
+  return ipv4_bytes(ip_proto_udp, server, bcast, udp);
 }
 
 struct seen {
@@ -144,7 +144,7 @@ struct seen {
 bytes udp_packet(ipv4_address src, std::uint16_t sport, ipv4_address dst, std::uint16_t dport, const bytes &payload) {
   bytes udp = make_bytes(udp_header_size + payload.size(), 0);
   EXPECT_TRUE(build_udp(sport, dport, payload, src, dst, udp).has_value());
-  return ip_packet(ip_proto_udp, src, dst, udp);
+  return ipv4_bytes(ip_proto_udp, src, dst, udp);
 }
 
 // Receives one datagram on `s` and sends it straight back to its sender.
@@ -312,15 +312,15 @@ TEST_F(Netstack, UnhandledDatagramsAreDroppedOrPassedToHandler) {
   step();
 
   const bytes payload = make_bytes({1, 2, 3});
-  inject(ip_packet(ip_proto_udp, host, board, payload));
+  inject(ipv4_bytes(ip_proto_udp, host, board, payload));
   step();
   EXPECT_EQ(net.stats().rx_dropped, 1u);
 
-  net.set_packet_handler([&s](const ipv4_packet &p) noexcept {
+  net.set_packet_handler([&s](const structo::net::ip_packet &p) noexcept {
     ++s->count;
-    s->protocol = p.header.protocol;
+    s->protocol = p.protocol;
   });
-  inject(ip_packet(ip_proto_udp, host, board, payload));
+  inject(ipv4_bytes(ip_proto_udp, host, board, payload));
   step();
   EXPECT_EQ(s->count, 1);
   EXPECT_EQ(s->protocol, ip_proto_udp);

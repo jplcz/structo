@@ -9,7 +9,7 @@
  * window scale). `tcp_connection.hpp` is the protocol, `bootldr/tcp_socket.hpp` the sockets. C++20 only.
  */
 
-#include "ipv4.hpp"
+#include "ip_address.hpp"
 
 #if RELOCO_HAS_COROUTINES
 
@@ -57,12 +57,12 @@ struct RELOCO_POINTER tcp_segment {
 /** @brief Decodes the segment carried between @p src and @p dst. `error::invalid_argument` if it is truncated or its
  * checksum is wrong; options it does not know are skipped, malformed ones end the options. */
 [[nodiscard]] inline result<tcp_segment> parse_tcp(span<const std::uint8_t> d RELOCO_LIFETIMEBOUND,
-                                                   const ipv4_address &src, const ipv4_address &dst) noexcept {
+                                                   const ip_address &src, const ip_address &dst) noexcept {
   if (d.size() < tcp_header_size)
     return reloco::unexpected(error::invalid_argument);
   const std::size_t header = static_cast<std::size_t>(d[12] >> 4) * 4;
   if (header < tcp_header_size || header > d.size() ||
-      internet_checksum(d, ipv4_pseudo_header_sum(src, dst, ip_proto_tcp, d.size())) != 0)
+      internet_checksum(d, ip_pseudo_header_sum(src, dst, ip_proto_tcp, d.size())) != 0)
     return reloco::unexpected(error::invalid_argument);
   const auto be16 = [&d](std::size_t i) noexcept { return static_cast<std::uint16_t>((d[i] << 8) | d[i + 1]); };
   tcp_segment s;
@@ -101,7 +101,7 @@ struct RELOCO_POINTER tcp_segment {
  * not looked at.
  */
 [[nodiscard]] inline result<std::size_t> build_tcp(const tcp_segment &s, std::size_t payload_size,
-                                                   const ipv4_address &src, const ipv4_address &dst,
+                                                   const ip_address &src, const ip_address &dst,
                                                    span<std::uint8_t> out) noexcept {
   const std::size_t header = tcp_header_length(s);
   const std::size_t total = header + payload_size;
@@ -133,7 +133,7 @@ struct RELOCO_POINTER tcp_segment {
     out[27] = 1;
   }
   put16(16, internet_checksum(span<const std::uint8_t>(out.first(total)),
-                              ipv4_pseudo_header_sum(src, dst, ip_proto_tcp, total)));
+                              ip_pseudo_header_sum(src, dst, ip_proto_tcp, total)));
   return total;
 }
 

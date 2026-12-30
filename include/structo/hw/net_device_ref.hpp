@@ -80,6 +80,7 @@ using namespace reloco;
 namespace net {
 struct ipv4_config;
 class ppp_link;
+class ipv6_port;
 } // namespace net
 
 namespace hw {
@@ -106,7 +107,7 @@ template <typename Traits, typename Backend>
 struct net_has_mac_address<Traits, Backend, std::void_t<decltype(Traits::mac_address(std::declval<Backend &>()))>>
     : std::true_type {};
 
-// The optional services: Traits::poll, configure_ipv4, service and ppp_link.
+// The optional services: Traits::poll, configure_ipv4, service, ppp_link and ipv6.
 template <typename Traits, typename Backend, typename = void> struct net_has_poll : std::false_type {};
 template <typename Traits, typename Backend>
 struct net_has_poll<Traits, Backend, std::void_t<decltype(Traits::poll(std::declval<Backend &>()))>> : std::true_type {
@@ -125,6 +126,10 @@ template <typename Traits, typename Backend, typename = void> struct net_has_ppp
 template <typename Traits, typename Backend>
 struct net_has_ppp_link<Traits, Backend, std::void_t<decltype(Traits::ppp_link(std::declval<Backend &>()))>>
     : std::true_type {};
+template <typename Traits, typename Backend, typename = void> struct net_has_ipv6 : std::false_type {};
+template <typename Traits, typename Backend>
+struct net_has_ipv6<Traits, Backend, std::void_t<decltype(Traits::ipv6(std::declval<Backend &>()))>> : std::true_type {
+};
 
 } // namespace detail
 
@@ -146,6 +151,7 @@ public:
     void (*configure_ipv4)(void *ctx, const net::ipv4_config &cfg) noexcept {};
     local_task<void> (*service)(void *ctx) noexcept {};
     net::ppp_link *(*ppp_link)(void *ctx) noexcept {};
+    const net::ipv6_port *(*ipv6)(void *ctx) noexcept {};
   };
 
   constexpr net_device_ref() noexcept = default;
@@ -223,6 +229,18 @@ public:
       return reloco::optional<net::ppp_link &>(*l);
     }
   }
+  /** @brief What the device knows of IPv6 on its link: addresses, routers and neighbours; empty if it does not speak
+   * it. */
+  [[nodiscard]] reloco::optional<const net::ipv6_port &> ipv6() const noexcept RELOCO_LIFETIMEBOUND {
+    if (!vtbl_ || vtbl_->ipv6 == nullptr)
+      return reloco::nullopt;
+    const net::ipv6_port *i = vtbl_->ipv6(ctx_.get());
+    if (i == nullptr)
+      return reloco::nullopt;
+    RELOCO_UNSAFE("the backend's ipv6 hook returns the interface it borrows, which outlives the bound backend") {
+      return reloco::optional<const net::ipv6_port &>(*i);
+    }
+  }
 
 private:
   template <typename Backend> static void poll_entry(void *ctx) noexcept {
@@ -238,11 +256,15 @@ private:
   template <typename Backend> static net::ppp_link *ppp_link_entry(void *ctx) noexcept {
     return net_device_traits<Backend>::ppp_link(::structo::detail::erased_as<Backend>(ctx));
   }
+  template <typename Backend> static const net::ipv6_port *ipv6_entry(void *ctx) noexcept {
+    return net_device_traits<Backend>::ipv6(::structo::detail::erased_as<Backend>(ctx));
+  }
   // The optional entries, null where the backend has no such service.
   using poll_fn = void (*)(void *) noexcept;
   using configure_fn = void (*)(void *, const net::ipv4_config &) noexcept;
   using service_fn = local_task<void> (*)(void *) noexcept;
   using ppp_link_fn = net::ppp_link *(*)(void *) noexcept;
+  using ipv6_fn = const net::ipv6_port *(*)(void *) noexcept;
   template <typename Backend> static constexpr poll_fn poll_ptr() noexcept {
     if constexpr (detail::net_has_poll<net_device_traits<Backend>, Backend>::value)
       return &poll_entry<Backend>;
@@ -264,6 +286,12 @@ private:
   template <typename Backend> static constexpr ppp_link_fn ppp_link_ptr() noexcept {
     if constexpr (detail::net_has_ppp_link<net_device_traits<Backend>, Backend>::value)
       return &ppp_link_entry<Backend>;
+    else
+      return nullptr;
+  }
+  template <typename Backend> static constexpr ipv6_fn ipv6_ptr() noexcept {
+    if constexpr (detail::net_has_ipv6<net_device_traits<Backend>, Backend>::value)
+      return &ipv6_entry<Backend>;
     else
       return nullptr;
   }
@@ -304,7 +332,8 @@ private:
   template <typename Backend>
   static constexpr vtable s_vtbl{&mtu_entry<Backend>,      &link_up_entry<Backend>, &mac_address_entry<Backend>,
                                  &send_entry<Backend>,     &receive_entry<Backend>, poll_ptr<Backend>(),
-                                 configure_ptr<Backend>(), service_ptr<Backend>(),  ppp_link_ptr<Backend>()};
+                                 configure_ptr<Backend>(), service_ptr<Backend>(),  ppp_link_ptr<Backend>(),
+                                 ipv6_ptr<Backend>()};
 
   reloco::value_ptr<void> ctx_{};
   reloco::static_ptr<const vtable> vtbl_{};

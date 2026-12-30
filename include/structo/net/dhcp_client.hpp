@@ -49,6 +49,7 @@
  */
 
 #include "dhcp.hpp"
+#include "ip_address.hpp"
 #include "ipv4_config.hpp"
 #include "ipv4_node.hpp"
 #include "udp.hpp"
@@ -140,14 +141,14 @@ public:
   }
 
   /**
-   * @brief Feeds a received IPv4 packet. Returns true if it was a DHCP
+   * @brief Feeds a received packet. Returns true if it was a DHCP
    * datagram (UDP port 68) and has been consumed, false if the caller
    * should handle it.
    */
-  bool on_packet(const ipv4_packet &pkt, std::uint64_t now_ms) noexcept {
-    if (pkt.header.protocol != ip_proto_udp)
+  bool on_packet(const ip_packet &pkt, std::uint64_t now_ms) noexcept {
+    if (pkt.protocol != ip_proto_udp || !pkt.src.is_ipv4())
       return false;
-    auto udp = parse_udp(pkt.payload, pkt.header.src, pkt.header.dst);
+    auto udp = parse_udp(pkt.payload, pkt.src, pkt.dst);
     if (!udp || udp->dst_port != dhcp_client_port)
       return false;
     auto m = parse_dhcp(udp->payload);
@@ -186,7 +187,7 @@ public:
 
   /** @brief `on_packet` followed by `apply`. */
   template <std::size_t Mtu>
-  bool handle(const ipv4_node<Mtu> &node, const ipv4_packet &pkt, std::uint64_t now_ms) noexcept {
+  bool handle(const ipv4_node<Mtu> &node, const ip_packet &pkt, std::uint64_t now_ms) noexcept {
     const bool consumed = on_packet(pkt, now_ms);
     apply(node);
     return consumed;

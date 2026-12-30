@@ -61,7 +61,7 @@ class udp_demux;
 /** @brief Result of `udp_socket::receive_from()`. */
 struct udp_received {
   std::size_t size = 0;          ///< Bytes copied into the caller's buffer.
-  net::ipv4_address source{};    ///< Sender's address.
+  net::ip_address source{};      ///< Sender's address.
   std::uint16_t source_port = 0; ///< Sender's UDP port.
   bool truncated = false;        ///< The datagram was longer than the buffer; the rest was discarded.
 };
@@ -114,21 +114,21 @@ public:
    * @brief Sends one datagram. Binds an ephemeral port first if needed. Fails with `error::invalid_state` when
    * the stack has no address yet and `error::out_of_range` if it exceeds the IP MTU; waits while the link is busy.
    */
-  [[nodiscard]] inline reloco::local_task<void> send_to(net::ipv4_address dst, std::uint16_t dst_port,
+  [[nodiscard]] inline reloco::local_task<void> send_to(net::ip_address dst, std::uint16_t dst_port,
                                                         reloco::span<const std::uint8_t> data) noexcept;
 
 private:
   friend class udp_demux;
 
   struct entry {
-    net::ipv4_address source{};
+    net::ip_address source{};
     std::uint16_t port = 0;
     reloco::vector<std::uint8_t> data;
   };
 
   // Queues a datagram for this socket; always consumes it (a full queue counts as a drop). From the stack, which
   // reaches a bound socket through its list while the socket's owner may be using it: what it touches are cells.
-  inline void enqueue(net::ipv4_address src, const net::udp_datagram &d) const noexcept;
+  inline void enqueue(net::ip_address src, const net::udp_datagram &d) const noexcept;
 
   reloco::pin_list_hook link_;
   const udp_demux &stack_;
@@ -143,7 +143,7 @@ private:
 
 /**
  * @brief The non-template part of a network stack that sockets plug into; `netstack<Mtu>` derives from it.
- * Holds the bound sockets, demultiplexes received UDP datagrams to them and sends their datagrams as IPv4. Shared
+ * Holds the bound sockets, demultiplexes received UDP datagrams to them and sends their datagrams. Shared
  * (Rust's `&self` with cells inside): every socket on it borrows it at once.
  */
 class udp_demux {
@@ -159,16 +159,16 @@ public:
   [[nodiscard]] reloco::allocator_ref allocator() const noexcept { return alloc_; }
 
   /** @brief Delivers `pkt` to the socket bound to its destination port. False if it is not UDP or nobody listens. */
-  bool deliver_udp(const net::ipv4_packet &pkt) const noexcept {
-    if (pkt.header.protocol != net::ip_proto_udp)
+  bool deliver_udp(const net::ip_packet &pkt) const noexcept {
+    if (pkt.protocol != net::ip_proto_udp)
       return false;
-    auto d = net::parse_udp(pkt.payload, pkt.header.src, pkt.header.dst);
+    auto d = net::parse_udp(pkt.payload, pkt.src, pkt.dst);
     if (!d)
       return false;
     bool delivered = false;
     sockets_.for_each([&](const udp_socket &s) noexcept {
       if (!delivered && s.port_.get() == d->dst_port) {
-        s.enqueue(pkt.header.src, *d);
+        s.enqueue(pkt.src, *d);
         delivered = true;
       }
     });
@@ -178,14 +178,16 @@ public:
 protected:
   ~udp_demux() = default;
 
-  /** @brief Transmits one IPv4 packet to `dst`. */
-  [[nodiscard]] virtual reloco::local_task<void> send_ip(std::uint8_t protocol, net::ipv4_address dst,
+  /** @brief Transmits one packet from `src`, an address of ours, to `dst`, of the same family. */
+  [[nodiscard]] virtual reloco::local_task<void> send_ip(std::uint8_t protocol, net::ip_address src,
+                                                         net::ip_address dst,
                                                          reloco::span<const std::uint8_t> payload) const noexcept = 0;
   /** @brief The same, but waits while another sender is in flight. */
-  [[nodiscard]] reloco::local_task<void> send_ip_in_turn(std::uint8_t protocol, net::ipv4_address dst,
+  [[nodiscard]] reloco::local_task<void> send_ip_in_turn(std::uint8_t protocol, net::ip_address src,
+                                                         net::ip_address dst,
                                                          reloco::span<const std::uint8_t> payload) const noexcept {
     for (;;) {
-      auto sent = co_await send_ip(protocol, dst, payload);
+      auto sent = co_await send_ip(protocol, src, dst, payload);
       if (sent)
         co_return;
       if (sent.error() != reloco::error::busy)
@@ -193,8 +195,10 @@ protected:
       co_await reloco::io::schedule(io_);
     }
   }
-  /** @brief Our current address (0.0.0.0 while unconfigured). */
-  [[nodiscard]] virtual net::ipv4_address local_address() const noexcept = 0;
+  /** @brief Our address to talk to @p dst from; unspecified while there is none. */
+  [[nodiscard]] virtual net::ip_address local_address(const net::ip_address &dst) const noexcept = 0;
+  /** @brief @p a is an address of ours, and no group. */
+  [[nodiscard]] virtual bool has_address(const net::ip_address &a) const noexcept = 0;
 
 private:
   friend class udp_socket;
@@ -253,7 +257,7 @@ inline void udp_socket::close() noexcept {
   ready_.set(); // receivers wake, see bound_ == false and fail
 }
 
-inline void udp_socket::enqueue(net::ipv4_address src, const net::udp_datagram &d) const noexcept {
+inline void udp_socket::enqueue(net::ip_address src, const net::udp_datagram &d) const noexcept {
   auto queue = queue_.borrow_mut();
   if (queue->size() >= max_queue_) {
     dropped_.set(dropped_.get() + 1);
@@ -330,14 +334,14 @@ inline reloco::local_task<udp_received> udp_socket::receive_from(reloco::span<st
   }
 }
 
-inline reloco::local_task<void> udp_socket::send_to(net::ipv4_address dst, std::uint16_t dst_port,
+inline reloco::local_task<void> udp_socket::send_to(net::ip_address dst, std::uint16_t dst_port,
                                                     reloco::span<const std::uint8_t> data) noexcept {
   if (!bound_) {
     auto b = bind(0);
     if (!b)
       co_await reloco::unexpected(b.error());
   }
-  const net::ipv4_address src = stack_.local_address();
+  const net::ip_address src = stack_.local_address(dst);
   if (src.is_unspecified())
     co_await reloco::unexpected(reloco::error::invalid_state);
 
@@ -348,7 +352,7 @@ inline reloco::local_task<void> udp_socket::send_to(net::ipv4_address dst, std::
   if (!n)
     co_await reloco::unexpected(n.error());
 
-  co_await co_await stack_.send_ip_in_turn(net::ip_proto_udp, dst,
+  co_await co_await stack_.send_ip_in_turn(net::ip_proto_udp, src, dst,
                                            reloco::span<const std::uint8_t>(pkt).first(n.value()));
 }
 

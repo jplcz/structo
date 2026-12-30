@@ -5,8 +5,8 @@
 #pragma once
 
 /** @file udp.hpp
- * @brief UDP (RFC 768) datagram parse/build with the IPv4 pseudo-header
- * checksum. C++20 only (empty otherwise).
+ * @brief UDP (RFC 768) datagram parse/build with the pseudo-header
+ * checksum of IPv4 or IPv6. C++20 only (empty otherwise).
  *
  * @code
  * // `ip_payload` is the payload of an IPv4 packet with protocol ip_proto_udp.
@@ -18,7 +18,7 @@
  * @endcode
  */
 
-#include "ipv4.hpp"
+#include "ip_address.hpp"
 
 #if RELOCO_HAS_COROUTINES
 
@@ -36,17 +36,18 @@ struct RELOCO_POINTER udp_datagram {
 /**
  * @brief Decodes a UDP datagram carried between `src` and `dst`.
  * `error::invalid_argument` if truncated, the length field is inconsistent,
- * or a non-zero checksum is wrong (a zero checksum means "not computed").
+ * or the checksum is wrong. Zero means "not computed", which IPv4 allows and IPv6 does not.
  */
 [[nodiscard]] inline result<udp_datagram> parse_udp(span<const std::uint8_t> d RELOCO_LIFETIMEBOUND,
-                                                    const ipv4_address &src, const ipv4_address &dst) noexcept {
+                                                    const ip_address &src, const ip_address &dst) noexcept {
   if (d.size() < udp_header_size)
     return reloco::unexpected(error::invalid_argument);
   const std::size_t len = static_cast<std::size_t>((d[4] << 8) | d[5]);
   if (len < udp_header_size || len > d.size())
     return reloco::unexpected(error::invalid_argument);
-  if ((d[6] | d[7]) != 0 && internet_checksum(span<const std::uint8_t>(d.data(), len),
-                                              ipv4_pseudo_header_sum(src, dst, ip_proto_udp, len)) != 0)
+  if (((d[6] | d[7]) != 0 || src.is_ipv6()) &&
+      internet_checksum(span<const std::uint8_t>(d.data(), len), ip_pseudo_header_sum(src, dst, ip_proto_udp, len)) !=
+          0)
     return reloco::unexpected(error::invalid_argument);
   udp_datagram out;
   out.src_port = static_cast<std::uint16_t>((d[0] << 8) | d[1]);
@@ -61,8 +62,8 @@ struct RELOCO_POINTER udp_datagram {
  * if `out` is too small or the datagram exceeds 65535 bytes.
  */
 [[nodiscard]] inline result<std::size_t> build_udp(std::uint16_t src_port, std::uint16_t dst_port,
-                                                   span<const std::uint8_t> payload, const ipv4_address &src,
-                                                   const ipv4_address &dst, span<std::uint8_t> out) noexcept {
+                                                   span<const std::uint8_t> payload, const ip_address &src,
+                                                   const ip_address &dst, span<std::uint8_t> out) noexcept {
   const std::size_t total = udp_header_size + payload.size();
   if (total > 0xFFFFu || out.size() < total)
     return reloco::unexpected(error::out_of_range);
@@ -75,7 +76,7 @@ struct RELOCO_POINTER udp_datagram {
   out[6] = out[7] = 0;
   out.subspan(udp_header_size, payload.size()).copy_from(payload);
   std::uint16_t csum = internet_checksum(span<const std::uint8_t>(out.data(), total),
-                                         ipv4_pseudo_header_sum(src, dst, ip_proto_udp, total));
+                                         ip_pseudo_header_sum(src, dst, ip_proto_udp, total));
   if (csum == 0)
     csum = 0xFFFF; // 0 on the wire means "no checksum"
   out[6] = static_cast<std::uint8_t>(csum >> 8);

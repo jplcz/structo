@@ -11,6 +11,9 @@ Needs reloco 0.15.0 or newer.
   (`hw/nand_disk.hpp`), with drivers for SPI NAND and ONFI chips and error correction in software (`docs/nand.md`).
 - A sampling profiler, for flame graphs of a kernel (`debug/profiler.hpp`), and code coverage without a C library, for
   `llvm-cov` and `gcov` (`debug/coverage.hpp`, `debug/coverage_gcov.hpp`; `docs/profiling.md`).
+- IPv6 on Ethernet: neighbour discovery, SLAAC, DHCPv6 and multicast listener reports, for TCP and UDP sockets
+  (`netstack<Mtu, true>`, `docs/ipv6.md`). Sockets take a `net::ip_address` now, which IPv4 addresses turn into, and
+  packet handlers a `net::ip_packet`.
 
 ## v0.11.0
 

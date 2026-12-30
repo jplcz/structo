@@ -576,6 +576,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_dhcp.cpp
         tests/test_tftp.cpp
         tests/test_arp.cpp
+        tests/test_ipv6.cpp
         tests/test_ethernet_device.cpp
         tests/test_ethernet_nic.cpp
         tests/test_usb_gadget.cpp

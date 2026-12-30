@@ -333,13 +333,13 @@ public:
 
   /** @brief Gives @p pkt to its connection or listener; what belongs to none is answered with a reset. False if it is
    * no TCP segment. */
-  bool deliver_tcp(const net::ipv4_packet &pkt) const noexcept {
-    if (pkt.header.protocol != net::ip_proto_tcp)
+  bool deliver_tcp(const net::ip_packet &pkt) const noexcept {
+    if (pkt.protocol != net::ip_proto_tcp)
       return false;
-    const auto s = net::parse_tcp(pkt.payload, pkt.header.src, pkt.header.dst);
-    if (!s || pkt.header.dst != local_address())
+    const auto s = net::parse_tcp(pkt.payload, pkt.src, pkt.dst);
+    if (!s || !has_address(pkt.dst))
       return false;
-    const net::tcp_endpoints at{pkt.header.dst, pkt.header.src, s->dst_port, s->src_port};
+    const net::tcp_endpoints at{pkt.dst, pkt.src, s->dst_port, s->src_port};
     const std::uint64_t now = now_ms(io());
     for (std::size_t i = 0;; ++i) {
       const auto c = at_index(i);
@@ -364,6 +364,19 @@ public:
     return true;
   }
 
+  /** @brief A router says that packets of the connection @p at larger than @p mtu do not get through, and quotes the
+   * one with sequence number @p seq. */
+  void path_mtu(const net::tcp_endpoints &at, std::uint32_t mtu, std::uint32_t seq) const noexcept {
+    const std::uint64_t now = now_ms(io());
+    for (std::size_t i = 0;; ++i) {
+      const auto c = at_index(i);
+      if (!c)
+        return;
+      if (c->look([&](const engine &e) noexcept { return e.endpoints() == at; }))
+        c->with([&](engine &e) noexcept { e.path_mtu(mtu, seq, now); });
+    }
+  }
+
   /** @brief Connections there are, including those that only wait for their end. */
   [[nodiscard]] std::size_t connection_count() const noexcept {
     const auto all = connections_.borrow();
@@ -372,8 +385,8 @@ public:
 
   /** @brief Opens a connection. Errors: `invalid_state` (the stack has no address yet), `connection_refused`,
    * `timed_out`, `capacity_exceeded`, `allocation_failed`. Dropping the task gives the attempt up. */
-  [[nodiscard]] reloco::local_task<tcp_stream> connect(net::ipv4_address to, std::uint16_t port) const noexcept {
-    const net::ipv4_address from = local_address();
+  [[nodiscard]] reloco::local_task<tcp_stream> connect(net::ip_address to, std::uint16_t port) const noexcept {
+    const net::ip_address from = local_address(to);
     if (from.is_unspecified())
       co_await reloco::unexpected(reloco::error::invalid_state);
     const std::uint16_t local = pick_tcp_port();
@@ -412,7 +425,7 @@ protected:
       std::uint64_t next = ~std::uint64_t{0};
       if (const auto r = d.refusal_.replace(reloco::nullopt)) {
         if (const auto n = net::build_tcp(r->segment, 0, r->at.local, r->at.remote, room))
-          (void)co_await d.send_ip_in_turn(net::ip_proto_tcp, r->at.remote, room.first(*n));
+          (void)co_await d.send_ip_in_turn(net::ip_proto_tcp, r->at.local, r->at.remote, room.first(*n));
         sent = true;
       }
       for (std::size_t i = 0;; ++i) {
@@ -425,13 +438,14 @@ protected:
           e.shed();
           return size;
         });
-        const auto [to, at] = c->look([](const engine &e) noexcept {
-          return wakeup{e.endpoints().remote, e.deadline().value_or(~std::uint64_t{0})};
+        const auto [from, to, at] = c->look([](const engine &e) noexcept {
+          return wakeup{e.endpoints().local, e.endpoints().remote, e.deadline().value_or(~std::uint64_t{0})};
         });
         next = at < next ? at : next;
         if (n != 0) {
           sent = true;
-          (void)co_await d.send_ip_in_turn(net::ip_proto_tcp, to, room.first(n)); // lost like on any network if not
+          (void)co_await d.send_ip_in_turn(net::ip_proto_tcp, from, to,
+                                           room.first(n)); // lost like on any network if not
         }
       }
       d.sweep();
@@ -459,7 +473,8 @@ private:
   static constexpr std::uint16_t default_mss = net::tcp_config{}.mss;
 
   struct wakeup {
-    net::ipv4_address to{};
+    net::ip_address from{};
+    net::ip_address to{};
     std::uint64_t at = 0;
   };
   struct RELOCO_POINTER refusal {
@@ -505,9 +520,9 @@ private:
 
   [[nodiscard]] std::uint32_t first_sequence(const net::tcp_endpoints &at, std::uint64_t now) const noexcept {
     reloco::siphash13_hasher h(options_.secret);
-    for (const std::uint8_t b : at.local.octets)
+    for (const std::uint8_t b : at.local.octets())
       h.write_u8(b);
-    for (const std::uint8_t b : at.remote.octets)
+    for (const std::uint8_t b : at.remote.octets())
       h.write_u8(b);
     h.write_u16(at.local_port);
     h.write_u16(at.remote_port);
@@ -537,7 +552,8 @@ private:
   }
 
   /** A SYN for a listener; false if there is none. */
-  [[nodiscard]] bool admit(const net::tcp_endpoints &at, const net::tcp_segment &s, std::uint64_t now) const noexcept {
+  [[nodiscard]] RELOCO_NOINLINE bool admit(const net::tcp_endpoints &at, const net::tcp_segment &s,
+                                           std::uint64_t now) const noexcept {
     bool found = false;
     std::size_t backlog = 0;
     listeners_.for_each([&](const tcp_listener &l) noexcept {
@@ -562,8 +578,8 @@ private:
       n += c->pending_.get() && c->look([port](const engine &e) noexcept {
         return e.endpoints().local_port == port && e.state() != net::tcp_state::closed;
       })
-               ? 1
-               : 0;
+               ? std::size_t{1}
+               : std::size_t{0};
     return n;
   }
   void tell_listener(std::uint16_t port) const noexcept {
@@ -572,7 +588,7 @@ private:
         l.ready_.set();
     });
   }
-  void refuse(const net::tcp_endpoints &at, const net::tcp_segment &s) const noexcept {
+  RELOCO_NOINLINE void refuse(const net::tcp_endpoints &at, const net::tcp_segment &s) const noexcept {
     refusal r;
     r.at = at;
     r.segment.src_port = at.local_port;
@@ -658,7 +674,7 @@ inline reloco::local_task<tcp_stream> tcp_listener::accept() const noexcept {
 
 /** @brief Opens a connection to @p port of @p to: see `tcp_demux::connect`. */
 [[nodiscard]] RELOCO_CORO_WRAPPER inline reloco::local_task<tcp_stream>
-tcp_connect(const tcp_demux &stack RELOCO_LIFETIMEBOUND, net::ipv4_address to, std::uint16_t port) noexcept {
+tcp_connect(const tcp_demux &stack RELOCO_LIFETIMEBOUND, net::ip_address to, std::uint16_t port) noexcept {
   return stack.connect(to, port);
 }
 
