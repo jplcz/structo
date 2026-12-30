@@ -112,7 +112,8 @@ enum class psci_function : std::uint16_t {
  * deferred until actual instantiation in a constant expression -- but a concrete, non-template free
  * function like this one is checked immediately).
  */
-[[nodiscard]] RELOCO_CONSTEXPR20 reloco::result<psci_function> decode_psci_function(smccc_function_id id) noexcept {
+[[nodiscard]] inline RELOCO_CONSTEXPR20 reloco::result<psci_function>
+decode_psci_function(smccc_function_id id) noexcept {
   if (id.owner != static_cast<std::uint8_t>(smccc_owner::standard)) {
     return reloco::unexpected(reloco::error::invalid_argument);
   }

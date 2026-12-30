@@ -145,6 +145,24 @@ enum class hart_state : uint64_t {
   resume_pending = 6,
 };
 
+/** @brief Suspend types that every firmware with HSM suspend has. Bit 31: the hart loses its registers. */
+inline constexpr uint32_t suspend_default_retentive = 0;
+inline constexpr uint32_t suspend_default_non_retentive = 0x80000000;
+
+/** @brief CPPC registers. Performance is in steps of the CPU's own scale. */
+enum class cppc_register : uint32_t {
+  highest_performance = 0,
+  nominal_performance = 1,
+  lowest_nonlinear_performance = 2,
+  lowest_performance = 3,
+  guaranteed_performance = 4,
+  desired_performance = 5,
+  minimum_performance = 6,
+  maximum_performance = 7,
+  lowest_frequency = 19,  ///< In MHz.
+  nominal_frequency = 20, ///< In MHz.
+};
+
 /** @brief System reset types and reasons (SRST). */
 enum class reset_type : uint32_t { shutdown = 0, cold_reboot = 1, warm_reboot = 2 };
 enum class reset_reason : uint32_t { none = 0, system_failure = 1 };
@@ -198,7 +216,9 @@ public:
   // ---- TIME ----
 
   /** @brief Programs the next timer interrupt at absolute `mtime` value @p deadline. */
-  [[nodiscard]] result<void> set_timer(uint64_t deadline) noexcept { return discard(call(eid_time, 0, deadline)); }
+  [[nodiscard]] result<void> set_timer(uint64_t deadline) noexcept {
+    return discard(call(eid_time, 0, low_register(deadline), high_register(deadline)));
+  }
 
   // ---- IPI ----
 
@@ -237,6 +257,37 @@ public:
     return static_cast<hart_state>(*v);
   }
 
+  /**
+   * @brief Puts the calling hart into an idle state until an interrupt is pending. @p type is
+   * `suspend_default_retentive`, `suspend_default_non_retentive`, or what the device tree's idle states say.
+   *
+   * It returns from a retentive state. From others the hart goes on at the physical address @p resume_addr, with
+   * `a0 = hartid`, `a1 = opaque` and the MMU off.
+   */
+  [[nodiscard]] result<void> hart_suspend(uint32_t type, uint64_t resume_addr = 0, uint64_t opaque = 0) noexcept {
+    return discard(call(eid_hsm, 3, type, resume_addr, opaque));
+  }
+
+  // ---- SUSP ----
+
+  /** @brief Suspends the machine to RAM. All other harts must be stopped; goes on as `hart_suspend` does. */
+  [[nodiscard]] result<void> system_suspend(uint64_t resume_addr, uint64_t opaque) noexcept {
+    return discard(call(eid_susp, 0, 0, resume_addr, opaque));
+  }
+
+  // ---- CPPC (speed of the calling hart; the registers are those of ACPI) ----
+
+  /** @brief The width of a register in bits, or 0 if it is not there. */
+  [[nodiscard]] result<uint64_t> cppc_probe(cppc_register reg) noexcept {
+    return call(eid_cppc, 0, static_cast<uint32_t>(reg));
+  }
+  [[nodiscard]] result<uint64_t> cppc_read(cppc_register reg) noexcept {
+    return call(eid_cppc, 1, static_cast<uint32_t>(reg));
+  }
+  [[nodiscard]] result<void> cppc_write(cppc_register reg, uint64_t value) noexcept {
+    return discard(call(eid_cppc, 3, static_cast<uint32_t>(reg), low_register(value), high_register(value)));
+  }
+
   // ---- SRST ----
 
   /** @brief Requests a system reset; returns only on failure. */
@@ -261,6 +312,21 @@ public:
   [[nodiscard]] Backend &backend() & noexcept RELOCO_LIFETIMEBOUND { return backend_; }
 
 private:
+  // RV32 passes a 64-bit argument in two registers, the lower half first.
+  static constexpr uint64_t low_register(uint64_t v) noexcept {
+#if defined(__riscv_xlen) && __riscv_xlen == 32
+    return v & 0xFFFFFFFF;
+#else
+    return v;
+#endif
+  }
+  static constexpr uint64_t high_register([[maybe_unused]] uint64_t v) noexcept {
+#if defined(__riscv_xlen) && __riscv_xlen == 32
+    return v >> 32;
+#else
+    return 0;
+#endif
+  }
   static result<void> discard(result<uint64_t> r) noexcept {
     if (!r)
       return reloco::unexpected(r.error());

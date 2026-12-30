@@ -17,6 +17,9 @@ Needs reloco 0.15.0 or newer.
 - `hw/ahci.hpp`: a driver for SATA disks and CD/DVD drives on AHCI controllers (`docs/ahci.md`).
 - `runtime/kcsan.hpp`: finds data races in a kernel compiled with `-fsanitize=thread`, by watching a sample of its
   memory accesses as Linux's KCSAN does (`docs/kcsan.md`).
+- `power/`: CPU frequency, idle states and thermal limits, also from a device tree, with drivers for PSCI, SBI, MWAIT
+  and x86 P-states (`docs/power.md`).
+- `riscv::sbi::client::set_timer` passes all 64 bits of the deadline on RV32.
 
 ## v0.11.0
 
