@@ -242,8 +242,8 @@ private:
 
 // Background the guest paints once and repaints under the moving box.
 void paint_background(const guest &g, const gpu::rect &r) {
-  for (std::uint32_t y = r.y; y < r.y + r.height; ++y)
-    for (std::uint32_t x = r.x; x < r.x + r.width; ++x) {
+  for (std::uint32_t y = r.y; y - r.y < r.height; ++y)
+    for (std::uint32_t x = r.x; x - r.x < r.width; ++x) {
       const bool grid = (x % 32 == 0) || (y % 32 == 0);
       g.put(x, y, static_cast<std::uint8_t>(grid ? 70 : 20 + x * 40 / width),
             static_cast<std::uint8_t>(grid ? 70 : 20 + y * 40 / height), static_cast<std::uint8_t>(grid ? 110 : 60));
@@ -251,8 +251,8 @@ void paint_background(const guest &g, const gpu::rect &r) {
 }
 
 void paint_box(const guest &g, const gpu::rect &r, std::uint8_t shade) {
-  for (std::uint32_t y = r.y; y < r.y + r.height; ++y)
-    for (std::uint32_t x = r.x; x < r.x + r.width; ++x)
+  for (std::uint32_t y = r.y; y - r.y < r.height; ++y)
+    for (std::uint32_t x = r.x; x - r.x < r.width; ++x)
       g.put(x, y, 255, static_cast<std::uint8_t>(120 + shade / 2), static_cast<std::uint8_t>(shade));
 }
 

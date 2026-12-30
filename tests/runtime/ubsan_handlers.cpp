@@ -6,6 +6,7 @@
 // without -fsanitize, like a kernel's handler file.
 
 #include "ubsan_test_hooks.hpp"
+#include <reloco/int_ops.hpp>
 
 #include <structo/runtime/ubsan.hpp>
 
@@ -20,7 +21,7 @@ namespace {
 void append(void *, microfmt::string_view sv) noexcept {
   auto l = log_state.lock();
   for (char c : sv) {
-    if (l->size + 1 < l->storage.size()) {
+    if (reloco::saturating_sum(l->size, 1U) < l->storage.size()) {
       l->storage[l->size++] = c;
     }
   }

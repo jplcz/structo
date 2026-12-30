@@ -57,6 +57,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/function_ref.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
@@ -342,15 +343,15 @@ private:
       const auto &m = outbox_.front();
 
       std::uint32_t written = 0;
-      if (c.writable_bytes >= rpmsg::header_size + m.len) {
+      if (c.writable_bytes >= reloco::saturating_sum(rpmsg::header_size, m.len)) {
         rpmsg::header h;
         h.src = m.src;
         h.dst = m.dst;
         h.len = static_cast<std::uint16_t>(m.len);
         rpmsg::encode_header(tx_buf_.as_span(), h);
         tx_buf_.as_span().subspan(rpmsg::header_size, m.len).copy_from(m.data.as_span().first(m.len));
-        const std::size_t total = rpmsg::header_size + m.len;
-        if (try_write_chain(mem, c.writable, 0, reloco::span<const std::byte>(tx_buf_.data(), total))) {
+        const std::size_t total = reloco::saturating_sum(rpmsg::header_size, m.len);
+        if (try_write_chain(mem, c.writable, 0, reloco::span<const std::byte>(tx_buf_).first(total))) {
           written = static_cast<std::uint32_t>(total);
           ++stats_.tx_delivered;
         } else {
@@ -401,7 +402,7 @@ private:
         return;
       }
       if (h.len != 0 && !try_read_chain(mem, c.readable, rpmsg::header_size,
-                                        reloco::span<std::byte>(buf.data(), std::size_t{h.len}))) {
+                                        reloco::span<std::byte>(buf).first(std::size_t{h.len}))) {
         ++stats.rx_malformed;
         return;
       }

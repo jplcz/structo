@@ -56,6 +56,7 @@
 #include <reloco/array.hpp>
 #include <reloco/guarded_mutex.hpp>
 #include <reloco/hint.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/mem.hpp>
 #include <reloco/optional.hpp>
@@ -647,8 +648,9 @@ private:
   template <typename F> static void covered(patches &code, std::uint64_t at, std::size_t size, F &&f) noexcept {
     const auto one = [&](patch &p) noexcept {
       for (std::size_t i = 0; i < p.size; ++i)
-        if (p.address + i - at < size)
-          f(static_cast<std::size_t>(p.address + i - at), p.saved[i]);
+        if (const std::uint64_t n = reloco::wrapping_add<std::uint64_t>(p.address - at, i);
+            n < size) // one before at is far beyond size
+          f(static_cast<std::size_t>(n), p.saved[i]);
     };
     for (patch &p : code.breakpoints)
       one(p);
@@ -921,7 +923,7 @@ private:
       if (what == 0 || kind == point_kind::execute)
         continue;
       const std::uint64_t at = p.address();
-      const std::uint64_t end = at + (what >> 8);
+      const std::uint64_t end = reloco::saturating_sum(at, what >> 8);
       const std::uint64_t d = address < at ? at - address : address < end ? 0 : address - end + 1;
       if (d < distance) {
         distance = d;

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/mem.hpp>
 #include <structo/fs/filesystem_ref.hpp>
@@ -167,8 +168,8 @@ template <> struct structo::fs::filesystem_traits<ram_fs> {
     auto &d = f.nodes[o.path].data;
     std::size_t pos = has_flag(o.flags, open_flags::append) ? d.size() : static_cast<std::size_t>(off);
     const std::size_t n = std::min<std::size_t>(src.size(), 4); // short writes
-    if (d.size() < pos + n)
-      d.resize(pos + n);
+    if (d.size() < reloco::saturating_sum(pos, n))
+      d.resize(reloco::checked_add<std::size_t>(pos, n).value());
     for (std::size_t i = 0; i < n; ++i)
       d.at(pos + i) = src[i];
     return n;

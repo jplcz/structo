@@ -421,7 +421,7 @@ public:
     if (within > data_size_ || out.size() > data_size_ - within) {
       return reloco::unexpected(error::io_error);
     }
-    out.copy_from(room_.plain.subspan(meta_size + within, out.size()));
+    out.copy_from(room_.plain.subspan(meta_size).subspan(within, out.size()));
     return {};
   }
 

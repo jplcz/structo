@@ -26,6 +26,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 
@@ -129,7 +130,7 @@ private:
       if (!popped)
         return {}; // no buffer posted: the frame waits
       staged_frame &f = staged_[head_];
-      const std::size_t bytes = net::header_size + f.size;
+      const std::size_t bytes = reloco::saturating_sum(net::header_size, f.size);
       std::uint32_t written = 0;
       if (popped->writable_bytes >= bytes) {
         // The whole frame is in this one buffer.

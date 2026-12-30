@@ -163,7 +163,7 @@ struct dir_entry {
   std::uint64_t size = 0;
 
   [[nodiscard]] string_view name_view() const & noexcept RELOCO_LIFETIMEBOUND {
-    return string_view(name.data(), name_length);
+    return string_view(reloco::span<const char>(name).first(name_length));
   }
 
   [[nodiscard]] string_view name_view() const && = delete;

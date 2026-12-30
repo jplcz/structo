@@ -15,6 +15,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/external_vector.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/span.hpp>
 
 #include <cstdint>
@@ -213,8 +214,8 @@ TEST_F(Pci, ResourcesFitTheirWindowsWithoutOverlap) {
         for (std::size_t m = j == i ? n + 1 : 0; m < 6; ++m) {
           const pci::device_bar &o = devices[j].bars[m];
           if (o.decoded && (o.decoded.kind == bar_kind::io) == (b.decoded.kind == bar_kind::io)) {
-            EXPECT_TRUE(b.decoded.address + b.decoded.size <= o.decoded.address ||
-                        o.decoded.address + o.decoded.size <= b.decoded.address);
+            EXPECT_TRUE(reloco::saturating_sum(b.decoded.address, b.decoded.size) <= o.decoded.address ||
+                        reloco::saturating_sum(o.decoded.address, o.decoded.size) <= b.decoded.address);
           }
         }
     }

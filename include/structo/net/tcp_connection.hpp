@@ -31,6 +31,7 @@
 #if RELOCO_HAS_COROUTINES
 
 #include <reloco/array.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 
@@ -426,7 +427,8 @@ private:
     const std::uint32_t length = s.length();
     if (length == 0)
       return (s.seq - rcv_next_) <= window; // the number after the last of a full window, too
-    return window != 0 && ((s.seq - rcv_next_) < window || (s.seq + length - 1 - rcv_next_) < window);
+    return window != 0 &&
+           ((s.seq - rcv_next_) < window || reloco::wrapping_add(s.seq - rcv_next_, length - 1) < window);
   }
 
   // ---- what we sent ----
@@ -461,7 +463,7 @@ private:
       retries_ = 0;
       if (recovering_ && tcp_before(s.ack, recover_)) { // the next hole
         resend_first_ = true;
-        congestion_ = congestion_ > n + mss ? congestion_ - n + mss : 2 * mss;
+        congestion_ = congestion_ > reloco::saturating_sum(n, mss) ? congestion_ - n + mss : 2 * mss;
       } else if (recovering_) {
         recovering_ = false;
         congestion_ = threshold_;

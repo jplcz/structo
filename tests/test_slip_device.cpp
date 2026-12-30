@@ -58,7 +58,7 @@ TEST_F(Slip, EncodeEscapes) {
   auto n = slip_encode(in, out);
   ASSERT_TRUE(n.has_value());
   const bytes expect = make_bytes({slip_end, 1, slip_esc, slip_esc_end, 2, slip_esc, slip_esc_esc, 3, slip_end});
-  EXPECT_TRUE(bytes_equal(reloco::span<const std::uint8_t>(out.data(), n.value()), expect));
+  EXPECT_TRUE(bytes_equal(reloco::span<const std::uint8_t>(out).first(n.value()), expect));
   EXPECT_EQ(slip_encoded_size(in), n.value());
   reloco::array<std::uint8_t, 4> small{};
   EXPECT_EQ(slip_encode(in, small).error(), reloco::error::out_of_range);

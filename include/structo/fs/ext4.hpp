@@ -46,6 +46,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/span.hpp>
 #include <reloco/string_view.hpp>
 
@@ -134,7 +135,7 @@ private:
     array<char, max_name_length> name{};
     std::uint8_t name_length = 0;
     [[nodiscard]] string_view name_view() const & noexcept RELOCO_LIFETIMEBOUND {
-      return string_view(name.data(), name_length);
+      return string_view(reloco::span<const char>(name).first(name_length));
     }
 
     [[nodiscard]] string_view name_view() const && = delete;
@@ -257,7 +258,7 @@ private:
   [[nodiscard]] result<array<std::byte, 12>> node_get(const inode_info &in, bool root, std::uint64_t node_off,
                                                       std::size_t off) const noexcept {
     if (root) {
-      if (off + 12 > in.block.size())
+      if (reloco::saturating_sum(off, 12U) > in.block.size())
         return reloco::unexpected(error::io_error);
       array<std::byte, 12> out{};
       out.as_span().copy_from(in.block.as_span().subspan(off, 12));
@@ -301,7 +302,7 @@ private:
             len -= 32768;
           if (lb < first)
             return mapping{0, first - lb}; // hole before this extent
-          if (lb < first + len) {
+          if (lb < reloco::saturating_sum(first, len)) {
             const std::uint64_t run = first + len - lb;
             if (uninit)
               return mapping{0, run}; // preallocated, reads as zeros
@@ -532,7 +533,7 @@ private:
         auto len = read_symlink(*child, target);
         if (!len)
           return reloco::unexpected(len.error());
-        auto resolved = resolve(string_view(target.data(), *len), cur, depth + 1);
+        auto resolved = resolve(string_view(reloco::span<const char>(target).first(*len)), cur, depth + 1);
         if (!resolved)
           return reloco::unexpected(resolved.error());
         cur = *resolved;

@@ -44,6 +44,7 @@
 #include <reloco/detail/compat.hpp>
 #include <reloco/from_bytes.hpp>
 #include <reloco/function_ref.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/optional.hpp>
 
 #if RELOCO_HAS_COROUTINES
@@ -247,7 +248,7 @@ public:
       return reloco::unexpected(reloco::error::unsupported_operation);
     if (!sched_.allocate(env_, total_size, 256))
       return reloco::unexpected(reloco::error::allocation_failed);
-    if (sched_.phys() + total_size > 0x1'0000'0000ull) {
+    if (reloco::saturating_sum(sched_.phys(), total_size) > 0x1'0000'0000ull) {
       sched_.reset();
       return reloco::unexpected(reloco::error::out_of_range);
     }

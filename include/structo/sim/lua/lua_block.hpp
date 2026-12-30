@@ -310,7 +310,9 @@ private:
     errors_.set(errors_.get() + 1);
     auto text = last_error_.borrow_mut();
     text->clear();
-    (void)text->try_assign(reloco::string_view(msg != nullptr ? msg : "unknown error"));
+    RELOCO_UNSAFE("Lua's messages are NUL-terminated") {
+      (void)text->try_assign(reloco::string_view(msg != nullptr ? msg : "unknown error"));
+    }
   }
 
   reloco::result<void> fail(const char *msg) noexcept {

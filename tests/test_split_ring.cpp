@@ -84,7 +84,7 @@ protected:
 TEST_F(SplitRingTest, CreateValidation) {
   EXPECT_FALSE(driver_t::try_create(*ring_mem_, addrs_, 6, slots_->as_span()).has_value());
   EXPECT_FALSE(
-      driver_t::try_create(*ring_mem_, addrs_, kQ, reloco::span<split_driver_slot>(slots_->data(), 4)).has_value());
+      driver_t::try_create(*ring_mem_, addrs_, kQ, reloco::span<split_driver_slot>(*slots_).first(4)).has_value());
   EXPECT_FALSE(device_t::try_create(*ring_mem_, addrs_, 0).has_value());
 
   split_ring_addrs<ring_space> bad = addrs_;
@@ -393,7 +393,7 @@ TEST_F(SplitRingHostileGuestTest, ChainLongerThanDeviceStorage) {
   reloco::array<sg_t, 2> two{{sg(0, 4), sg(8, 4)}};
   ASSERT_TRUE((*driver_)->try_add(view(two), none(), 1).has_value());
   ASSERT_TRUE((*driver_)->try_publish().has_value());
-  auto p = (*device_)->try_pop(reloco::span<chain_segment<buf_space>>(segs_->data(), 1));
+  auto p = (*device_)->try_pop(reloco::span<chain_segment<buf_space>>(*segs_).first(1));
   ASSERT_FALSE(p.has_value());
   EXPECT_EQ(p.error(), reloco::error::capacity_exceeded);
   EXPECT_TRUE((*device_)->is_broken());

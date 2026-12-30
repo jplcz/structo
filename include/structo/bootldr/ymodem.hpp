@@ -245,7 +245,7 @@ private:
   [[nodiscard]] static optional<std::uint64_t> number(span<const std::uint8_t> &text, unsigned base) noexcept {
     std::uint64_t value = 0;
     std::size_t n = 0;
-    for (; n < text.size() && text[n] >= '0' && text[n] < '0' + base; ++n) {
+    for (; n < text.size() && text[n] >= '0' && text[n] - unsigned{'0'} < base; ++n) {
       const unsigned digit = text[n] - unsigned{'0'};
       if (value > (UINT64_MAX - digit) / base)
         return nullopt;

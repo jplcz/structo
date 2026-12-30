@@ -48,6 +48,7 @@
 #include <reloco/crc.hpp>
 #include <reloco/error.hpp>
 #include <reloco/function_ref.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 #include <structo/hw/uart_ref.hpp>
@@ -210,14 +211,14 @@ public:
 
   /** @brief Bytes (0 or 1) to transmit back to the sender after the last call. */
   [[nodiscard]] span<const std::uint8_t> reply() const & noexcept RELOCO_LIFETIMEBOUND {
-    return span<const std::uint8_t>(reply_.data(), reply_len_);
+    return span<const std::uint8_t>(reply_).first(reply_len_);
   }
 
   [[nodiscard]] span<const std::uint8_t> reply() const && = delete;
 
   /** @brief Payload of the packet signalled by `xmodem_event::block`; valid until the next `on_byte`. */
   [[nodiscard]] span<const std::uint8_t> block() const & noexcept RELOCO_LIFETIMEBOUND {
-    return span<const std::uint8_t>(buf_.data(), size_);
+    return span<const std::uint8_t>(buf_).first(size_);
   }
 
   [[nodiscard]] span<const std::uint8_t> block() const && = delete;
@@ -269,7 +270,7 @@ private:
 
   xmodem_event finish_packet() noexcept {
     state_ = state::header;
-    const span<const std::uint8_t> payload(buf_.data(), size_);
+    const span<const std::uint8_t> payload = span<const std::uint8_t>(buf_).first(size_);
     bool ok = static_cast<std::uint8_t>(blk_ ^ cblk_) == 0xFF;
     if (ok) {
       if (crc_)
@@ -396,13 +397,13 @@ public:
     if (stage_ == stage::finished)
       return xmodem_event::none;
     if (stage_ == stage::wait_start) // receivers may start late, so be patient
-      return ++errors_ > cfg_.max_retries * 6 ? fail() : xmodem_event::none;
+      return ++errors_ > reloco::saturating_product(cfg_.max_retries, 6U) ? fail() : xmodem_event::none;
     return retry();
   }
 
   /** @brief Bytes to put on the wire after a `transmit` (or `failed`, which holds CAN) event. */
   [[nodiscard]] span<const std::uint8_t> packet() const & noexcept RELOCO_LIFETIMEBOUND {
-    return span<const std::uint8_t>(pkt_.data(), pkt_len_);
+    return span<const std::uint8_t>(pkt_).first(pkt_len_);
   }
 
   [[nodiscard]] span<const std::uint8_t> packet() const && = delete;

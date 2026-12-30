@@ -12,6 +12,7 @@
 
 #include <reloco/allocator.hpp>
 #include <reloco/default_allocator.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/mutex.hpp>
 
@@ -45,7 +46,10 @@ unsigned g_next_id = 1;
 RELOCO_UNSAFE("the block is carved from raw memory: a holder is placed in front of the payload it returns")
 void *alloc_with(const holder &src, std::size_t payload) noexcept {
   RELOCO_UNSAFE("the block is carved from raw memory: a holder is placed in front of the payload it returns") {
-    const std::size_t total = prefix + payload;
+    const auto whole = reloco::checked_add<std::size_t>(prefix, payload);
+    if (!whole)
+        return nullptr;
+    const std::size_t total = *whole;
     unsigned char *base = nullptr;
     if (src.is_c) {
         if (!src.c.alloc)

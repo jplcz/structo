@@ -13,6 +13,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/cell.hpp>
+#include <reloco/int_ops.hpp>
 
 #include <cstdint>
 
@@ -56,7 +57,7 @@ struct model {
   }
   void violation() const { violations.set(violations.get() + 1); }
   std::size_t at(std::uint64_t bus, std::size_t n) const {
-    if (bus < ram_base || bus - ram_base + n > ram->bytes.size()) {
+    if (bus < ram_base || reloco::saturating_sum(bus - ram_base, n) > ram->bytes.size()) {
       violation();
       return 0;
     }
@@ -170,7 +171,7 @@ struct model {
     const std::uint64_t lba = dq(10);
     const std::size_t bytes = ((dw(12) & 0xFFFF) + std::size_t{1}) << block_shift;
     largest = bytes > largest ? bytes : largest;
-    if (dw(1) != 1 || (lba << block_shift) + bytes > disk_bytes) {
+    if (dw(1) != 1 || reloco::saturating_sum(lba << block_shift, bytes) > disk_bytes) {
       complete(1, id, 0x80);
       return;
     }

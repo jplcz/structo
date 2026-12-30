@@ -11,6 +11,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/span.hpp>
 
 #include <cstddef>
@@ -47,8 +48,8 @@ struct RELOCO_OWNER nand_model {
     return random >> 8U;
   }
   reloco::span<std::byte> page(std::uint32_t n) RELOCO_LIFETIMEBOUND {
-    const std::size_t size = is.page_size + is.spare_size;
-    return reloco::span<std::byte>(memory).subspan(n * size, size);
+    const std::size_t size = reloco::saturating_sum(is.page_size, is.spare_size);
+    return reloco::span<std::byte>(memory).nth_chunk(n, size);
   }
   std::size_t mark_of(std::uint32_t block) const {
     return std::size_t{block} * is.pages_per_block * (is.page_size + is.spare_size) + is.page_size;
@@ -135,7 +136,8 @@ struct RELOCO_POINTER model_pages {
     if (chip.dead) {
       return reloco::unexpected(reloco::error::io_error);
     }
-    if (chip.pages.at(page) == nand_model::page_state::torn && at + out.size() > chip.whole.at(page)) {
+    if (chip.pages.at(page) == nand_model::page_state::torn &&
+        reloco::saturating_sum(at, out.size()) > chip.whole.at(page)) {
       return reloco::unexpected(reloco::error::bad_message);
     }
     out.copy_from(chip.page(page).subspan(at, out.size()));

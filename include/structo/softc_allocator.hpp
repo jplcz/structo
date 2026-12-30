@@ -87,6 +87,7 @@
 #include <reloco/detail/sanitizer.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/pool_allocator.hpp>
 #include <reloco/send_sync.hpp>
@@ -201,7 +202,9 @@ public:
       const std::size_t offset = over ? alignment : offset_;
       reloco::result<reloco::mem_block> fresh = reloco::unexpected(reloco::error::allocation_failed);
       RELOCO_UNSAFE("a fresh block from upstream_; allocate takes no block of ours") {
-        fresh = upstream_.allocate(size + offset, over ? alignment : alignment_);
+        const auto whole = reloco::checked_add(size, offset);
+        fresh = whole ? upstream_.allocate(*whole, over ? alignment : alignment_)
+                      : reloco::result<reloco::mem_block>(reloco::unexpected(whole.error()));
       }
       if (!fresh)
         return reloco::unexpected(fresh.error());
@@ -231,7 +234,7 @@ public:
     RELOCO_UNSAFE("this function's contract: ptr is a class block of ours, so its header precedes it") {
       hdr = header_of(ptr);
     }
-    const std::size_t footprint = bucket_sizes[hdr.cls] + hdr.offset;
+    const std::size_t footprint = reloco::saturating_sum(bucket_sizes[hdr.cls], hdr.offset);
 
     bool keep = false;
     {
@@ -402,7 +405,8 @@ private:
 
   // True when class j is at most borrow_percent_ larger than class i.
   [[nodiscard]] constexpr bool fits_borrow(std::size_t i, std::size_t j) const noexcept {
-    return bucket_sizes[j] * 100 <= bucket_sizes[i] * (100 + borrow_percent_);
+    return reloco::saturating_product(bucket_sizes[j], 100U) <=
+           reloco::saturating_product(bucket_sizes[i], reloco::saturating_sum(borrow_percent_, 100U));
   }
 
   reloco::allocator_ref upstream_;

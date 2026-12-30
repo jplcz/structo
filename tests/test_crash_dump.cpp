@@ -7,6 +7,7 @@
 #include <structo/debug/crash_dump.hpp>
 
 #include <reloco/array.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/span.hpp>
 
 #include <cstdint>
@@ -150,7 +151,7 @@ TEST(CrashDump, MemoryEndsWhereItCannotBeRead) {
   region r{};
   crash_writer w(r.as_span());
   const auto read = [](u64 at, reloco::span<u8> out) noexcept {
-    if (at + out.size() > 0x1000 + 777)
+    if (reloco::saturating_sum(at, out.size()) > 0x1000 + 777)
       return false;
     for (u8 &b : out)
       b = static_cast<u8>(at++);

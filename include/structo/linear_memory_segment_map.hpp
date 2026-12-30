@@ -303,7 +303,7 @@ public:
       dest.segments[out++] = c.seg_;
     }
     linear_memory_segment_map next;
-    next.segments_ = reloco::span<const segment>(dest.segments.data(), out);
+    next.segments_ = reloco::span<const segment>(dest.segments).first(out);
     next.generation_ = generation_ + 1;
     return next;
   }
@@ -347,7 +347,7 @@ public:
 
   /** Read-only snapshot over this object's storage (invalidated by moving/destroying the object). */
   [[nodiscard]] map_type view() const noexcept {
-    return map_type::attach(reloco::span<const segment>(segments_.data(), count_), generation_);
+    return map_type::attach(reloco::span<const segment>(segments_).first(count_), generation_);
   }
 
   [[nodiscard]] std::size_t size() const noexcept { return count_; }

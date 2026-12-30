@@ -11,6 +11,7 @@
 #include <structo/net/tcp_connection.hpp>
 
 #include <reloco/array.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/span.hpp>
 #include <reloco/vector.hpp>
 
@@ -57,13 +58,13 @@ struct RELOCO_OWNER network {
   std::size_t buffer = 0;
 
   explicit network(std::size_t size, const tcp_config &c = {}) : cfg(c), buffer(size) {
-    EXPECT_TRUE(memory.try_resize(4 * size).has_value());
+    EXPECT_TRUE(memory.try_resize(reloco::saturating_product(size, 4U)).has_value());
     EXPECT_TRUE(wire.try_resize(512).has_value());
     const auto m = reloco::span<u8>(memory);
     RELOCO_UNSAFE("memory does not change size, and outlives both connections") {
       const auto all = *reloco::unsafe_unbound(&m);
       a.emplace(all.subspan(0, size), all.subspan(size, size), cfg);
-      b.emplace(all.subspan(2 * size, size), all.subspan(3 * size, size), cfg);
+      b.emplace(all.nth_chunk(2, size), all.nth_chunk(3, size), cfg);
     }
   }
   u32 dice() noexcept {
@@ -116,7 +117,7 @@ struct RELOCO_OWNER network {
   }
   /** Runs for @p ms. */
   void run(u64 ms) {
-    const u64 end = now + ms;
+    const u64 end = reloco::saturating_sum(now, ms);
     for (;;) {
       flush();
       u64 next = end;

@@ -542,7 +542,9 @@ public:
       return reloco::unexpected(whole.error());
     // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
     // the surrounding contract.
-    return string_view(reinterpret_cast<const char *>(whole->data()), length);
+    RELOCO_UNSAFE("resolve_ gave the length bytes of the text") {
+      return string_view(reinterpret_cast<const char *>(whole->data()), length);
+    }
   }
 
   /** @brief `limine_bootloader_info_response`: bootloader `name` and `version`. */

@@ -17,6 +17,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/optional_ref.hpp>
 #include <reloco/span.hpp>
 
@@ -204,9 +205,9 @@ public:
   [[nodiscard]] reloco::result<reloco::span<const std::uint8_t>> find_descriptor(const interface_info &itf,
                                                                                  std::uint8_t type) const noexcept {
     std::size_t pos = itf.begin;
-    while (pos + 2 <= itf.end && pos + 2 <= b_.size()) {
+    while (reloco::saturating_sum(pos, 2U) <= std::min(itf.end, b_.size())) {
       const std::size_t len = b_[pos];
-      if (len < 2 || pos + len > b_.size())
+      if (len < 2 || reloco::saturating_sum(pos, len) > b_.size())
         break;
       if (b_[pos + 1] == type)
         return b_.subspan(pos, len);
@@ -219,9 +220,9 @@ public:
   [[nodiscard]] reloco::result<reloco::span<const std::uint8_t>>
   find_cs_descriptor(const interface_info &itf, std::uint8_t subtype) const noexcept {
     std::size_t pos = itf.begin;
-    while (pos + 3 <= itf.end && pos + 3 <= b_.size()) {
+    while (reloco::saturating_sum(pos, 3U) <= std::min(itf.end, b_.size())) {
       const std::size_t len = b_[pos];
-      if (len < 2 || pos + len > b_.size())
+      if (len < 2 || reloco::saturating_sum(pos, len) > b_.size())
         break;
       if (b_[pos + 1] == descriptor_type::cs_interface && b_[pos + 2] == subtype)
         return b_.subspan(pos, len);
@@ -242,9 +243,9 @@ private:
     itf.protocol = b_[pos + 7];
     itf.begin = pos;
     pos += b_[pos];
-    while (pos + 2 <= b_.size()) {
+    while (reloco::saturating_sum(pos, 2U) <= b_.size()) {
       const std::size_t len = b_[pos];
-      if (len < 2 || pos + len > b_.size())
+      if (len < 2 || reloco::saturating_sum(pos, len) > b_.size())
         return reloco::unexpected(reloco::error::invalid_argument);
       if (b_[pos + 1] == descriptor_type::interface)
         break;
@@ -252,7 +253,7 @@ private:
         endpoint_descriptor &e = itf.endpoints[itf.endpoint_count++];
         e.address = b_[pos + 2];
         e.attributes = b_[pos + 3];
-        e.max_packet = static_cast<std::uint16_t>(le16(b_.subspan(pos + 4)) & 0x07FF);
+        e.max_packet = static_cast<std::uint16_t>(le16(b_.subspan(pos).subspan(4)) & 0x07FF);
         e.interval = b_[pos + 6];
       }
       pos += len;

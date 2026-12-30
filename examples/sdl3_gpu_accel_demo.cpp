@@ -66,8 +66,7 @@ gpu_command make_command(gpu_command_opcode op, std::int32_t x0, std::int32_t y0
 // ordinary store a real guest driver would perform, with no intermediate container/allocation involved.
 void stage_command(mmio_gpu_command_buffer_device &accel, std::size_t index, const gpu_command &cmd) noexcept {
   auto buffer = accel.command_buffer();
-  encode_gpu_command(cmd, buffer.subspan(index * mmio_gpu_command_buffer_device::command_slot_size,
-                                         mmio_gpu_command_buffer_device::command_slot_size));
+  encode_gpu_command(cmd, buffer.nth_chunk(index, mmio_gpu_command_buffer_device::command_slot_size));
 }
 
 void fill_frame_commands(mmio_gpu_command_buffer_device &accel, double t) noexcept {

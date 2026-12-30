@@ -346,8 +346,8 @@ public:
     }
 
     memory_segment_map next;
-    next.segments_ = reloco::span<const segment>(dest.segments.data(), out);
-    next.table_ = reloco::span<const Index>(dest.table.data(), c.new_sections_);
+    next.segments_ = reloco::span<const segment>(dest.segments).first(out);
+    next.table_ = reloco::span<const Index>(dest.table).first(c.new_sections_);
     next.base_section_ = c.new_base_section_;
     next.generation_ = generation_ + 1;
     return next;
@@ -381,8 +381,8 @@ public:
 
   /** Read-only snapshot over this object's storage (invalidated by moving/destroying the object). */
   [[nodiscard]] map_type view() const noexcept RELOCO_LIFETIMEBOUND {
-    return map_type::attach(reloco::span<const segment>(segments_.data(), count_),
-                            reloco::span<const Index>(table_.data(), sections_), base_section_, generation_);
+    return map_type::attach(reloco::span<const segment>(segments_).first(count_),
+                            reloco::span<const Index>(table_).first(sections_), base_section_, generation_);
   }
 
   [[nodiscard]] std::size_t size() const noexcept { return count_; }

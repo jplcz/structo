@@ -96,10 +96,10 @@ private:
       std::uint64_t done = 0;
       while (done < want) {
         const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(want - done, buf.size()));
-        const reloco::span<std::byte> chunk(buf.data(), n);
+        const reloco::span<std::byte> chunk = reloco::span<std::byte>(buf).first(n);
         if (!source.try_fill(chunk))
           break;
-        if (!try_write_chain(mem, c.writable, done, reloco::span<const std::byte>(buf.data(), n)))
+        if (!try_write_chain(mem, c.writable, done, reloco::span<const std::byte>(buf).first(n)))
           break;
         done += n;
       }

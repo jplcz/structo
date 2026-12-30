@@ -13,6 +13,7 @@
 #include <cstring>
 
 #include <reloco/array.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
@@ -65,13 +66,13 @@ template <> struct structo::target_ptr_space_traits<test_user_space> {
   }
 
   static reloco::result<void> try_read_nofault(address_type addr, reloco::span<std::byte> dst) noexcept {
-    if (addr + dst.size() > kFaultThreshold)
+    if (reloco::saturating_sum(addr, dst.size()) > kFaultThreshold)
       return reloco::unexpected(reloco::error::page_fault);
     return try_read(addr, dst);
   }
 
   static reloco::result<void> try_write_nofault(address_type addr, reloco::span<const std::byte> src) noexcept {
-    if (addr + src.size() > kFaultThreshold)
+    if (reloco::saturating_sum(addr, src.size()) > kFaultThreshold)
       return reloco::unexpected(reloco::error::page_fault);
     return try_write(addr, src);
   }

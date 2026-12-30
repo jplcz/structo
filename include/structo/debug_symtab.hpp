@@ -162,8 +162,8 @@ public:
           1 + static_cast<std::size_t>(max_code_len) + static_cast<std::size_t>(huffman_symbol_count);
       if (huffman_table_size != expected_table_size)
         return reloco::unexpected(reloco::error::invalid_argument);
-      length_counts = blob.subspan(huffman_table_offset + 1, max_code_len);
-      sorted_symbols = blob.subspan(huffman_table_offset + 1 + max_code_len, huffman_symbol_count);
+      length_counts = blob.subspan(huffman_table_offset).subspan(1, max_code_len);
+      sorted_symbols = blob.subspan(huffman_table_offset).subspan(1).subspan(max_code_len, huffman_symbol_count);
 
       std::size_t total_symbols = 0;
       for (std::size_t i = 0; i < length_counts.size(); ++i)
@@ -321,7 +321,7 @@ public:
 
     resolved out{};
     out.symbol_base = best_addr;
-    out.name = reloco::string_view(scratch.data(), copy_len);
+    out.name = reloco::string_view(reloco::span<const char>(scratch).first(copy_len));
     out.is_exact = is_exact;
     out.name_truncated = best_truncated && copy_len == best_size;
     return out;

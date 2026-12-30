@@ -42,6 +42,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
@@ -590,7 +591,7 @@ public:
     const std::size_t one = std::size_t{1} << n.cluster_bits;
     const bool big = (c.type == cluster::head1 && (n.advise & advise_big1) != 0) ||
                      (c.type == cluster::head2 && (n.advise & advise_big2) != 0);
-    if (!big || head + 1 >= clusters_of(n)) {
+    if (!big || reloco::saturating_sum(head, 1U) >= clusters_of(n)) {
       return one;
     }
     RELOCO_ASSIGN_OR_RETURN(const cluster next, load_cluster(n, head + 1));

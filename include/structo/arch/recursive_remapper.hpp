@@ -346,7 +346,7 @@ private:
     }
     first = static_cast<std::size_t>((va - base_) / page_size);
     count = static_cast<std::size_t>(size / page_size);
-    if (self_ >= first && self_ < first + count) {
+    if (self_ >= first && self_ - first < count) {
       return reloco::unexpected(reloco::error::invalid_argument); // reserved for the window
     }
     return {};

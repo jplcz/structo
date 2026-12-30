@@ -84,6 +84,9 @@ __attribute__((noinline)) int scope_read(std::size_t i) noexcept {
 
 __attribute__((noinline)) int alloca_read(std::size_t n, std::size_t i) noexcept {
   RELOCO_UNSAFE("the accesses are what KASAN is tested on: the tests pass the indexes that go out of bounds") {
+    if (n > 64) {
+      return 0;
+    }
     int *p = static_cast<int *>(__builtin_alloca(n * sizeof(int)));
     for (std::size_t k = 0; k < n; ++k) {
       p[k] = static_cast<int>(k);

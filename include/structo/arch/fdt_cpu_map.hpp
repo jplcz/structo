@@ -73,12 +73,7 @@ fdt_cpu_base_node_name(reloco::string_view name RELOCO_LIFETIMEBOUND) noexcept {
   const std::size_t at = name.find('@');
   if (at == reloco::string_view::npos)
     return name;
-  // See structo::fdt::detail::base_node_name for why this is built via the
-  // raw data pointer rather than `name.substr(0, at)`.
-  // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-  // the surrounding contract.
-  const reloco::string_view result(reinterpret_cast<const char *>(name.data()), at);
-  return result;
+  return name.substr(0, at);
 }
 
 /** @brief Decodes a big-endian, `cells`-word (1 or 2 supported) value

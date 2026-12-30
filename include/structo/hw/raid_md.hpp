@@ -35,6 +35,7 @@
 #include <reloco/array.hpp>
 #include <reloco/detail/compat.hpp>
 #include <reloco/endian.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/string_view.hpp>
 
 #include <algorithm>
@@ -129,7 +130,7 @@ private:
 [[nodiscard]] RELOCO_NOINLINE inline result<md_info> md_read_at(const block_device_ref &disk, std::uint64_t sector,
                                                                 const md_page &page) noexcept {
   const std::uint64_t in_block = disk.block_size() / 512;
-  const std::uint64_t sectors = disk.block_count() * in_block;
+  const std::uint64_t sectors = reloco::saturating_product(disk.block_count(), in_block);
   if (sector % in_block != 0) {
     return reloco::unexpected(error::not_found);
   }
@@ -162,7 +163,7 @@ private:
   const std::uint32_t number = page.get<std::uint32_t>(160);
   if (out.data_begins % in_block != 0 || out.data_begins > sectors || out.data_size > sectors - out.data_begins ||
       out.size > out.data_size || out.chunk % in_block != 0 || number >= page.count() ||
-      out.meta_begins > std::uint64_t{0xffffffff} * in_block) {
+      out.meta_begins > reloco::saturating_product(std::uint64_t{0xffffffff}, in_block)) {
     return reloco::unexpected(error::invalid_argument);
   }
   out.number = static_cast<std::uint16_t>(number);
@@ -174,7 +175,7 @@ private:
   if (!md_can_use(disk)) {
     return reloco::unexpected(error::not_found);
   }
-  const std::uint64_t sectors = disk.block_count() * (disk.block_size() / 512);
+  const std::uint64_t sectors = reloco::saturating_product(disk.block_count(), disk.block_size() / 512);
   if (sectors < 24) {
     return reloco::unexpected(error::not_found);
   }
@@ -232,7 +233,7 @@ public:
       return reloco::unexpected(error::capacity_exceeded);
     }
     const std::uint64_t in_block = members[i].disk.block_size() / 512;
-    const std::uint64_t sectors = members[i].disk.block_count() * in_block;
+    const std::uint64_t sectors = reloco::saturating_product(members[i].disk.block_count(), in_block);
     const std::uint64_t begins = page_.get<std::uint64_t>(128);
     std::uint64_t meta = page_.get<std::uint64_t>(144);
     std::uint64_t size = page_.get<std::uint64_t>(136);
@@ -361,7 +362,7 @@ namespace detail {
   for (std::size_t i = 0; i < disks.size(); ++i) {
     const auto info = md_read(disks[i], page);
     // One change may be on some disks only.
-    if (!info || info->uuid != newest.uuid || info->events + 1 < newest.events) {
+    if (!info || info->uuid != newest.uuid || reloco::saturating_sum(info->events, 1U) < newest.events) {
       continue;
     }
     if (info->level != newest.level || info->members != newest.members || info->chunk != newest.chunk ||

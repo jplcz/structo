@@ -148,7 +148,9 @@ public:
 
   /** @brief The frame completed by the last `push()` that returned true. */
   [[nodiscard]] span<const std::uint8_t> frame() const & noexcept RELOCO_LIFETIMEBOUND {
-    return {buf_.data(), done_ ? len_ : 0};
+    RELOCO_UNSAFE("the characters are this object's own, and the length counts those written") {
+      return {buf_.data(), done_ ? len_ : 0};
+    }
   }
 
   [[nodiscard]] span<const std::uint8_t> frame() const && = delete;

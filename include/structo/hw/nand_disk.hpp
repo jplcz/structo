@@ -50,6 +50,7 @@
 #include <reloco/detail/compat.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
@@ -91,20 +92,21 @@ struct nand_layout {
     l.page_size = g.page_size;
     l.pages_per_block = g.pages_per_block;
     l.blocks = g.blocks;
-    const std::uint32_t all = (g.blocks - bad - reserve) * g.pages_per_block;
+    const std::uint64_t all = std::uint64_t{g.blocks - bad - reserve} * g.pages_per_block;
     while (l.depth < 31 && (std::uint32_t{1} << l.depth) < all) {
       ++l.depth;
     }
     std::uint32_t most = std::min<std::uint32_t>(g.pages_per_block, max_group);
-    while (most > 2 && header_size + (most - 1) * l.entry_size() > g.page_size) {
+    while (most > 2 &&
+           reloco::saturating_sum(header_size, reloco::saturating_product(most - 1, l.entry_size())) > g.page_size) {
       most /= 2;
     }
-    if (header_size + (most - 1) * l.entry_size() > g.page_size) {
+    if (reloco::saturating_sum(header_size, reloco::saturating_product(most - 1, l.entry_size())) > g.page_size) {
       return nand_layout{};
     }
     l.group = most;
     l.needed = g.blocks - bad;
-    const std::uint32_t data = all / most * (most - 1);
+    const auto data = static_cast<std::uint32_t>(all / most * (most - 1));
     l.capacity = data - data / 8;
     return l;
   }
@@ -321,7 +323,7 @@ private:
     return page;
   }
   [[nodiscard]] result<void> sane(std::uint32_t page) const noexcept {
-    if (page >= layout_.blocks * layout_.pages_per_block) {
+    if (page >= reloco::saturating_product(layout_.blocks, layout_.pages_per_block)) {
       return reloco::unexpected(error::bad_message);
     }
     return {};

@@ -4,6 +4,7 @@
 
 #include "test_cell.hpp"
 #include <gtest/gtest.h>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <structo/io_space_ref.hpp>
 
@@ -32,14 +33,14 @@ struct fake_mmio {
 template <> struct structo::io_space_traits<fake_mmio> {
   static reloco::result<std::uint8_t> read8(fake_mmio &b, std::uint64_t addr) noexcept {
     RELOCO_UNSAFE("the offsets are within the fake's memory") {
-      if (addr + 1 > b.mem.size())
+      if (reloco::saturating_sum(addr, 1U) > b.mem.size())
         return reloco::unexpected(reloco::error::out_of_range);
       return b.mem[addr];
     }
   }
   static reloco::result<std::uint16_t> read16(fake_mmio &b, std::uint64_t addr) noexcept {
     RELOCO_UNSAFE("the offsets are within the fake's memory") {
-      if (addr + 2 > b.mem.size())
+      if (reloco::saturating_sum(addr, 2U) > b.mem.size())
         return reloco::unexpected(reloco::error::out_of_range);
       std::uint16_t v;
       std::memcpy(&v, &b.mem[addr], 2);
@@ -48,7 +49,7 @@ template <> struct structo::io_space_traits<fake_mmio> {
   }
   static reloco::result<std::uint32_t> read32(fake_mmio &b, std::uint64_t addr) noexcept {
     RELOCO_UNSAFE("the offsets are within the fake's memory") {
-      if (addr + 4 > b.mem.size())
+      if (reloco::saturating_sum(addr, 4U) > b.mem.size())
         return reloco::unexpected(reloco::error::out_of_range);
       std::uint32_t v;
       std::memcpy(&v, &b.mem[addr], 4);
@@ -57,7 +58,7 @@ template <> struct structo::io_space_traits<fake_mmio> {
   }
   static reloco::result<std::uint64_t> read64(fake_mmio &b, std::uint64_t addr) noexcept {
     RELOCO_UNSAFE("the offsets are within the fake's memory") {
-      if (addr + 8 > b.mem.size())
+      if (reloco::saturating_sum(addr, 8U) > b.mem.size())
         return reloco::unexpected(reloco::error::out_of_range);
       std::uint64_t v;
       std::memcpy(&v, &b.mem[addr], 8);
@@ -66,7 +67,7 @@ template <> struct structo::io_space_traits<fake_mmio> {
   }
   static reloco::result<void> write8(fake_mmio &b, std::uint64_t addr, std::uint8_t val) noexcept {
     RELOCO_UNSAFE("the offsets are within the fake's memory") {
-      if (addr + 1 > b.mem.size())
+      if (reloco::saturating_sum(addr, 1U) > b.mem.size())
         return reloco::unexpected(reloco::error::out_of_range);
       b.mem[addr] = val;
       return {};
@@ -74,7 +75,7 @@ template <> struct structo::io_space_traits<fake_mmio> {
   }
   static reloco::result<void> write16(fake_mmio &b, std::uint64_t addr, std::uint16_t val) noexcept {
     RELOCO_UNSAFE("the offsets are within the fake's memory") {
-      if (addr + 2 > b.mem.size())
+      if (reloco::saturating_sum(addr, 2U) > b.mem.size())
         return reloco::unexpected(reloco::error::out_of_range);
       std::memcpy(&b.mem[addr], &val, 2);
       return {};
@@ -82,7 +83,7 @@ template <> struct structo::io_space_traits<fake_mmio> {
   }
   static reloco::result<void> write32(fake_mmio &b, std::uint64_t addr, std::uint32_t val) noexcept {
     RELOCO_UNSAFE("the offsets are within the fake's memory") {
-      if (addr + 4 > b.mem.size())
+      if (reloco::saturating_sum(addr, 4U) > b.mem.size())
         return reloco::unexpected(reloco::error::out_of_range);
       std::memcpy(&b.mem[addr], &val, 4);
       return {};
@@ -90,7 +91,7 @@ template <> struct structo::io_space_traits<fake_mmio> {
   }
   static reloco::result<void> write64(fake_mmio &b, std::uint64_t addr, std::uint64_t val) noexcept {
     RELOCO_UNSAFE("the offsets are within the fake's memory") {
-      if (addr + 8 > b.mem.size())
+      if (reloco::saturating_sum(addr, 8U) > b.mem.size())
         return reloco::unexpected(reloco::error::out_of_range);
       std::memcpy(&b.mem[addr], &val, 8);
       return {};

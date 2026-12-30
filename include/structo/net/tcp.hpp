@@ -13,6 +13,7 @@
 
 #if RELOCO_HAS_COROUTINES
 
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 
@@ -104,7 +105,7 @@ struct RELOCO_POINTER tcp_segment {
                                                    const ip_address &src, const ip_address &dst,
                                                    span<std::uint8_t> out) noexcept {
   const std::size_t header = tcp_header_length(s);
-  const std::size_t total = header + payload_size;
+  const std::size_t total = reloco::saturating_sum(header, payload_size);
   if (total > 0xFFFF - ipv4_header_size || out.size() < total)
     return reloco::unexpected(error::out_of_range);
   const auto put16 = [&out](std::size_t i, std::uint32_t v) noexcept {

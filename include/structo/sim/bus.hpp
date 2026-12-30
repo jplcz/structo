@@ -40,6 +40,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/function_ref.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 
@@ -78,9 +79,9 @@ public:
       return reloco::unexpected(reloco::error::out_of_range);
     if (map_count_ == MaxMaps)
       return reloco::unexpected(reloco::error::capacity_exceeded);
-    const std::uint64_t last = base + (size - 1);
+    const std::uint64_t last = reloco::saturating_sum(base, size - 1);
     for (std::size_t i = 0; i < map_count_; ++i) {
-      const std::uint64_t m_last = maps_[i].base + (maps_[i].size - 1);
+      const std::uint64_t m_last = reloco::saturating_sum(maps_[i].base, maps_[i].size - 1);
       if (base <= m_last && maps_[i].base <= last)
         return reloco::unexpected(reloco::error::already_exists);
     }

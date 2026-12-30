@@ -46,6 +46,7 @@
 
 #include <reloco/coroutine.hpp>
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/mem.hpp>
 #include <reloco/optional.hpp>
@@ -128,7 +129,7 @@ private:
  */
 [[nodiscard]] inline reloco::local_task<bool> wait_for_key(const reactor &r, hw::uart_ref uart,
                                                            std::uint64_t timeout_ms, char key = 0) noexcept {
-  const std::uint64_t deadline = now_ms(r) + timeout_ms;
+  const std::uint64_t deadline = reloco::saturating_sum(now_ms(r), timeout_ms);
   for (;;) {
     auto ready = uart.rx_ready();
     if (!ready)

@@ -43,6 +43,7 @@
 #include <microfmt/microfmt.hpp>
 
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/string.hpp>
 #include <reloco/string_view.hpp>
@@ -499,7 +500,8 @@ private:
 
   // Writes the visible columns of [begin, end) with control characters shown as '?'.
   reloco::result<void> write_clipped(const hw::uart_ref &uart, std::size_t begin, std::size_t end) const noexcept {
-    for (std::size_t i = begin + left_col_; i < end && i < begin + left_col_ + cols_; ++i) {
+    const std::size_t first = std::min(reloco::saturating_sum(begin, left_col_), end);
+    for (std::size_t i = first; i < end && i - first < cols_; ++i) {
       const auto c = static_cast<std::uint8_t>(buf_[i]);
       if (const auto r = uart.put_byte(c < 0x20 || c == 0x7f ? std::uint8_t{'?'} : c); !r)
         return r;

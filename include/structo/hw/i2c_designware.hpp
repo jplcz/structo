@@ -23,6 +23,7 @@
 
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <structo/io_space_ref.hpp>
 
@@ -78,8 +79,8 @@ private:
     }
     RELOCO_RETURN_IF_ERROR(disable());
     // The clock is low for 60 % of the time or more, as fast mode wants it.
-    const std::uint32_t period = opts_.input_hz / (opts_.bus_hz == 0 ? 100'000 : opts_.bus_hz) + 1;
-    const std::uint32_t high = period * 2 / 5, low = period - high;
+    const std::uint64_t period = std::uint64_t{opts_.input_hz} / (opts_.bus_hz == 0 ? 100'000 : opts_.bus_hz) + 1;
+    const auto high = static_cast<std::uint32_t>(period * 2 / 5), low = static_cast<std::uint32_t>(period - high);
     const bool standard = opts_.bus_hz <= 100'000;
     RELOCO_RETURN_IF_ERROR(regs_.put(standard ? ss_hcnt : fs_hcnt, high < 6 ? 6 : high));
     RELOCO_RETURN_IF_ERROR(regs_.put(standard ? ss_lcnt : fs_lcnt, low < 8 ? 8 : low));
@@ -95,7 +96,7 @@ private:
   [[nodiscard]] reloco::result<void> run(const i2c_transfer &t) noexcept {
     const std::size_t writes = t.written();
     const std::size_t reads = writes == 0 && t.reply.empty() ? 1 : t.reply.size();
-    const std::size_t all = writes + reads;
+    const std::size_t all = reloco::saturating_sum(writes, reads);
     std::size_t asked = 0, got = 0;
     std::uint64_t since = regs_.env().now_ms();
     for (;;) {

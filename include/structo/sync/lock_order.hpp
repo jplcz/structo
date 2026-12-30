@@ -52,6 +52,7 @@
 #include <reloco/cell.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/guarded_mutex.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/mem.hpp>
 #include <reloco/optional.hpp>
@@ -278,13 +279,13 @@ private:
         ++length;
       std::size_t i = 0;
       for (std::size_t at = end;; at = from[at], ++i) {
-        const std::size_t place = size + (from_end ? i : length - 1 - i);
+        const std::size_t place = reloco::saturating_sum(size, from_end ? i : length - 1 - i);
         if (place < Classes)
           chain[place] = name(at);
         if (from[at] == at)
           break;
       }
-      return size + length < Classes ? size + length : Classes;
+      return std::min<std::size_t>(reloco::saturating_sum(size, length), Classes);
     }
     [[nodiscard]] const char *RELOCO_STATIC_STR name(std::size_t at) const noexcept {
       RELOCO_UNSAFE("classes stay for as long as the program runs, and at < count") { return classes[at]->name(); }
@@ -496,7 +497,7 @@ private:
     for (std::size_t i = 0; i < r.chain().size(); ++i) {
       if (i != 0)
         out.write(" -> ");
-      out.write(reloco::string_view(r.chain()[i]));
+      RELOCO_UNSAFE("lock names are NUL-terminated constants") { out.write(reloco::string_view(r.chain()[i])); }
     }
   }
 };

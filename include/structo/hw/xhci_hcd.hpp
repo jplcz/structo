@@ -75,6 +75,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/span.hpp>
 #include <reloco/volatile_cell.hpp>
 
@@ -1390,7 +1391,7 @@ private:
     }
     const std::uint64_t bp = len != 0 ? ep.bounce.phys() : 0;
     const unsigned data_trbs = len == 0 ? (control ? 0u : 1u) : count_chunks(bp, len);
-    const unsigned total = data_trbs + (control ? 2u : 0u);
+    const unsigned total = std::min(data_trbs, max_td_trbs + 1u) + (control ? 2u : 0u);
     if (total > max_td_trbs) {
       ep.bounce.reset();
       fail_entry(e, usb_status::bus_error);
@@ -1550,7 +1551,9 @@ private:
     xfer_state &st = e->st;
     usb_transfer &t = e->reg.transfer();
     const std::uint64_t base = ep->tr.phys(0);
-    if (ev.param < base || ev.param >= base + static_cast<std::uint64_t>(ring_trbs) * sizeof(trb))
+    if (ev.param < base ||
+        ev.param >= reloco::saturating_sum(
+                        base, reloco::saturating_product(static_cast<std::uint64_t>(ring_trbs), sizeof(trb))))
       return;
     const unsigned k = td_position(ep->tr, st, static_cast<unsigned>((ev.param - base) / sizeof(trb)));
     if (k == st.td_trbs)

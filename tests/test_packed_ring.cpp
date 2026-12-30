@@ -5,6 +5,7 @@
 #include "test_cell.hpp"
 #include <gtest/gtest.h>
 #include <reloco/array.hpp>
+#include <reloco/int_ops.hpp>
 #include <structo/virtio/packed_ring.hpp>
 
 namespace {
@@ -53,7 +54,7 @@ protected:
   reloco::result<void> add(std::size_t n_out, std::size_t n_in, std::uintptr_t token) const {
     reloco::array<sg_t, 16> all{};
     const reloco::span<sg_t> w(all.data(), all.size());
-    for (std::size_t i = 0; i < n_out + n_in; ++i)
+    for (std::size_t i = 0; i < reloco::saturating_sum(n_out, n_in); ++i)
       w[i] = sg(i * 16, 8);
     const reloco::span<const sg_t> v = w;
     return (*driver_)->try_add(v.subspan(0, n_out), v.subspan(n_out, n_in), token);
@@ -85,7 +86,7 @@ protected:
 TEST_F(PackedRingTest, CreateValidation) {
   EXPECT_FALSE(driver_t::try_create(*ring_mem_, addrs_, 0, slots_->as_span()).has_value());
   EXPECT_FALSE(
-      driver_t::try_create(*ring_mem_, addrs_, kQ, reloco::span<packed_driver_slot>(slots_->data(), 2)).has_value());
+      driver_t::try_create(*ring_mem_, addrs_, kQ, reloco::span<packed_driver_slot>(*slots_).first(2)).has_value());
   packed_ring_addrs<ring_space> bad = addrs_;
   bad.desc = ring_addr{kRingBase + 8}; // not 16-aligned
   EXPECT_FALSE(device_t::try_create(*ring_mem_, bad, kQ).has_value());
@@ -332,7 +333,7 @@ TEST_F(PackedHostileGuestTest, ReadableAfterWritable) {
 
 TEST_F(PackedHostileGuestTest, StorageTooSmall) {
   ASSERT_TRUE(add(0, 3, 1).has_value());
-  auto p = (*device_)->try_pop(reloco::span<chain_segment<buf_space>>(segs_->data(), 2));
+  auto p = (*device_)->try_pop(reloco::span<chain_segment<buf_space>>(*segs_).first(2));
   ASSERT_FALSE(p.has_value());
   EXPECT_EQ(p.error(), reloco::error::capacity_exceeded);
   EXPECT_TRUE((*device_)->is_broken());

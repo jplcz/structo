@@ -69,6 +69,7 @@
 #include <reloco/array.hpp>
 #include <reloco/cell.hpp>
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 
@@ -253,10 +254,10 @@ public:
   [[nodiscard]] static result<framebuffer> try_create(span<const reloco::cell<std::byte>> buffer RELOCO_LIFETIMEBOUND,
                                                       std::size_t width, std::size_t height,
                                                       std::size_t stride_bytes) noexcept {
-    if (width == 0 || height == 0 || stride_bytes < width * bytes_per_pixel) {
+    if (width == 0 || height == 0 || stride_bytes < reloco::saturating_product(width, bytes_per_pixel)) {
       return reloco::unexpected(error::invalid_argument);
     }
-    if (buffer.size() < stride_bytes * height) {
+    if (buffer.size() < reloco::saturating_product(stride_bytes, height)) {
       return reloco::unexpected(error::out_of_range);
     }
     return framebuffer(buffer, width, height, stride_bytes);
@@ -443,8 +444,8 @@ private:
   [[nodiscard]] clipped_rect clip_rect(std::size_t x, std::size_t y, std::size_t w, std::size_t h) const noexcept {
     std::size_t x0 = x;
     std::size_t y0 = y;
-    std::size_t x1 = (x + w > width_) ? width_ : x + w;
-    std::size_t y1 = (y + h > height_) ? height_ : y + h;
+    std::size_t x1 = (reloco::saturating_sum(x, w) > width_) ? width_ : x + w;
+    std::size_t y1 = (reloco::saturating_sum(y, h) > height_) ? height_ : y + h;
     if (x0 >= width_ || y0 >= height_ || x0 >= x1 || y0 >= y1) {
       return {0, 0, 0, 0};
     }

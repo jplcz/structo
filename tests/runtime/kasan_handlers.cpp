@@ -7,6 +7,7 @@
 
 #include "kasan_test_hooks.hpp"
 
+#include <reloco/int_ops.hpp>
 #include <reloco/mem.hpp>
 #include <structo/runtime/kasan.hpp>
 
@@ -31,7 +32,7 @@ void append(void *, microfmt::string_view sv) noexcept {
   RELOCO_UNSAFE("only the test's own thread uses the log") {
     auto &log = log_storage.get();
     for (char c : sv) {
-      if (log_size + 1 < log.size()) {
+      if (log_size.load() < log.size() - 1U) {
         log[log_size++] = c;
       }
     }

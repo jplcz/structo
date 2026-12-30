@@ -113,7 +113,7 @@ public:
           }
         },
         static_cast<unsigned>(Depth));
-    if (!add(c, stacks_.subspan(number * share_, share_))) {
+    if (!add(c, stacks_.nth_chunk(number, share_))) {
       c.dropped_.fetch_add(1, std::memory_order_relaxed);
     }
     c.busy_.store(false, std::memory_order_release);
@@ -222,7 +222,7 @@ struct profile_addresses {
     for (std::size_t i = 0; i < digits; ++i) {
       s[2 + i] = detail::hex_digits[address >> (4 * (digits - 1 - i)) & 15];
     }
-    print(reloco::string_view(s.data(), 2 + digits));
+    print(reloco::string_view(reloco::span<const char>(s).first(2 + digits)));
   }
 };
 

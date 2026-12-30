@@ -85,7 +85,7 @@ public:
   /** The remembered runs (unordered). Valid until the next `add`/`clear`. */
   [[nodiscard]] reloco::span<const pfn_range> runs() const & noexcept RELOCO_LIFETIMEBOUND {
     // span::first() is lifetime-bound to the span member itself; build the view over the storage directly.
-    return reloco::span<const pfn_range>(storage_.data(), count_);
+    return reloco::span<const pfn_range>(storage_).first(count_);
   }
 
   [[nodiscard]] reloco::span<const pfn_range> runs() const && = delete;

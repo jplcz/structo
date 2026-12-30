@@ -30,7 +30,7 @@ struct line_format {
 
 using sink_t = log_stream_sink<reloco::spin_lock, line_format>;
 
-extended_log_msg make_msg(const char *text RELOCO_LIFETIMEBOUND, bool can_wait) {
+extended_log_msg make_msg(reloco::string_view text RELOCO_LIFETIMEBOUND, bool can_wait) {
   extended_log_msg m;
   m.logger_name = "k";
   m.payload = text;

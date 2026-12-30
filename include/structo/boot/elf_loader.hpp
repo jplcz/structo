@@ -47,6 +47,7 @@
 #include <cstdint>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/span.hpp>
 #include <structo/detail/boot_bytes.hpp>
 #include <type_traits>
@@ -261,12 +262,13 @@ public:
       if (seg->type != pt_load) {
         continue;
       }
-      if (seg->file_size > seg->mem_size || detail::add_overflows(seg->offset, seg->file_size) ||
-          seg->offset + seg->file_size > file.size()) {
+      if (seg->file_size > seg->mem_size || reloco::saturating_sum(seg->offset, seg->file_size) > file.size()) {
         return reloco::unexpected(reloco::error::out_of_bounds);
       }
-      if (detail::add_overflows(seg->vaddr, seg->mem_size) || seg->vaddr + seg->mem_size > address_limit ||
-          detail::add_overflows(seg->paddr, seg->mem_size) || seg->paddr + seg->mem_size > address_limit) {
+      if (detail::add_overflows(seg->vaddr, seg->mem_size) ||
+          reloco::saturating_sum(seg->vaddr, seg->mem_size) > address_limit ||
+          detail::add_overflows(seg->paddr, seg->mem_size) ||
+          reloco::saturating_sum(seg->paddr, seg->mem_size) > address_limit) {
         return reloco::unexpected(reloco::error::integer_overflow);
       }
       if (seg->align > 1 &&
@@ -285,7 +287,7 @@ public:
       any_load = true;
       previous_end = seg->vaddr + seg->mem_size;
       img.highest_ = previous_end;
-      if (seg->executable() && entry >= seg->vaddr && entry < seg->vaddr + seg->mem_size) {
+      if (seg->executable() && entry >= seg->vaddr && entry - seg->vaddr < seg->mem_size) {
         entry_in_text = true;
       }
     }
@@ -604,7 +606,7 @@ private:
     if (!base) {
       return reloco::unexpected(base.error());
     }
-    for (std::uint64_t at = 0; at + entsize <= table_size; at += entsize) {
+    for (std::uint64_t at = 0; table_size - at >= entsize; at += entsize) {
       auto r_offset = read_word_at(memory, *base + at);
       auto r_info = read_word_at(memory, *base + at + word);
       if (!r_offset || !r_info) {

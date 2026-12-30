@@ -38,7 +38,7 @@ template <> struct structo::hw::block_device_traits<ram_disk> {
   static std::size_t block_size(ram_disk &) noexcept { return 512; }
   static std::uint64_t block_count(ram_disk &d) noexcept { return d.mem.size() / 512; }
   static reloco::result<void> try_read_blocks(ram_disk &d, std::uint64_t lba, span<std::byte> dst) noexcept {
-    dst.copy_from(span<const std::byte>(d.mem).subspan(static_cast<std::size_t>(lba) * 512, dst.size()));
+    dst.copy_from(span<const std::byte>(d.mem).skip_chunks(512, static_cast<std::size_t>(lba)).first(dst.size()));
     return {};
   }
 };
@@ -192,7 +192,7 @@ TEST_F(FatTest, ReadsMultiClusterLongNameFile) {
     auto n = m.fs.try_read_file("/boot/Kernel-Image.bin", span<std::byte>(buf));
     ASSERT_TRUE(n);
     ASSERT_EQ(*n, want.size());
-    EXPECT_TRUE(std::equal(want.begin(), want.end(), buf.begin()));
+    EXPECT_TRUE(span<const std::byte>(buf).starts_with(span<const std::byte>(want)));
     EXPECT_TRUE(m.fs.try_read_file("/BOOT/kernel-image.BIN", span<std::byte>(buf)));
   });
 }
@@ -204,7 +204,7 @@ TEST_F(FatTest, ReadsFragmentedFile) {
     auto n = m.fs.try_read_file("/frag.bin", span<std::byte>(buf));
     ASSERT_TRUE(n);
     ASSERT_EQ(*n, want.size());
-    EXPECT_TRUE(std::equal(want.begin(), want.end(), buf.begin()));
+    EXPECT_TRUE(span<const std::byte>(buf).starts_with(span<const std::byte>(want)));
   });
 }
 

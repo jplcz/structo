@@ -151,7 +151,7 @@ bytes udp_packet(ipv4_address src, std::uint16_t sport, ipv4_address dst, std::u
 reloco::local_task<void> echo_once(bootldr::udp_socket &s) {
   reloco::array<std::uint8_t, 64> buf{};
   auto rx = co_await co_await s.receive_from(buf);
-  co_await co_await s.send_to(rx.source, rx.source_port, {buf.data(), rx.size});
+  co_await co_await s.send_to(rx.source, rx.source_port, reloco::span<const std::uint8_t>(buf).first(rx.size));
 }
 
 reloco::local_task<void> send_unready(bootldr::udp_socket &s, reloco::error &out) {

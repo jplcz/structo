@@ -83,7 +83,7 @@ public:
   [[nodiscard]] std::uint16_t remote_port() const noexcept { return tid_known_ ? tid_ : tftp_server_port; }
   /** @brief The block received by the last `tftp_event::data`. */
   [[nodiscard]] span<const std::uint8_t> data() const & noexcept RELOCO_LIFETIMEBOUND {
-    return span<const std::uint8_t>(rx_.data(), rx_len_);
+    return span<const std::uint8_t>(rx_).first(rx_len_);
   }
 
   [[nodiscard]] span<const std::uint8_t> data() const && = delete;
@@ -130,7 +130,7 @@ public:
     if (pending_) {
       pending_ = false;
       deadline_ms_ = now_ms + retry_timeout_ms;
-      return span<const std::uint8_t>(tx_.data(), tx_len_);
+      return span<const std::uint8_t>(tx_).first(tx_len_);
     }
     const bool active = state_ == tftp_state::reading || state_ == tftp_state::writing;
     if (!active || awaiting_supply_ || now_ms < deadline_ms_)
@@ -142,7 +142,7 @@ public:
     }
     ++retries_;
     deadline_ms_ = now_ms + retry_timeout_ms;
-    return span<const std::uint8_t>(tx_.data(), tx_len_);
+    return span<const std::uint8_t>(tx_).first(tx_len_);
   }
 
   /** @brief Offers a received IPv4 packet to the client. */
@@ -273,7 +273,7 @@ template <std::size_t Mtu>
   reloco::array<std::uint8_t, udp_header_size + tftp_max_packet> datagram{};
   std::size_t n = co_await build_udp(client.local_port(), client.remote_port(), *msg, node.address(), client.server(),
                                      span<std::uint8_t>(datagram));
-  auto sent = co_await node.send(ip_proto_udp, client.server(), span<const std::uint8_t>(datagram.data(), n));
+  auto sent = co_await node.send(ip_proto_udp, client.server(), span<const std::uint8_t>(datagram).first(n));
   co_await std::move(sent);
 }
 

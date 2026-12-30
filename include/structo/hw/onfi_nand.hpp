@@ -36,6 +36,7 @@
 #include <reloco/detail/compat.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 
@@ -153,8 +154,9 @@ private:
   }
 
   [[nodiscard]] result<void> check(std::uint32_t page, std::size_t column, std::size_t size) const noexcept {
-    const std::size_t all = geometry_.page_size + geometry_.spare_size;
-    if (page >= geometry_.blocks * geometry_.pages_per_block || column > all || size > all - column) {
+    const std::size_t all = reloco::saturating_sum(geometry_.page_size, geometry_.spare_size);
+    if (page >= reloco::saturating_product(geometry_.blocks, geometry_.pages_per_block) || column > all ||
+        size > all - column) {
       return reloco::unexpected(error::out_of_bounds);
     }
     return {};

@@ -221,6 +221,11 @@ TEST_F(ElfValidationTest, RejectsSegmentsOutsideTheFileOrLargerThanMemory) {
   file = bytes_of(structo::boot::elf::test::elf_fixtures[0]);
   put_le(file, ph(text, 40), 1, 8); // p_memsz < p_filesz
   EXPECT_EQ(parse_error(), reloco::error::out_of_bounds);
+  file = bytes_of(structo::boot::elf::test::elf_fixtures[0]);
+  put_le(file, ph(text, 8), file.size(), 8); // p_offset at the end, with the sizes as they were
+  EXPECT_EQ(parse_error(), reloco::error::out_of_bounds);
+  put_le(file, ph(text, 8), 0U - std::uint64_t{0x10}, 8); // p_offset + p_filesz wraps around
+  EXPECT_EQ(parse_error(), reloco::error::out_of_bounds);
 }
 
 TEST_F(ElfValidationTest, RejectsMisalignedAndOverlappingSegments) {

@@ -81,10 +81,11 @@
  * should blank the other half.
  */
 
-#include <structo/detail/erased_context.hpp>
+#include "console_width.hpp"
+#include <reloco/int_ops.hpp>
 #include <reloco/static_ref.hpp>
 #include <reloco/value_ptr.hpp>
-#include "console_width.hpp"
+#include <structo/detail/erased_context.hpp>
 
 #include <reloco/array.hpp>
 #include <reloco/detail/assert.hpp>
@@ -672,8 +673,8 @@ public:
     }
     const std::size_t cols = columns();
     const std::size_t r = rows();
-    const std::size_t x1 = (x + w > cols) ? cols : x + w;
-    const std::size_t y1 = (y + h > r) ? r : y + h;
+    const std::size_t x1 = (reloco::saturating_sum(x, w) > cols) ? cols : x + w;
+    const std::size_t y1 = (reloco::saturating_sum(y, h) > r) ? r : y + h;
     for (std::size_t py = y; py < y1; ++py) {
       for (std::size_t px = x; px < x1; ++px) {
         vtbl_->put_rich_cell(ctx_.get(), px, py, cell);
@@ -694,8 +695,8 @@ public:
     }
     const std::size_t cols = columns();
     const std::size_t r = rows();
-    const std::size_t x1 = (x + w > cols) ? cols : x + w;
-    const std::size_t y1 = (y + h > r) ? r : y + h;
+    const std::size_t x1 = (reloco::saturating_sum(x, w) > cols) ? cols : x + w;
+    const std::size_t y1 = (reloco::saturating_sum(y, h) > r) ? r : y + h;
     if (x >= cols || y >= r || x >= x1 || y >= y1) {
       return;
     }
@@ -731,7 +732,7 @@ public:
       clear(fg, bg);
       return;
     }
-    for (std::size_t y = 0; y + lines < r; ++y) {
+    for (std::size_t y = 0; y < r - lines; ++y) {
       for (std::size_t x = 0; x < cols; ++x) {
         if (vtbl_->rich) { // keep what an 8-bit cell cannot hold
           auto cell = vtbl_->get_rich_cell(ctx_.get(), x, y + lines);

@@ -32,6 +32,7 @@
 #include <reloco/array.hpp>
 #include <reloco/cell.hpp>
 #include <reloco/function_ref.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/optional_ref.hpp>
@@ -157,7 +158,8 @@ public:
     reloco::array<std::uint8_t, MaxReport> report{};
     // Whole packets: a device that sends more than its descriptor says is cut short, not a babble error.
     const std::size_t whole = (decoder_.borrow()->max_input_size() + pipe.max_packet - 1) / pipe.max_packet;
-    const std::size_t size = whole * pipe.max_packet < MaxReport ? whole * pipe.max_packet : MaxReport;
+    const std::size_t size =
+        reloco::saturating_product(whole, pipe.max_packet) < MaxReport ? whole * pipe.max_packet : MaxReport;
     while (attached()) {
       if (used() > Queue / 2) {
         co_await space_.wait();

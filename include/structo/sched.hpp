@@ -297,6 +297,7 @@
 #include <cstdint>
 #include <reloco/duration.hpp>
 #include <reloco/instant.hpp>
+#include <reloco/int_ops.hpp>
 #include <structo/arch/per_cpu_ptr.hpp>
 #include <structo/runqueue.hpp>
 #include <type_traits>
@@ -1163,7 +1164,7 @@ private:
   }
 
   static void age_if_needed(ule_task_state &st) noexcept {
-    if (st.run_micros + st.sleep_micros > aging_threshold_micros) {
+    if (reloco::saturating_sum(st.run_micros, st.sleep_micros) > aging_threshold_micros) {
       st.run_micros /= 2;
       st.sleep_micros /= 2;
     }

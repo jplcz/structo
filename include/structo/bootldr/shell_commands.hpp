@@ -373,8 +373,8 @@ private:
         const std::size_t rb = self.read(static_cast<std::uintptr_t>(*b + start), wb, n);
         const std::size_t got = ra < rb ? ra : rb;
         (void)call.print("differ at offset {:#x}\n", i);
-        (void)call.print("{}", microfmt::mem_diff(microfmt::span<const std::uint8_t>(wa.data(), got),
-                                                  microfmt::span<const std::uint8_t>(wb.data(), got),
+        (void)call.print("{}", microfmt::mem_diff(microfmt::span<const std::uint8_t>(wa).first(got),
+                                                  microfmt::span<const std::uint8_t>(wb).first(got),
                                                   static_cast<std::uintptr_t>(*a + start)));
         co_await reloco::unexpected(reloco::error::invalid_state);
       }
@@ -479,7 +479,7 @@ private:
     if (!addr || !len || !value || !width || (*width != 1 && *width != 2 && *width != 4 && *width != 8))
       co_await reloco::unexpected(usage(call));
     const std::size_t w = static_cast<std::size_t>(*width);
-    for (std::uint64_t off = 0; off + w <= *len; off += w) {
+    for (std::uint64_t off = 0; *len - off >= w; off += w) {
       reloco::array<std::uint8_t, 8> bytes{};
       if (self.read(static_cast<std::uintptr_t>(*addr + off), bytes, w) != w)
         co_await reloco::unexpected(reloco::error::out_of_bounds);

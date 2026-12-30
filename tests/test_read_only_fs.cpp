@@ -173,7 +173,7 @@ void check_tree(const filesystem_ref &fs) {
   EXPECT_EQ(fs.try_open("/new", open_flags::write | open_flags::create).error(), error::permission_denied);
 }
 
-class CompressedImage : public ::testing::TestWithParam<const char *> {};
+class CompressedImage : public ::testing::TestWithParam<string_view> {};
 
 TEST_P(CompressedImage, HasTheTree) {
   const string_view name = GetParam();

@@ -12,6 +12,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/cell.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/span.hpp>
 
 #include <structo/hw/usb_hcd_env.hpp>
@@ -49,15 +50,15 @@ struct test_memory {
     std::size_t cand = 0;
     for (;;) {
       cand = (cand + align - 1) & ~(align - 1);
-      if (cand + size > arena_size)
+      if (reloco::saturating_sum(cand, size) > arena_size)
         return {};
       std::size_t bump = 0;
       bool clash = false;
       const auto held = blocks.borrow();
       for (const block &b : *held) {
-        if (b.live && cand < b.off + b.len && b.off < cand + size) {
+        if (b.live && cand < reloco::saturating_sum(b.off, b.len) && b.off < reloco::saturating_sum(cand, size)) {
           clash = true;
-          bump = b.off + b.len > bump ? b.off + b.len : bump;
+          bump = std::max(bump, reloco::saturating_sum(b.off, b.len));
         }
       }
       if (!clash)
@@ -108,7 +109,7 @@ struct test_memory {
       const std::size_t off = phys - base_phys;
       const auto held = blocks.borrow();
       for (const block &b : *held)
-        if (b.live && off >= b.off && off + len <= b.off + b.len)
+        if (b.live && off >= b.off && reloco::saturating_sum(off, len) <= reloco::saturating_sum(b.off, b.len))
           return arena->bytes.as_span().subspan(off, len);
     }
     violations.set(violations.get() + 1);

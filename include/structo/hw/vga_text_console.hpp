@@ -39,6 +39,7 @@
 
 #include <reloco/error.hpp>
 #include <reloco/function_ref.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
 
@@ -77,7 +78,7 @@ public:
     if (columns == 0 || rows == 0) {
       return reloco::unexpected(error::invalid_argument);
     }
-    if (buffer.size() < columns * rows * 2) {
+    if (buffer.size() < reloco::saturating_product(reloco::saturating_product(columns, rows), 2U)) {
       return reloco::unexpected(error::out_of_range);
     }
     return vga_text_console(buffer, columns, rows, on_move_cursor);
@@ -124,7 +125,7 @@ private:
       : buffer_(buffer), columns_(columns), rows_(rows), on_move_cursor_(on_move_cursor) {}
 
   [[nodiscard]] reloco::span<std::byte> cell_ptr(std::size_t x, std::size_t y) const & noexcept RELOCO_LIFETIMEBOUND {
-    return buffer_.subspan((y * columns_ + x) * 2, 2);
+    return buffer_.skip_chunks(y, columns_ * 2).nth_chunk(x, 2);
   }
 
   [[nodiscard]] reloco::span<std::byte> cell_ptr(std::size_t x, std::size_t y) const && = delete;

@@ -61,6 +61,7 @@
 #include <reloco/coroutine.hpp>
 #include <reloco/detail/compat.hpp>
 #include <reloco/function_ref.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/optional.hpp>
 
 #if RELOCO_HAS_COROUTINES
@@ -667,13 +668,15 @@ private:
     if (r.cur_in)
       got_bytes = left_bytes <= r.prog_len ? r.prog_len - left_bytes : 0;
     else
-      got_bytes = left_pkts == 0 ? r.prog_len : (got_pkts * r.mps < r.prog_len ? got_pkts * r.mps : r.prog_len);
+      got_bytes = left_pkts == 0
+                      ? r.prog_len
+                      : (reloco::saturating_product(got_pkts, r.mps) < r.prog_len ? got_pkts * r.mps : r.prog_len);
 
     if ((h & dwc2::hci_ahberr) != 0) {
       retire(c, usb_status::bus_error);
       return;
     }
-    if (r.cur_in && r.ph == phase::data && r.done + got_bytes > r.phase_len) {
+    if (r.cur_in && r.ph == phase::data && reloco::saturating_sum(r.done, got_bytes) > r.phase_len) {
       retire(c, usb_status::babble);
       return;
     }

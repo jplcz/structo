@@ -459,7 +459,7 @@ void print_crash_dump(const crash_dump &dump, Print &&print, Symbol &&symbol = S
       const std::size_t n = bytes.size() < piece.size() ? bytes.size() : piece.size();
       for (std::size_t i = 0; i < n; ++i)
         piece[i] = static_cast<char>(bytes[i]);
-      print(reloco::string_view(piece.data(), n));
+      print(reloco::string_view(reloco::span<const char>(piece).first(n)));
       bytes = bytes.subspan(n);
     }
   };
@@ -467,7 +467,7 @@ void print_crash_dump(const crash_dump &dump, Print &&print, Symbol &&symbol = S
     reloco::array<char, 16> s{};
     for (int i = digits; i-- > 0; v >>= 4)
       s[static_cast<std::size_t>(i)] = detail::hex_digits[v & 15];
-    print(reloco::string_view(s.data(), static_cast<std::size_t>(digits)));
+    print(reloco::string_view(reloco::span<const char>(s).first(static_cast<std::size_t>(digits))));
   };
   const auto small = [&print](unsigned v) noexcept {
     reloco::array<char, 10> s{};

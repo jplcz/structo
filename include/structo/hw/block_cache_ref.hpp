@@ -53,6 +53,7 @@
 #include <reloco/detail/compat.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 #include <structo/detail/boot_bytes.hpp>
@@ -76,7 +77,7 @@ public:
     const std::size_t bs = dev.block_size();
     if (!dev || bs == 0)
       return reloco::unexpected(error::unsupported_operation);
-    if (storage.size() < header_size + slot_meta_size + bs)
+    if (storage.size() < reloco::saturating_sum(header_size, slot_meta_size, bs))
       return reloco::unexpected(error::invalid_argument);
     block_cache_ref c;
     c.dev_ = dev;
@@ -192,7 +193,7 @@ private:
 
   [[nodiscard]] std::size_t meta_offset(std::size_t slot) const noexcept { return header_size + slot * slot_meta_size; }
   [[nodiscard]] bytes_t slot_data(std::size_t slot) const noexcept {
-    return storage_.subspan(header_size + slots_ * slot_meta_size + slot * block_size_, block_size_);
+    return storage_.subspan(header_size).skip_chunks(slots_, slot_meta_size).nth_chunk(slot, block_size_);
   }
   [[nodiscard]] span<const std::byte> cstorage() const noexcept { return span<const std::byte>(storage_); }
 

@@ -133,7 +133,7 @@ struct RELOCO_POINTER ipv4_packet {
   const std::size_t total = static_cast<std::size_t>((p[2] << 8) | p[3]);
   if (hlen < ipv4_header_size || total < hlen || total > p.size())
     return reloco::unexpected(error::invalid_argument);
-  if (internet_checksum(span<const std::uint8_t>(p.data(), hlen)) != 0)
+  if (internet_checksum(span<const std::uint8_t>(p).first(hlen)) != 0)
     return reloco::unexpected(error::invalid_argument);
   const unsigned flags_frag = static_cast<unsigned>((p[6] << 8) | p[7]);
   if ((flags_frag & 0x2000u) != 0 || (flags_frag & 0x1FFFu) != 0) // MF set or non-zero offset
@@ -176,7 +176,7 @@ struct RELOCO_POINTER ipv4_packet {
     out[12 + i] = h.src.octets[i];
     out[16 + i] = h.dst.octets[i];
   }
-  const std::uint16_t csum = internet_checksum(span<const std::uint8_t>(out.data(), ipv4_header_size));
+  const std::uint16_t csum = internet_checksum(span<const std::uint8_t>(out).first(ipv4_header_size));
   out[10] = static_cast<std::uint8_t>(csum >> 8);
   out[11] = static_cast<std::uint8_t>(csum);
   for (std::size_t i = 0; i < payload.size(); ++i)

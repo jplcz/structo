@@ -16,6 +16,7 @@
 #include "test_cell.hpp"
 #include "test_global.hpp"
 #include <reloco/cell.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <structo/bootldr/usb_stack.hpp>
 #include <structo/hw/xhci_hcd.hpp>
@@ -165,7 +166,7 @@ struct sim_env {
     if (fail_alloc_at != 0 && alloc_count_ == fail_alloc_at)
       return {};
     const std::size_t off = (bump_ + align - 1) & ~(align - 1);
-    if (off + size > arena_size || n_blocks_ == blocks_.size())
+    if (reloco::saturating_sum(off, size) > arena_size || n_blocks_ == blocks_.size())
       return {};
     bump_ = off + size;
     blocks_[n_blocks_++] = {off, size, true};
@@ -202,7 +203,8 @@ struct sim_env {
       return false;
     const std::size_t off = static_cast<std::size_t>(phys - phys_base);
     for (std::size_t i = 0; i < n_blocks_; ++i)
-      if (blocks_[i].live && off >= blocks_[i].off && off + n <= blocks_[i].off + blocks_[i].size)
+      if (blocks_[i].live && off >= blocks_[i].off &&
+          reloco::saturating_sum(off, n) <= reloco::saturating_sum(blocks_[i].off, blocks_[i].size))
         return true;
     return false;
   }
@@ -1520,7 +1522,7 @@ TEST_P(XhciTest, ShortBulkInSpanningTrbs) {
   ASSERT_TRUE(enumerate(0, 1));
   reloco::array<std::uint8_t, 300> out{};
   for (std::size_t i = 0; i < out.size(); ++i)
-    out[i] = static_cast<std::uint8_t>(i);
+    out[i] = static_cast<std::uint8_t>(i & 0xFFU);
   ASSERT_EQ(do_xfer(bulk(1, usb_direction::out), out.as_span()).status, usb_status::ok);
   reloco::array<std::uint8_t, 4000> in{};
   auto r = do_xfer(bulk(1, usb_direction::in), in.as_span());

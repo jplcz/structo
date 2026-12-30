@@ -95,16 +95,7 @@ template <typename Fn>
   const std::size_t at = name.find('@');
   if (at == string_view::npos)
     return name;
-  // `name.substr(0, at)` is lifetime-bound to the `name` *parameter* (a
-  // local stack copy of the view), not the string data it points at, so
-  // clang's dataflow analysis flags it as returning a dangling reference
-  // to a stack object. Building the view straight from the (still valid,
-  // caller-owned) data pointer -- the same pointer-arithmetic idiom
-  // `detail::read_cstring` uses -- sidesteps the false positive.
-  // reinterpret_cast between raw storage/MMIO/address and typed view; size, alignment and lifetime are guaranteed by
-  // the surrounding contract.
-  const string_view result(reinterpret_cast<const char *>(name.data()), at);
-  return result;
+  return name.substr(0, at);
 }
 
 /** @brief Tracks a node's `status`/`secure-status` properties as they

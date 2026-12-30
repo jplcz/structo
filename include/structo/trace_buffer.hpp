@@ -227,7 +227,7 @@ public:
     detail::trace_slot &slot = slots_[static_cast<std::size_t>(index & (Capacity - 1))];
     // Claim the slot unless a newer lap already has it (this writer was stalled for a whole lap): then the record
     // is dropped, and readers count it as overwritten.
-    const std::uint64_t writing = 2 * index + 1;
+    const std::uint64_t writing = reloco::wrapping_add(reloco::wrapping_mul(index, std::uint64_t{2}), std::uint64_t{1});
     std::uint64_t current = slot.seq.load(std::memory_order_relaxed);
     do {
       if (current >= writing) {
@@ -261,7 +261,8 @@ public:
         return trace_read::empty;
       }
       const detail::trace_slot &slot = slots_[static_cast<std::size_t>(cursor.next & (Capacity - 1))];
-      const std::uint64_t committed = 2 * cursor.next + 2;
+      const std::uint64_t committed =
+          reloco::wrapping_add(reloco::wrapping_mul(cursor.next, std::uint64_t{2}), std::uint64_t{2});
       const std::uint64_t before = slot.seq.load(std::memory_order_acquire);
       if (before < committed) {
         // Claimed but not finished (or an older lap still visible): the writer is mid-record.

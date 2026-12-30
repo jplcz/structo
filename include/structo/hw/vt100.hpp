@@ -80,6 +80,7 @@
 #include "console_ref.hpp"
 
 #include <reloco/array.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/ptr.hpp>
 #include <reloco/span.hpp>
 #include <reloco/string_view.hpp>
@@ -686,7 +687,7 @@ private:
     }
     case 'P': { // DCH
       const std::size_t k = n < cols - x ? n : cols - x;
-      for (std::size_t i = x; i + k < cols; ++i) {
+      for (std::size_t i = x; i < cols - k; ++i) {
         copy_cell(i + k, y, i, y);
       }
       blank_rect(cols - k, y, k, 1);
@@ -735,7 +736,7 @@ private:
         buf[len++] = ';';
         len = append_number(buf, len, x + 1);
         buf[len++] = 'R';
-        reply(reloco::string_view(buf.data(), len));
+        reply(reloco::string_view(reloco::span<const char>(buf).first(len)));
       }
       break;
     case 'c': // DA: identify as a VT100 with advanced video option
@@ -847,7 +848,7 @@ private:
   }
 
   void finish_osc() noexcept {
-    const reloco::string_view payload(osc_buf_.data(), osc_len_);
+    const reloco::string_view payload(reloco::span<const char>(osc_buf_).first(osc_len_));
     if (osc_code_ == 0 || osc_code_ == 2) {
       cb_.on_title(payload);
     } else {
@@ -905,7 +906,7 @@ private:
         line_feed();
       }
     }
-    if (w == 2 && console_.cursor_x() + 1 >= cols) {
+    if (w == 2 && reloco::saturating_sum(console_.cursor_x(), 1U) >= cols) {
       if (!autowrap_ || cols < 2) {
         return; // no room, and no wrapping
       }
@@ -925,7 +926,7 @@ private:
       (void)console_.put_rich(x + 1, y, cell);
     }
     const auto advance = static_cast<std::size_t>(w);
-    if (x + advance >= cols) {
+    if (reloco::saturating_sum(x, advance) >= cols) {
       console_.set_cursor(cols - 1, y);
       wrap_pending_ = autowrap_;
     } else {
@@ -980,7 +981,7 @@ private:
       c = graphics_to_ascii(c);
     }
     (void)console_.put_char(x, y, c, console_.foreground(), console_.background());
-    if (x + 1 >= cols) {
+    if (reloco::saturating_sum(x, 1U) >= cols) {
       wrap_pending_ = autowrap_;
     } else {
       console_.set_cursor(x + 1, y);
@@ -1003,7 +1004,7 @@ private:
     if (y == region_bottom()) {
       scroll_region_up(region_top(), region_bottom(), 1);
       wrap_pending_ = false;
-    } else if (y + 1 < rows) {
+    } else if (reloco::saturating_sum(y, 1U) < rows) {
       goto_xy(console_.cursor_x(), y + 1);
     }
   }
@@ -1040,7 +1041,7 @@ private:
     if (rows == 0 || top > bottom) {
       return;
     }
-    n = n < bottom - top + 1 ? n : bottom - top + 1;
+    n = n <= bottom - top ? n : bottom - top + 1;
     if (top == 0 && !alt_active_ && cb_.wants_scrolled_off()) {
       for (std::size_t y = 0; y < n; ++y) {
         cb_.on_scrolled_off(y, console_);
@@ -1050,7 +1051,7 @@ private:
       console_.scroll_up(n, console_.foreground(), console_.background());
       return;
     }
-    for (std::size_t y = top; y + n <= bottom; ++y) {
+    for (std::size_t y = top; reloco::saturating_sum(y, n) <= bottom; ++y) {
       copy_row(y + n, y);
     }
     blank_rect(0, bottom + 1 - n, console_.columns(), n);
@@ -1061,8 +1062,8 @@ private:
     if (console_.rows() == 0 || top > bottom) {
       return;
     }
-    n = n < bottom - top + 1 ? n : bottom - top + 1;
-    for (std::size_t y = bottom + 1; y-- > top + n;) {
+    n = n <= bottom - top ? n : bottom - top + 1;
+    for (std::size_t y = bottom + 1; y-- > reloco::saturating_sum(top, n);) {
       copy_row(y - n, y);
     }
     blank_rect(0, top, console_.columns(), n);
@@ -1076,7 +1077,7 @@ private:
     switch (mode) {
     case 0: // cursor to end of screen
       blank_rect(x, y, cols - x, 1);
-      if (y + 1 < rows) {
+      if (reloco::saturating_sum(y, 1U) < rows) {
         blank_rect(0, y + 1, cols, rows - y - 1);
       }
       break;
@@ -1118,8 +1119,10 @@ private:
   void set_alternate_screen(bool on) noexcept {
     const std::size_t cols = console_.columns();
     const std::size_t rows = console_.rows();
-    const bool rich = console_.supports_rich_cells() && alt_rich_storage_.size() >= cols * rows;
-    if (on == alt_active_ || cols * rows == 0 || (!rich && alt_storage_.size() < cols * rows)) {
+    const bool rich =
+        console_.supports_rich_cells() && alt_rich_storage_.size() >= reloco::saturating_product(cols, rows);
+    if (on == alt_active_ || cols * rows == 0 ||
+        (!rich && alt_storage_.size() < reloco::saturating_product(cols, rows))) {
       return;
     }
     if (on) {

@@ -40,6 +40,7 @@
 #include <reloco/cell.hpp>
 #include <reloco/detail/compat.hpp>
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
@@ -377,7 +378,8 @@ private:
   /** @brief Whether member @p i has these blocks. */
   [[nodiscard]] bool has(std::size_t i, std::uint64_t at, std::size_t size) const noexcept {
     const raid_member &m = members_[i];
-    return m.state == raid_state::good || (m.state == raid_state::rebuilding && at + size / block_size_ <= m.rebuilt);
+    return m.state == raid_state::good ||
+           (m.state == raid_state::rebuilding && reloco::saturating_sum(at, size / block_size_) <= m.rebuilt);
   }
   [[nodiscard]] result<void> read_member(std::size_t i, std::uint64_t at, span<std::byte> out) const noexcept {
     return members_[i].disk.try_read_blocks(members_[i].first_block + at, out);
@@ -562,12 +564,12 @@ private:
            size / block_size_ / data_members() >= shape_.chunk_blocks && first_rebuilding() == members_.size();
   }
   [[nodiscard]] result<void> write_row(std::uint64_t at, span<const std::byte> data) noexcept {
-    const std::size_t chunk = std::size_t{shape_.chunk_blocks} * block_size_;
+    const std::size_t chunk = reloco::saturating_product(std::size_t{shape_.chunk_blocks}, block_size_);
     const std::size_t p = parity_of(at);
     for (std::size_t d = 0; d < data_members(); ++d) {
       const std::size_t i = (p + 1 + d) % members_.size();
       if (members_[i].state != raid_state::missing) {
-        if (const auto r = write_member(i, at, data.subspan(d * chunk, chunk)); !r && !lose(i)) {
+        if (const auto r = write_member(i, at, data.nth_chunk(d, chunk)); !r && !lose(i)) {
           return r;
         }
       }
@@ -576,7 +578,7 @@ private:
       const span<std::byte> parity = second_.first(std::min(second_.size(), chunk - from));
       parity.copy_from(data.subspan(from, parity.size()));
       for (std::size_t d = 1; d < data_members(); ++d) {
-        detail::raid_xor(parity, data.subspan(d * chunk + from, parity.size()));
+        detail::raid_xor(parity, data.skip_chunks(d, chunk).subspan(from, parity.size()));
       }
       if (const auto r = write_member(p, at + from / block_size_, parity); !r && !lose(p)) {
         return r;

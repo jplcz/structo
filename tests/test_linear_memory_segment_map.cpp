@@ -35,7 +35,7 @@ protected:
                       std::uint8_t node) const RELOCO_LIFETIMEBOUND {
     auto &arr = (*pool_)[slot];
     return map_t::segment{pfn_t{first}, count, node_tag{node},
-                          reloco::span<page>(arr.data(), static_cast<std::size_t>(count))};
+                          reloco::span<page>(arr).first(static_cast<std::size_t>(count))};
   }
 
   map_t add(const map_t &m, const map_t::segment &s) const {

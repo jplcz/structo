@@ -28,6 +28,7 @@
 #include <reloco/detail/compat.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 
@@ -193,7 +194,7 @@ private:
 
   /** @brief Has the chip fetch @p page, unless it is there already. */
   [[nodiscard]] result<void> load(std::uint32_t page) noexcept {
-    if (page >= geometry_.blocks * geometry_.pages_per_block) {
+    if (page >= reloco::saturating_product(geometry_.blocks, geometry_.pages_per_block)) {
       return reloco::unexpected(error::out_of_bounds);
     }
     if (loaded_ == page) {
@@ -209,7 +210,7 @@ private:
     return {};
   }
   [[nodiscard]] result<void> from_cache(std::uint32_t page, std::size_t at, reloco::span<std::byte> out) noexcept {
-    const std::size_t all = geometry_.page_size + geometry_.spare_size;
+    const std::size_t all = reloco::saturating_sum(geometry_.page_size, geometry_.spare_size);
     if (at > all || out.size() > all - at) {
       return reloco::unexpected(error::out_of_bounds);
     }
@@ -221,7 +222,7 @@ private:
   }
   [[nodiscard]] result<void> program_at(std::uint32_t page, std::size_t at,
                                         reloco::span<const std::byte> data) noexcept {
-    if (page >= geometry_.blocks * geometry_.pages_per_block) {
+    if (page >= reloco::saturating_product(geometry_.blocks, geometry_.pages_per_block)) {
       return reloco::unexpected(error::out_of_bounds);
     }
     loaded_ = none; // the data goes to where a page would be

@@ -50,9 +50,9 @@ struct echo_fn {
       const auto &c = **popped;
       const std::size_t n = std::min<std::uint64_t>({c.readable_bytes, c.writable_bytes, buf.size()});
       if (n) {
-        if (auto r = try_read_chain(mem, c.readable, 0, reloco::span<std::byte>(buf.data(), n)); !r)
+        if (auto r = try_read_chain(mem, c.readable, 0, reloco::span<std::byte>(buf).first(n)); !r)
           return r;
-        if (auto r = try_write_chain(mem, c.writable, 0, reloco::span<const std::byte>(buf.data(), n)); !r)
+        if (auto r = try_write_chain(mem, c.writable, 0, reloco::span<const std::byte>(buf).first(n)); !r)
           return r;
       }
       ++served[qidx];

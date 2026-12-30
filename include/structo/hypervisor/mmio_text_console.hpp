@@ -195,7 +195,7 @@ public:
   }
   /** @brief Reads the cell at `(x, y)`. UB if out of bounds. */
   [[nodiscard]] hw::console_cell get_cell(std::size_t x, std::size_t y) const noexcept {
-    return hw::vga_text_console::cell_of(owned_.as_span().subspan((y * columns_ + x) * 2, 2));
+    return hw::vga_text_console::cell_of(owned_.as_span().skip_chunks(y, columns_ * 2).nth_chunk(x, 2));
   }
 
   /** @brief Moves the one shared hardware cursor, clamping to the current grid -- the single piece of

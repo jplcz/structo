@@ -13,6 +13,7 @@
 #include "crash_dump.hpp"
 
 #include <reloco/array.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/string_view.hpp>
 
 #include <cstddef>
@@ -37,7 +38,7 @@ bool save_log(crash_writer &dump, const log_ring_sink<Lock> &sink, std::size_t l
         const std::size_t n = text.copy_to(at, piece.as_span().first(size < piece.size() ? size : piece.size()));
         if (n == 0)
           return;
-        put(reloco::string_view(piece.data(), n));
+        put(reloco::string_view(reloco::span<const char>(piece).first(n)));
         at += n;
         size -= n;
       }
@@ -48,7 +49,7 @@ bool save_log(crash_writer &dump, const log_ring_sink<Lock> &sink, std::size_t l
       do {
         s[--at] = static_cast<char>('0' + v % 10);
         v /= 10;
-      } while (v != 0 || s.size() - at < least);
+      } while (v != 0 || reloco::saturating_sum(at, least) > s.size());
       put(reloco::string_view(s.data(), s.size()).substr(at));
     };
     for (;;) {

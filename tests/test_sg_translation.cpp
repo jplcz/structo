@@ -14,6 +14,7 @@
 #include <cstdint>
 
 #include <reloco/array.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
@@ -27,7 +28,7 @@ struct guest_to_host_policy {
   using to_space = host_phys_space;
 
   result<uint64_t> translate(uint64_t address, uint64_t size) const noexcept {
-    if (address + size > 0x10000)
+    if (reloco::saturating_sum(address, size) > 0x10000)
       return reloco::unexpected(error::out_of_range);
     return address + 0x100000;
   }

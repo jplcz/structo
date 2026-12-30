@@ -303,7 +303,7 @@ private:
                                         static_cast<std::byte>((at >> 8) & 0xFF), static_cast<std::byte>(at & 0xFF),
                                         std::byte{0}};
     reloco::array<std::byte, N * 4> raw{};
-    RELOCO_RETURN_IF_ERROR(spi_.write_read(c, raw.as_span().first(n * 4)));
+    RELOCO_RETURN_IF_ERROR(spi_.write_read(c, raw.as_span().first_chunks(n, 4)));
     for (std::size_t i = 0; i < n; ++i) {
       out[i] = 0;
       for (std::size_t b = 0; b < 4; ++b)

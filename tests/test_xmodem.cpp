@@ -121,7 +121,7 @@ TEST_F(XmodemTest, LoopbackCrc1k) {
   EXPECT_EQ(r.tx_end, xmodem_event::done);
   EXPECT_EQ(r.rx_end, xmodem_event::done);
   ASSERT_GE(r.data.size(), img.size());
-  EXPECT_TRUE(std::equal(img.begin(), img.end(), r.data.begin()));
+  EXPECT_TRUE(reloco::span<const std::uint8_t>(r.data).starts_with(reloco::span<const std::uint8_t>(img)));
   for (std::size_t i = img.size(); i < r.data.size(); ++i)
     EXPECT_EQ(r.data.at(i), xmodem_ctl::sub);
 }
@@ -133,7 +133,7 @@ TEST_F(XmodemTest, LoopbackChecksumMode) {
   auto r = run_loopback(img, rxcfg, {});
   EXPECT_EQ(r.tx_end, xmodem_event::done);
   EXPECT_EQ(r.data.size(), 384u); // 3 x 128-byte packets, no 1K in checksum mode
-  EXPECT_TRUE(std::equal(img.begin(), img.end(), r.data.begin()));
+  EXPECT_TRUE(reloco::span<const std::uint8_t>(r.data).starts_with(reloco::span<const std::uint8_t>(img)));
 }
 
 TEST_F(XmodemTest, LoopbackSmallBlocksOnly) {
@@ -156,7 +156,7 @@ TEST_F(XmodemTest, CorruptedPacketIsRetransmitted) {
   auto r = run_loopback(img, {}, {}, /*corrupt_packet=*/1);
   EXPECT_EQ(r.tx_end, xmodem_event::done);
   ASSERT_GE(r.data.size(), img.size());
-  EXPECT_TRUE(std::equal(img.begin(), img.end(), r.data.begin()));
+  EXPECT_TRUE(reloco::span<const std::uint8_t>(r.data).starts_with(reloco::span<const std::uint8_t>(img)));
 }
 
 TEST_F(XmodemTest, DuplicatePacketIsAckedButNotDelivered) {

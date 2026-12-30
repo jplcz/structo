@@ -84,8 +84,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <limits>
 #include <reloco/contiguous_iterator.hpp>
 #include <reloco/detail/assert.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/iterator.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
@@ -215,8 +217,8 @@ public:
     /** @brief Builds the step for `idx_`; only called after the bounds assertion. */
     [[nodiscard]] constexpr step make_step() const noexcept {
       const page_table_level_range &owner = *owner_;
-      const AddrInt base = owner.table_base_ + static_cast<AddrInt>(idx_) * entry_span;
-      const AddrInt window_end = base + entry_span;
+      const AddrInt base = reloco::wrapping_add<AddrInt>(owner.table_base_, static_cast<AddrInt>(idx_) * entry_span);
+      const AddrInt window_end = end_after(base, entry_span);
       const AddrInt clipped_start = base > owner.start_ ? base : owner.start_;
       const AddrInt clipped_end = window_end < owner.end_ ? window_end : owner.end_;
       return step(idx_, owner.table_[idx_], base, clipped_start, clipped_end);
@@ -248,7 +250,7 @@ public:
       begin_idx_ = end_idx_ = entry_count;
       return;
     }
-    AddrInt table_end = table_base_ + static_cast<AddrInt>(entry_count) * entry_span;
+    const AddrInt table_end = end_after(table_base_, reloco::saturating_product(entry_count, entry_span));
     AddrInt clipped_start = start_ > table_base_ ? start_ : table_base_;
     AddrInt clipped_end = end_ < table_end ? end_ : table_end;
     if (clipped_start >= clipped_end) {
@@ -256,7 +258,7 @@ public:
       return;
     }
     begin_idx_ = static_cast<std::size_t>((clipped_start - table_base_) / entry_span);
-    end_idx_ = static_cast<std::size_t>((clipped_end - table_base_ + entry_span - 1) / entry_span);
+    end_idx_ = static_cast<std::size_t>((clipped_end - table_base_ - 1) / entry_span) + 1;
   }
 
   [[nodiscard]] constexpr iterator begin() const & noexcept RELOCO_LIFETIMEBOUND { return iterator(*this, begin_idx_); }
@@ -276,6 +278,12 @@ public:
   [[nodiscard]] constexpr bool empty() const noexcept { return begin_idx_ == end_idx_; }
 
 private:
+  /** Where @p size bytes from @p base end; the last address if that is the end of the address space, or beyond. */
+  [[nodiscard]] static constexpr AddrInt end_after(AddrInt base, std::uint64_t size) noexcept {
+    constexpr AddrInt last = std::numeric_limits<AddrInt>::max();
+    return size > static_cast<std::uint64_t>(last - base) ? last : static_cast<AddrInt>(base + size);
+  }
+
   reloco::span<Entry> table_;
   AddrInt table_base_{0};
   AddrInt start_{0};

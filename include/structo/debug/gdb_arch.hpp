@@ -217,7 +217,7 @@ struct gdb_arm {
         const auto code = fetch(at, t32, read);
         if (!code)
           break;
-        const std::uint32_t after = at + length(*code, t32);
+        const std::uint32_t after = reloco::wrapping_add<std::uint32_t>(at, length(*code, t32));
         if (exclusive(*code, t32, false)) {
           for (std::size_t k = 0; k < leaving.count; ++k)
             if (leaving.at[k] < f.pc || leaving.at[k] >= after)

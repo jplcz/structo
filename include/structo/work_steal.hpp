@@ -117,6 +117,7 @@
 
 #include <cstddef>
 
+#include <reloco/int_ops.hpp>
 #include <reloco/optional.hpp>
 #include <structo/arch/cpu_mask.hpp>
 #include <structo/arch/cpu_sibling_map.hpp>
@@ -129,7 +130,7 @@ struct performance_steal_policy {
    * still use a hand" the same way `should_steal` does, not just the fully-idle case. */
   [[nodiscard]] static constexpr bool should_attempt_steal(std::size_t local_load) noexcept { return local_load <= 1; }
   [[nodiscard]] static constexpr bool should_steal(std::size_t local_load, std::size_t candidate_load) noexcept {
-    return candidate_load > local_load + 1;
+    return candidate_load > reloco::saturating_sum(local_load, 1U);
   }
 };
 

@@ -65,7 +65,7 @@ std::string text(string_view v) {
 }
 bytes kernel(std::size_t from, std::size_t size) {
   bytes b;
-  for (std::size_t i = from; i < from + size; ++i) {
+  for (std::size_t i = from; i - from < size; ++i) {
     b.push_back(static_cast<std::byte>((i * 7 + i / 251) & 255U));
   }
   return b;

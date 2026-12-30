@@ -39,6 +39,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/optional_ref.hpp>
@@ -322,7 +323,7 @@ public:
     }
     std::size_t done = 0;
     while (done < out.size()) {
-      const std::uint64_t within = at + done - n.now.base;
+      const std::uint64_t within = reloco::saturating_sum(at, done) - n.now.base;
       if (within >= n.now.size) {
         RELOCO_ASSIGN_OR_RETURN(n.now, next_part(n.now));
         continue;
@@ -390,7 +391,8 @@ private:
     r.name_length = std::to_integer<std::size_t>(raw[32]);
     r.flags = std::to_integer<std::uint8_t>(raw[25]);
     r.interleaved = raw[26] != std::byte{0} || raw[27] != std::byte{0};
-    if (r.name_length == 0 || r.length < raw.size() + r.name_length || id % sector + r.length > sector) {
+    if (r.name_length == 0 || r.length < reloco::saturating_sum(raw.size(), r.name_length) ||
+        reloco::saturating_sum(id % sector, r.length) > sector) {
       return reloco::unexpected(error::io_error);
     }
     r.data.start = (std::uint64_t{le_at<std::uint32_t>(raw, 2)} + std::to_integer<unsigned>(raw[1])) * block_size_;
@@ -511,7 +513,8 @@ private:
   // Rock Ridge.
 
   [[nodiscard]] entries entries_of(std::uint64_t id, const record &r) const noexcept {
-    const std::size_t begin = 33 + r.name_length + (r.name_length % 2 == 0 ? 1U : 0U) + (id == root_ ? 0 : skip_);
+    const std::size_t begin =
+        reloco::saturating_sum(33U, r.name_length, r.name_length % 2 == 0 ? 1U : 0U, id == root_ ? 0U : skip_);
     entries e;
     e.at = id + begin;
     e.left = begin < r.length ? r.length - begin : 0;

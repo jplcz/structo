@@ -174,7 +174,7 @@ public:
 private:
   // Validates the FCS and header, and fills `frame_`.
   bool finish() noexcept {
-    if (len_ < 4 || ppp_fcs16(ppp_fcs_init, reloco::span<const std::uint8_t>(buf_.data(), len_)) != ppp_fcs_good)
+    if (len_ < 4 || ppp_fcs16(ppp_fcs_init, reloco::span<const std::uint8_t>(buf_).first(len_)) != ppp_fcs_good)
       return false;
     std::size_t pos = 0;
     const std::size_t end = len_ - 2; // strip the FCS

@@ -12,6 +12,7 @@
 #include "bootldr_test_reactor.hpp"
 #include "test_cell.hpp"
 
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <structo/bootldr/usb_stack.hpp>
 #include <structo/hw/ohci_hcd.hpp>
@@ -20,6 +21,7 @@
 #include <reloco/array.hpp>
 #include <reloco/cell.hpp>
 #include <reloco/span.hpp>
+#include <vector>
 
 #include "usb_hcd_sim.hpp"
 
@@ -64,15 +66,15 @@ struct test_memory {
     std::size_t cand = 0;
     for (;;) {
       cand = (cand + align - 1) & ~(align - 1);
-      if (cand + size > arena_size)
+      if (reloco::saturating_sum(cand, size) > arena_size)
         return {};
       std::size_t bump = 0;
       bool clash = false;
       const auto held = blocks.borrow();
       for (const block &b : *held) {
-        if (b.live && cand < b.off + b.len && b.off < cand + size) {
+        if (b.live && cand < reloco::saturating_sum(b.off, b.len) && b.off < reloco::saturating_sum(cand, size)) {
           clash = true;
-          bump = b.off + b.len > bump ? b.off + b.len : bump;
+          bump = std::max(bump, reloco::saturating_sum(b.off, b.len));
         }
       }
       if (!clash)
@@ -132,7 +134,7 @@ struct test_memory {
       const std::size_t off = phys - base_phys;
       const auto held = blocks.borrow();
       for (const block &b : *held)
-        if (b.live && off >= b.off && off + len <= b.off + b.len)
+        if (b.live && off >= b.off && reloco::saturating_sum(off, len) <= reloco::saturating_sum(b.off, b.len))
           return arena->bytes.as_span().subspan(off, len);
     }
     violations.set(violations.get() + 1);
@@ -812,7 +814,7 @@ TEST_F(OhciTest, StartFailsWhenDmaMemoryUnavailable) {
 TEST_F(OhciTest, SubmitBeforeStartFails) {
   xfer t;
   t.pipe = bulk_pipe(1, usb_direction::in);
-  t.buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
+  t.buffer = reloco::span<std::uint8_t>(rxv).first(8);
   EXPECT_FALSE(submit(t).has_value());
 }
 
@@ -1149,7 +1151,7 @@ TEST_F(OhciTest, InterruptEndpointIsPolledAtItsInterval) {
                       8,
                       usb_speed::full,
                       static_cast<u8>(r.interval)};
-    t.buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
+    t.buffer = reloco::span<std::uint8_t>(rxv).first(8);
     ASSERT_TRUE(submit(t).has_value());
     pump(100);
     ASSERT_GE(hc->ep2_polls, 3u) << r.interval;
@@ -1174,7 +1176,7 @@ TEST_F(OhciTest, CancelRecyclesMemoryOnlyAfterStartOfFrames) {
   const std::size_t blocks = env.live_blocks();
   xfer t;
   t.pipe = bulk_pipe(1, usb_direction::in);
-  t.buffer = reloco::span<std::uint8_t>(rxv.data(), 64);
+  t.buffer = reloco::span<std::uint8_t>(rxv).first(64);
   ASSERT_TRUE(submit(t).has_value());
   pump(5);
   EXPECT_EQ(hcd->resources_in_use(), 1u);
@@ -1217,13 +1219,13 @@ TEST_F(OhciTest, CancelThenResubmitSameEndpoint) {
   enumerate();
   xfer a;
   a.pipe = bulk_pipe(1, usb_direction::in);
-  a.buffer = reloco::span<std::uint8_t>(rxv.data(), 64);
+  a.buffer = reloco::span<std::uint8_t>(rxv).first(64);
   ASSERT_TRUE(submit(a).has_value());
   pump(2);
   ref.cancel(a);
   xfer b;
   b.pipe = a.pipe;
-  b.buffer = reloco::span<std::uint8_t>(rxv.data(), 64);
+  b.buffer = reloco::span<std::uint8_t>(rxv).first(64);
   ASSERT_TRUE(submit(b).has_value());
   ASSERT_TRUE(do_out(bulk_pipe(1, usb_direction::out), tx->as_span().subspan(0, 7)).ok());
   for (unsigned i = 0; i < 100 && !b.finished; ++i)
@@ -1280,17 +1282,17 @@ TEST_F(OhciTest, SubmitBeyondCapacityFailsCleanly) {
   reloco::array<xfer, 5> x{};
   x[0].pipe = ctl_pipe();
   x[0].setup = usb_setup_packet{0x80, 6, 0x0301, 0, 64};
-  x[0].buffer = reloco::span<std::uint8_t>(rxv.data(), 64);
+  x[0].buffer = reloco::span<std::uint8_t>(rxv).first(64);
   x[1].pipe = bulk_pipe(1, usb_direction::in);
-  x[1].buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
+  x[1].buffer = reloco::span<std::uint8_t>(rxv).first(8);
   x[2].pipe = bulk_pipe(3, usb_direction::out); // stalls: completes without feeding the IN loopback
-  x[2].buffer = reloco::span<std::uint8_t>(txv.data(), 8);
+  x[2].buffer = reloco::span<std::uint8_t>(txv).first(8);
   x[3].pipe = usb_pipe{udev->address(), 2, usb_direction::in, usb_transfer_type::interrupt, 8, usb_speed::full, 8};
-  x[3].buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
+  x[3].buffer = reloco::span<std::uint8_t>(rxv).first(8);
   for (std::size_t i = 0; i < 4; ++i)
     ASSERT_TRUE(submit(x[i]).has_value()) << i;
   x[4].pipe = bulk_pipe(3, usb_direction::in);
-  x[4].buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
+  x[4].buffer = reloco::span<std::uint8_t>(rxv).first(8);
   auto r = submit(x[4]);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::try_again);
@@ -1314,14 +1316,15 @@ TEST_F(OhciTest, RejectsInvalidRequests) {
   enumerate();
   xfer a;
   a.pipe = usb_pipe{udev->address(), 1, usb_direction::in, usb_transfer_type::isochronous, 64, usb_speed::full, 1};
-  a.buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
+  a.buffer = reloco::span<std::uint8_t>(rxv).first(8);
   auto r = submit(a);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::unsupported_operation);
 
   xfer big;
   big.pipe = bulk_pipe(1, usb_direction::out);
-  big.buffer = reloco::span<std::uint8_t>(txv.data(), 33 * 4096);
+  std::vector<std::uint8_t> too_much(33 * 4096);
+  big.buffer = reloco::span<std::uint8_t>(too_much);
   r = submit(big);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::out_of_range);
@@ -1329,7 +1332,7 @@ TEST_F(OhciTest, RejectsInvalidRequests) {
   xfer addr;
   addr.pipe = bulk_pipe(1, usb_direction::out);
   addr.pipe.address = 200;
-  addr.buffer = reloco::span<std::uint8_t>(txv.data(), 8);
+  addr.buffer = reloco::span<std::uint8_t>(txv).first(8);
   r = submit(addr);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::invalid_argument);
@@ -1337,16 +1340,16 @@ TEST_F(OhciTest, RejectsInvalidRequests) {
   xfer mps;
   mps.pipe = bulk_pipe(1, usb_direction::out);
   mps.pipe.max_packet = 0;
-  mps.buffer = reloco::span<std::uint8_t>(txv.data(), 8);
+  mps.buffer = reloco::span<std::uint8_t>(txv).first(8);
   r = submit(mps);
   ASSERT_FALSE(r.has_value());
   EXPECT_EQ(r.error(), reloco::error::invalid_argument);
 
   xfer dup1, dup2;
   dup1.pipe = bulk_pipe(1, usb_direction::in);
-  dup1.buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
+  dup1.buffer = reloco::span<std::uint8_t>(rxv).first(8);
   dup2.pipe = dup1.pipe;
-  dup2.buffer = reloco::span<std::uint8_t>(rxv.data(), 8);
+  dup2.buffer = reloco::span<std::uint8_t>(rxv).first(8);
   ASSERT_TRUE(submit(dup1).has_value());
   r = submit(dup2);
   ASSERT_FALSE(r.has_value());

@@ -48,6 +48,7 @@
 #include "../net/udp.hpp"
 
 #include <reloco/cell.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/pin_list.hpp>
 #include <reloco/vec_deque.hpp>
@@ -311,7 +312,7 @@ inline reloco::local_task<udp_received> udp_socket::receive_from(reloco::span<st
 inline reloco::local_task<udp_received> udp_socket::receive_from(reloco::span<std::uint8_t> buf,
                                                                  std::uint64_t timeout_ms) noexcept {
   const reactor &io = stack_.io();
-  const std::uint64_t deadline = now_ms(io) + timeout_ms;
+  const std::uint64_t deadline = reloco::saturating_sum(now_ms(io), timeout_ms);
   for (;;) {
     if (!bound_)
       co_await reloco::unexpected(reloco::error::operation_canceled);

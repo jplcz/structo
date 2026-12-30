@@ -314,7 +314,7 @@ TEST_F(KasanRuntimeTest, ReportTextHasLinuxLayout) {
     ASSERT_NE(caret, std::string::npos);
     EXPECT_EQ(lines[6].find_first_not_of(' '), caret);
     EXPECT_EQ(lines[5].substr(caret, 2), "04") << t;
-    EXPECT_EQ(lines[5].substr(caret + 3, 2), "fc") << t;
+    EXPECT_EQ(lines[5].substr(caret).substr(3, 2), "fc") << t;
   }
 }
 

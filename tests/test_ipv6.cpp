@@ -12,6 +12,7 @@
 
 #include <structo/bootldr/netstack.hpp>
 
+#include <reloco/int_ops.hpp>
 #include <reloco/io/stream.hpp>
 #include <reloco/net/address.hpp>
 #include <reloco/vec_deque.hpp>
@@ -680,7 +681,8 @@ public:
   std::size_t mtu() const noexcept { return link_mtu + ethernet_header_size; }
   reloco::result<bool> link_up() noexcept { return true; }
   reloco::result<void> try_send(reloco::span<const std::uint8_t> frame) noexcept {
-    if (frame.size() > most_.get() + ethernet_header_size) { // a router on the way cannot pass it on
+    if (frame.size() >
+        reloco::saturating_sum(most_.get(), ethernet_header_size)) { // a router on the way cannot pass it on
       const auto f = parse_ethernet(frame);
       if (f->ethertype == ipv6_ethertype) {
         const auto p = parse_ipv6(f->payload);

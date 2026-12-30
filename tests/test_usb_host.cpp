@@ -63,11 +63,11 @@ struct RELOCO_OWNER sim_device {
     dev_desc = make_bytes({18, 1, 0x00, 0x02, 0, 0, 0, max_packet0, 0x34, 0x12, 0x78, 0x56, 0x00, 0x01, 1, 2, 3, 1});
   }
 
-  void set_string(std::size_t index, const char *ascii) {
+  void set_string(std::size_t index, reloco::string_view ascii) {
     bytes b;
     push(b, 0);
     push(b, 3);
-    for (const char c : reloco::string_view{ascii}) {
+    for (const char c : ascii) {
       push(b, static_cast<std::uint8_t>(c));
       push(b, 0);
     }
@@ -402,7 +402,7 @@ TEST(UsbHost, GetStringAscii) {
   auto r = run(f.hcd, f.dev->get_string(1, reloco::span<char>(out)));
   ASSERT_TRUE(r.has_value());
   ASSERT_EQ(*r, 7u);
-  EXPECT_EQ(reloco::string_view(out.data()), "Structo");
+  EXPECT_EQ(reloco::string_view(out.as_span().first(*r)), "Structo");
 }
 
 TEST(UsbHost, TransferToGoneDeviceReportsDisconnected) {

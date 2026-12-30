@@ -70,7 +70,7 @@ struct RELOCO_POINTER icmp_echo {
   out[6] = static_cast<std::uint8_t>(seq >> 8);
   out[7] = static_cast<std::uint8_t>(seq);
   out.subspan(icmp_echo_header_size, data.size()).copy_from(data);
-  const std::uint16_t csum = internet_checksum(span<const std::uint8_t>(out.data(), total));
+  const std::uint16_t csum = internet_checksum(span<const std::uint8_t>(out).first(total));
   out[2] = static_cast<std::uint8_t>(csum >> 8);
   out[3] = static_cast<std::uint8_t>(csum);
   return total;

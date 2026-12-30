@@ -64,6 +64,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/span.hpp>
 #include <reloco/volatile_cell.hpp>
 
@@ -665,7 +666,7 @@ private:
   // ---- memory helpers ----
 
   [[nodiscard]] static bool below_4g(std::uint64_t phys, std::size_t size) noexcept {
-    return phys + size <= (std::uint64_t{1} << 32);
+    return reloco::saturating_sum(phys, size) <= (std::uint64_t{1} << 32);
   }
   // The schedule's structures: functions of the DMA block alone, so a job held meanwhile is a disjoint borrow.
   [[nodiscard]] static std::uint32_t phys32(const usb_dma_block<Env> &mem, std::size_t off) noexcept {

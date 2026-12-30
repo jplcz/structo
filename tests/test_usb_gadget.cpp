@@ -23,6 +23,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/cell.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
 #include <reloco/string_view.hpp>
@@ -804,7 +805,7 @@ TYPED_TEST(UsbGadget, Enumerates) {
   reloco::array<char, 32> text{};
   auto n = b.run(b.dev.get_string(2, text.as_span()));
   ASSERT_TRUE(n.has_value());
-  EXPECT_EQ(reloco::string_view(text.data(), *n), "Board");
+  EXPECT_EQ(reloco::string_view(reloco::span<const char>(text).first(*n)), "Board");
   EXPECT_FALSE(b.run(b.dev.get_string(9, text.as_span())).has_value()); // refused, and the next request works
   EXPECT_TRUE(b.run(b.dev.get_string(3, text.as_span())).has_value());
 
@@ -1129,7 +1130,7 @@ struct dfu_target {
   std::size_t size = 0;
   bool finished = false;
   reloco::result<void> write(std::size_t offset, reloco::span<const std::byte> piece) noexcept {
-    if (offset + piece.size() > data.size())
+    if (reloco::saturating_sum(offset, piece.size()) > data.size())
       return reloco::unexpected(reloco::error::capacity_exceeded);
     data.as_span().subspan(offset, piece.size()).copy_from(piece);
     return {};

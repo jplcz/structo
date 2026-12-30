@@ -50,6 +50,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/iterator.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
@@ -185,7 +186,7 @@ struct partition_info {
   std::uint8_t name_length = 0;
 
   [[nodiscard]] string_view name_view() const & noexcept RELOCO_LIFETIMEBOUND {
-    return string_view(name.data(), name_length);
+    return string_view(reloco::span<const char>(name).first(name_length));
   }
 
   [[nodiscard]] string_view name_view() const && = delete;
@@ -668,7 +669,7 @@ private:
       }
 
       if (link->used()) {
-        const std::uint64_t next = ext_first_ + link->start;
+        const std::uint64_t next = reloco::saturating_sum(ext_first_, link->start);
         // The chain must move forward and stay on the disk, which also rules out loops.
         if (next <= ebr_lba_ || next >= dev.block_count())
           return fail(error::invalid_argument);

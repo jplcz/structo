@@ -42,6 +42,7 @@
  * @endcode
  */
 
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <structo/memory_hotplug.hpp>
 #include <structo/memory_segment_map.hpp>
@@ -207,7 +208,7 @@ template <typename Source, typename PfnHook = scan_page_to_pfn> struct memory_se
   template <typename Fn> static void for_each_page(std::uint64_t first_pfn, std::uint64_t count, Fn &&fn) noexcept {
     auto g = Source::read();
     std::uint64_t pfn = first_pfn;
-    const std::uint64_t end = first_pfn + count;
+    const std::uint64_t end = reloco::saturating_sum(first_pfn, count);
     while (pfn < end) {
       auto h = g->find(pfn_type{pfn});
       if (!h) {

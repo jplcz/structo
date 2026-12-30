@@ -53,6 +53,7 @@
 #include "../hw/ppp_framing.hpp"
 
 #include <reloco/array.hpp>
+#include <reloco/int_ops.hpp>
 
 namespace structo::net {
 
@@ -472,7 +473,7 @@ private:
   }
 
   static void add(reloco::array<std::uint8_t, slot_size> &buf, std::size_t &n, bytes o) noexcept {
-    if (n + o.size() + 4 > slot_size)
+    if (reloco::saturating_sum(n, o.size(), 4U) > slot_size)
       return;
     for (std::uint8_t b : o)
       buf[n++] = b;

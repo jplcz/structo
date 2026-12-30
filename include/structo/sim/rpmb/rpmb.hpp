@@ -33,6 +33,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 
@@ -148,8 +149,12 @@ namespace detail {
 /** @brief HMAC-SHA-256 over several pieces. */
 class rpmb_hmac {
 public:
-  rpmb_hmac() noexcept { mbedtls_md_init(&ctx_); }
-  ~rpmb_hmac() { mbedtls_md_free(&ctx_); }
+  rpmb_hmac() noexcept {
+    RELOCO_UNSAFE("ctx_ is this object's own") { mbedtls_md_init(&ctx_); }
+  }
+  ~rpmb_hmac() {
+    RELOCO_UNSAFE("ctx_ is this object's own, set up by the constructor") { mbedtls_md_free(&ctx_); }
+  }
   rpmb_hmac(const rpmb_hmac &) = delete;
   rpmb_hmac &operator=(const rpmb_hmac &) = delete;
 
@@ -157,12 +162,12 @@ public:
     const mbedtls_md_info_t *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
     if (info == nullptr)
       return false;
-    if (mbedtls_md_setup(&ctx_, info, 1) != 0)
-      return false;
-    return mbedtls_md_hmac_starts(&ctx_, key.data(), key.size()) == 0;
+    RELOCO_UNSAFE("info is one of the library's own, and the key is as long as its span") {
+      return mbedtls_md_setup(&ctx_, info, 1) == 0 && mbedtls_md_hmac_starts(&ctx_, key.data(), key.size()) == 0;
+    }
   }
   [[nodiscard]] bool update(reloco::span<const std::uint8_t> d) noexcept {
-    return mbedtls_md_hmac_update(&ctx_, d.data(), d.size()) == 0;
+    RELOCO_UNSAFE("the data is as long as its span") { return mbedtls_md_hmac_update(&ctx_, d.data(), d.size()) == 0; }
   }
   [[nodiscard]] bool finish(reloco::array<std::uint8_t, 32> &out) noexcept {
     RELOCO_UNSAFE("out holds 32 bytes, SHA-256's digest size, the algorithm start() set the context up with") {
@@ -252,8 +257,10 @@ public:
 
   /** @brief Test back door: copies raw (unauthenticated) storage out. Fails with `out_of_range`. */
   [[nodiscard]] reloco::result<void> try_peek(std::size_t block, reloco::span<std::uint8_t> out) const noexcept {
-    const std::size_t off = block * rpmb_block_size;
-    if (block >= blocks_ || out.size() > store_.size() - off)
+    if (block >= blocks_)
+      return reloco::unexpected(reloco::error::out_of_range);
+    const std::size_t off = reloco::saturating_product(block, rpmb_block_size);
+    if (off > store_.size() || out.size() > store_.size() - off)
       return reloco::unexpected(reloco::error::out_of_range);
     for (std::size_t i = 0; i < out.size(); ++i)
       out[i] = store_[off + i];

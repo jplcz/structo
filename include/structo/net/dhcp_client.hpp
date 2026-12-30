@@ -217,7 +217,7 @@ private:
     auto n = build_dhcp(f, span<std::uint8_t>(buf_));
     if (!n)
       return reloco::unexpected(n.error());
-    return span<const std::uint8_t>(buf_.data(), n.value());
+    return span<const std::uint8_t>(buf_).first(n.value());
   }
 
   void bind(const dhcp_message &m, std::uint64_t now_ms) noexcept {

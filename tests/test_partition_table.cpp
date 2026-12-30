@@ -44,11 +44,11 @@ template <> struct structo::hw::block_device_traits<ram_disk> {
   static std::uint64_t block_count(ram_disk &d) noexcept { return d.mem.size() / d.bs; }
   static reloco::result<void> try_read_blocks(ram_disk &d, std::uint64_t lba, span<std::byte> dst) noexcept {
     ++d.reads;
-    dst.copy_from(span<const std::byte>(d.mem).subspan(static_cast<std::size_t>(lba) * d.bs, dst.size()));
+    dst.copy_from(span<const std::byte>(d.mem).skip_chunks(static_cast<std::size_t>(lba), d.bs).first(dst.size()));
     return {};
   }
   static reloco::result<void> try_write_blocks(ram_disk &d, std::uint64_t lba, span<const std::byte> src) noexcept {
-    span<std::byte>(d.mem).subspan(static_cast<std::size_t>(lba) * d.bs, src.size()).copy_from(src);
+    span<std::byte>(d.mem).skip_chunks(static_cast<std::size_t>(lba), d.bs).first(src.size()).copy_from(src);
     return {};
   }
   static bool is_read_only(ram_disk &d) noexcept { return d.read_only; }

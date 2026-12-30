@@ -6,6 +6,7 @@
 // reach Traits::stack_smashed through structo's __stack_chk_fail, using the guard set by set_stack_guard.
 
 #include <gtest/gtest.h>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <structo/runtime/stack_protector.hpp>
 
@@ -34,7 +35,7 @@ __attribute__((noinline)) void smash() {
     char buffer[16];
     // A plain store loop, not memset: a fortified memset (_FORTIFY_SOURCE) would catch the overflow itself.
     char *volatile out = buffer;
-    for (std::size_t i = 0; i < sizeof(buffer) + overflow_by; ++i) {
+    for (std::size_t i = 0; i < reloco::saturating_sum(sizeof(buffer), overflow_by.load()); ++i) {
       out[i] = 'A';
     }
     asm volatile("" : : "r"(buffer) : "memory");

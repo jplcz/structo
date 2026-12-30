@@ -62,7 +62,7 @@ TEST_F(Tftp, RequestAndPacketCodec) {
   auto n = build_tftp_request(tftp_rrq, "a.bin", buf);
   ASSERT_TRUE(n.has_value());
   const bytes expect = make_bytes({0, 1, 'a', '.', 'b', 'i', 'n', 0, 'o', 'c', 't', 'e', 't', 0});
-  EXPECT_TRUE(bytes_equal(span<const std::uint8_t>(buf.data(), *n), expect));
+  EXPECT_TRUE(bytes_equal(span<const std::uint8_t>(buf).first(*n), expect));
 
   EXPECT_EQ(build_tftp_request(tftp_rrq, "", buf).error(), error::invalid_argument);
   EXPECT_EQ(build_tftp_request(tftp_data, "x", buf).error(), error::invalid_argument);
@@ -79,7 +79,7 @@ TEST_F(Tftp, RequestAndPacketCodec) {
   bytes e = make_bytes(32, 0);
   auto en = build_tftp_error(1, "nope", e);
   ASSERT_TRUE(en.has_value());
-  const bytes eb = make_bytes(span<const std::uint8_t>(e.data(), *en));
+  const bytes eb = make_bytes(span<const std::uint8_t>(e).first(*en));
   auto ep = parse_tftp(eb);
   ASSERT_TRUE(ep.has_value());
   EXPECT_EQ(ep->error_code, 1);

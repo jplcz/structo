@@ -328,8 +328,10 @@ ubsan_type_name(const ubsan_type_descriptor *type RELOCO_LIFETIMEBOUND) noexcept
 
 STRUCTO_RT_NO_SANITIZE inline ubsan_location ubsan_public_location(const ubsan_raw_location &loc,
                                                                    std::uint32_t column) noexcept {
-  return ubsan_location{loc.file != nullptr ? microfmt::string_view(loc.file) : microfmt::string_view(), loc.line,
-                        column};
+  RELOCO_UNSAFE("the compiler's names are NUL-terminated constants") {
+    return ubsan_location{loc.file != nullptr ? microfmt::string_view(loc.file) : microfmt::string_view(), loc.line,
+                          column};
+  }
 }
 
 } // namespace detail
@@ -1161,9 +1163,11 @@ STRUCTO_RT_NO_SANITIZE void ubsan_write_class_name(const microfmt::sink &out, co
   }
   out.put('\'');
   if constexpr (ubsan_has_format_type<Demangler>::value) {
-    Demangler::format_type(microfmt::string_view(mangled), out);
+    RELOCO_UNSAFE("the compiler's names are NUL-terminated constants") {
+      Demangler::format_type(microfmt::string_view(mangled), out);
+    }
   } else {
-    out.write(microfmt::string_view(mangled));
+    RELOCO_UNSAFE("the compiler's names are NUL-terminated constants") { out.write(microfmt::string_view(mangled)); }
   }
   out.put('\'');
 }

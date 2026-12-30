@@ -32,6 +32,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
@@ -402,8 +403,7 @@ private:
       return add_field(f);
     }
     if (l.range && l.max >= l.min && l.min >> 16 == l.max >> 16) {
-      const std::uint32_t usages = l.max - l.min + 1;
-      const std::uint32_t n = usages < g.count ? usages : g.count;
+      const std::uint32_t n = l.max - l.min < g.count ? l.max - l.min + 1 : g.count;
       const std::uint32_t usage_page = l.min >> 16;
       if (usage_page == hid::page::keyboard || usage_page == hid::page::button) // one field for the whole run
         return input ? add_usages(f, l.min, offset, n) : reloco::result<void>{};
@@ -506,12 +506,15 @@ private:
   /** Element @p i of @p f; none if the report ends before it. */
   [[nodiscard]] static reloco::optional<std::int32_t> read(const field &f, std::uint32_t i,
                                                            reloco::span<const std::uint8_t> report) noexcept {
-    const std::uint32_t at = f.offset + i * f.bits;
+    // The numbers are those of the device: in 64 bits, none of them wraps.
+    const std::uint64_t at = f.offset + std::uint64_t{i} * f.bits;
     if ((at + f.bits + 7) / 8 > report.size())
       return reloco::nullopt;
     std::uint64_t v = 0;
-    for (std::uint32_t b = at / 8, n = 0; b * 8 < at + f.bits; ++b, ++n)
-      v |= std::uint64_t{report[b]} << (8 * n);
+    const auto from = static_cast<std::size_t>(at / 8);
+    const std::uint32_t bytes = (static_cast<std::uint32_t>(at % 8) + f.bits + 7U) / 8U;
+    for (std::uint32_t n = 0; n < bytes; ++n)
+      v |= std::uint64_t{report[from + n]} << (8 * n);
     v = (v >> (at % 8)) & ((std::uint64_t{1} << f.bits) - 1);
     if (f.min < 0 && ((v >> (f.bits - 1)) & 1) != 0)
       v |= ~std::uint64_t{0} << f.bits;

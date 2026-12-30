@@ -181,3 +181,34 @@ TEST_F(PageTableRangeTest, LeafLevelSinglePageRangeYieldsOneStep) {
   }
   EXPECT_EQ(count, 1);
 }
+
+// A table whose window reaches the end of the address space used to end at address 0, and so to be empty.
+TEST_F(PageTableRangeTest, TableAtTheEndOfTheAddressSpace) {
+  reloco::array<entry, 512> leaf{};
+  const std::uint64_t base = 0U - 512 * l3_span;
+  const l3_range r(leaf, base, 0U - l3_span - 1, ~std::uint64_t{0});
+  std::size_t index = 510;
+  for (const auto step : r) {
+    EXPECT_EQ(step.index(), index);
+    EXPECT_EQ(step.range_start(), index == 510 ? 0U - l3_span - 1 : 0U - l3_span);
+    EXPECT_EQ(step.range_end(), index == 510 ? 0U - l3_span : ~std::uint64_t{0});
+    ++index;
+  }
+  EXPECT_EQ(index, 512U);
+}
+
+TEST_F(PageTableRangeTest, TopTableOf32BitAddresses) {
+  using small = page_table_levels<page_4k, 32, page_table_level<10, 22, true>, page_table_level<10, 12, true>>;
+  using top = page_table_level_range<small, 0, entry, std::uint32_t>;
+  reloco::array<entry, 1024> table{};
+  std::size_t count = 0;
+  for (const auto step : top(table, 0, 0, 0xFFFFFFFFU)) {
+    EXPECT_EQ(step.index(), count);
+    EXPECT_EQ(step.range_start(), count << 22);
+    ++count;
+  }
+  EXPECT_EQ(count, 1024U);
+  const top last(table, 0, 0xFFFFF000U, 0xFFFFFFFFU);
+  ASSERT_FALSE(last.empty());
+  EXPECT_EQ((*last.begin()).index(), 1023U);
+}

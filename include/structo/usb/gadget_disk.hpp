@@ -27,6 +27,7 @@
 
 #include <reloco/cell.hpp>
 #include <reloco/endian.hpp>
+#include <reloco/int_ops.hpp>
 
 namespace structo::usb {
 
@@ -209,7 +210,8 @@ private:
       e.sense = no_medium;
     else if (e.lba > disk_.block_count() || e.blocks > disk_.block_count() - e.lba)
       e.sense = bad_address;
-    else if (e.blocks != 0 && (q.to_host != to_host || std::uint64_t{e.blocks} * disk_.block_size() > q.expected)) {
+    else if (e.blocks != 0 && (q.to_host != to_host ||
+                               reloco::saturating_product(std::uint64_t{e.blocks}, disk_.block_size()) > q.expected)) {
       q.phase_error = true;
       e.blocks = 0;
     }

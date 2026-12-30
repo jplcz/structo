@@ -97,6 +97,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/optional_ref.hpp>
@@ -247,7 +248,8 @@ public:
     if (cols == 0 || r == 0) {
       return reloco::unexpected(error::invalid_argument);
     }
-    if (cell_storage.size() < cols * r || (!rich_storage.empty() && rich_storage.size() < cols * r)) {
+    if (cell_storage.size() < reloco::saturating_product(cols, r) ||
+        (!rich_storage.empty() && rich_storage.size() < reloco::saturating_product(cols, r))) {
       return reloco::unexpected(error::out_of_range);
     }
     framebuffer_console console(fb, cols, r, cell_storage, rich_storage);

@@ -34,7 +34,9 @@ public:
 private:
   template <typename... Args> RELOCO_CORO_WRAPPER static T make(Args &&...args) {
     if constexpr (std::is_constructible_v<T, Args &&...>)
-      return T(std::forward<Args>(args)...);
+      RELOCO_UNSAFE("test code: the arguments are literals, or values that live as long as the test") {
+        return T(std::forward<Args>(args)...);
+      }
     else
       return T{std::forward<Args>(args)...}; // an aggregate
   }

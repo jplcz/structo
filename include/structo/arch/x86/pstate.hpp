@@ -60,8 +60,8 @@ pstate_points(reloco::span<power::operating_point> out RELOCO_LIFETIMEBOUND, std
   if (high < low || out.empty())
     return out.first(0);
   // Too many: at equal distances, the highest always among them.
-  const std::uint32_t all = high - low + 1;
-  const auto n = all < out.size() ? all : static_cast<std::uint32_t>(out.size());
+  const std::uint64_t all = std::uint64_t{high - low} + 1;
+  const auto n = static_cast<std::uint32_t>(std::min<std::uint64_t>(all, out.size()));
   for (std::uint32_t i = 0; i < n; ++i)
     out[i] = power::operating_point{khz(n == 1 ? high : low + (high - low) * i / (n - 1))};
   return out.first(n);

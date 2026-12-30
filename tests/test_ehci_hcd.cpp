@@ -18,6 +18,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/cell.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
 
@@ -40,7 +41,7 @@ public:
 
   [[nodiscard]] usb_dma_buffer alloc(std::size_t size, std::size_t align) noexcept {
     const std::size_t off = (used_ + align - 1) & ~(align - 1);
-    if (off + size > mem_.size())
+    if (reloco::saturating_sum(off, size) > mem_.size())
       return {};
     used_ = off + size;
     ++allocs;
@@ -61,12 +62,12 @@ public:
 
   /// True if [phys, phys+n) lies inside the arena.
   [[nodiscard]] bool valid(std::uint32_t phys, std::size_t n) const noexcept {
-    return phys >= base && static_cast<std::size_t>(phys - base) + n <= mem_.size();
+    return phys >= base && reloco::saturating_sum(static_cast<std::size_t>(phys - base), n) <= mem_.size();
   }
   /// True if [phys, phys+n) overlaps a freed block.
   [[nodiscard]] bool freed(std::uint32_t phys, std::size_t n) const noexcept {
     for (std::size_t i = 0; i < nfreed_; ++i)
-      if (phys < freed_[i].end && phys + n > freed_[i].begin)
+      if (phys < freed_[i].end && reloco::saturating_sum(phys, n) > freed_[i].begin)
         return true;
     return false;
   }
@@ -622,7 +623,7 @@ private:
         return halt(q, 0x20), txn::stop;
       for (std::size_t i = 0; i < n; ++i)
         buf[i] = buf_byte(q, i);
-      const usb_sim::reply r = dev_->out(ep, reloco::span<const std::uint8_t>(buf.data(), n), dt);
+      const usb_sim::reply r = dev_->out(ep, reloco::span<const std::uint8_t>(buf).first(n), dt);
       if (r == usb_sim::reply::nak) {
         ++naks;
         return txn::nak;
@@ -657,7 +658,7 @@ private:
     }
     std::size_t n = 0;
     bool toggle = false;
-    const usb_sim::reply r = dev_->in(ep, reloco::span<std::uint8_t>(buf.data(), mps), n, toggle);
+    const usb_sim::reply r = dev_->in(ep, reloco::span<std::uint8_t>(buf).first(mps), n, toggle);
     if (r == usb_sim::reply::nak) {
       ++naks;
       return txn::nak;

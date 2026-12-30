@@ -336,8 +336,8 @@ template <typename Driver> struct irqc_glue {
                                                                                const hw::irq_map_data &data) noexcept {
     switch (data.kind) {
     case hw::irq_map_kind::fdt: {
-      RELOCO_ASSIGN_OR_RETURN(const fdt_interrupt fi, decode_fdt(reloco::span<const std::uint32_t>(
-                                                          data.fdt_cells.data(), data.fdt_cell_count)));
+      RELOCO_ASSIGN_OR_RETURN(const fdt_interrupt fi,
+                              decode_fdt(reloco::span<const std::uint32_t>(data.fdt_cells).first(data.fdt_cell_count)));
       RELOCO_ASSIGN_OR_RETURN(const std::reference_wrapper<const hw::irq_source> src, d.source(fi.id));
       if (fi.trigger.trigger != hw::irq_trigger::conform)
         src.get().set_config(fi.trigger);

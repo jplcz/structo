@@ -726,7 +726,8 @@ TEST_F(RealTpm, MeasuresAndSeals) {
   EXPECT_EQ(tpm.property(0x1FF).error(), error::not_found);
   reloco::array<std::byte, 100> random{};
   ASSERT_TRUE(tpm.random(random));
-  EXPECT_NE(random[99], random[98] == random[97] ? random[98] : std::byte{0});
+  // The last 16 are filled, too: all of them 0 by chance is once in 2^128.
+  EXPECT_TRUE(random.as_span().last(16).any([](std::byte b) { return b != std::byte{0}; }));
 
   // Measured boot, in all banks.
   const std::uint32_t banks = tpm.active_banks().value_or(0);

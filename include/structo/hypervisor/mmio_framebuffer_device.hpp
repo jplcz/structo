@@ -88,6 +88,7 @@
 #include <reloco/default_allocator.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/mem.hpp>
 #include <reloco/span.hpp>
@@ -195,9 +196,13 @@ public:
     }
 
     mmio_framebuffer_device dev(alloc);
-    const std::size_t stride = width * bytes_per_pixel;
-    const std::size_t pixel_bytes = stride * height;
-    const std::size_t aligned_bytes = (pixel_bytes + page_size - 1) & ~(page_size - 1);
+    const std::size_t stride = reloco::saturating_product(width, bytes_per_pixel);
+    const std::size_t pixel_bytes = reloco::saturating_product(stride, height);
+    const auto padded_bytes = reloco::checked_add(pixel_bytes, page_size - 1);
+    if (!padded_bytes) {
+      return reloco::unexpected(padded_bytes.error());
+    }
+    const std::size_t aligned_bytes = *padded_bytes & ~(page_size - 1);
 
     auto owned = reloco::boxed_slice<std::byte>::try_allocate_aligned(alloc, aligned_bytes, std::byte{0}, page_size);
     if (!owned) {

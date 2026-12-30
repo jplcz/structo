@@ -133,7 +133,9 @@ template <typename Handle> [[nodiscard]] constexpr auto *mapped_ptr(Handle &h) n
 template <typename T, std::size_t Skip, std::size_t Count, typename Handle>
 RELOCO_UNSAFE("the handle maps a whole page holding Skip + Count entries of T, live while the handle is")
 [[nodiscard]] reloco::span<T> mapped_entries(Handle &h RELOCO_LIFETIMEBOUND) noexcept {
-  return reloco::span<T>(reloco::ptr::cast<T>(mapped_ptr(h)) + Skip, Count);
+  RELOCO_UNSAFE("the page holds Skip + Count entries, as the caller promised") {
+    return reloco::span<T>(reloco::ptr::cast<T>(mapped_ptr(h)) + Skip, Count);
+  }
 }
 
 template <typename Handle> constexpr void release_handle(Handle &h) noexcept {

@@ -181,7 +181,7 @@ private:
       }
       const std::size_t n = std::min(text.size(), storage_.size() - len_);
       const reloco::span<char> room = storage_.subspan(len_, n);
-      std::copy_n(text.begin(), n, room.begin());
+      room.copy_from(reloco::span<const char>(text).first(n));
       len_ += n;
       text.remove_prefix(n);
     }
@@ -191,7 +191,7 @@ private:
     microfmt::log::extended_log_msg msg;
     msg.logger_name = microfmt::string_view(name_.data(), name_.size());
     msg.lvl = lvl_;
-    msg.payload = microfmt::string_view(storage_.data(), len_);
+    msg.payload = microfmt::string_view(reloco::span<const char>(storage_).first(len_));
     msg.loc = loc_;
     msg.meta = meta_;
     len_ = 0; // payload stays valid: the upstream is done with it when log() returns

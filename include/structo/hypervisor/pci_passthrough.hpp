@@ -47,6 +47,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
@@ -549,7 +550,7 @@ private:
       : bar_(bar), host_(bar, info.table_offset, info.vectors), table_(info.table_offset), vectors_(vectors) {}
 
   [[nodiscard]] bool in_table(std::uint64_t offset, std::uint32_t size) const noexcept {
-    return offset + size > table_ && offset < table_ + vectors_.size() * 16;
+    return reloco::saturating_sum(offset, size) > table_ && offset < table_ + vectors_.size() * 16;
   }
   [[nodiscard]] static reloco::result<void> check(std::uint64_t offset, std::uint32_t size) noexcept {
     if ((size != 4 && size != 8) || offset % size != 0)

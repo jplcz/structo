@@ -148,7 +148,7 @@ private:
         const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(want - done, buf_.size()));
         for (std::size_t i = 0; i < n; ++i)
           buf_[i] = fifo_[(head_ + i) % InputCapacity];
-        if (!try_write_chain(mem, c.writable, done, reloco::span<const std::byte>(buf_.data(), n)))
+        if (!try_write_chain(mem, c.writable, done, reloco::span<const std::byte>(buf_).first(n)))
           break; // unwritable guest buffer: keep what was not delivered
         head_ = (head_ + n) % InputCapacity;
         count_ -= n;
@@ -173,9 +173,9 @@ private:
       std::uint64_t done = 0;
       while (done < c.readable_bytes) {
         const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(c.readable_bytes - done, buf_.size()));
-        if (!try_read_chain(mem, c.readable, done, reloco::span<std::byte>(buf_.data(), n)))
+        if (!try_read_chain(mem, c.readable, done, reloco::span<std::byte>(buf_).first(n)))
           break;
-        if (sink_.try_write(reloco::span<const std::byte>(buf_.data(), n)))
+        if (sink_.try_write(reloco::span<const std::byte>(buf_).first(n)))
           stats_.output_bytes += n;
         else
           stats_.output_dropped += n;

@@ -243,7 +243,7 @@ TEST(RaidDisk, LivesWithoutAnyOneMember) {
           const std::size_t n = std::min<std::size_t>(count - at, 1 + random() % 30);
           const bytes data = some(n * 512, static_cast<std::uint32_t>(random()));
           ASSERT_TRUE(to.try_write_blocks(at, data));
-          span<std::byte>(now).subspan(at * 512, data.size()).copy_from(data);
+          span<std::byte>(now).skip_chunks(at, 512).first(data.size()).copy_from(data);
         }
       };
       write(ref, rng, model, 50);

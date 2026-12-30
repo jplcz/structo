@@ -433,9 +433,9 @@ private:
 
     const reloco::array<reloco::span<const char>, 4> parts{
         {reloco::span<const char>(log_ring_written_tag.data(), log_ring_written_tag.size()),
-         reloco::span<const char>(msg.logger_name.data(), p.header.name_len),
-         reloco::span<const char>(p.file.data(), p.header.file_len),
-         reloco::span<const char>(msg.payload.data(), p.header.message_len)}};
+         reloco::span<const char>(msg.logger_name).first(p.header.name_len),
+         reloco::span<const char>(p.file).first(p.header.file_len),
+         reloco::span<const char>(msg.payload).first(p.header.message_len)}};
 
     const bool was_empty = ring_.empty();
     const std::uint64_t evicted_messages_before = stats_.overwritten_messages;

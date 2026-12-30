@@ -4,6 +4,7 @@
 
 #include "test_cell.hpp"
 
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <structo/log_ring_sink.hpp>
 
@@ -24,7 +25,7 @@ using microfmt::log::extended_log_msg;
 using microfmt::log::level;
 using sink_t = log_ring_sink<reloco::spin_lock>;
 
-extended_log_msg make_msg(const char *text RELOCO_LIFETIMEBOUND, bool can_wait, level lvl = level::info) {
+extended_log_msg make_msg(reloco::string_view text RELOCO_LIFETIMEBOUND, bool can_wait, level lvl = level::info) {
   extended_log_msg m;
   m.logger_name = "kern";
   m.loc = reloco::call_location_ref::current();
@@ -157,7 +158,7 @@ TEST_F(LogRingSink, WrappedFramesDecodeCorrectly) {
       EXPECT_TRUE(text.try_push_back('1').has_value());
     }
     EXPECT_TRUE(text.try_push_back(static_cast<char>('0' + i % 10)).has_value());
-    sink.log_impl(make_msg(text.data(), false));
+    sink.log_impl(make_msg(text.view(), false));
     ASSERT_TRUE(pop(sink, d));
     EXPECT_EQ(d.message.view(), text.view());
   }
@@ -169,7 +170,7 @@ TEST_F(LogRingSink, OversizedTextIsTruncatedToFitRing) {
   sink_t sink(ring);
   text_t big;
   EXPECT_TRUE(big.try_resize(1000, 'x').has_value());
-  sink.log_impl(make_msg(big.data(), false));
+  sink.log_impl(make_msg(big.view(), false));
   EXPECT_EQ(sink.lock()->stats().truncated, 1u);
   EXPECT_LE(ring.size(), ring.capacity());
 
@@ -244,7 +245,7 @@ TEST_F(LogRingSink, CorruptWrittenTagIsCountedAndSkipped) {
   // Flip the first frame's written tag (right after its packed header, whose time may have a 'W' too).
   const auto is_tag = [&ring](std::size_t at) {
     for (std::size_t i = 0; i < log_ring_written_tag_size; ++i) {
-      if (at + i >= ring->size() || (*ring)[at + i] != log_ring_written_tag[i]) {
+      if (reloco::saturating_sum(at, i) >= ring->size() || (*ring)[at + i] != log_ring_written_tag[i]) {
         return false;
       }
     }

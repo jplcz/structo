@@ -43,6 +43,7 @@
 #include <reloco/array.hpp>
 #include <reloco/cell.hpp>
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 #include <structo/dma_region.hpp>
@@ -337,7 +338,7 @@ private:
   };
 
   [[nodiscard]] reloco::result<void> carve() noexcept {
-    if (!host_.wide_ && dma_.bus() + dma_.size() > (std::uint64_t{1} << 32))
+    if (!host_.wide_ && reloco::saturating_sum(dma_.bus(), dma_.size()) > (std::uint64_t{1} << 32))
       return reloco::unexpected(reloco::error::unsupported_operation);
     dma_region left = dma_;
     RELOCO_ASSIGN_OR_RETURN(list_, left.take_front(1024, 1024));
@@ -496,7 +497,7 @@ private:
     if (info_.lba48) {
       r.command = write ? ahci::ata_write_dma_ext : ahci::ata_read_dma_ext;
     } else {
-      if (lba + blocks > (1u << 28))
+      if (reloco::saturating_sum(lba, blocks) > (1u << 28))
         return reloco::unexpected(reloco::error::out_of_range);
       r.command = write ? ahci::ata_write_dma : ahci::ata_read_dma; // 256 blocks at most, counted as 0
       r.device |= static_cast<std::uint8_t>(lba >> 24);

@@ -4,6 +4,7 @@
 
 #if !defined(_MSC_VER)
 #include <gtest/gtest.h>
+#include <reloco/int_ops.hpp>
 #include <structo/phys_translator.hpp>
 
 namespace {
@@ -89,7 +90,7 @@ struct mock_ept_policy {
     uint64_t page_base = 0x4000;
     uint64_t page_size = 4096;
 
-    if (gpa >= page_base && (gpa + size) <= (page_base + page_size)) {
+    if (gpa >= page_base && reloco::saturating_sum(gpa, size) <= (page_base + page_size)) {
       uint64_t offset_in_page = gpa - page_base;
       return 0x8A000 + offset_in_page; // Mapped to HPA 0x8A000
     }

@@ -75,7 +75,7 @@ TEST_F(Ipv4, ParseRejectsBadInput) {
   bad = make_bytes(good);
   bad[6] = 0x20; // MF
   bad[10] = bad[11] = 0;
-  auto c = internet_checksum(span<const std::uint8_t>(bad.data(), ipv4_header_size));
+  auto c = internet_checksum(span<const std::uint8_t>(bad).first(ipv4_header_size));
   bad[10] = static_cast<std::uint8_t>(c >> 8);
   bad[11] = static_cast<std::uint8_t>(c);
   EXPECT_EQ(parse_ipv4(bad).error(), reloco::error::unsupported_operation);
@@ -93,14 +93,14 @@ TEST_F(Icmp, EchoRoundTrip) {
   const bytes data = make_bytes({9, 8, 7});
   auto n = build_icmp_echo(icmp_echo_request, 0x1234, 7, data, out);
   ASSERT_TRUE(n.has_value());
-  auto e = parse_icmp_echo(span<const std::uint8_t>(out.data(), n.value()));
+  auto e = parse_icmp_echo(span<const std::uint8_t>(out).first(n.value()));
   ASSERT_TRUE(e.has_value());
   EXPECT_EQ(e->type, icmp_echo_request);
   EXPECT_EQ(e->id, 0x1234);
   EXPECT_EQ(e->seq, 7);
   EXPECT_TRUE(bytes_equal(e->data, data));
   out[3] ^= 1;
-  EXPECT_EQ(parse_icmp_echo(span<const std::uint8_t>(out.data(), n.value())).error(), reloco::error::invalid_argument);
+  EXPECT_EQ(parse_icmp_echo(span<const std::uint8_t>(out).first(n.value())).error(), reloco::error::invalid_argument);
 }
 
 // ---- node over SLIP over a fake UART ------------------------------------
@@ -172,7 +172,7 @@ TEST_F(Ipv4Node, AnswersPingAndDeliversUdp) {
   reloco::array<std::uint8_t, 32> icmp{};
   const bytes data = make_bytes({1, 2, 3});
   auto m = build_icmp_echo(icmp_echo_request, 5, 6, data, icmp);
-  s->inject(make_ip(ip_proto_icmp, peer, me, make_bytes(reloco::span<const std::uint8_t>(icmp.data(), m.value()))));
+  s->inject(make_ip(ip_proto_icmp, peer, me, make_bytes(reloco::span<const std::uint8_t>(icmp).first(m.value()))));
   s->pnd.poll();
   EXPECT_FALSE(t.done());
   const bytes sent = s->sent_packet();

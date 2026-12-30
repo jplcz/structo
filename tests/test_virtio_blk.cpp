@@ -31,13 +31,13 @@ struct ram_store {
   bool read_only() const noexcept { return ro; }
   reloco::result<void> try_read(std::uint64_t sector, reloco::span<std::byte> buf) noexcept {
     auto all = data.as_span();
-    auto src = all.subspan(static_cast<std::size_t>(sector) * 512, buf.size());
+    auto src = all.skip_chunks(512, static_cast<std::size_t>(sector)).first(buf.size());
     std::copy(src.begin(), src.end(), buf.begin());
     return {};
   }
   reloco::result<void> try_write(std::uint64_t sector, reloco::span<const std::byte> buf) noexcept {
     auto all = data.as_span();
-    auto dst = all.subspan(static_cast<std::size_t>(sector) * 512, buf.size());
+    auto dst = all.skip_chunks(512, static_cast<std::size_t>(sector)).first(buf.size());
     std::copy(buf.begin(), buf.end(), dst.begin());
     return {};
   }
@@ -141,8 +141,8 @@ protected:
         in[ni++] = sg_t{gaddr{kBuf + 0x100}, data_len};
     }
     in[ni++] = sg_t{gaddr{kBuf + 0x1000}, 1};
-    EXPECT_TRUE(drv_->try_add(reloco::span<const sg_t>(out.data(), no), reloco::span<const sg_t>(in.data(), ni), 1)
-                    .has_value());
+    EXPECT_TRUE(
+        drv_->try_add(reloco::span<const sg_t>(out).first(no), reloco::span<const sg_t>(in).first(ni), 1).has_value());
     EXPECT_TRUE(drv_->try_publish().has_value());
     wr(reg::queue_notify, 0);
 

@@ -71,6 +71,7 @@
 #include <reloco/array.hpp>
 #include <reloco/default_allocator.hpp>
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
@@ -515,23 +516,27 @@ private:
       // The guest's rows are packed at the resource's own stride, `offset` addresses the rect's first pixel.
       const std::uint64_t stride = std::uint64_t{r->width} * gpu::bytes_per_pixel;
       const std::uint64_t row_bytes = std::uint64_t{rc.width} * gpu::bytes_per_pixel;
-      const std::uint64_t span_bytes = stride * (rc.height - 1) + row_bytes; // <= 2^30
+      const std::uint64_t span_bytes =
+          reloco::saturating_sum(reloco::saturating_product(stride, rc.height - 1), row_bytes); // <= 2^30
       if (offset > r->backing_bytes || span_bytes > r->backing_bytes - offset)
         return gpu::resp_err_invalid_parameter;
 
-      const std::uint64_t dst0 = std::uint64_t{rc.y} * stride + std::uint64_t{rc.x} * gpu::bytes_per_pixel;
+      const std::uint64_t dst0 =
+          reloco::saturating_sum(reloco::saturating_product(rc.y, stride), std::uint64_t{rc.x} * gpu::bytes_per_pixel);
       const reloco::span<std::byte> pix(r->pixels);
       ++stats_.transfers;
       if (rc.x == 0 && rc.width == r->width) { // full-width rows are contiguous on both sides
-        if (!read_backing(mem, *r, offset,
-                          pix.subspan(static_cast<std::size_t>(dst0), static_cast<std::size_t>(stride * rc.height))))
+        if (!read_backing(
+                mem, *r, offset,
+                pix.subspan(static_cast<std::size_t>(dst0)).first_chunks(rc.height, static_cast<std::size_t>(stride))))
           return gpu::resp_err_unspec;
         return gpu::resp_ok_nodata;
       }
       for (std::uint32_t row = 0; row < rc.height; ++row) {
-        if (!read_backing(
-                mem, *r, offset + stride * row,
-                pix.subspan(static_cast<std::size_t>(dst0 + stride * row), static_cast<std::size_t>(row_bytes))))
+        if (!read_backing(mem, *r, offset + stride * row,
+                          pix.subspan(static_cast<std::size_t>(dst0))
+                              .skip_chunks(row, static_cast<std::size_t>(stride))
+                              .first(static_cast<std::size_t>(row_bytes))))
           return gpu::resp_err_unspec;
       }
       return gpu::resp_ok_nodata;

@@ -343,7 +343,7 @@ public:
     const auto programmed = try_program(offset, bits);
     if (!programmed)
       return programmed;
-    const span<std::byte> readback(scratch.data(), bits.size());
+    const span<std::byte> readback = span<std::byte>(scratch).first(bits.size());
     const auto read = try_read(offset, readback);
     if (!read)
       return read;

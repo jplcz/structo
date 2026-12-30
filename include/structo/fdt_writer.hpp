@@ -142,7 +142,7 @@ public:
       return r;
     const std::size_t name_len = name.size() + 1; // + NUL
     const std::size_t padded = detail::align4(name_len);
-    if (const auto r = reserve(4 + padded); !r)
+    if (const auto r = reserve(reloco::saturating_sum(padded, 4U)); !r)
       return r;
     detail::store_be32(out_, struct_cursor_, detail::token_begin_node);
     put_padded(struct_cursor_ + 4, name.as_bytes(), padded);
@@ -173,7 +173,7 @@ public:
     if (!nameoff)
       return reloco::unexpected(nameoff.error());
     const std::size_t padded = detail::align4(value.size());
-    if (const auto r = reserve(12 + padded); !r)
+    if (const auto r = reserve(reloco::saturating_sum(padded, 12U)); !r)
       return r;
     put_prop_header(value.size(), *nameoff); // nameoff is absolute; patched by finish().
     put_padded(struct_cursor_ + 12, value, padded);
@@ -227,7 +227,7 @@ public:
       return reloco::unexpected(nameoff.error());
     const std::size_t value_len = value.size() + 1;
     const std::size_t padded = detail::align4(value_len);
-    if (const auto r = reserve(12 + padded); !r)
+    if (const auto r = reserve(reloco::saturating_sum(padded, 12U)); !r)
       return r;
     put_prop_header(value_len, *nameoff);
     put_padded(struct_cursor_ + 12, value.as_bytes(), padded);

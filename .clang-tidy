@@ -8,7 +8,7 @@
 #
 # HeaderFilterRegex is limited to this repository's own headers (the examples' too): the dependencies are checked in
 # their own trees.
-Checks: '-*,reloco-*'
+Checks: '-*,reloco-*,bugprone-signal-handler'
 WarningsAsErrors: '*'
 HeaderFilterRegex: '.*/structo/(include|src|examples)/.*'
 CheckOptions:

@@ -127,6 +127,7 @@
 #include <cstdint>
 #include <microfmt/microfmt.hpp>
 #include <reloco/array.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
@@ -511,10 +512,14 @@ public:
   RELOCO_UNSAFE("globals points to count descriptors that live until unregister_globals is called with them")
   STRUCTO_KASAN_NO_SANITIZE static void register_globals(const detail::asan_global *globals,
                                                          std::size_t count) noexcept {
-    for (const detail::asan_global &g : reloco::span<const detail::asan_global>(globals, count)) {
+    reloco::span<const detail::asan_global> all;
+    RELOCO_UNSAFE("the compiler passes count descriptors at globals") {
+      all = reloco::span<const detail::asan_global>(globals, count);
+    }
+    for (const detail::asan_global &g : all) {
       const std::uintptr_t rounded = (g.beg + g.size + kasan_granule - 1) & ~std::uintptr_t{kasan_granule - 1};
       unpoison(g.beg, g.size);
-      if (g.beg + g.size_with_redzone > rounded) {
+      if (reloco::saturating_sum(g.beg, g.size_with_redzone) > rounded) {
         poison(rounded, static_cast<std::size_t>(g.beg + g.size_with_redzone - rounded), kasan_shadow::global_redzone);
       }
     }
@@ -574,7 +579,7 @@ public:
     if (size == 0 || !active() || !tracked(address, size)) {
       return;
     }
-    const std::uintptr_t end = address + size;
+    const std::uintptr_t end = reloco::saturating_sum(address, size);
     std::uintptr_t first = address & ~granule_mask;
     const std::uintptr_t last = end & ~granule_mask;
     const auto begin_offset = static_cast<std::uint8_t>(address - first);
@@ -610,7 +615,7 @@ public:
     if (size == 0 || !active() || !tracked(address, size)) {
       return;
     }
-    const std::uintptr_t end = address + size;
+    const std::uintptr_t end = reloco::saturating_sum(address, size);
     const std::uintptr_t first = address & ~granule_mask;
     const std::uintptr_t last = end & ~granule_mask;
     const auto end_offset = static_cast<std::int8_t>(end - last);
@@ -694,7 +699,7 @@ public:
       const std::uint8_t actual = accessible_prefix(shadow_of(g));
       const std::uint8_t want = accessible_prefix(expected);
       if (actual != want) {
-        const std::uintptr_t bad = g + (actual < want ? actual : want);
+        const std::uintptr_t bad = reloco::saturating_sum(g, actual < want ? actual : want);
         return bad > storage_begin ? bad : storage_begin;
       }
     }
@@ -815,11 +820,11 @@ public:
     const std::uintptr_t memory_per_page = shadow_page_size * kasan_granule;
     const std::uintptr_t inner_begin = (exclusive.begin - static_cast<std::uintptr_t>(Traits::shadow_offset)) << 3;
     const std::uintptr_t inner_end =
-        inner_begin + (exclusive.end - exclusive.begin) / shadow_page_size * memory_per_page;
+        reloco::saturating_sum(inner_begin, (exclusive.end - exclusive.begin) / shadow_page_size * memory_per_page);
     if (inner_begin > address) {
       poison_raw(address, static_cast<std::size_t>(inner_begin - address), freed);
     }
-    if (address + size > inner_end) {
+    if (reloco::saturating_sum(address, size) > inner_end) {
       poison_raw(inner_end, static_cast<std::size_t>(address + size - inner_end), freed);
     }
     for (std::uintptr_t page = exclusive.begin; page < exclusive.end; page += shadow_page_size) {
@@ -866,7 +871,9 @@ private:
   // A descriptor's C string (or nothing for null).
   RELOCO_UNSAFE("text is null or a NUL-terminated string that outlives the view")
   [[nodiscard]] static reloco::string_view c_text(const char *text) noexcept {
-    return text != nullptr ? reloco::string_view(text) : reloco::string_view{};
+    RELOCO_UNSAFE("the caller passes a NUL-terminated string, which the view borrows") {
+      return text != nullptr ? reloco::string_view(text) : reloco::string_view{};
+    }
   }
 
   static constexpr std::uintptr_t null_page = 4096;
@@ -897,14 +904,14 @@ private:
   STRUCTO_KASAN_NO_SANITIZE static bool container_granule(std::uintptr_t g, std::uintptr_t storage_begin,
                                                           std::uintptr_t storage_end, std::uintptr_t begin,
                                                           std::uintptr_t end, std::uint8_t &value) noexcept {
-    if (g + kasan_granule > storage_end && storage_end > g) {
+    if (reloco::saturating_sum(g, kasan_granule) > storage_end && storage_end > g) {
       std::uintptr_t bad = 0;
       if (!find_bad(storage_end, 1, bad)) {
         return false;
       }
     }
     const std::uintptr_t lo = begin > g ? begin : g;
-    const std::uintptr_t hi = end < g + kasan_granule ? end : g + kasan_granule;
+    const std::uintptr_t hi = end < reloco::saturating_sum(g, kasan_granule) ? end : g + kasan_granule;
     std::uintptr_t prefix = lo < hi ? hi - g : 0;
     if (g < storage_begin && storage_begin - g > prefix) {
       prefix = storage_begin - g; // bytes before the storage belong to someone else
@@ -964,7 +971,7 @@ private:
   /** @brief Finds the first inaccessible byte of `[address, address + size)`. */
   STRUCTO_KASAN_NO_SANITIZE static bool find_bad(std::uintptr_t address, std::size_t size,
                                                  std::uintptr_t &bad) noexcept {
-    const std::uintptr_t end = address + size;
+    const std::uintptr_t end = reloco::saturating_sum(address, size);
     std::uintptr_t at = address;
     while (at < end) {
       const std::uintptr_t granule = at & ~std::uintptr_t{kasan_granule - 1};
@@ -974,7 +981,8 @@ private:
           bad = at;
           return true;
         }
-        const std::uintptr_t granule_end = end < granule + kasan_granule ? end : granule + kasan_granule;
+        const std::uintptr_t granule_end =
+            end < reloco::saturating_sum(granule, kasan_granule) ? end : granule + kasan_granule;
         if (granule_end - 1 - granule >= s) {
           const std::uintptr_t first_bad = granule + s;
           bad = first_bad > at ? first_bad : at;
@@ -1018,7 +1026,7 @@ private:
     const std::uintptr_t bad_row = bad & ~(row - 1);
     r.dump_address = bad_row - (kasan_dump_rows / 2) * row;
     for (std::size_t i = 0; i < kasan_dump_rows; ++i) {
-      const std::uintptr_t row_address = r.dump_address + i * row;
+      const std::uintptr_t row_address = reloco::wrapping_add<std::uintptr_t>(r.dump_address, i * row);
       if (row_address + row < row_address || !tracked(row_address, row)) {
         continue;
       }
@@ -1085,7 +1093,7 @@ public:
 
   /** @brief Adds a freed block; calls `release(entry)` for each block that has to leave to make room. */
   template <typename Release> void push(entry e, Release &&release) noexcept {
-    while (count_ == Capacity || (count_ != 0 && bytes_ + e.size > max_bytes_)) {
+    while (count_ == Capacity || (count_ != 0 && reloco::saturating_sum(bytes_, e.size) > max_bytes_)) {
       release(pop_oldest());
     }
     entries_[(head_ + count_) % Capacity] = e;
@@ -1158,7 +1166,7 @@ template <> struct formatter<structo::rt::kasan_report> {
       if ((r.dump_valid & (1U << i)) == 0) {
         continue;
       }
-      const std::uintptr_t row_address = r.dump_address + i * row;
+      const std::uintptr_t row_address = reloco::wrapping_add<std::uintptr_t>(r.dump_address, i * row);
       const bool here = r.first_bad >= row_address && r.first_bad - row_address < row;
       out.write(here ? "\n>0x" : "\n 0x");
       microfmt::detail::format_unsigned<microfmt::detail::radix::hex>(out, row_address, false, digits);

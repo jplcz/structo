@@ -850,8 +850,8 @@ private:
                                          const ipv6_address &src, const ipv6_address &dst,
                                          const hw::net_mac_address &mac, span<std::uint8_t> out) const noexcept {
     span<std::uint8_t> packet = out.subspan(ethernet_header_size);
-    RELOCO_ASSIGN_OR_RETURN(const std::size_t message,
-                            build_icmpv6(type, 0, rest, body, src, dst, packet.subspan(ipv6_header_size + options)));
+    RELOCO_ASSIGN_OR_RETURN(const std::size_t message, build_icmpv6(type, 0, rest, body, src, dst,
+                                                                    packet.subspan(ipv6_header_size).subspan(options)));
     ipv6_header h;
     h.protocol = options == 0 ? ip_proto_icmpv6 : ip_proto_hop_by_hop;
     h.hop_limit = options == 0 ? 255 : 1;
@@ -865,7 +865,7 @@ private:
   std::size_t put_mac(span<std::uint8_t> body, std::size_t at, std::uint8_t type) const noexcept {
     body[at] = type;
     body[at + 1] = 1;
-    body.subspan(at + 2, 6).copy_from(mac_.as_span());
+    body.subspan(at).subspan(2, 6).copy_from(mac_.as_span());
     return at + 8;
   }
   [[nodiscard]] result<std::size_t> emit_advertisement(const answer &a, span<std::uint8_t> out) const noexcept {

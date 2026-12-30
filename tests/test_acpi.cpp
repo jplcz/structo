@@ -14,6 +14,7 @@
 #include <structo/acpi/tables.hpp>
 #include <structo/acpi/topology.hpp>
 
+#include <reloco/int_ops.hpp>
 #include <reloco/string_view.hpp>
 
 #include <cstdint>
@@ -46,7 +47,7 @@ struct RELOCO_OWNER maker {
     return *this;
   }
   maker &zeros(std::size_t n) RELOCO_LIFETIMEBOUND {
-    b.resize(b.size() + n);
+    b.resize(reloco::checked_add<std::size_t>(b.size(), n).value());
     return *this;
   }
   maker &add(const maker &m) RELOCO_LIFETIMEBOUND {

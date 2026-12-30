@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstring>
 
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
@@ -55,7 +56,8 @@ template <> struct structo::hw::otp_storage_traits<fake_otp> {
   }
 
   static bool is_locked(fake_otp &b, std::size_t offset, std::size_t len) noexcept {
-    return offset < b.locked_from + b.locked_len && offset + len > b.locked_from;
+    return offset < reloco::saturating_sum(b.locked_from, b.locked_len) &&
+           reloco::saturating_sum(offset, len) > b.locked_from;
   }
 
   static reloco::result<void> try_lock(fake_otp &b, std::size_t offset, std::size_t len) noexcept {

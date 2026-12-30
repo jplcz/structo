@@ -9,6 +9,7 @@
 #include <reloco/array.hpp>
 #include <reloco/detail/assert.hpp>
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/intrusive_c_tailq.hpp>
 #include <reloco/lifetime.hpp>
 
@@ -381,7 +382,7 @@ public:
         page_type block = page_type::from_os_page(os_page);
         uint64_t block_pfn = block.pfn();
 
-        if (p.pfn() < block_pfn || p.pfn() >= block_pfn + block_pages) {
+        if (p.pfn() < block_pfn || p.pfn() >= reloco::saturating_sum(block_pfn, block_pages)) {
           continue; // `p` is not inside this free block
         }
 
@@ -550,7 +551,7 @@ public:
         for (auto os_page : free_areas_[order]) {
           page_type candidate = page_type::from_os_page(os_page);
           const uint64_t first = candidate.pfn();
-          const uint64_t last = first + (uint64_t{1} << order) - 1;
+          const uint64_t last = reloco::saturating_sum(first, (uint64_t{1} << order) - 1);
           if (first <= high_pfn && last >= low_pfn) {
             block = candidate;
             found = true;
@@ -565,10 +566,10 @@ public:
         block.set_buddy_free(false);
 
         const uint64_t block_first = block.pfn();
-        const uint64_t block_last = block_first + (uint64_t{1} << order) - 1;
+        const uint64_t block_last = reloco::saturating_sum(block_first, (uint64_t{1} << order) - 1);
         const uint64_t in_first = block_first > low_pfn ? block_first : low_pfn;
         uint64_t in_last = block_last < high_pfn ? block_last : high_pfn;
-        if (in_last - in_first + 1 > max_pages - claimed) {
+        if (in_last - in_first >= max_pages - claimed) {
           in_last = in_first + (max_pages - claimed) - 1;
         }
 

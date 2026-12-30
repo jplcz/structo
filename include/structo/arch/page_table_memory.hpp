@@ -64,6 +64,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
@@ -106,7 +107,7 @@ public:
     const std::uint64_t bytes = static_cast<std::uint64_t>(entry_count) * 8;
     const std::uint64_t addr = base_.value + static_cast<std::uint64_t>(next_word_) * 8;
     const std::uint64_t pad = (bytes - (addr % bytes)) % bytes;
-    const std::size_t start = next_word_ + static_cast<std::size_t>(pad / 8);
+    const std::size_t start = reloco::saturating_sum(next_word_, static_cast<std::size_t>(pad / 8));
     if (start > storage_.size() || storage_.size() - start < entry_count) {
       return reloco::unexpected(reloco::error::allocation_failed);
     }

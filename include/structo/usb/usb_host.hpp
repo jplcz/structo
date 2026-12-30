@@ -252,7 +252,7 @@ public:
       if (!rn)
         co_await reloco::unexpected(rn.error());
       const std::size_t n = *rn;
-      auto parsed = parse_device_descriptor(reloco::span<const std::uint8_t>(dd.data(), n));
+      auto parsed = parse_device_descriptor(reloco::span<const std::uint8_t>(dd).first(n));
       if (!parsed)
         co_await reloco::unexpected(parsed.error());
       dev.desc_.set(*parsed);

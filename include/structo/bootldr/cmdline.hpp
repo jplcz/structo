@@ -351,7 +351,7 @@ private:
           return reloco::unexpected(reloco::error::invalid_argument);
       }
     }
-    return call_(name, reloco::span<const std::uint64_t>(args.data(), n));
+    return call_(name, reloco::span<const std::uint64_t>(args).first(n));
   }
 
   static bool is_word(char c) noexcept {

@@ -45,6 +45,7 @@
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/function_ref.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
@@ -225,7 +226,7 @@ public:
       return reloco::unexpected(reloco::error::unsupported_operation);
     if (!msi && (cfg.default_priority == 0 || cfg.default_priority > info_.max_iprio))
       return reloco::unexpected(reloco::error::invalid_argument);
-    if (msi && cfg.eiid_base + info_.sources > a::target_eiid_mask)
+    if (msi && reloco::saturating_sum(cfg.eiid_base, info_.sources) > a::target_eiid_mask)
       return reloco::unexpected(reloco::error::invalid_argument);
     cfg_ = cfg;
     harts_ = storage.harts;
@@ -285,7 +286,7 @@ public:
     RELOCO_RETURN_IF_ERROR(ready());
     if (!msi_mode())
       return reloco::unexpected(reloco::error::invalid_state);
-    if (cfg_.eiid_base + info_.sources > imsic.info().ids)
+    if (reloco::saturating_sum(cfg_.eiid_base, info_.sources) > imsic.info().ids)
       return reloco::unexpected(reloco::error::out_of_range);
     // Both drivers hold the other from here on (shared: their state is in cells).
     imsic_enable_.set(imsic_enable_fn(reloco::nontype<&Imsic::set_enabled>, imsic));

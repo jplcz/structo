@@ -45,6 +45,7 @@
 #include <reloco/c_file.hpp>
 #include <reloco/cell.hpp>
 #include <reloco/command_line.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/scope.hpp>
 #include <reloco/span.hpp>
@@ -311,7 +312,7 @@ template <typename Font> int run() {
 
       // Shell output (from the reader thread's ring) -> VT100 -> framebuffer. Bounded by a time budget per
       // frame so a flood cannot starve input and rendering.
-      const std::uint64_t deadline = sdl3::ticks_ns() + 10'000'000;
+      const std::uint64_t deadline = reloco::saturating_sum(sdl3::ticks_ns(), 10'000'000U);
       bool drained = false;
       while (sdl3::ticks_ns() < deadline) {
         auto [first, wrapped] = from_shell.read_slices(1);

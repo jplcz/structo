@@ -14,6 +14,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/cell.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/string_view.hpp>
 
 #include <cstdint>
@@ -69,7 +70,7 @@ struct model {
   }
   void violation() const { violations.set(violations.get() + 1); }
   std::size_t at(std::uint64_t bus, std::size_t n, std::uint64_t align) const {
-    if (bus % align != 0 || bus < bus_base || bus - bus_base + n > ram->bytes.size()) {
+    if (bus % align != 0 || bus < bus_base || reloco::saturating_sum(bus - bus_base, n) > ram->bytes.size()) {
       violation();
       return 0;
     }

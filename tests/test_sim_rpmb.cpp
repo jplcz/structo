@@ -261,7 +261,7 @@ TEST_F(rpmb_fixture, ResultReadWithoutPendingIsFailure) {
 TEST_F(rpmb_fixture, KeyGetSetClear) {
   reloco::array<std::uint8_t, 32> out = {};
   EXPECT_FALSE(dev->try_get_key(reloco::span<std::uint8_t>(out))); // not programmed
-  EXPECT_FALSE(dev->try_set_key(reloco::span<const std::uint8_t>(key.data(), 16)));
+  EXPECT_FALSE(dev->try_set_key(reloco::span<const std::uint8_t>(key).first(16)));
   ASSERT_TRUE(dev->try_set_key(key));
   EXPECT_TRUE(dev->key_programmed());
   ASSERT_TRUE(dev->try_get_key(reloco::span<std::uint8_t>(out)));

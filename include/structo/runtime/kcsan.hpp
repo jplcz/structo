@@ -92,6 +92,7 @@
 #include <cstdint>
 #include <microfmt/microfmt.hpp>
 #include <reloco/array.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <type_traits>
 
@@ -256,7 +257,7 @@ public:
     const std::uintptr_t last = size - 1 > ~address ? ~std::uintptr_t{0} : address + (size - 1);
     // A watched range may begin on the page before, and never is larger than one.
     const std::uintptr_t first_page = (address >> page_bits) - 1;
-    const std::uintptr_t pages = (last >> page_bits) - first_page + 1;
+    const std::uintptr_t pages = reloco::saturating_sum((last >> page_bits) - (address >> page_bits), 2U);
     const std::uintptr_t n = pages < slots ? pages : slots;
     for (std::uintptr_t i = 0; i < n; ++i) {
       const std::size_t slot = static_cast<std::size_t>((first_page + i) % slots);
@@ -354,7 +355,7 @@ private:
       if ((state & watchpoint::phases) != watchpoint::armed)
         return false;
       const std::uintptr_t from = load(&w->address);
-      const std::uintptr_t to = from + (load(&w->size) - 1);
+      const std::uintptr_t to = reloco::saturating_sum(from, load(&w->size) - 1U);
       if (last < from || to < address || ((kind & write) == 0 && load(&w->is_write) == 0))
         return false;
       return answer(w, state, address, size, kind, return_address);

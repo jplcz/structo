@@ -79,6 +79,7 @@
 #include <reloco/detail/assert.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
@@ -302,12 +303,13 @@ public:
     const std::size_t word_idx = start / bits_per_word;
     const unsigned long remaining = words[word_idx] >> (start % bits_per_word);
     if (remaining != 0) {
-      const std::size_t bit = start + static_cast<std::size_t>(countr_zero_word(remaining));
+      const std::size_t bit = reloco::saturating_sum(start, static_cast<std::size_t>(countr_zero_word(remaining)));
       return bit < nbits ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
     }
     for (std::size_t i = word_idx + 1; i < word_count; ++i) {
       if (words[i] != 0) {
-        const std::size_t bit = i * bits_per_word + static_cast<std::size_t>(countr_zero_word(words[i]));
+        const std::size_t bit = reloco::saturating_sum(reloco::saturating_product(i, bits_per_word),
+                                                       static_cast<std::size_t>(countr_zero_word(words[i])));
         return bit < nbits ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
       }
     }
@@ -335,13 +337,14 @@ public:
     const std::size_t word_idx = start / bits_per_word;
     const unsigned long available = (~words[word_idx]) >> (start % bits_per_word);
     if (available != 0) {
-      const std::size_t bit = start + static_cast<std::size_t>(countr_zero_word(available));
+      const std::size_t bit = reloco::saturating_sum(start, static_cast<std::size_t>(countr_zero_word(available)));
       return bit < nbits ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
     }
     for (std::size_t i = word_idx + 1; i < word_count; ++i) {
       const unsigned long inverted = ~words[i];
       if (inverted != 0) {
-        const std::size_t bit = i * bits_per_word + static_cast<std::size_t>(countr_zero_word(inverted));
+        const std::size_t bit = reloco::saturating_sum(reloco::saturating_product(i, bits_per_word),
+                                                       static_cast<std::size_t>(countr_zero_word(inverted)));
         return bit < nbits ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
       }
     }
@@ -592,11 +595,11 @@ public:
     if (size == 0) {
       return start <= nbits ? reloco::optional<std::size_t>(start) : reloco::nullopt;
     }
-    if (start + size > nbits) {
+    if (reloco::saturating_sum(start, size) > nbits) {
       return reloco::nullopt;
     }
     std::size_t candidate = start;
-    while (candidate + size <= nbits) {
+    while (reloco::saturating_sum(candidate, size) <= nbits) {
       // Any set bit strictly inside [candidate, candidate + size) blocks
       // this candidate; jump straight past it rather than re-testing bit
       // by bit (mirrors bit_ffc_area_at_()'s own word-skipping shape).
@@ -626,11 +629,11 @@ public:
     if (size == 0) {
       return start <= nbits ? reloco::optional<std::size_t>(start) : reloco::nullopt;
     }
-    if (start + size > nbits) {
+    if (reloco::saturating_sum(start, size) > nbits) {
       return reloco::nullopt;
     }
     std::size_t candidate = start;
-    while (candidate + size <= nbits) {
+    while (reloco::saturating_sum(candidate, size) <= nbits) {
       auto obstruction = lowest_clear_from(words, candidate + size, candidate);
       if (!obstruction.has_value()) {
         return candidate;
@@ -959,13 +962,14 @@ public:
     const std::size_t word_idx = start / bits_per_word;
     const unsigned long remaining = atomic_word(words, word_idx, order) >> (start % bits_per_word);
     if (remaining != 0) {
-      const std::size_t bit = start + static_cast<std::size_t>(countr_zero_word(remaining));
+      const std::size_t bit = reloco::saturating_sum(start, static_cast<std::size_t>(countr_zero_word(remaining)));
       return bit < nbits ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
     }
     for (std::size_t i = word_idx + 1; i < word_count; ++i) {
       const unsigned long w = atomic_word(words, i, order);
       if (w != 0) {
-        const std::size_t bit = i * bits_per_word + static_cast<std::size_t>(countr_zero_word(w));
+        const std::size_t bit = reloco::saturating_sum(reloco::saturating_product(i, bits_per_word),
+                                                       static_cast<std::size_t>(countr_zero_word(w)));
         return bit < nbits ? reloco::optional<std::size_t>(bit) : reloco::nullopt;
       }
     }

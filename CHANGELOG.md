@@ -31,6 +31,8 @@ Needs reloco 0.15.0 or newer.
   unchanged system gets back, and a rollback counter for `boot/ab_loader.hpp` (`docs/tpm.md`). `hw::spi_transfer` has
   `waits` for devices that ask for time.
 - `riscv::sbi::client::set_timer` passes all 64 bits of the deadline on RV32.
+- `arch/page_table_range.hpp`: a table whose last entry ends at the end of the address space, as the top one with 32-bit
+  addresses, is walked, not taken for empty.
 
 ## v0.11.0
 

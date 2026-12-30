@@ -60,7 +60,7 @@ struct memory_flash {
     return {};
   }
   reloco::result<void> erase(std::size_t sector) noexcept {
-    bytes.as_span().subspan(sector * 1024, 1024).fill(std::byte{0xFF});
+    bytes.as_span().nth_chunk(sector, 1024).fill(std::byte{0xFF});
     return {};
   }
 };

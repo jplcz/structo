@@ -46,8 +46,7 @@ struct RELOCO_POINTER udp_datagram {
   if (len < udp_header_size || len > d.size())
     return reloco::unexpected(error::invalid_argument);
   if (((d[6] | d[7]) != 0 || src.is_ipv6()) &&
-      internet_checksum(span<const std::uint8_t>(d.data(), len), ip_pseudo_header_sum(src, dst, ip_proto_udp, len)) !=
-          0)
+      internet_checksum(span<const std::uint8_t>(d).first(len), ip_pseudo_header_sum(src, dst, ip_proto_udp, len)) != 0)
     return reloco::unexpected(error::invalid_argument);
   udp_datagram out;
   out.src_port = static_cast<std::uint16_t>((d[0] << 8) | d[1]);
@@ -75,7 +74,7 @@ struct RELOCO_POINTER udp_datagram {
   out[5] = static_cast<std::uint8_t>(total);
   out[6] = out[7] = 0;
   out.subspan(udp_header_size, payload.size()).copy_from(payload);
-  std::uint16_t csum = internet_checksum(span<const std::uint8_t>(out.data(), total),
+  std::uint16_t csum = internet_checksum(span<const std::uint8_t>(out).first(total),
                                          ip_pseudo_header_sum(src, dst, ip_proto_udp, total));
   if (csum == 0)
     csum = 0xFFFF; // 0 on the wire means "no checksum"

@@ -34,6 +34,8 @@
  * @endcode
  */
 
+#include <reloco/int_ops.hpp>
+
 #include <structo/memory_pressure.hpp>
 
 #include <cstdint>
@@ -108,7 +110,8 @@ struct decay_pressure_config {
 [[nodiscard]] constexpr bool decay_inactive_is_low(const decay_pressure_config &cfg, std::uint64_t active,
                                                    std::uint64_t inactive) noexcept {
   const std::uint64_t total = active + inactive;
-  return inactive < total / 100 * cfg.inactive_target_percent + (total % 100) * cfg.inactive_target_percent / 100;
+  return inactive < reloco::saturating_sum(reloco::saturating_product(total / 100, cfg.inactive_target_percent),
+                                           (total % 100) * cfg.inactive_target_percent / 100);
 }
 
 /** Urgency 0..256 (memory_pressure.hpp): 0 when free >= `wm_high`, 256 when free <= `wm_low`, linear between. */

@@ -35,6 +35,7 @@
 
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 #include <structo/dma_region.hpp>
@@ -189,7 +190,8 @@ private:
     dma_region rest = dma_;
     RELOCO_ASSIGN_OR_RETURN(table_, rest.take_front(table_size, 8));
     transfer_size_ = std::min(rest.size() / 512 * 512, table_size / 8 * piece);
-    if (transfer_size_ == 0 || rest.bus() % 4 != 0 || rest.bus() + transfer_size_ > 0x1'0000'0000)
+    if (transfer_size_ == 0 || rest.bus() % 4 != 0 ||
+        reloco::saturating_sum(rest.bus(), transfer_size_) > 0x1'0000'0000)
       return reloco::unexpected(error::invalid_argument);
     buffer_ = rest;
     use_dma_ = true;

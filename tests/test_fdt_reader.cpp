@@ -94,13 +94,13 @@ TEST(FdtReaderTest, TryProbeSizeReturnsDeclaredTotalsizeFromJustTheHeaderPrefix)
   // the whole point: learn how much more to map/allocate before the rest
   // of the blob is even available.
   ASSERT_GE(blob.size(), structo::fdt::detail::header_size);
-  auto probed = fdt_reader::try_probe_size(span<const std::byte>(blob.data(), structo::fdt::detail::header_size));
+  auto probed = fdt_reader::try_probe_size(span<const std::byte>(blob).first(structo::fdt::detail::header_size));
   ASSERT_TRUE(probed);
   EXPECT_EQ(*probed, blob.size());
 
   // The probed size is exactly what's needed to hand the full blob to
   // `try_create`.
-  auto made = fdt_reader::try_create(span<const std::byte>(blob.data(), *probed));
+  auto made = fdt_reader::try_create(span<const std::byte>(blob).first(*probed));
   ASSERT_TRUE(made);
 }
 

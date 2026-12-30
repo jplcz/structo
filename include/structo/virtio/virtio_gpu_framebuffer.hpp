@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <structo/hw/framebuffer.hpp>
 
 namespace structo::virtio {
@@ -44,7 +45,8 @@ public:
                                                  std::uint32_t dst_y) noexcept {
     if (scanout != 0)
       return reloco::unexpected(reloco::error::not_found);
-    if (src.stride < src.width * gpu::bytes_per_pixel || src.pixels.size() < std::size_t{src.stride} * src.height)
+    if (src.stride < reloco::saturating_product(src.width, gpu::bytes_per_pixel) ||
+        src.pixels.size() < std::size_t{src.stride} * src.height)
       return reloco::unexpected(reloco::error::invalid_argument);
     for (std::uint32_t row = 0; row < src_rect.height; ++row) {
       const std::size_t base = std::size_t{src_rect.y + row} * src.stride + std::size_t{src_rect.x} * 4;
