@@ -1,0 +1,15 @@
+qsThreadInfo
+Hg2
+p20
+P0=0500000000000000
+T2
+T3
+qThreadExtraInfo,2
+vCont;s:2;c
+vCont;c:3
+vCont;c:2
+Z0,80000020,1
+p10
+s
+vCont;s:1
+Z0,80000408,4

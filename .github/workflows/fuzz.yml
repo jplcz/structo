@@ -1,0 +1,96 @@
+# SPDX-FileCopyrightText: 2026 Jarosław Pelczar
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+name: Fuzz
+
+on:
+  push:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
+  schedule:
+    - cron: "41 4 * * 4"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds to fuzz each harness
+        default: "600"
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+# Tested against the dependencies' master; releases use the versions CMake pins.
+env:
+  JPLCZ_STRUCTO_RELOCO_GIT_TAG: master
+  JPLCZ_STRUCTO_MICROFMT_GIT_TAG: master
+
+jobs:
+  changes:
+    name: Detect fuzzing changes
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      fuzz: ${{ steps.filter.outputs.fuzz }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Classify changed files
+        id: filter
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            fuzz:
+              - ".github/workflows/fuzz.yml"
+              - "CMakeLists.txt"
+              - "cmake/**"
+              - "fuzz/**"
+              - "include/**"
+              - "scripts/run-fuzzers.sh"
+
+  libfuzzer:
+    needs: changes
+    # Pushes and pull requests fuzz briefly when the parsers may have changed; the weekly run and a manual one fuzz
+    # longer.
+    if: >-
+      (github.event_name == 'schedule' ||
+       github.event_name == 'workflow_dispatch' ||
+       needs.changes.outputs.fuzz == 'true') &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.draft == false)
+    name: libFuzzer (ASan and UBSan)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      CXX: clang++
+      FUZZ_SECONDS: >-
+        ${{ github.event_name == 'workflow_dispatch' && inputs.seconds ||
+            github.event_name == 'schedule' && '600' || '60' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and fuzz every harness
+        run: ./scripts/run-fuzzers.sh build-fuzz "${FUZZ_SECONDS}"
+
+      - name: Keep crash reproducers and logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-findings
+          path: |
+            build-fuzz/fuzz-work/*/crash-*
+            build-fuzz/fuzz-work/*/leak-*
+            build-fuzz/fuzz-work/*/timeout-*
+            build-fuzz/fuzz-work/*/oom-*
+            build-fuzz/fuzz-work/*/log.txt
+          if-no-files-found: ignore

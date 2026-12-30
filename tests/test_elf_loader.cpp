@@ -11,7 +11,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
-#include <iterator>
 #include <string>
 #include <vector>
 
@@ -323,17 +322,47 @@ TEST_F(ElfValidationTest, SymbolicRelocationsAreRefused) {
   EXPECT_EQ(stats.error(), reloco::error::unsupported_operation);
 }
 
+// All of these sizes are as far as a number goes, and mean neither "the rest" nor a loop without an end.
+TEST_F(ElfValidationTest, HugeSizesInTablesAreRefused) {
+  std::size_t dynamic = 0;
+  {
+    auto image = elf::elf_image::try_parse(view(file));
+    ASSERT_TRUE(image.has_value());
+    for (std::size_t i = 0; i < image->segment_count(); ++i) {
+      const auto seg = image->program_header(i);
+      if (seg.has_value() && seg->type == elf::pt_dynamic) {
+        dynamic = i;
+      }
+    }
+  }
+  for (const std::uint64_t size : {~std::uint64_t{0}, ~std::uint64_t{0} - 14}) {
+    put_le(file, ph(dynamic, 32), size, 8); // p_filesz
+    put_le(file, ph(dynamic, 40), size, 8); // p_memsz
+    auto image = elf::elf_image::try_parse(view(file));
+    if (!image) {
+      continue; // refused even earlier
+    }
+    const auto seg = image->program_header(dynamic);
+    ASSERT_TRUE(seg.has_value());
+    EXPECT_EQ(image->segment_bytes(*seg).error(), reloco::error::out_of_bounds);
+    std::vector<std::byte> memory(static_cast<std::size_t>(image->memory_size()));
+    ASSERT_TRUE(image->try_load_contiguous(view(memory)).has_value());
+    EXPECT_EQ(image->try_relocate(view(memory), 0x40000000).error(), reloco::error::out_of_bounds);
+  }
+}
+
 // The test binary itself, as an example of ordinary toolchain output (it has an interpreter).
 TEST_F(ElfValidationTest, ParsesThisTestExecutable) {
-  std::ifstream in("/proc/self/exe", std::ios::binary);
+  std::ifstream in("/proc/self/exe", std::ios::binary | std::ios::ate);
   if (!in) {
     GTEST_SKIP() << "no /proc/self/exe";
   }
-  std::vector<char> raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-  std::vector<std::byte> self(raw.size());
-  for (std::size_t i = 0; i < raw.size(); ++i) {
-    self.at(i) = static_cast<std::byte>(raw.at(i));
+  std::vector<std::byte> self(static_cast<std::size_t>(in.tellg()));
+  in.seekg(0);
+  RELOCO_UNSAFE("bytes are read as the characters of a stream") {
+    in.read(reinterpret_cast<char *>(self.data()), static_cast<std::streamsize>(self.size()));
   }
+  ASSERT_TRUE(in.good());
   elf::load_policy policy;
   policy.allow_interpreter = true;
   auto image = elf::elf_image::try_parse(view(self), policy);

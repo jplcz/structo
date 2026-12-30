@@ -27,6 +27,9 @@ option(JPLCZ_STRUCTO_BUILD_TESTS
     "Build test suite" ${JPLCZ_STRUCTO_DEVELOPMENT_DEFAULT})
 option(JPLCZ_STRUCTO_BUILD_EXAMPLES
     "Build example apps" ${JPLCZ_STRUCTO_DEVELOPMENT_DEFAULT})
+option(JPLCZ_STRUCTO_BUILD_FUZZERS
+    "Build the fuzz harnesses (fuzz/, see docs/fuzzing.md): libFuzzer targets with Clang, corpus replay \
+elsewhere" OFF)
 option(JPLCZ_STRUCTO_BUILD_HEADER_CHECKS
     "Compile all public headers under each supported C++ standard"
     ${JPLCZ_STRUCTO_DEVELOPMENT_DEFAULT})
@@ -802,6 +805,11 @@ endif()
 
 if(JPLCZ_STRUCTO_BUILD_EXAMPLES)
     add_subdirectory(examples)
+endif()
+
+if(JPLCZ_STRUCTO_BUILD_FUZZERS)
+    enable_testing()
+    add_subdirectory(fuzz)
 endif()
 
 if(JPLCZ_STRUCTO_BUILD_HEADER_CHECKS)

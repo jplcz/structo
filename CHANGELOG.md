@@ -33,9 +33,12 @@ Needs reloco 0.15.0 or newer.
 - `riscv::sbi::client::set_timer` passes all 64 bits of the deadline on RV32.
 - `arch/page_table_range.hpp`: a table whose last entry ends at the end of the address space, as the top one with 32-bit
   addresses, is walked, not taken for empty.
+- The parsers of disks, images, packets and tables are fuzzed (`docs/fuzzing.md`).
 
 ### Fixed
 
+- `boot/elf_loader.hpp`: a damaged image whose tables say they are nearly as long as a number can be is refused. Relocating
+  it took nearly for ever.
 - `buddy_allocator::allocate_constrained` gave out pages in front of its blocks for a `low_pfn` near the greatest number.
 - `mmio_text_console` and `mmio_gpu_command_buffer_device` refuse sizes whose bytes do not fit a `size_t`; they allocated
   too little.

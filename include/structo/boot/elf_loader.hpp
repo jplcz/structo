@@ -357,6 +357,9 @@ public:
 
   /** @brief The file bytes of @p s (`p_filesz` bytes; validated for `PT_LOAD` segments by `try_parse`). */
   [[nodiscard]] reloco::result<reloco::span<const std::byte>> segment_bytes(const segment &s) const noexcept {
+    if (s.offset > file_.size() || s.file_size > file_.size() - s.offset) { // both have 64 bits, also on a 32-bit CPU
+      return reloco::unexpected(reloco::error::out_of_bounds);
+    }
     return file_.try_subspan(static_cast<std::size_t>(s.offset), static_cast<std::size_t>(s.file_size));
   }
 
@@ -435,15 +438,24 @@ public:
       return reloco::unexpected(reloco::error::out_of_bounds);
     }
     const std::uint64_t dyn_base = dynamic_.vaddr - lowest_;
-    for (std::uint64_t at = 0; at + dyn_entry <= dynamic_.mem_size; at += dyn_entry) {
+    if (dynamic_.mem_size > memory.size() - dyn_base) {
+      return reloco::unexpected(reloco::error::out_of_bounds);
+    }
+    bool have_plt = false;
+    std::uint64_t pltrelsz = ~std::uint64_t{0};
+    for (std::uint64_t left = dynamic_.mem_size; left >= dyn_entry; left -= dyn_entry) {
+      const std::uint64_t at = dynamic_.mem_size - left;
       auto tag = read_word_at(memory, dyn_base + at);
       auto value = read_word_at(memory, dyn_base + at + word);
       if (!tag || !value) {
         return reloco::unexpected(reloco::error::out_of_bounds);
       }
+      if (*tag == 0) { // DT_NULL
+        break;
+      }
       switch (*tag) {
-      case 0: // DT_NULL
-        at = dynamic_.mem_size;
+      case 2: // DT_PLTRELSZ
+        pltrelsz = *value;
         break;
       case 7: // DT_RELA
         rela = *value;
@@ -475,17 +487,15 @@ public:
       case 37: // DT_RELRENT
         relrent = *value;
         break;
-      case 23: // DT_JMPREL: PLT relocations need symbols
-        if (*value != 0) {
-          auto pltrelsz = find_dynamic(memory, dyn_base, 2); // DT_PLTRELSZ
-          if (!pltrelsz || *pltrelsz != 0) {
-            return reloco::unexpected(reloco::error::unsupported_operation);
-          }
-        }
+      case 23: // DT_JMPREL
+        have_plt = have_plt || *value != 0;
         break;
       default:
         break;
       }
+    }
+    if (have_plt && pltrelsz != 0) { // PLT relocations need symbols
+      return reloco::unexpected(reloco::error::unsupported_operation);
     }
     if (have_rela && relasz != 0) {
       const std::uint64_t entsize = is64_ ? 24 : 12;
@@ -552,21 +562,6 @@ private:
     return detail::write_word<std::uint32_t>(memory, offset, static_cast<std::uint32_t>(value), reader_.big_endian);
   }
 
-  [[nodiscard]] reloco::result<std::uint64_t> find_dynamic(reloco::span<const std::byte> memory, std::uint64_t dyn_base,
-                                                           std::uint64_t wanted) const noexcept {
-    const std::size_t word = is64_ ? 8 : 4;
-    for (std::uint64_t at = 0; at + 2 * word <= dynamic_.mem_size; at += 2 * word) {
-      auto tag = read_word_at(memory, dyn_base + at);
-      if (!tag || *tag == 0) {
-        break;
-      }
-      if (*tag == wanted) {
-        return read_word_at(memory, dyn_base + at + word);
-      }
-    }
-    return reloco::unexpected(reloco::error::not_found);
-  }
-
   /** @brief The relocation type of an `r_info` and whether it is NONE or RELATIVE on this machine. */
   enum class reloc_kind : std::uint8_t { none, relative, other };
 
@@ -606,7 +601,8 @@ private:
     if (!base) {
       return reloco::unexpected(base.error());
     }
-    for (std::uint64_t at = 0; table_size - at >= entsize; at += entsize) {
+    for (std::uint64_t left = table_size; left >= entsize; left -= entsize) {
+      const std::uint64_t at = table_size - left;
       auto r_offset = read_word_at(memory, *base + at);
       auto r_info = read_word_at(memory, *base + at + word);
       if (!r_offset || !r_info) {
@@ -671,7 +667,8 @@ private:
     };
     std::uint64_t next = 0;
     bool have_next = false;
-    for (std::uint64_t at = 0; at + word <= table_size; at += word) {
+    for (std::uint64_t left = table_size; left >= word; left -= word) {
+      const std::uint64_t at = table_size - left;
       auto entry = read_word_at(memory, *base + at);
       if (!entry) {
         return reloco::unexpected(entry.error());

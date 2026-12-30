@@ -77,6 +77,8 @@ demonstrated in [examples/](examples):
 - **[`docs/iommu.md`](docs/iommu.md)** -- `iommu::smmuv3`,
   `iommu::riscv_iommu` and `iommu::vtd`: devices reach only the memory they
   are given; with [PCI passthrough](docs/pci_passthrough.md) to guests.
+- **[`docs/fuzzing.md`](docs/fuzzing.md)** -- the parsers of disks, images,
+  packets and tables are fuzzed.
 - **[`docs/gdb_stub.md`](docs/gdb_stub.md)** -- `debug::gdb_stub`: GDB on a
   running kernel over a serial port or UDP, for Arm, RISC-V and x86.
 - **[`docs/crash_dump.md`](docs/crash_dump.md)** -- `debug::crash_writer` and
