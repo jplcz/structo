@@ -152,13 +152,12 @@ TEST(IpcRingBufferCppTest, ZeroCopyTransactions_WrapAroundSplit) {
     ASSERT_TRUE(static_cast<bool>(tx));
 
     auto chunk1 = tx.chunk1();
-    auto chunk2 = tx.chunk2();
-
     ASSERT_EQ(2, chunk1.size());
-    ASSERT_EQ(6, chunk2.size()); // 6 bytes remaining at the wrap
-
     chunk1[0] = 0x11;
     chunk1[1] = 0x22;
+
+    auto chunk2 = tx.chunk2();
+    ASSERT_EQ(6, chunk2.size()); // 6 bytes remaining at the wrap
     chunk2[0] = 0x33;
     chunk2[1] = 0x44;
 
