@@ -19,6 +19,8 @@ Needs reloco 0.15.0 or newer.
   memory accesses as Linux's KCSAN does (`docs/kcsan.md`).
 - `power/`: CPU frequency, idle states and thermal limits, also from a device tree, with drivers for PSCI, SBI, MWAIT
   and x86 P-states (`docs/power.md`).
+- `acpi/`: reads ACPI tables on x86, Arm and RISC-V: CPUs, interrupt controllers, PCI, NUMA, timers, console and IOMMUs
+  (`docs/acpi.md`).
 - `tpm/`: TPM 2.0 over memory-mapped registers, SPI and I2C: measured boot with an event log, keys that only an
   unchanged system gets back, and a rollback counter for `boot/ab_loader.hpp` (`docs/tpm.md`). `hw::spi_transfer` has
   `waits` for devices that ask for time.

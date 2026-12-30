@@ -50,11 +50,34 @@ inline reloco::array<structo::power::idle_state, 8> storage{};
 inline reloco::span<const structo::power::idle_state> found{};
 inline bool begin(unsigned long) noexcept {
   platform::begin_cpu();
-  wake_in(20'000);
-  const std::uint64_t from = counter();
-  while (platform::apic(0x390) != 0) {
+  // How far both clocks get in some 20 ms. The timer is read between two readings of the counter that are close to each
+  // other, so it does not matter when the host stops this machine for a while.
+  struct instant {
+    std::uint64_t counter;
+    std::uint32_t left;
+  };
+  const auto now = []() noexcept {
+    instant best{0, 0};
+    std::uint64_t shortest = ~std::uint64_t{0};
+    for (int i = 0; i < 50; ++i) {
+      const std::uint64_t before = counter();
+      const std::uint32_t left = platform::apic(0x390);
+      const std::uint64_t after = counter();
+      if (after - before < shortest) {
+        shortest = after - before;
+        best = {before + shortest / 2, left};
+      }
+    }
+    return best;
+  };
+  wake_in(1'000'000);
+  const instant from = now();
+  while (platform::apic(0x390) > 980'000'000) {
   }
-  per_us = (counter() - from) / 20'000;
+  const instant to = now();
+  if (to.left == 0)
+    return false;
+  per_us = (to.counter - from.counter) * 1000 / (from.left - to.left);
   woke();
   found = structo::arch::x86::mwait_states(structo::arch::x86::read_mwait_leaf(), storage);
   if (found.empty()) {
@@ -71,11 +94,10 @@ inline bool enter(const structo::power::idle_state &s) noexcept {
     asm volatile("sti; hlt; cli" ::: "memory");
     return true;
   }
-  // Other things than an interrupt may end the wait: with KVM, those of the host do.
-  int wakeups = 0;
-  while (platform::apic(0x390) != 0 && ++wakeups < 1000)
+  // Other things than an interrupt may end the wait: with KVM, those of the host do, often if it is busy.
+  while (platform::apic(0x390) != 0)
     structo::arch::x86::mwait(s.parameter, need_resched);
-  return wakeups < 1000;
+  return true;
 }
 
 // platform::start_cpu starts the second CPU: nothing here is about that.

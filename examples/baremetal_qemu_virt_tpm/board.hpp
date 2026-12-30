@@ -5,33 +5,14 @@
 #pragma once
 
 /** @file board.hpp
- * @brief Where QEMU has the TPM, a clock, and what the startup files call: a trap ends the test.
+ * @brief Where QEMU has the TPM, and a clock.
  */
 
 #include "platform.hpp"
+#include "traps.hpp"
 
 #include <atomic>
 #include <cstdint>
-
-extern "C" {
-void second_main() {} // This test has one CPU.
-#if defined(__aarch64__) || defined(__arm__)
-void gic_test_interrupt(int) { platform::exit(3); }
-void test_non_secure_main() {}
-int raise(int) { platform::exit(5); } // libgcc: a division by zero
-#elif defined(__riscv)
-void test_fault(unsigned long cause, unsigned long at) {
-  rt::print("  fault ");
-  rt::print_hex(cause);
-  rt::print(" at ");
-  rt::print_hex(at);
-  rt::print("\n");
-  platform::exit(4);
-}
-#else
-void trap(unsigned long, void *) { platform::exit(4); }
-#endif
-}
 
 namespace board {
 

@@ -5,9 +5,10 @@
 # add_qemu_test_kernel(NAME sources...): NAME.elf, a freestanding kernel for QEMU's virt boards (AArch64, 32-bit Arm,
 # RV64 and RV32 in S-mode above OpenSBI) or PCs (x86-64 and i386), with the startup files, the runtime and, by
 # CMAKE_TOOLCHAIN_FILE, the toolchains of the neighbouring examples. The kernel defines `test_main()` (RISC-V:
-# `test_main(unsigned long hart)`; PCs: `kernel_main()`), `second_main()` for a second CPU, and what the startup file calls for
-# traps.
+# `test_main(unsigned long hart)`; PCs: `kernel_main()`), `second_main()` for a second CPU, and what is in
+# `traps.hpp`.
 
+set(qemu_common_dir "${CMAKE_CURRENT_LIST_DIR}")
 get_filename_component(projects_dir "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 set(STRUCTO_INCLUDE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../include" CACHE PATH "structo's include/ directory")
 set(RELOCO_INCLUDE_DIR "${projects_dir}/reloco/include" CACHE PATH "jplcz_reloco's include/ directory")
@@ -62,7 +63,8 @@ function(add_qemu_test_kernel name)
         ${libc_dir}/strlen.c
     )
     set_target_properties(${name} PROPERTIES SUFFIX ".elf" LINK_DEPENDS "${linker_script}")
-    target_include_directories(${name} PRIVATE "${common}" "${STRUCTO_INCLUDE_DIR}" "${RELOCO_INCLUDE_DIR}")
+    target_include_directories(${name} PRIVATE "${common}" "${qemu_common_dir}"
+        "${STRUCTO_INCLUDE_DIR}" "${RELOCO_INCLUDE_DIR}")
     if(EXISTS "${common}/compat")
         target_include_directories(${name} SYSTEM PRIVATE "${common}/compat")
     endif()

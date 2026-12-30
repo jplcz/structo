@@ -7,9 +7,9 @@
 /** @file vtd.hpp
  * @brief `structo::iommu::vtd<Env>`: Intel's VT-d, DMA and interrupt remapping, for i386 and x86-64.
  *
- * A machine has one or more of these units; ACPI's `DMAR` table lists them, the devices of each and memory that
- * firmware's devices keep using (`RMRR`: map it, at the same address, into their domains). Devices are known by their
- * PCI Requester ID. See `iommu.hpp` for how to use it and for `Env`.
+ * A machine has one or more of these units; ACPI's `DMAR` table (`acpi/iommu.hpp`) lists them, the devices of each and
+ * memory that firmware's devices keep using (`RMRR`: map it, at the same address, into their domains). Devices are
+ * known by their PCI Requester ID. See `iommu.hpp` for how to use it and for `Env`.
  *
  * @code
  * structo::iommu::vtd<my_env> unit(regs, dma, env);

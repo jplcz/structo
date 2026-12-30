@@ -535,6 +535,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_virtio_net.cpp
         tests/test_nvme.cpp
         tests/test_ahci.cpp
+        tests/test_acpi.cpp
         tests/test_power.cpp
         tests/test_tpm.cpp
         tests/test_iommu.cpp

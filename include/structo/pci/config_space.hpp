@@ -11,7 +11,7 @@
  * whose addresses pack bus, device, function and register the way ECAM lays them out (`bus << 20 | device << 15 |
  * function << 12 | register`). Two backends come with structo:
  *
- * - `pci::ecam`: the memory-mapped window every PCI Express host has (ACPI `MCFG`, devicetree
+ * - `pci::ecam`: the memory-mapped window every PCI Express host has (`acpi::mcfg`, devicetree
  *   `pci-host-ecam-generic`);
  * - `arch::x86::pci_config_port`: the legacy `0xCF8`/`0xCFC` ports, which reach the first 256 bytes only.
  *
