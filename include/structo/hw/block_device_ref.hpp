@@ -72,6 +72,9 @@
  * static bool is_available(my_backend &) noexcept;
  * @endcode
  *
+ * A backend whose operations are `const` specializes `block_device_traits<const my_backend>`: then a handle only
+ * borrows it shared, and it can be used in other ways while handles exist (`raid_disk`).
+ *
  * All four are detected via SFINAE (the same optional-member idiom
  * `otp_storage_traits::is_locked`/`uart_traits::current_config` use).
  * If `try_write_blocks` is absent entirely, the device has no write
@@ -207,7 +210,7 @@ public:
    */
   template <typename Backend, std::enable_if_t<detail::has_block_device_traits<Backend>::value, int> = 0>
   constexpr explicit block_device_ref(Backend &b RELOCO_LIFETIMEBOUND RELOCO_LIFETIME_CAPTURE_BY_THIS) noexcept
-      : ctx_(std::addressof(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
+      : ctx_(erase(b)), vtbl_(reloco::static_ptr<const vtable>::template of<s_vtbl<Backend>>()) {}
 
   /** @brief Rejects rvalue/temporary backend bindings. */
   template <typename Backend, std::enable_if_t<!std::is_lvalue_reference_v<Backend>, int> = 0>
@@ -379,6 +382,14 @@ public:
   }
 
 private:
+  // The backend's address, as the context its entries receive. A const Backend (one shared, with &self operations)
+  // is reached again only as const: its entries call erased_as<const Backend>.
+  template <typename Backend> [[nodiscard]] static constexpr void *erase(Backend &b RELOCO_LIFETIMEBOUND) noexcept {
+    RELOCO_UNSAFE("the entries of s_vtbl<Backend> give the object back with the constness it has here") {
+      return const_cast<std::remove_const_t<Backend> *>(std::addressof(b));
+    }
+  }
+
   template <typename Backend> static std::size_t block_size_entry(void *ctx) noexcept {
     return block_device_traits<Backend>::block_size(::structo::detail::erased_as<Backend>(ctx));
   }

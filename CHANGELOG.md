@@ -17,6 +17,8 @@ Needs reloco 0.15.0 or newer.
 - `hw/ahci.hpp`: a driver for SATA disks and CD/DVD drives on AHCI controllers (`docs/ahci.md`).
 - `hw/verity_disk.hpp` and `hw/crypt_disk.hpp`: disks that check everything they read against one hash, or that are
   encrypted, in the formats of Linux's dm-verity and dm-crypt (`docs/disk_layers.md`).
+- `hw/raid_md.hpp`: RAID 0, 1 and 5 on the same disks as Linux's md, with rebuilding, scrubbing and new arrays
+  (`docs/disk_layers.md`).
 - `runtime/kcsan.hpp`: finds data races in a kernel compiled with `-fsanitize=thread`, by watching a sample of its
   memory accesses as Linux's KCSAN does (`docs/kcsan.md`).
 - `power/`: CPU frequency, idle states and thermal limits, also from a device tree, with drivers for PSCI, SBI, MWAIT

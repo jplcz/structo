@@ -112,6 +112,7 @@ have a linked, standalone page going into more depth.
 | [`iommu/iommu.hpp`](iommu.md), [`iommu/page_table.hpp`](iommu.md) | `iommu::page_table`, `iommu::domain`, `iommu::fault`, `iommu::map`, `iommu::unmap` | The address space of a device, in the format of any of these IOMMUs |
 | [`hw/verity_disk.hpp`](disk_layers.md) | `verity_disk`, `verity_area`, `verity_superblock`, `write_verity_superblock` | A read-only disk that checks everything against one hash, in the format of dm-verity |
 | [`hw/crypt_disk.hpp`](disk_layers.md) | `crypt_disk<Cipher>`, `crypt_options` | An encrypted disk, in the format of dm-crypt (AES-XTS) |
+| [`hw/raid_md.hpp`](disk_layers.md), [`hw/raid_disk.hpp`](disk_layers.md) | `try_open_md`, `try_make_md`, `try_read_md`, `raid_disk<Metadata>`, `raid_scrub` | RAID 0, 1 and 5 in the format of Linux's md, with rebuilding and scrubbing |
 | [`hw/ram_disk.hpp`](ram_disk.md) | `ram_disk` | RAM-backed block device |
 | [`mmio_space.hpp`](mmio_space.md) | MMIO `io_space_traits` backend | Portable memory-mapped I/O window bindable through `io_space_ref` |
 | [`io_space_ref.hpp`](io_space_ref.md) | `io_space_ref<SpaceTag>`, `io_space_traits<Backend>` | Type-erased, non-owning handle performing fixed-width loads/stores and `rep insb`/`outsb`-style string I/O over an `io_address`, via a customizable backend |

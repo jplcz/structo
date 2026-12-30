@@ -502,6 +502,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_block_device_ref.cpp
         tests/test_ram_disk.cpp
         tests/test_disk_layers.cpp
+        tests/test_raid_disk.cpp
         tests/test_fdt_initrd.cpp
         tests/test_prng.cpp
         tests/test_debug_symtab.cpp
