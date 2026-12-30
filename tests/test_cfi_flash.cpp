@@ -9,6 +9,7 @@
 #include <structo/io_space_ref.hpp>
 
 #include <reloco/array.hpp>
+#include <reloco/bit_ops.hpp>
 #include <reloco/cell.hpp>
 #include <reloco/flash_store.hpp>
 
@@ -300,7 +301,7 @@ struct nor_bus {
   std::uint32_t read(std::uint64_t at) {
     std::uint32_t v = 0;
     for (unsigned lane = 0; lane < is.bus; lane += is.chip) {
-      const std::uint32_t mask = ~std::uint32_t{0} >> (32 - 8 * is.chip);
+      const std::uint32_t mask = reloco::low_bits<std::uint32_t>(8 * is.chip);
       v |= (chips[lane / is.chip].read(static_cast<std::size_t>(at / is.bus)) & mask) << (8 * lane);
     }
     return v;

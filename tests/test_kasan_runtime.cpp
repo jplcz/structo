@@ -68,8 +68,8 @@ using kasan = rt::kasan_runtime<multi>;
 std::string hex(std::uintptr_t v, int digits) {
   RELOCO_UNSAFE("only this thread uses the arena.get(), its shadow and the report log") {
     reloco::array<char, 40> buf{};
-    const int n = std::snprintf(buf.data(), buf.size(), "0x%0*llx", digits, static_cast<unsigned long long>(v));
-    return std::string(buf.data(), static_cast<std::size_t>(n));
+    (void)std::snprintf(buf.data(), buf.size(), "0x%0*llx", digits, static_cast<unsigned long long>(v));
+    return std::string(buf.data());
   }
 }
 
