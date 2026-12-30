@@ -1457,7 +1457,8 @@ private:
   static void recompute_priority(Entry &entry) noexcept {
     auto &st = entry.*State;
     constexpr auto base = static_cast<std::int64_t>(NumPriorities / 2); // PUSER-like baseline
-    std::int64_t p = base + static_cast<std::int64_t>(st.estcpu / micros_per_priority_level) + 2 * st.nice;
+    std::int64_t p =
+        base + static_cast<std::int64_t>(st.estcpu / micros_per_priority_level) + std::int64_t{2} * st.nice;
     if (p < 0)
       p = 0;
     if (p >= static_cast<std::int64_t>(NumPriorities))

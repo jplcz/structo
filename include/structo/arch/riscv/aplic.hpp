@@ -242,8 +242,8 @@ public:
           RELOCO_RETURN_IF_ERROR(regs_.write(sourcecfg_reg(s), a::sm_inactive));
       }
       for (std::uint32_t w = 0; w < irq::detail::bitmap_words(info_.sources); ++w) {
-        RELOCO_RETURN_IF_ERROR(regs_.write(a::clrie + w * 4, 0xFFFF'FFFFu));
-        RELOCO_RETURN_IF_ERROR(regs_.write(a::in_clrip + w * 4, 0xFFFF'FFFFu));
+        RELOCO_RETURN_IF_ERROR(regs_.write(a::clrie + std::uint64_t{w} * 4, 0xFFFF'FFFFu));
+        RELOCO_RETURN_IF_ERROR(regs_.write(a::in_clrip + std::uint64_t{w} * 4, 0xFFFF'FFFFu));
       }
     }
     RELOCO_RETURN_IF_ERROR(regs_.write(a::domaincfg, dm | a::domaincfg_ie));
@@ -472,7 +472,7 @@ public:
       RELOCO_RETURN_IF_ERROR(copy_out(target_reg(s), cur));
     }
     for (std::uint32_t w = 0; w < irq::detail::bitmap_words(info_.sources); ++w)
-      RELOCO_RETURN_IF_ERROR(copy_out(a::setie + w * 4, cur));
+      RELOCO_RETURN_IF_ERROR(copy_out(a::setie + std::uint64_t{w} * 4, cur));
     if (cfg_.program_msi_addresses)
       for (const std::uint64_t reg : {a::mmsiaddrcfg, a::mmsiaddrcfgh, a::smsiaddrcfg, a::smsiaddrcfgh})
         RELOCO_RETURN_IF_ERROR(copy_out(reg, cur));
@@ -492,8 +492,8 @@ public:
     }
     for (std::uint32_t w = 0; w < irq::detail::bitmap_words(info_.sources); ++w) {
       RELOCO_ASSIGN_OR_RETURN(const std::uint32_t enables, cur.get());
-      RELOCO_RETURN_IF_ERROR(regs_.write(a::clrie + w * 4, ~enables));
-      RELOCO_RETURN_IF_ERROR(regs_.write(a::setie + w * 4, enables));
+      RELOCO_RETURN_IF_ERROR(regs_.write(a::clrie + std::uint64_t{w} * 4, ~enables));
+      RELOCO_RETURN_IF_ERROR(regs_.write(a::setie + std::uint64_t{w} * 4, enables));
     }
     if (cfg_.program_msi_addresses) {
       // The lock bit last: once set (in mmsiaddrcfgh) nothing else is writable.
@@ -580,7 +580,7 @@ private:
     return src;
   }
   [[nodiscard]] reloco::result<bool> bit(std::uint64_t array, std::uint32_t id) const noexcept {
-    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t w, regs_.read(array + irq::detail::word_of(id) * 4));
+    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t w, regs_.read(array + std::uint64_t{irq::detail::word_of(id)} * 4));
     return (w & irq::detail::bit_of(id)) != 0;
   }
   [[nodiscard]] reloco::result<std::uint32_t> hart_index(std::uint32_t hart) const noexcept {

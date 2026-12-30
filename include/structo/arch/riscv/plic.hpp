@@ -380,7 +380,8 @@ private:
     return plic_regs::priority + std::uint64_t{id} * 4;
   }
   [[nodiscard]] static constexpr std::uint64_t enable_reg(std::uint32_t c, std::uint32_t id) noexcept {
-    return plic_regs::enable + std::uint64_t{c} * plic_regs::enable_stride + irq::detail::word_of(id) * 4;
+    return plic_regs::enable + std::uint64_t{c} * plic_regs::enable_stride +
+           std::uint64_t{irq::detail::word_of(id)} * 4;
   }
   [[nodiscard]] static constexpr std::uint64_t context_reg(std::uint32_t c, std::uint64_t reg) noexcept {
     return plic_regs::context + std::uint64_t{c} * plic_regs::context_stride + reg;

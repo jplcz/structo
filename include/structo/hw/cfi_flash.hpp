@@ -182,10 +182,10 @@ private:
     // The narrowest first: wider chips ignore the other lines, and do not answer on them.
     for (chip_width_ = 1; chip_width_ <= width_; chip_width_ *= 2) {
       RELOCO_RETURN_IF_ERROR(read_array());
-      RELOCO_RETURN_IF_ERROR(command(0x55 * width_, 0x98));
-      RELOCO_ASSIGN_OR_RETURN(const std::uint32_t q, get(0x10 * width_));
-      RELOCO_ASSIGN_OR_RETURN(const std::uint32_t r, get(0x11 * width_));
-      RELOCO_ASSIGN_OR_RETURN(const std::uint32_t y, get(0x12 * width_));
+      RELOCO_RETURN_IF_ERROR(command(std::size_t{0x55} * width_, 0x98));
+      RELOCO_ASSIGN_OR_RETURN(const std::uint32_t q, get(std::size_t{0x10} * width_));
+      RELOCO_ASSIGN_OR_RETURN(const std::uint32_t r, get(std::size_t{0x11} * width_));
+      RELOCO_ASSIGN_OR_RETURN(const std::uint32_t y, get(std::size_t{0x12} * width_));
       if (q == each('Q') && r == each('R') && y == each('Y')) {
         const auto described = describe();
         RELOCO_RETURN_IF_ERROR(read_array());
@@ -296,8 +296,8 @@ private:
   // ---- AMD's commands ----
 
   [[nodiscard]] reloco::result<void> amd_prefix() const noexcept {
-    RELOCO_RETURN_IF_ERROR(command(0x555 * width_, 0xAA));
-    return command(0x2AA * width_, 0x55);
+    RELOCO_RETURN_IF_ERROR(command(std::size_t{0x555} * width_, 0xAA));
+    return command(std::size_t{0x2AA} * width_, 0x55);
   }
   /** Waits until @p at reads as @p wanted: until then, the chips answer with their status. */
   [[nodiscard]] reloco::result<void> amd_wait(std::size_t at, std::uint32_t wanted,
@@ -317,7 +317,7 @@ private:
           return {};
         if (late || gave_up(again)) {
           RELOCO_RETURN_IF_ERROR(amd_prefix()); // also ends what a buffer began
-          RELOCO_RETURN_IF_ERROR(command(0x555 * width_, 0xF0));
+          RELOCO_RETURN_IF_ERROR(command(std::size_t{0x555} * width_, 0xF0));
           return reloco::unexpected(late ? error::timed_out : error::io_error);
         }
       }
@@ -339,7 +339,7 @@ private:
     for (std::size_t i = 0; i < data.size(); i += width_) {
       const std::uint32_t word = word_of(data.subspan(i, width_));
       RELOCO_RETURN_IF_ERROR(amd_prefix());
-      RELOCO_RETURN_IF_ERROR(command(0x555 * width_, 0xA0));
+      RELOCO_RETURN_IF_ERROR(command(std::size_t{0x555} * width_, 0xA0));
       RELOCO_RETURN_IF_ERROR(put(at + i, word));
       RELOCO_RETURN_IF_ERROR(amd_wait(at + i, word, opts_.program_timeout_ms));
     }
@@ -347,7 +347,7 @@ private:
   }
   [[nodiscard]] reloco::result<void> amd_erase(std::size_t at) const noexcept {
     RELOCO_RETURN_IF_ERROR(amd_prefix());
-    RELOCO_RETURN_IF_ERROR(command(0x555 * width_, 0x80));
+    RELOCO_RETURN_IF_ERROR(command(std::size_t{0x555} * width_, 0x80));
     RELOCO_RETURN_IF_ERROR(amd_prefix());
     RELOCO_RETURN_IF_ERROR(command(at, 0x30));
     return amd_wait(at, ones(), opts_.erase_timeout_ms);

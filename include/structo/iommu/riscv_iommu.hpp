@@ -321,8 +321,8 @@ private:
         break;
       RELOCO_RETURN_IF_ERROR(check_queue(late));
     }
-    commands_.store_le(produced_ * 16, first);
-    commands_.store_le(produced_ * 16 + 8, second);
+    commands_.store_le(std::size_t{produced_} * 16, first);
+    commands_.store_le(std::size_t{produced_} * 16 + 8, second);
     produced_ = next;
     regs_.env().barrier();
     return regs_.put(reg::cqt, produced_);

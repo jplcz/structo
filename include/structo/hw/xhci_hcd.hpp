@@ -808,7 +808,7 @@ private:
       env.write32(off + 4, xhci_detail::narrow32(v >> 32));
     }
     [[nodiscard]] std::size_t portsc_off(unsigned p) const noexcept {
-      return op + xhci_detail::op_portsc + 0x10u * (p - 1u);
+      return op + xhci_detail::op_portsc + std::size_t{0x10} * (p - 1u);
     }
 
     [[nodiscard]] bool alloc(dma_block &b, std::size_t size, std::size_t align) const noexcept
@@ -924,7 +924,7 @@ private:
     if ((hw_.rd(hw_.op + op_pagesize) & 1u) == 0) // only 4 KiB pages are used for scratchpad buffers
       return reloco::unexpected(reloco::error::unsupported_operation);
 
-    if (!hw_.alloc(dcbaa_, (hw_.max_slots_en + 1u) * 8u, 256))
+    if (!hw_.alloc(dcbaa_, std::size_t{hw_.max_slots_en + 1u} * 8u, 256))
       return reloco::unexpected(reloco::error::allocation_failed);
     if (scratch != 0) {
       if (!hw_.alloc(scratch_arr_, scratch * 8u, 64) || !hw_.alloc(scratch_pages_, scratch * 4096u, 4096))
@@ -1187,7 +1187,8 @@ private:
       }
     }
     const usb_speed spd = hw_.map_speed(rq.port, sl.speed_id);
-    if (!hw_.alloc(sl.in_ctx, 33u * hw_.ctx_size, 64) || !hw_.alloc(sl.dev_ctx, 32u * hw_.ctx_size, 64))
+    if (!hw_.alloc(sl.in_ctx, std::size_t{33} * hw_.ctx_size, 64) ||
+        !hw_.alloc(sl.dev_ctx, std::size_t{32} * hw_.ctx_size, 64))
       return false;
     endpoint_state &e0 = sl.eps[0];
     e0.dci = 1;
@@ -1196,7 +1197,7 @@ private:
     e0.configured = true;
     if (!e0.tr.init(env_, ring_trbs))
       return false;
-    dcbaa_.template at<xhci_detail::qword>(s * 8u).set(sl.dev_ctx.phys());
+    dcbaa_.template at<xhci_detail::qword>(std::size_t{s} * 8u).set(sl.dev_ctx.phys());
     return true;
   }
 

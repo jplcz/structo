@@ -248,7 +248,7 @@ int main(int argc, char **argv) {
   ucfg.poll_ms = 20;
   ucfg.debounce_ms = 50;
   // The board (the cable and the controller's IRQ) before the stack that polls it.
-  board_env env{hcd, dev, cycle_s * 1000u, usbfake::now_ms() + cycle_s * 1000u};
+  board_env env{hcd, dev, std::uint64_t{cycle_s} * 1000u, usbfake::now_ms() + std::uint64_t{cycle_s} * 1000u};
   bootldr::usb_stack stack{r, hcd_ref, ucfg};
   stack.on_event<&on_usb_event>(std::as_const(app));
   if (!stack.add_driver(bootldr::usb_driver::bind<&match_acm, &console_driver>(std::as_const(app))) ||

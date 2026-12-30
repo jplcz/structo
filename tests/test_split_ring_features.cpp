@@ -165,10 +165,10 @@ protected:
   }
 
   void patch_table(std::uint32_t i, const virtq_desc &d) {
-    ASSERT_TRUE(try_write_object(buf_mem_, buf_addr{kBufBase + kTableOff + i * 16u}, d).has_value());
+    ASSERT_TRUE(try_write_object(buf_mem_, buf_addr{kBufBase + kTableOff + std::uint64_t{i} * 16u}, d).has_value());
   }
   virtq_desc read_table(std::uint32_t i) {
-    return get(try_read_object<virtq_desc>(buf_mem_, buf_addr{kBufBase + kTableOff + i * 16u}));
+    return get(try_read_object<virtq_desc>(buf_mem_, buf_addr{kBufBase + kTableOff + std::uint64_t{i} * 16u}));
   }
   void patch_main(const virtq_desc &d) {
     auto at = addrs_.desc_at(0, kQ);

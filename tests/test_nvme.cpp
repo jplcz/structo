@@ -124,7 +124,7 @@ struct model {
       return; // completion queue head
     queue q = sq[n / 2];
     while (q.size != 0 && q.index != v) {
-      run(n / 2, q.base + q.index * 64);
+      run(n / 2, q.base + std::uint64_t{q.index} * 64);
       q.index = (q.index + 1) % q.size;
     }
     sq[n / 2] = q;
@@ -132,7 +132,7 @@ struct model {
 
   void complete(std::size_t n, std::uint32_t id, std::uint32_t status) {
     queue q = cq[n];
-    const std::size_t e = at(q.base + q.index * 16, 16);
+    const std::size_t e = at(q.base + std::uint64_t{q.index} * 16, 16);
     region().store<std::uint32_t>(e + 12, id | (q.phase << 16) | (status << 17));
     if (++q.index == q.size) {
       q.index = 0;

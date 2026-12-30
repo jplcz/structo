@@ -121,7 +121,8 @@ public:
       auto layout = try_split_layout(ring_size, false);
       if (!layout)
         die("ring layout");
-      auto a = split_ring_addrs<guest_space>::try_from_contiguous(gaddr{ring_addr + 0x1000 * q}, *layout);
+      auto a =
+          split_ring_addrs<guest_space>::try_from_contiguous(gaddr{ring_addr + std::uint64_t{0x1000} * q}, *layout);
       if (!a)
         die("ring addresses");
       write(reg::queue_sel, q);

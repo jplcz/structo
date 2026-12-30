@@ -593,7 +593,7 @@ private:
   // ---- register / memory helpers ----
 
   [[nodiscard]] static constexpr std::size_t port_reg(unsigned port) noexcept {
-    return ohci::reg_rh_port_status + 4u * port;
+    return ohci::reg_rh_port_status + std::size_t{4} * port;
   }
 
   // The schedule's structures, by index: functions of the DMA block alone, so a resource held meanwhile is a

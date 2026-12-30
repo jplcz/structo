@@ -611,7 +611,7 @@ private:
 
   void set_ep_state(unsigned s, unsigned d, ep_model &e, unsigned st) noexcept {
     e.state = st;
-    const std::uint64_t out = ld64(dcbaap_ + 8u * s);
+    const std::uint64_t out = ld64(dcbaap_ + std::uint64_t{8} * s);
     const std::uint64_t a = out + u64(d) * cs();
     const std::uint32_t old = ld32(a);
     st32(a, (old & ~7u) | st);
@@ -721,8 +721,8 @@ private:
   }
 
   unsigned cmd_address(const mtrb &c, unsigned s, slot_model &sm) noexcept {
-    const std::uint64_t dctx = ld64(dcbaap_ + 8u * s);
-    if (dctx == 0 || !is_live(dctx, 32u * cs()))
+    const std::uint64_t dctx = ld64(dcbaap_ + std::uint64_t{8} * s);
+    if (dctx == 0 || !is_live(dctx, std::size_t{32} * cs()))
       return bad();
     const std::uint64_t in = c.param;
     if (ld32(in + 4) != 3u)
@@ -733,7 +733,7 @@ private:
         ((sdw0 & 0xF'FFFFu) == 0 && ((sdw0 >> 20) & 0xFu) != ports_[port - 1].speed))
       return bad();
     sm.ctx = {sdw0, ld32(in + cs() + 4), ld32(in + cs() + 8)};
-    const std::uint64_t e0 = in + 2u * cs();
+    const std::uint64_t e0 = in + std::uint64_t{2} * cs();
     const std::uint32_t edw1 = ld32(e0 + 4);
     ep_model &e = sm.ep[1];
     e = ep_model{};
@@ -799,7 +799,7 @@ private:
       e.deq = ld64(ec + 8) & ~0xFull;
       e.dcs = (ld64(ec + 8) & 1u) != 0;
       e.toggle = false;
-      const std::uint64_t oc = ld64(dcbaap_ + 8u * s) + u64(d) * cs();
+      const std::uint64_t oc = ld64(dcbaap_ + std::uint64_t{8} * s) + u64(d) * cs();
       st32(oc, xd::ep_state_running | (dw0 & ~7u));
       st32(oc + 4, dw1);
       e.state = xd::ep_state_running;
@@ -811,7 +811,7 @@ private:
     const std::uint64_t in = c.param;
     if ((ld32(in + 4) & 2u) == 0)
       return bad();
-    const std::uint32_t dw1 = ld32(in + 2u * cs() + 4);
+    const std::uint32_t dw1 = ld32(in + std::uint64_t{2} * cs() + 4);
     if ((dw1 >> 16) == 0)
       return bad();
     sm.ep[1].mps = dw1 >> 16;

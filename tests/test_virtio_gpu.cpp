@@ -120,7 +120,7 @@ protected:
     for (std::uint32_t i = 0; i < pixels; ++i) {
       const reloco::array<std::uint8_t, 4> px = {static_cast<std::uint8_t>(i), static_cast<std::uint8_t>(i + 1),
                                                  static_cast<std::uint8_t>(i + 2), 0};
-      put(kPix + i * 4, px.data(), 4);
+      put(kPix + std::uint64_t{i} * 4, px.data(), 4);
     }
     reloco::array<std::byte, 64> b{};
     auto s = b.as_span();

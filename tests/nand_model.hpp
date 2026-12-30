@@ -109,7 +109,7 @@ struct RELOCO_OWNER nand_model {
     const std::uint32_t n = lost ? next_random() % (is.pages_per_block + 1) : is.pages_per_block;
     for (std::uint32_t i = 0; i < n; ++i) {
       page(block * is.pages_per_block + i).fill(std::byte{0xFF});
-      pages.at(block * is.pages_per_block + i) = page_state::erased;
+      pages.at(std::size_t{block} * is.pages_per_block + i) = page_state::erased;
     }
     blocks.at(block).next = lost ? is.pages_per_block : 0;
     ++blocks.at(block).erases;

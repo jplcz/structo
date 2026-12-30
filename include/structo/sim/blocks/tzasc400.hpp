@@ -293,7 +293,7 @@ private:
       bank_.set_bits(d::tzasc_idx_int_status, bit << d::tzc::int_overrun_shift);
     } else {
       bank_.set_bits(d::tzasc_idx_int_status, bit);
-      const std::size_t f = d::tzasc_idx_fail + 4 * filter;
+      const std::size_t f = d::tzasc_idx_fail + std::size_t{4} * filter;
       bank_.set_value(f + 0, static_cast<std::uint32_t>(t.address & 0xffff'ffffu));
       bank_.set_value(f + 1, static_cast<std::uint32_t>((t.address >> 32) & 0xffff'ffffu));
       std::uint32_t ctl = 0;

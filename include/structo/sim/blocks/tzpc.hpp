@@ -193,7 +193,7 @@ private:
 
   void notify(unsigned bank) const noexcept {
     if (hook_)
-      (*hook_)(bank, bank_.value(detail::tzpc_idx_decprot + 3 * bank));
+      (*hook_)(bank, bank_.value(detail::tzpc_idx_decprot + std::size_t{3} * bank));
   }
 
   static constexpr std::uint32_t on_read(std::size_t, std::uint32_t value) noexcept { return value; }

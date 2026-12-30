@@ -95,7 +95,7 @@ struct ideal_udc {
     h.setup(usb_setup_packet::from_bytes(b));
   }
   answer out(unsigned ep, reloco::span<const u8> data, bool data1) noexcept {
-    const std::size_t i = 2 * ep;
+    const std::size_t i = std::size_t{2} * ep;
     if ((ep != 0 && !eps[i].open) || eps[i].halted)
       return answer::stall;
     if (!eps[i].t)
@@ -116,7 +116,7 @@ struct ideal_udc {
     return answer::ack;
   }
   in_packet in(unsigned ep, reloco::span<u8> buf) noexcept {
-    const std::size_t i = 2 * ep + 1;
+    const std::size_t i = std::size_t{2} * ep + 1;
     if ((ep != 0 && !eps[i].open) || eps[i].halted)
       return {answer::stall};
     if (!eps[i].t)
@@ -459,7 +459,7 @@ struct RELOCO_POINTER sim_dwc2_device {
     eps[i].dma += static_cast<u32>((data.size() + 3) & ~std::size_t{3});
   }
   answer out(unsigned n, reloco::span<const u8> data, bool data1) noexcept {
-    ep &e = eps[2 * n];
+    ep &e = eps[std::size_t{2} * n];
     if (e.stall || (n != 0 && (e.ctl & (1u << 15)) == 0))
       return answer::stall;
     if (!e.enabled || e.nak || (latched & (1u << 7)) != 0)
@@ -479,11 +479,11 @@ struct RELOCO_POINTER sim_dwc2_device {
       e.nak = true;
       e.intr |= 1;
     }
-    put(2 * n, data);
+    put(std::size_t{2} * n, data);
     return answer::ack;
   }
   in_packet in(unsigned n, reloco::span<u8> buf) noexcept {
-    ep &e = eps[2 * n + 1];
+    ep &e = eps[std::size_t{2} * n + 1];
     if (e.stall || (n != 0 && (e.ctl & (1u << 15)) == 0))
       return {answer::stall};
     if (!e.enabled || e.nak)

@@ -616,7 +616,9 @@ private:
         return true;
     return false;
   }
-  [[nodiscard]] std::uint32_t port_read(unsigned port) noexcept { return ops_.read(ehci::op_portsc + 4u * port); }
+  [[nodiscard]] std::uint32_t port_read(unsigned port) noexcept {
+    return ops_.read(ehci::op_portsc + std::size_t{4} * port);
+  }
 
   /// Read-modify-write of PORTSC: clears `clear`, sets `set`, acknowledges the write-1-to-clear bits in `ack`;
   /// the other write-1-to-clear bits are written as 0 so pending status changes are not lost.
@@ -624,7 +626,7 @@ private:
     std::uint32_t v = port_read(port);
     v &= ~(ehci::port_rwc_mask | clear);
     v |= set | ack;
-    ops_.write(ehci::op_portsc + 4u * port, v);
+    ops_.write(ehci::op_portsc + std::size_t{4} * port, v);
   }
 
   /// Folds PORTSC.CSC and the latch set by irq() into one "changed" flag and clears both.

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 # reloco-tidy (reloco reloco-tidy/): every check of the plugin (borrow, send-sync, static-string, uninit, unsafe,
-# annotation, atomic-context), as errors. The plugin cannot be loaded from this file; pass
+# annotation, atomic-context, index), as errors. The plugin cannot be loaded from this file; pass
 # --load=<libreloco-tidy.so>. CI runs it in reloco's image (ghcr.io/jplcz/reloco/tidy, RELOCO_TIDY_PLUGIN).
 #
 # HeaderFilterRegex is limited to this repository's own headers (the examples' too): the dependencies are checked in

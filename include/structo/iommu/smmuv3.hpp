@@ -428,7 +428,8 @@ private:
     if ((device >> stream_bits_) != 0)
       return reloco::unexpected(reloco::error::out_of_range);
     if (!two_level_)
-      return reloco::optional<slot>(slot{streams_.part(device * 64, 64), contexts_.part(device * 64, 64)});
+      return reloco::optional<slot>(
+          slot{streams_.part(std::size_t{device} * 64, 64), contexts_.part(std::size_t{device} * 64, 64)});
     const auto head = streams_.template load_le<std::uint64_t>((device >> 8) * 8);
     if (head == 0)
       return reloco::optional<slot>{};

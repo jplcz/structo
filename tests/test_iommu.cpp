@@ -201,7 +201,7 @@ struct smmu_model : machine {
     const std::uint64_t base = reg64(0x90);
     const std::uint32_t entries = 1u << (base & 31);
     while (!stuck && ((regs[0x98] ^ regs[0x9C]) & (2 * entries - 1)) != 0) {
-      const std::uint64_t at = (base & 0xF'FFFF'FFFF'FFE0) + (regs[0x9C] & (entries - 1)) * 16;
+      const std::uint64_t at = (base & 0xF'FFFF'FFFF'FFE0) + std::uint64_t{regs[0x9C] & (entries - 1)} * 16;
       const std::uint64_t c0 = load(at), c1 = load(at + 8);
       const auto sid = static_cast<std::uint32_t>(c0 >> 32);
       switch (c0 & 0xFF) {
@@ -251,7 +251,7 @@ struct smmu_model : machine {
         regs[0x1'00A8] = prod ^ 0x8000'0000;
       return;
     }
-    const std::uint64_t at = (base & 0xF'FFFF'FFFF'FFE0) + (prod & (entries - 1)) * 32;
+    const std::uint64_t at = (base & 0xF'FFFF'FFFF'FFE0) + std::uint64_t{prod & (entries - 1)} * 32;
     store(at, code | (std::uint64_t{sid} << 32));
     store(at + 8, write_access ? 0 : std::uint64_t{1} << 35);
     store(at + 16, address);
@@ -263,16 +263,16 @@ struct smmu_model : machine {
       return streams[sid];
     const std::uint64_t base = reg64(0x80) & 0xF'FFFF'FFFF'FFC0;
     const std::uint32_t cfg = regs[0x88];
-    std::uint64_t entry = base + sid * 64;
+    std::uint64_t entry = base + std::uint64_t{sid} * 64;
     if (((cfg >> 16) & 3) == 1) {
       const unsigned split = (cfg >> 6) & 31;
-      const std::uint64_t l1 = load(base + (sid >> split) * 8);
+      const std::uint64_t l1 = load(base + std::uint64_t{sid >> split} * 8);
       const unsigned span = l1 & 31;
       if (span == 0 || (sid & ((1u << split) - 1)) >= (1u << (span - 1))) {
         event(0x02, sid, 0, false);
         return reloco::nullopt;
       }
-      entry = (l1 & 0xF'FFFF'FFFF'FFC0) + (sid & ((1u << split) - 1)) * 64;
+      entry = (l1 & 0xF'FFFF'FFFF'FFC0) + std::uint64_t{sid & ((1u << split) - 1)} * 64;
     }
     const std::uint64_t e0 = load(entry), e1 = load(entry + 8), e2 = load(entry + 16), e3 = load(entry + 24);
     if ((e0 & 1) == 0) {
@@ -412,7 +412,7 @@ struct riscv_model : machine {
     const std::uint64_t base = reg64(0x18);
     const std::uint32_t entries = 2u << (base & 31);
     while (!stuck && regs[0x24] != regs[0x20]) {
-      const std::uint64_t at = page_of(base) + regs[0x20] * 16;
+      const std::uint64_t at = page_of(base) + std::uint64_t{regs[0x20]} * 16;
       const std::uint64_t c0 = load(at), c1 = load(at + 8);
       const auto address = field(c0, 10, 10) != 0 ? reloco::optional<std::uint64_t>(c1 << 2) : reloco::nullopt;
       switch (c0 & 0x3FF) {
@@ -455,7 +455,7 @@ struct riscv_model : machine {
       regs[0x4C] |= 1u << 9;
       return;
     }
-    const std::uint64_t at = page_of(base) + regs[0x34] * 32;
+    const std::uint64_t at = page_of(base) + std::uint64_t{regs[0x34]} * 32;
     store(at, code | (std::uint64_t{write_access ? 3u : 2u} << 34) | (std::uint64_t{device} << 40));
     store(at + 16, address);
     regs[0x34] = (regs[0x34] + 1) % entries;
@@ -568,7 +568,7 @@ struct vtd_model : machine {
     if (at == 0x34) {
       std::uint32_t v = regs[at] & 0x71;
       for (unsigned i = record_count; i-- > 0;)
-        if ((regs[0x40C + i * 16] >> 31) != 0)
+        if ((regs[0x40C + std::size_t{i} * 16] >> 31) != 0)
           v = (v & 0x71) | 2 | (i << 8);
       return v;
     }
@@ -649,7 +649,7 @@ struct vtd_model : machine {
   }
 
   void event(std::uint32_t code, std::uint32_t device, std::uint64_t address, bool write_access) {
-    const std::uint64_t at = 0x400 + next_record * 16;
+    const std::uint64_t at = 0x400 + std::uint64_t{next_record} * 16;
     if ((regs[at + 12] >> 31) != 0) {
       regs[0x34] |= 1;
       return;
