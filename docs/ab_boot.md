@@ -38,7 +38,7 @@ nothing to go back to until the next update. Have a way to recover.
 | Part | Choices |
 |---|---|
 | Program | `hw/spi_nor.hpp` (SPI NOR), `hw/cfi_flash.hpp` (parallel NOR), `boot/block_flash.hpp` ([eMMC, SD cards](mmc.md), NVMe, any `block_device_ref`), or any `Flash` of reloco |
-| Counter | `otp_rollback_counter` (fuses), `rpmb_rollback_counter` (RPMB of eMMC or UFS), or a class with `read()` and `advance_to()` |
+| Counter | `otp_rollback_counter` (fuses), `rpmb_rollback_counter` (RPMB of eMMC or UFS), `tpm::rollback_counter` ([TPM 2.0](tpm.md#rollback-protection)), or a class with `read()` and `advance_to()` |
 
 - Lock the fuses after `choose()`, if the hardware can. A program could burn all of them otherwise.
 - The RPMB counter needs a key that only the boot loader has.

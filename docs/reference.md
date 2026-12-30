@@ -224,6 +224,11 @@ have a linked, standalone page going into more depth.
 | [`power/cpu_idle.hpp`](power.md) | `power::idle_governor<MaxStates>`, `power::idle_state` | Chooses the idle state that is worth it, from the next timer and from what woke the CPU before |
 | [`power/thermal.hpp`](power.md) | `power::thermal_zone`, `power::thermal_trip` | Cooling step by step, warnings, and when to turn off |
 | [`power/fdt_power.hpp`](power.md) | `power::read_cpu_power`, `power::read_operating_points`, `power::read_idle_states`, `power::read_thermal_zone` | The above from a device tree |
+| [`tpm/tpm2.hpp`](tpm.md) | `tpm::tpm2<Transport>`, `tpm::hash`, `tpm::pcr_set` | Commands of a TPM 2.0: PCRs, random numbers, NV memory, keys, policies |
+| [`tpm/tis.hpp`](tpm.md), [`tpm/crb.hpp`](tpm.md) | `tpm::tis<Registers, Env>`, `tpm::{tis_mmio, tis_spi, tis_i2c}`, `tpm::crb<Env>` | How the commands get there: the FIFO in memory or behind SPI or I2C, and the Command Response Buffer |
+| [`tpm/event_log.hpp`](tpm.md#measured-boot) | `tpm::measurer`, `tpm::event_log`, `tpm::event_log_reader` | Measured boot: extends the PCRs of all banks and keeps the TCG log; reads and replays one |
+| [`tpm/seal.hpp`](tpm.md#sealed-keys) | `tpm::seal`, `tpm::unseal`, `tpm::seal_options` | Keys bound to PCR values and a PIN |
+| [`tpm/rollback_counter.hpp`](tpm.md#rollback-protection) | `tpm::rollback_counter<Transport>` | The counter of `boot/ab_loader.hpp`, in a TPM |
 
 ## Cross-process IPC
 

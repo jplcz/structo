@@ -12,6 +12,7 @@
  * |---|---|---|
  * | `otp_rollback_counter` | fuses, through `hw::otp_storage_ref` | as many as there are bits for it |
  * | `rpmb_rollback_counter` | the RPMB of an eMMC or UFS, through `hw::rpmb` | 2^32 |
+ * | `tpm::rollback_counter` | a TPM 2.0 (`tpm/rollback_counter.hpp`) | 2^64 |
  *
  * Anything else, such as a TPM or a secure element, needs these two functions:
  *

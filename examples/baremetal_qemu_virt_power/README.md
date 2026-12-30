@@ -20,4 +20,5 @@ driver of its architecture, measures how long it slept, starts and stops the sec
 | x86-64, i386 | HLT; with KVM, those that the host has for MWAIT | `arch/x86/idle.hpp` |
 
 QEMU has no states that save power, no regulators and no P-states: those need a board. The startup files and toolchains
-are those of the neighbours `baremetal_qemu_virt_gic`, `baremetal_qemu_virt_riscv_irq` and `baremetal_qemu_x86`.
+are those of `baremetal_qemu_common` and of the neighbours `baremetal_qemu_virt_gic`, `baremetal_qemu_virt_riscv_irq`
+and `baremetal_qemu_x86`.

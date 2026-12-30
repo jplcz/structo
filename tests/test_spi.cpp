@@ -47,6 +47,8 @@ struct nor_chip {
   std::uint8_t code = 0, protection = 0;
   unsigned busy = 0;
   unsigned mistakes = 0, switches = 0;
+  unsigned stall = 0; // how long it takes after the four bytes of command 0x83, as TPMs do
+  std::vector<std::uint8_t> written{};
 
   void word(std::uint32_t v) {
     for (int i = 0; i < 4; ++i, v >>= 8)
@@ -120,6 +122,19 @@ struct nor_chip {
       if (busy != 0 && code != 0x05)
         code = 0;
       return 0xFF;
+    }
+    if (code == 0x83) {
+      if (i < 3)
+        return 0;
+      if (i == 3)
+        at = 0;
+      if (at == 0) { // 1 once it is ready
+        at = stall == 0 ? 1 : 0;
+        stall -= stall != 0 ? 1 : 0;
+        return static_cast<std::uint8_t>(at);
+      }
+      written.push_back(v);
+      return static_cast<std::uint8_t>(0x40 + at++);
     }
     if (has_address() && i <= address_bytes()) {
       at = at << 8 | v;
@@ -452,6 +467,43 @@ TYPED_TEST(SpiNor, ReadsWhatTheChipTells) {
   EXPECT_EQ(this->b.mistakes(), 0u);
 }
 
+TYPED_TEST(SpiNor, WaitsForTheDevice) {
+  const hw::spi_ref spi(*this->b.device);
+  const reloco::array<std::byte, 4> command{std::byte{0x83}, std::byte{0xD4}, std::byte{0}, std::byte{0x24}};
+  const auto out = pattern<64>(3);
+  for (const unsigned stall : {0u, 1u, 9u, 30u}) {
+    nor_chip &chip = this->b.chip();
+    reloco::array<std::byte, 64> in{};
+    hw::spi_transfer t;
+    t.command = command;
+    t.in = in;
+    t.waits = true;
+    chip.stall = stall;
+    ASSERT_TRUE(spi.transfer(t)) << stall;
+    EXPECT_EQ(in[0], std::byte{0x41});
+    EXPECT_EQ(in[63], std::byte{0x80});
+    t.in = {};
+    t.out = out;
+    chip.stall = stall;
+    chip.written.clear();
+    ASSERT_TRUE(spi.transfer(t)) << stall;
+    ASSERT_EQ(chip.written.size(), 64u);
+    EXPECT_EQ(chip.written.at(63), std::to_integer<unsigned>(out[63]));
+  }
+  hw::spi_transfer t;
+  t.command = command;
+  t.waits = true;
+  this->b.chip().stall = 1'000'000;
+  EXPECT_EQ(error_of(spi.transfer(t)), error::timed_out);
+  EXPECT_FALSE(this->b.chip().selected);
+  this->b.chip().stall = 0;
+  EXPECT_TRUE(spi.transfer(t)); // and the next one is not disturbed
+  t.command = {};
+  t.out = out;
+  EXPECT_EQ(error_of(spi.transfer(t)), error::invalid_argument);
+  EXPECT_EQ(this->b.mistakes(), 0u);
+}
+
 TYPED_TEST(SpiNor, ErasesProgramsAndReads) {
   auto f = this->probe({});
   ASSERT_TRUE(f);
@@ -619,6 +671,25 @@ TEST(SpiGpio, KeepsToEveryMode) {
     EXPECT_EQ(lines->previous, 0x01u);
     EXPECT_EQ(lines->mistakes, 0u) << int{mode};
   }
+}
+
+TEST(SpiGpio, WaitsForTheDevice) {
+  const test_cell<echo_pins> lines{};
+  const test_cell<hw::spi_gpio<echo_pins>> controller(*lines);
+  const test_cell<hw::spi_device<hw::spi_gpio<echo_pins>>> device(*controller, hw::spi_config{0, 0});
+  reloco::array<std::byte, 2> command{std::byte{0x80}, std::byte{0x01}};
+  reloco::array<std::byte, 1> in{std::byte{0xFF}};
+  hw::spi_transfer t;
+  t.waits = true;
+  t.in = in;
+  t.command = command;
+  EXPECT_TRUE(hw::spi_ref(*device).transfer(t)); // The 1 comes back after another byte, and then that byte.
+  EXPECT_EQ(in[0], std::byte{0});
+  const reloco::array<std::byte, 1> never{std::byte{0x80}};
+  lines->previous = 0;
+  t.command = never;
+  EXPECT_EQ(error_of(hw::spi_ref(*device).transfer(t)), error::timed_out);
+  EXPECT_FALSE(lines->selected);
 }
 
 TEST(SpiRef, ChecksWhatItIsAsked) {

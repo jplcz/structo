@@ -39,6 +39,7 @@
  * A controller for `spi_device` is a class with `transfer(const spi_config &, const spi_transfer &)`.
  */
 
+#include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/lifetime.hpp>
@@ -59,12 +60,17 @@ namespace structo::hw {
 /**
  * @brief One transfer, during which the device is selected: `command` is written, then `out`, then `in` is read. Any of
  * them may be empty. With `duplex`, `in` is read while `out` is written, and must have the same size.
+ *
+ * With `waits`, the device may ask for time after the command, as TPMs do: bytes are read until one has bit 0 set,
+ * beginning with the one that comes in with the last byte of the command (8 at most). A backend that cannot keep the
+ * device selected meanwhile refuses that with `error::unsupported_operation`.
  */
 struct RELOCO_POINTER spi_transfer {
   reloco::span<const std::byte> command{};
   reloco::span<const std::byte> out{};
   reloco::span<std::byte> in{};
   bool duplex = false;
+  bool waits = false;
 
   /** @brief How many bytes go over the bus. */
   [[nodiscard]] std::size_t size() const noexcept { return command.size() + out.size() + (duplex ? 0 : in.size()); }
@@ -117,13 +123,9 @@ template <typename Backend, typename = void> struct has_spi_traits : std::false_
 template <typename Backend>
 struct has_spi_traits<Backend, std::void_t<decltype(spi_traits<Backend>::try_transfer)>> : std::true_type {};
 
-/**
- * @brief Runs @p t through a controller with FIFOs of @p depth bytes: `push(byte)` queues a byte, and `pop()` returns
- * what came in, if anything did. The FIFO is kept from running empty as far as the CPU can.
- */
 template <typename Controller, typename Env>
-[[nodiscard]] reloco::result<void> pump_spi(Controller &c, const Env &env, const spi_transfer &t, std::size_t depth,
-                                            std::uint32_t timeout_ms) noexcept {
+[[nodiscard]] reloco::result<void> pump_spi_bytes(Controller &c, const Env &env, const spi_transfer &t,
+                                                  std::size_t depth, std::uint32_t timeout_ms) noexcept {
   const std::size_t all = t.size();
   std::size_t sent = 0, got = 0;
   std::uint64_t since = env.now_ms();
@@ -151,6 +153,30 @@ template <typename Controller, typename Env>
       env.relax();
   }
   return {};
+}
+
+/**
+ * @brief Runs @p t through a controller with FIFOs of @p depth bytes: `push(byte)` queues a byte, and `pop()` returns
+ * what came in, if anything did. The FIFO is kept from running empty as far as the CPU can, but for `waits`.
+ */
+template <typename Controller, typename Env>
+[[nodiscard]] reloco::result<void> pump_spi(Controller &c, const Env &env, const spi_transfer &t, std::size_t depth,
+                                            std::uint32_t timeout_ms) noexcept {
+  if (!t.waits)
+    return pump_spi_bytes(c, env, t, depth, timeout_ms);
+  reloco::array<std::byte, 8> answer{};
+  const std::size_t n = t.command.size();
+  if (n == 0 || n > answer.size())
+    return reloco::unexpected(reloco::error::invalid_argument);
+  RELOCO_RETURN_IF_ERROR(pump_spi_bytes(c, env, {{}, t.command, answer.as_span().first(n), true}, depth, timeout_ms));
+  std::byte last = answer[n - 1];
+  for (const std::uint64_t since = env.now_ms(); (last & std::byte{1}) == std::byte{0};) {
+    if (env.now_ms() - since > timeout_ms)
+      return reloco::unexpected(reloco::error::timed_out);
+    RELOCO_RETURN_IF_ERROR(pump_spi_bytes(c, env, {{}, {}, answer.as_span().first(1)}, depth, timeout_ms));
+    last = answer[0];
+  }
+  return pump_spi_bytes(c, env, {{}, t.out, t.in, t.duplex}, depth, timeout_ms);
 }
 } // namespace detail
 

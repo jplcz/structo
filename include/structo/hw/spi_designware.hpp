@@ -63,6 +63,8 @@ public:
       return reloco::unexpected(reloco::error::invalid_argument);
     if (t.size() == 0)
       return {};
+    if (t.waits && !detail::has_chip_select<Env>::value)
+      return reloco::unexpected(reloco::error::unsupported_operation);
     RELOCO_RETURN_IF_ERROR(regs_.put(enable, 0));
     if (depth_ == 0)
       RELOCO_RETURN_IF_ERROR(measure());
@@ -112,7 +114,8 @@ private:
 
   [[nodiscard]] reloco::result<void> run(const spi_config &config, const spi_transfer &t) noexcept {
     // Nothing goes out before a chip is selected, so the first bytes can be queued: as many as fit.
-    starter queue{{regs_}, 1u << config.chip_select, t.size() < depth_ ? t.size() : depth_};
+    const std::size_t first = t.waits ? t.command.size() : t.size();
+    starter queue{{regs_}, 1u << config.chip_select, first < depth_ ? first : depth_};
     RELOCO_RETURN_IF_ERROR(detail::pump_spi(queue, regs_.env(), t, depth_, opts_.timeout_ms));
     RELOCO_RETURN_IF_ERROR(regs_.wait(
         status, [](std::uint32_t s) noexcept { return (s & (busy | transmit_empty)) == transmit_empty; },

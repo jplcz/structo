@@ -46,15 +46,28 @@ public:
     pins_.delay();
     pins_.select(config.chip_select, true);
     pins_.delay();
-    for (std::size_t i = 0; i < t.size(); ++i)
-      t.received(i, exchange(t.sent(i), idle, late));
+    bool ready = true;
+    for (std::size_t i = 0; ready && i < t.size(); ++i) {
+      const std::uint8_t in = exchange(t.sent(i), idle, late);
+      t.received(i, in);
+      if (t.waits && i + 1 == t.command.size())
+        ready = wait(in, idle, late);
+    }
     pins_.delay();
     pins_.select(config.chip_select, false);
     pins_.delay();
+    if (!ready)
+      return reloco::unexpected(reloco::error::timed_out);
     return {};
   }
 
 private:
+  /** Reads until bit 0 is set, up to 64 KiB. */
+  [[nodiscard]] bool wait(std::uint8_t last, bool idle, bool late) noexcept {
+    for (int i = 0; (last & 1) == 0 && i < 65'536; ++i)
+      last = exchange(0, idle, late);
+    return (last & 1) != 0;
+  }
   /** With @p late, data changes at the first edge of the clock and is read at the second, else one edge earlier. */
   [[nodiscard]] std::uint8_t exchange(std::uint8_t v, bool idle, bool late) noexcept {
     unsigned in = 0;
