@@ -214,11 +214,11 @@ private:
       RELOCO_ASSIGN_OR_RETURN(const std::uint32_t units, query16(0x2F + 4 * i));
       const std::size_t size = (units == 0 ? 128 : std::size_t{256} * units) * chips();
       if (reloco::saturating_sum(count, 1U) > sector_count_) {
-        sector_count_ = count + 1;
+        sector_count_ = std::size_t{count} + 1;
         sector_size_ = size;
         offset_ = at;
       }
-      at += size * (count + 1);
+      at += size * (std::size_t{count} + 1);
     }
     buffered_ = buffer_time != 0 && buffer_log2 != 0 && buffer_log2 < 12;
     buffer_ = buffered_ ? (std::size_t{1} << buffer_log2) * chips() : width_;

@@ -375,7 +375,7 @@ private:
         auto size = display_.try_display_size(i);
         if (!size || size->width == 0 || size->height == 0)
           continue;
-        auto e = rs.subspan(gpu::header_size + i * 24);
+        auto e = rs.subspan(gpu::header_size + std::size_t{i} * 24);
         store_le<std::uint32_t>(e.subspan(8), size->width);
         store_le<std::uint32_t>(e.subspan(12), size->height);
         store_le<std::uint32_t>(e.subspan(16), 1);
@@ -580,7 +580,7 @@ private:
             ok = false;
             break;
           }
-          out[done + i] = backing_entry{addr, len};
+          out[std::size_t{done} + i] = backing_entry{addr, len};
           total += len;
         }
         done += n;

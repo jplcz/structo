@@ -30,12 +30,12 @@ struct sim_function {
   std::uint32_t get(std::uint32_t at, unsigned n) const {
     std::uint32_t v = 0;
     for (unsigned i = 0; i < n; ++i)
-      v |= std::uint32_t{regs[at + i]} << (8 * i);
+      v |= std::uint32_t{regs[std::size_t{at} + i]} << (8 * i);
     return v;
   }
   void put(std::uint32_t at, std::uint32_t v, unsigned n) {
     for (unsigned i = 0; i < n; ++i)
-      regs[at + i] = static_cast<std::uint8_t>(v >> (8 * i));
+      regs[std::size_t{at} + i] = static_cast<std::uint8_t>(v >> (8 * i));
   }
   bool bridge() const { return (regs[0x0E] & 0x7F) == 1; }
 };
@@ -76,7 +76,7 @@ struct pci_sim {
     f.bar_size[index] = static_cast<std::uint32_t>(size);
     f.put(0x10 + index * 4, flags, 4);
     if ((flags & 7) == 4)
-      f.bar_size[index + 1] = 0xFFFF'FFFF; // The upper half: every bit sticks (sizes up to 4 GiB).
+      f.bar_size[std::size_t{index} + 1] = 0xFFFF'FFFF; // The upper half: every bit sticks (sizes up to 4 GiB).
   }
 
   /** Bus number the function @p f is on now, or -1 when nothing routes there. */

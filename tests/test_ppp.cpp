@@ -261,7 +261,7 @@ TEST_F(Ppp, RetransmitsConfigureRequest) {
   (void)dev->try_receive(reloco::span<std::uint8_t>(buf));
   collect();
   const auto first = sent->size();
-  now.advance(cfg.restart_ms + 1);
+  now.advance(std::uint64_t{cfg.restart_ms} + 1);
   (void)dev->try_receive(reloco::span<std::uint8_t>(buf));
   collect();
   EXPECT_GT(sent->size(), first);
@@ -274,7 +274,7 @@ TEST_F(Ppp, GivesUpWithoutPeer) {
   for (int i = 0; i < 10; ++i) {
     (void)dev->try_receive(reloco::span<std::uint8_t>(buf));
     collect();
-    now.advance(cfg.restart_ms + 1);
+    now.advance(std::uint64_t{cfg.restart_ms} + 1);
   }
   EXPECT_TRUE(dev->link().failed());
 }

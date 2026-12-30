@@ -526,7 +526,7 @@ private:
     backoff_ = 0;
   }
   [[nodiscard]] std::uint64_t rto() const noexcept {
-    std::uint64_t t = srtt8_ == 0 ? 1000 : srtt8_ / 8 + (var4_ != 0 ? var4_ : 1);
+    std::uint64_t t = srtt8_ == 0 ? 1000 : std::uint64_t{srtt8_ / 8} + (var4_ != 0 ? var4_ : 1);
     t = t < cfg_.min_rto_ms ? cfg_.min_rto_ms : t;
     t <<= backoff_ < 16 ? backoff_ : 16;
     return t < cfg_.max_rto_ms ? t : cfg_.max_rto_ms;

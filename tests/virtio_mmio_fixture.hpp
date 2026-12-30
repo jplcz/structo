@@ -60,7 +60,7 @@ protected:
     for (std::uint32_t q = 0; q < Queues; ++q) {
       auto layout = try_split_layout(kQ, false);
       ASSERT_TRUE(layout.has_value());
-      auto a = split_ring_addrs<guest_space>::try_from_contiguous(gaddr{kBase + 0x800 * q}, *layout);
+      auto a = split_ring_addrs<guest_space>::try_from_contiguous(gaddr{kBase + std::uint64_t{0x800} * q}, *layout);
       ASSERT_TRUE(a.has_value());
       wr(reg::queue_sel, q);
       wr(reg::queue_num, kQ);

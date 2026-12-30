@@ -385,9 +385,9 @@ TEST(FdtIndexTest, TryBuildFailsCleanlyOnCorruptStructBlock) {
   };
   const uint32_t off_dt_struct = load_be32(8);
   blob[off_dt_struct] = std::byte{0xff};
-  blob[off_dt_struct + 1] = std::byte{0xff};
-  blob[off_dt_struct + 2] = std::byte{0xff};
-  blob[off_dt_struct + 3] = std::byte{0xff};
+  blob[std::size_t{off_dt_struct} + 1] = std::byte{0xff};
+  blob[std::size_t{off_dt_struct} + 2] = std::byte{0xff};
+  blob[std::size_t{off_dt_struct} + 3] = std::byte{0xff};
 
   auto reader = std::move(fdt_reader::try_create(span<const std::byte>(blob.data(), blob.size()))).value();
   index_storage storage;

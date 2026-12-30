@@ -35,7 +35,7 @@ namespace structo::pci {
                                                            reloco::external_vector<host_window> &out) noexcept {
   if (parent_address_cells != 1 && parent_address_cells != 2)
     return reloco::unexpected(reloco::error::invalid_argument);
-  const std::size_t cells = 3 + parent_address_cells + 2; // PCI address, CPU address, size.
+  const std::size_t cells = std::size_t{3} + parent_address_cells + 2; // PCI address, CPU address, size.
   if (value.size() % (cells * 4) != 0)
     return reloco::unexpected(reloco::error::invalid_argument);
   const auto cell = [value](std::size_t i) -> std::uint32_t {

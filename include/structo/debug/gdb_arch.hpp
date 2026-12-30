@@ -557,7 +557,7 @@ private:
     }
     if ((c & 0xFFF0'FFE0) == 0xE8D0'F000) { // tbb, tbh
       const std::uint32_t wide = bits(c, 4, 1);
-      const auto entry = load(reg(f, rn, pc) + (reg(f, bits(c, 0, 4), pc) << wide), wide + 1, read);
+      const auto entry = load(reg(f, rn, pc) + (reg(f, bits(c, 0, 4), pc) << wide), std::size_t{wide} + 1, read);
       return entry ? stay(pc + 2 * *entry) : place{};
     }
     if ((c & 0xFF70'F000) == 0xF850'F000) { // ldr pc
@@ -617,7 +617,7 @@ template <typename Word> struct gdb_riscv {
     if (!first)
       return out;
     if (is_amo(*first, 0b00010)) {
-      std::uint64_t at = f.pc + 4;
+      std::uint64_t at = wrap(std::uint64_t{f.pc} + 4);
       step_targets leaving;
       for (int i = 0; i < 16; ++i) {
         const auto code = fetch(at, read);

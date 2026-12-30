@@ -600,7 +600,7 @@ TEST(DebugSymtabHuffmanTest, TryCreateRejectsLengthCountsNotSummingToSymbolCount
   // at huffman_table_offset) so it no longer sums to huffman_symbol_count.
   const auto huffman_table_offset =
       fmt::load_le32(reloco::span<const std::byte>(blob), fmt::header_offset::huffman_table_offset);
-  blob[huffman_table_offset + 1] = std::byte{1};
+  blob[std::size_t{huffman_table_offset} + 1] = std::byte{1};
   auto view = debug_symtab_view::try_create(span<const std::byte>(blob.data(), blob.size()), /*verify_crc=*/false);
   EXPECT_FALSE(view.has_value());
 }

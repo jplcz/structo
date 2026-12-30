@@ -167,16 +167,17 @@ public:
     for (unsigned depth = 0; at != 0 && depth <= max_depth; ++depth, at = parent(at)) {
       // Each step up may have caches of its own, each followed by those behind it.
       unsigned longest = 0;
-      const std::size_t room = f.u8(at + 1) > 20 ? (f.u8(at + 1) - 20u) / 4 : 0;
-      for (std::size_t i = 0; i < f.u32(at + 16) && i < room; ++i) {
+      const std::size_t room = f.u8(std::size_t{at} + 1) > 20 ? (f.u8(std::size_t{at} + 1) - 20u) / 4 : 0;
+      for (std::size_t i = 0; i < f.u32(std::size_t{at} + 16) && i < room; ++i) {
         unsigned n = 0;
-        for (std::uint32_t c = f.u32(at + 20 + i * 4); c != 0 && f.u8(c) == 1 && n < max_depth; c = f.u32(c + 8)) {
+        for (std::size_t c = f.u32(std::size_t{at} + 20 + i * 4); c != 0 && f.u8(c) == 1 && n < max_depth;
+             c = f.u32(c + 8)) {
           ++n;
           const std::uint32_t valid = f.u32(c + 4);
           const unsigned kind = f.u8(c + 21) >> 2 & 3;
           const bool code = kind == 1 || kind == 2 || kind == 3, for_data = kind != 1;
           if (below + n == level && (instructions ? code : for_data))
-            return cache{c,
+            return cache{static_cast<std::uint32_t>(c),
                          (valid & 1) != 0 ? f.u32(c + 12) : 0,
                          (valid & 2) != 0 ? f.u32(c + 16) : 0,
                          f.u16(c + 22),
@@ -214,11 +215,15 @@ private:
   }
   /** 0 where there is none, or no node. */
   [[nodiscard]] std::uint32_t parent(std::uint32_t at) const noexcept {
-    const std::uint32_t p = table_.fields().u32(at + 8);
+    const std::uint32_t p = table_.fields().u32(std::size_t{at} + 8);
     return p >= table::header_size && p < table_.fields().size() && table_.fields().u8(p) == 0 ? p : 0;
   }
-  [[nodiscard]] bool is_package(std::uint32_t at) const noexcept { return (table_.fields().u32(at + 4) & 1) != 0; }
-  [[nodiscard]] bool is_thread(std::uint32_t at) const noexcept { return (table_.fields().u32(at + 4) & 4) != 0; }
+  [[nodiscard]] bool is_package(std::uint32_t at) const noexcept {
+    return (table_.fields().u32(std::size_t{at} + 4) & 1) != 0;
+  }
+  [[nodiscard]] bool is_thread(std::uint32_t at) const noexcept {
+    return (table_.fields().u32(std::size_t{at} + 4) & 4) != 0;
+  }
 
   table table_;
 };

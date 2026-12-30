@@ -464,7 +464,7 @@ struct RELOCO_POINTER sim_ohci {
         if (be < cbp)
           ++bad_td;
         else
-          total = first = be - cbp + 1;
+          total = first = std::size_t{be - cbp} + 1;
       } else {
         if ((be >> 12) != (cbp >> 12) + 1)
           ++bad_td;

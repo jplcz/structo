@@ -246,9 +246,9 @@ TEST(FdtReaderTest, UnknownTokenInStructBlockFailsThatEventThenExhausts) {
     };
     const uint32_t off_dt_struct = load_be32(blob, 8);
     blob.at(off_dt_struct) = std::byte{0xff};
-    blob.at(off_dt_struct + 1) = std::byte{0xff};
-    blob.at(off_dt_struct + 2) = std::byte{0xff};
-    blob.at(off_dt_struct + 3) = std::byte{0xff};
+    blob.at(std::size_t{off_dt_struct} + 1) = std::byte{0xff};
+    blob.at(std::size_t{off_dt_struct} + 2) = std::byte{0xff};
+    blob.at(std::size_t{off_dt_struct} + 3) = std::byte{0xff};
 
     auto made = fdt_reader::try_create(span<const std::byte>(blob.data(), blob.size()));
     ASSERT_TRUE(made);
@@ -297,7 +297,7 @@ TEST(FdtReaderTest, UnbalancedEndNodeFailsThatEventThenExhausts) {
     // Struct block layout for `begin_node(""); end_node();` is exactly:
     // FDT_BEGIN_NODE, name (4 padded bytes), FDT_END_NODE, FDT_END -- insert
     // the extra FDT_END_NODE right before the final FDT_END token.
-    const std::size_t insert_at = off_dt_struct + size_dt_struct - 4;
+    const std::size_t insert_at = std::size_t{off_dt_struct} + size_dt_struct - 4;
     const reloco::array<std::byte, 4> extra_end_node = {std::byte{0}, std::byte{0}, std::byte{0}, std::byte{2}};
     blob.insert(blob.begin() + static_cast<std::ptrdiff_t>(insert_at), extra_end_node.begin(), extra_end_node.end());
 

@@ -988,7 +988,7 @@ private:
         const unsigned psic = (dw2 >> 28) & 0xFu;
         g.psi_count = narrow8(psic < max_psi ? psic : max_psi);
         for (unsigned i = 0; i < g.psi_count; ++i)
-          g.psi[i] = hw_.rd(off + 0x10u + 4u * i);
+          g.psi[i] = hw_.rd(off + 0x10u + std::size_t{4} * i);
         hw_.groups[hw_.n_groups++] = g;
       }
       const std::size_t next = (h >> 8) & 0xFFu;
@@ -1126,7 +1126,7 @@ private:
   }
   [[nodiscard]] static const xhci_detail::endpoint_context &in_ep(const dma_block &in_ctx RELOCO_LIFETIMEBOUND,
                                                                   std::size_t ctx_size, unsigned dci) noexcept {
-    return in_ctx.template at<xhci_detail::endpoint_context>((dci + 1u) * ctx_size);
+    return in_ctx.template at<xhci_detail::endpoint_context>((std::size_t{dci} + 1u) * ctx_size);
   }
   [[nodiscard]] static const xhci_detail::endpoint_context &out_ep(const dma_block &dev_ctx RELOCO_LIFETIMEBOUND,
                                                                    std::size_t ctx_size, unsigned dci) noexcept {

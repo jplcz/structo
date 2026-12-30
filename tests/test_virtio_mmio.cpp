@@ -171,7 +171,8 @@ protected:
         if constexpr (Packed) {
           ASSERT_TRUE(d.try_add(outs, ins, 7).has_value());
         } else if constexpr (Indirect) {
-          ASSERT_TRUE(d.try_add_indirect(outs, ins, 7, mem_, gaddr{kTable + qi * 0x100}, gaddr{kTable + qi * 0x100}, 64)
+          ASSERT_TRUE(d.try_add_indirect(outs, ins, 7, mem_, gaddr{kTable + std::uint64_t{qi} * 0x100},
+                                         gaddr{kTable + std::uint64_t{qi} * 0x100}, 64)
                           .has_value());
           ASSERT_TRUE(d.try_publish().has_value());
         } else {

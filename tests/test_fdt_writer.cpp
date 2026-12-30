@@ -168,7 +168,7 @@ TEST(FdtWriterTest, PropertiesRoundTripThroughStructAndStringBlocks) {
         EXPECT_EQ(value, "linux,dummy");
         EXPECT_EQ(len, value.size() + 1);
       }
-      pos += 8 + ((len + 3u) & ~3u);
+      pos += std::size_t{8} + ((len + 3u) & ~3u);
     } else {
       break; // FDT_END_NODE / FDT_END.
     }

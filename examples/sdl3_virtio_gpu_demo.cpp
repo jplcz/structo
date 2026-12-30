@@ -342,7 +342,7 @@ int main(int argc, char **argv) {
 
   // Self-check of what reached the host surface: a background pixel and the centre of the last box.
   const auto bg_px = screen->pixels().get_pixel(5, 5);
-  const auto box_px = screen->pixels().get_pixel(prev.x + box / 2, prev.y + box / 2);
+  const auto box_px = screen->pixels().get_pixel(std::size_t{prev.x} + box / 2, std::size_t{prev.y} + box / 2);
   const bool picture_ok =
       bg_px.has_value() && box_px.has_value() && bg_px->r == 20 && bg_px->g == 20 && bg_px->b == 60 && box_px->r == 255;
 

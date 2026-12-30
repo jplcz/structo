@@ -892,7 +892,7 @@ private:
     g.out.put('T');
     g.out.byte(why.signal);
     g.out.text("thread:");
-    g.out.number(cpu + 1);
+    g.out.number(std::uint64_t{cpu} + 1);
     g.out.put(';');
     if (why.kind == stop_kind::watchpoint) {
       const hardware_point p = watched(why.address);
@@ -1143,7 +1143,7 @@ private:
       g.out.text("Text=0;Data=0;Bss=0"); // the addresses in the program's file are right: LLDB asks
     } else if (in.take("qC")) {
       g.out.text("QC");
-      g.out.number(cpu + 1);
+      g.out.number(std::uint64_t{cpu} + 1);
     } else if (in.take("qRcmd,")) {
       monitor(g.out, in);
     }

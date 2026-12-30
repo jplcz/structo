@@ -210,7 +210,7 @@ private:
     put<std::uint16_t>(msix_cap + 2, static_cast<std::uint16_t>(Vectors - 1));
     put<std::uint32_t>(msix_cap + 4, table_at);
     put<std::uint32_t>(msix_cap + 8, pending_at);
-    std::uint32_t at = virtio_caps;
+    std::size_t at = virtio_caps;
     auto structure = [this, &at](std::uint8_t kind, std::uint32_t offset, std::uint32_t length, bool last) {
       const std::uint8_t size = kind == pci_reg::cfg_notify ? 20 : 16;
       put<std::uint8_t>(at, pci::capability::vendor_specific);
