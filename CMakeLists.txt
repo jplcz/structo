@@ -890,10 +890,14 @@ if(JPLCZ_STRUCTO_CHECK_NO_STD_TYPES)
         COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-no-std-types.py"
             --include-dir "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-no-floats.py"
+            --include-dir "${CMAKE_CURRENT_SOURCE_DIR}/include"
         COMMAND "${CMAKE_COMMAND}" -E touch
             "${CMAKE_CURRENT_BINARY_DIR}/jplcz_structo_check_no_std_types.stamp"
         DEPENDS ${JPLCZ_STRUCTO_PUBLIC_HEADERS}
             "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-no-std-types.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-no-floats.py"
         COMMENT "Checking include/ for disallowed std:: usage (scripts/check-no-std-types.py)"
         VERBATIM
     )
