@@ -465,6 +465,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_backoff.cpp
         tests/test_ubsan_runtime.cpp
         tests/test_kasan_runtime.cpp
+        tests/test_kcsan_runtime.cpp
         tests/test_trace_buffer.cpp
         tests/test_elf_loader.cpp
         tests/test_boot_decompress.cpp
@@ -691,6 +692,24 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
                     COMPILE_DEFINITIONS KASAN_TEST_GCC_TARGETS=1)
             endif()
             gtest_discover_tests(jplcz_structo_kasan_runtime_tests TEST_PREFIX "KasanRuntime.")
+        endif()
+
+        # runtime/kcsan.hpp defines the __tsan_* functions, for one source with -fsanitize=thread. The link line has no
+        # -fsanitize, so there is no ThreadSanitizer.
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+                set(_kcsan "-fsanitize=thread;-mllvm;-tsan-distinguish-volatile=1;-mllvm;-tsan-instrument-func-entry-exit=0;-mllvm;-tsan-compound-read-before-write=1")
+            else()
+                set(_kcsan "-fsanitize=thread;--param=tsan-distinguish-volatile=1;--param=tsan-instrument-func-entry-exit=0;-Wno-tsan")
+            endif()
+            add_executable(jplcz_structo_kcsan_runtime_tests
+                tests/test_kcsan_runtime_integration.cpp tests/runtime/kcsan_handlers.cpp
+                tests/runtime/kcsan_targets.cpp)
+            target_link_libraries(jplcz_structo_kcsan_runtime_tests PRIVATE
+                jplcz_structo jplcz_structo_warnings GTest::gtest_main)
+            set_source_files_properties(tests/runtime/kcsan_handlers.cpp PROPERTIES COMPILE_OPTIONS "-fno-sanitize=all")
+            set_source_files_properties(tests/runtime/kcsan_targets.cpp PROPERTIES COMPILE_OPTIONS "${_kcsan}")
+            gtest_discover_tests(jplcz_structo_kcsan_runtime_tests TEST_PREFIX "KcsanRuntime.")
         endif()
     endif()
 
