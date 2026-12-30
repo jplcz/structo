@@ -501,6 +501,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_otp_storage.cpp
         tests/test_block_device_ref.cpp
         tests/test_ram_disk.cpp
+        tests/test_disk_layers.cpp
         tests/test_fdt_initrd.cpp
         tests/test_prng.cpp
         tests/test_debug_symtab.cpp
@@ -717,10 +718,10 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         endif()
     endif()
 
-    # crypto/backends/reloco.hpp again, with a crypto library, if this machine has one.
+    # crypto/backends/reloco.hpp and the disks again, with a crypto library, if this machine has one.
     find_package(OpenSSL 1.1.1 QUIET COMPONENTS Crypto)
     if(TARGET OpenSSL::Crypto)
-        add_executable(jplcz_structo_reloco_crypto_tests tests/test_crypto_reloco.cpp)
+        add_executable(jplcz_structo_reloco_crypto_tests tests/test_crypto_reloco.cpp tests/test_disk_layers.cpp)
         target_compile_definitions(jplcz_structo_reloco_crypto_tests PRIVATE RELOCO_CRYPTO_OPENSSL=1)
         target_link_libraries(jplcz_structo_reloco_crypto_tests PRIVATE
             jplcz_structo GTest::gtest_main OpenSSL::Crypto)
