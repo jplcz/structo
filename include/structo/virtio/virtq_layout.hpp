@@ -40,6 +40,7 @@
 #include <cstdint>
 #include <reloco/detail/compat.hpp>
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/speculation_defense.hpp>
 #include <structo/phys_addr.hpp>
 
@@ -129,7 +130,9 @@ struct packed_layout {
 }
 
 namespace detail {
-[[nodiscard]] constexpr std::size_t align_up(std::size_t v, std::size_t a) noexcept { return (v + a - 1) & ~(a - 1); }
+[[nodiscard]] constexpr std::size_t align_up(std::size_t v, std::size_t a) noexcept {
+  return reloco::next_multiple_of(v, a);
+}
 } // namespace detail
 
 /**

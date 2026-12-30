@@ -34,6 +34,12 @@ Needs reloco 0.15.0 or newer.
 - `arch/page_table_range.hpp`: a table whose last entry ends at the end of the address space, as the top one with 32-bit
   addresses, is walked, not taken for empty.
 
+### Fixed
+
+- `buddy_allocator::allocate_constrained` gave out pages in front of its blocks for a `low_pfn` near the greatest number.
+- `mmio_text_console` and `mmio_gpu_command_buffer_device` refuse sizes whose bytes do not fit a `size_t`; they allocated
+  too little.
+
 ## v0.11.0
 
 - `bootldr/ymodem.hpp`: YMODEM, which sends several files over a serial line with their names and exact sizes.

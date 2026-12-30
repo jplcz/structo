@@ -93,8 +93,8 @@ using runtime = structo::rt::kasan_runtime<traits>;
 
 void *alloc(std::size_t size) noexcept {
   RELOCO_UNSAFE("only the test's own thread uses the heap, and each block is freed once") {
-    const std::size_t usable = ((size + 7) & ~std::size_t{7}) + redzone;
-    void *p = std::aligned_alloc(16, (usable + 15) & ~std::size_t{15});
+    const std::size_t usable = reloco::next_multiple_of<std::size_t>(size, 8) + redzone;
+    void *p = std::aligned_alloc(16, reloco::next_multiple_of<std::size_t>(usable, 16));
     runtime::on_alloc(reinterpret_cast<std::uintptr_t>(p), size, usable);
     blocks.get().push_back(block{p, usable});
     return p;

@@ -49,7 +49,7 @@ struct test_memory {
       return {};
     std::size_t cand = 0;
     for (;;) {
-      cand = (cand + align - 1) & ~(align - 1);
+      cand = reloco::saturating_next_multiple_of(cand, align);
       if (reloco::saturating_sum(cand, size) > arena_size)
         return {};
       std::size_t bump = 0;

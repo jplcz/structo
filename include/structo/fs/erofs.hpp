@@ -164,7 +164,9 @@ private:
   static std::uint16_t u16(span<const std::byte> b, std::size_t at) noexcept { return le_at<std::uint16_t>(b, at); }
   static std::uint32_t u32(span<const std::byte> b, std::size_t at) noexcept { return le_at<std::uint32_t>(b, at); }
   static std::uint64_t u64(span<const std::byte> b, std::size_t at) noexcept { return le_at<std::uint64_t>(b, at); }
-  static std::uint64_t up_to(std::uint64_t at, std::uint64_t unit) noexcept { return (at + unit - 1) / unit * unit; }
+  static std::uint64_t up_to(std::uint64_t at, std::uint64_t unit) noexcept {
+    return reloco::saturating_next_multiple_of(at, unit);
+  }
 
   [[nodiscard]] result<void> read_disk(std::uint64_t at, span<std::byte> out) noexcept {
     if (at > size_ || out.size() > size_ - at) {

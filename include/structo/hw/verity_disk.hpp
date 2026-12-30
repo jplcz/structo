@@ -36,6 +36,7 @@
 #include <reloco/array.hpp>
 #include <reloco/digest.hpp>
 #include <reloco/endian.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/merkle_tree.hpp>
 #include <reloco/span.hpp>
@@ -128,7 +129,7 @@ public:
   /** @brief Where the tree begins, in bytes, if this superblock was at @p at. */
   [[nodiscard]] std::uint64_t tree_begins(std::uint64_t at) const noexcept {
     const std::uint64_t block = number<std::uint32_t>(64);
-    return (at + size + block - 1) / block * block;
+    return reloco::saturating_next_multiple_of<std::uint64_t>(reloco::saturating_sum(at, size), block);
   }
 
 private:

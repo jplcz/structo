@@ -1,6 +1,7 @@
 #pragma once
 #include "phys_addr.hpp"
 #include "phys_page.hpp"
+#include <reloco/int_ops.hpp>
 
 namespace structo {
 
@@ -87,8 +88,7 @@ template <typename PageTraits, typename T, typename SpaceTag, typename PhysInt>
 [[nodiscard]] constexpr phys_addr<T, SpaceTag, PhysInt> align_up(phys_addr<T, SpaceTag, PhysInt> paddr) noexcept {
   if (paddr.is_null())
     return paddr;
-  // Adds the mask and clears the lower bits to align upwards[cite: 4, 5]
-  PhysInt val = (paddr.value + PageTraits::alignment_mask) & ~PhysInt(PageTraits::alignment_mask);
+  PhysInt val = reloco::next_multiple_of<PhysInt>(paddr.value, PhysInt(PageTraits::alignment_mask + 1));
   return phys_addr<T, SpaceTag, PhysInt>{val};
 }
 

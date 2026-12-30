@@ -41,6 +41,7 @@
 
 #include <reloco/array.hpp>
 #include <reloco/crc.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
 #include <reloco/span.hpp>
@@ -69,7 +70,9 @@ namespace detail {
 inline constexpr reloco::string_view crash_magic = "SCRASH01"; ///< Then the notes.
 inline constexpr std::size_t crash_note_header = 12;           ///< Kind, length, CRC-32 of both and the data.
 
-[[nodiscard]] constexpr std::size_t crash_padded(std::size_t n) noexcept { return (n + 3) & ~std::size_t{3}; }
+[[nodiscard]] constexpr std::size_t crash_padded(std::size_t n) noexcept {
+  return reloco::next_multiple_of<std::size_t>(n, 4);
+}
 
 constexpr void crash_put(reloco::span<std::uint8_t> out, std::uint64_t v) noexcept {
   for (std::uint8_t &b : out) {
@@ -214,7 +217,8 @@ public:
   template <typename Read> bool stack(std::uint64_t sp, std::size_t size, Read &&read) noexcept {
     constexpr std::uint64_t block = 64;
     const std::uint64_t at = sp & ~(block - 1);
-    const std::uint64_t end = (sp + size + block - 1) & ~(block - 1);
+    const std::uint64_t end =
+        reloco::saturating_next_multiple_of<std::uint64_t>(reloco::saturating_sum(sp, size), block);
     reloco::array<std::uint8_t, 128> below{};
     const std::uint64_t from = at >= below.size() && read(at - below.size(), below.as_span()) ? at - below.size() : at;
     return memory(from, static_cast<std::size_t>(end - from), read);

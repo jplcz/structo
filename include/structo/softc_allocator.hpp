@@ -365,7 +365,7 @@ public:
 
 private:
   [[nodiscard]] static constexpr std::size_t round_up(std::size_t value, std::size_t align) noexcept {
-    return (value + align - 1) & ~(align - 1);
+    return reloco::next_multiple_of(value, align);
   }
 
   // The header itself must be aligned, so normal blocks are at least that aligned.

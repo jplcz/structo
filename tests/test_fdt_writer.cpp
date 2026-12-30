@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 #include <gtest/gtest.h>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <structo/fdt_writer.hpp>
 
@@ -168,7 +169,7 @@ TEST(FdtWriterTest, PropertiesRoundTripThroughStructAndStringBlocks) {
         EXPECT_EQ(value, "linux,dummy");
         EXPECT_EQ(len, value.size() + 1);
       }
-      pos += std::size_t{8} + ((len + 3u) & ~3u);
+      pos += 8 + reloco::next_multiple_of<std::size_t>(len, 4);
     } else {
       break; // FDT_END_NODE / FDT_END.
     }

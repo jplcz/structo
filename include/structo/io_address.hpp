@@ -324,7 +324,7 @@ template <typename RegTraits, typename T, typename SpaceTag, typename IoInt>
 [[nodiscard]] constexpr io_address<T, SpaceTag, IoInt> align_up(io_address<T, SpaceTag, IoInt> addr) noexcept {
   if (addr.is_null())
     return addr;
-  IoInt val = static_cast<IoInt>((addr.value + RegTraits::alignment_mask) & ~IoInt(RegTraits::alignment_mask));
+  IoInt val = reloco::next_multiple_of<IoInt>(addr.value, IoInt(RegTraits::alignment_mask + 1));
   return io_address<T, SpaceTag, IoInt>{val};
 }
 

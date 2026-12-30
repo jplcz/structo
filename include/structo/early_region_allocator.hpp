@@ -49,6 +49,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <reloco/error.hpp>
+#include <reloco/int_ops.hpp>
 #include <structo/region_set.hpp>
 
 namespace structo {
@@ -119,11 +120,12 @@ public:
     for (size_t i = 0; i < regions_.size(); ++i) {
       const auto &r = regions_[i];
 
-      PhysInt aligned_base = (r.base + (alignment - 1)) & ~(alignment - 1);
-      if (aligned_base < r.base) {
+      const auto aligned = reloco::checked_next_multiple_of(r.base, alignment);
+      if (!aligned) {
         continue; // Alignment padding overflowed `PhysInt`; this region can't fit it.
       }
 
+      const PhysInt aligned_base = *aligned;
       PhysInt padding = aligned_base - r.base;
       if (padding >= r.size) {
         continue; // Alignment alone consumes the whole region.

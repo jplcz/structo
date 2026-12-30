@@ -88,6 +88,7 @@
 #include <reloco/default_allocator.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 
@@ -291,8 +292,8 @@ public:
     }
 
     mmio_gpu_command_buffer_device dev(alloc);
-    const std::size_t bytes = capacity * command_slot_size;
-    const std::size_t aligned_bytes = (bytes + page_size - 1) & ~(page_size - 1);
+    RELOCO_ASSIGN_OR_RETURN(const std::size_t bytes, reloco::checked_mul<std::size_t>(capacity, command_slot_size));
+    RELOCO_ASSIGN_OR_RETURN(const std::size_t aligned_bytes, reloco::checked_next_multiple_of(bytes, page_size));
     // Zeroed: every slot decodes as `nop` until the guest fills it in.
     auto buffer = reloco::boxed_slice<std::byte>::try_allocate_aligned(alloc, aligned_bytes, std::byte{0}, page_size);
     if (!buffer) {

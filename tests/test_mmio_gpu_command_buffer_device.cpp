@@ -97,6 +97,14 @@ TEST(MmioGpuCommandBufferDeviceAllocation, ZeroCapacityIsRejected) {
   EXPECT_EQ(device::try_create(target, 0).error(), error::invalid_argument);
 }
 
+TEST(MmioGpuCommandBufferDeviceAllocation, CapacityThatNoMemoryHasIsRejected) {
+  gpu_accel_ref target;
+  // Of so many slots, all but one page wrapped away.
+  constexpr std::size_t slot = structo::hypervisor::mmio_gpu_command_buffer_device::command_slot_size;
+  EXPECT_FALSE(device::try_create(target, SIZE_MAX / slot + 2).has_value());
+  EXPECT_FALSE(device::try_create(target, SIZE_MAX / slot).has_value());
+}
+
 TEST(MmioGpuCommandBufferDeviceAllocation, DefaultConstructedDeviceIsEmptyAndSafeToDestroy) {
   device dev;
   EXPECT_EQ(dev.capacity(), 0u);

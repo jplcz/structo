@@ -40,7 +40,7 @@ public:
   static constexpr std::uint32_t base = 0x1000; ///< bus address of the first arena byte
 
   [[nodiscard]] usb_dma_buffer alloc(std::size_t size, std::size_t align) noexcept {
-    const std::size_t off = (used_ + align - 1) & ~(align - 1);
+    const std::size_t off = reloco::saturating_next_multiple_of<std::size_t>(used_, align);
     if (reloco::saturating_sum(off, size) > mem_.size())
       return {};
     used_ = off + size;

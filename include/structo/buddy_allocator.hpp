@@ -462,28 +462,34 @@ public:
 
         // Calculate the ideal aligned starting PFN within this block
         uint64_t block_pfn = block.pfn();
+        const uint64_t block_end_pfn = block_pfn + (1ULL << order) - 1;
         uint64_t start_pfn = block_pfn;
 
         if (start_pfn < c.low_pfn) {
           start_pfn = c.low_pfn;
         }
+        if (start_pfn > block_end_pfn)
+          continue;
 
         // Align up to requested alignment
-        start_pfn = (start_pfn + c.alignment_pages - 1) & ~(c.alignment_pages - 1);
+        start_pfn = reloco::saturating_next_multiple_of(start_pfn, c.alignment_pages);
+        if (start_pfn > block_end_pfn)
+          continue;
 
         // Check Boundary Crossing
         if (c.boundary_pages > 0) {
           uint64_t end_pfn = start_pfn + num_pages - 1;
           if ((start_pfn / c.boundary_pages) != (end_pfn / c.boundary_pages)) {
             // It crosses a boundary. Push start_pfn to the next boundary.
-            start_pfn = (start_pfn + c.boundary_pages) & ~(c.boundary_pages - 1);
+            start_pfn = reloco::saturating_next_multiple_of(start_pfn + 1, c.boundary_pages);
             // Re-apply alignment if the boundary push misaligned it
-            start_pfn = (start_pfn + c.alignment_pages - 1) & ~(c.alignment_pages - 1);
+            start_pfn = reloco::saturating_next_multiple_of(start_pfn, c.alignment_pages);
+            if (start_pfn > block_end_pfn)
+              continue;
           }
         }
 
         uint64_t end_pfn = start_pfn + num_pages - 1;
-        uint64_t block_end_pfn = block_pfn + (1ULL << order) - 1;
 
         // Verify it still fits inside this buddy block and satisfies high_pfn
         if (end_pfn <= block_end_pfn && end_pfn <= c.high_pfn) {

@@ -76,6 +76,7 @@
 #include <cstdint>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/iterator.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
@@ -119,7 +120,9 @@ namespace detail {
 
 /** @brief Rounds `value` up to the next multiple of 8, matching every
  * Multiboot2 tag's mandatory 8-byte alignment padding. */
-[[nodiscard]] constexpr std::size_t align8(std::size_t value) noexcept { return (value + 7) & ~std::size_t{7}; }
+[[nodiscard]] constexpr std::size_t align8(std::size_t value) noexcept {
+  return reloco::next_multiple_of<std::size_t>(value, 8);
+}
 
 } // namespace detail
 

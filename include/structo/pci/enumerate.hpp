@@ -36,6 +36,7 @@
 #include <reloco/array.hpp>
 #include <reloco/error.hpp>
 #include <reloco/external_vector.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 
@@ -358,7 +359,7 @@ struct need {
     reloco::array<detail::need, 3> own{};
     auto add = [&own](window_kind k, std::uint64_t size, std::uint64_t align) {
       detail::need &n = own[detail::index_of(k)];
-      n.size += size;
+      n.size = reloco::saturating_sum(n.size, size);
       n.align = n.align < align ? align : n.align;
     };
     device &d = devices[i];
@@ -372,7 +373,7 @@ struct need {
           continue;
         const std::uint64_t step = detail::window_step(w.kind);
         w.bus_address = w.bus_address < step ? step : w.bus_address;
-        w.size = (w.size + w.bus_address - 1) & ~(w.bus_address - 1);
+        w.size = reloco::saturating_next_multiple_of(w.size, w.bus_address);
         if (w.kind == window_kind::io && !d.bridge_io)
           w.size = 0; // The I/O BARs below stay unassigned.
         else
@@ -381,11 +382,11 @@ struct need {
     }
     for (std::size_t k = 0; k < 3; ++k) {
       if (parent == device::npos) {
-        total[k].size += own[k].size;
+        total[k].size = reloco::saturating_sum(total[k].size, own[k].size);
         total[k].align = total[k].align < own[k].align ? own[k].align : total[k].align;
       } else {
         host_window &w = devices[parent].windows[k];
-        w.size += own[k].size;
+        w.size = reloco::saturating_sum(w.size, own[k].size);
         w.bus_address = w.bus_address < own[k].align ? own[k].align : w.bus_address;
       }
     }

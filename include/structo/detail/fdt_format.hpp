@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 #include <reloco/string_view.hpp>
@@ -46,7 +47,7 @@ inline constexpr uint32_t token_end = 9u;
 inline constexpr std::size_t header_size = 40; // 10 big-endian uint32 fields.
 
 [[nodiscard]] inline constexpr std::size_t align4(std::size_t n) noexcept {
-  return (n + 3u) & ~static_cast<std::size_t>(3u);
+  return reloco::next_multiple_of<std::size_t>(n, 4);
 }
 
 /** @brief Stores `v` big-endian at `out[at, at + 4)`; traps if that is out of bounds. */

@@ -334,6 +334,23 @@ TEST_F(BuddyAllocatorTest, Constrained_AlignmentAndLowPfn) {
   }
 }
 
+// Rounded up, the lowest page became 0, which is in front of every block that is looked at.
+TEST_F(BuddyAllocatorTest, Constrained_LowestPageBehindEverything) {
+  RELOCO_UNSAFE("only this thread uses the mock page array") {
+    test_allocator allocator;
+    allocator.free_n(test_page::from_os_page(256), 256);
+    for (const uint64_t low : {~uint64_t{0}, ~uint64_t{0} - 2, uint64_t{512}}) {
+      for (const uint64_t boundary : {uint64_t{0}, uint64_t{16}}) {
+        test_allocator::physical_constraint c;
+        c.low_pfn = low;
+        c.alignment_pages = 4;
+        c.boundary_pages = boundary;
+        EXPECT_FALSE(allocator.allocate_constrained(3, c).has_value()) << low << ' ' << boundary;
+      }
+    }
+  }
+}
+
 TEST_F(BuddyAllocatorTest, Constrained_BoundaryCrossingPrevention) {
   RELOCO_UNSAFE("only this thread uses the mock page array") {
     test_allocator allocator;

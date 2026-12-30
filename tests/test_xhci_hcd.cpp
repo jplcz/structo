@@ -165,7 +165,7 @@ struct sim_env {
     ++alloc_count_;
     if (fail_alloc_at != 0 && alloc_count_ == fail_alloc_at)
       return {};
-    const std::size_t off = (bump_ + align - 1) & ~(align - 1);
+    const std::size_t off = reloco::saturating_next_multiple_of<std::size_t>(bump_, align);
     if (reloco::saturating_sum(off, size) > arena_size || n_blocks_ == blocks_.size())
       return {};
     bump_ = off + size;

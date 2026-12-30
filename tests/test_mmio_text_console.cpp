@@ -62,6 +62,12 @@ TEST(MmioTextConsoleAllocation, ZeroDimensionsAreRejected) {
   EXPECT_EQ(mmio_text_console::try_create(80, 0).error(), error::invalid_argument);
 }
 
+TEST(MmioTextConsoleAllocation, DimensionsThatNoMemoryHasAreRejected) {
+  EXPECT_FALSE(mmio_text_console::try_create(SIZE_MAX / 2 + 1, 1).has_value()); // the bytes of all cells were 0
+  EXPECT_FALSE(mmio_text_console::try_create(SIZE_MAX / 2 + 1, 2).has_value());
+  EXPECT_FALSE(mmio_text_console::try_create(1, SIZE_MAX / 2).has_value()); // rounded up to pages, too
+}
+
 TEST(MmioTextConsoleAllocation, DefaultConstructedConsoleIsEmptyAndSafeToDestroy) {
   mmio_text_console console;
   EXPECT_EQ(console.columns(), 0u);

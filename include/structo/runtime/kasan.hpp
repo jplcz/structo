@@ -425,7 +425,7 @@ public:
   STRUCTO_KASAN_NO_SANITIZE static void on_alloc(std::uintptr_t address, std::size_t requested, std::size_t usable,
                                                  std::uint8_t redzone = kasan_shadow::heap_redzone) noexcept {
     unpoison(address, requested);
-    const std::size_t rounded = (requested + kasan_granule - 1) & ~(kasan_granule - 1);
+    const std::size_t rounded = reloco::saturating_next_multiple_of<std::size_t>(requested, kasan_granule);
     if (usable > rounded) {
       poison(address + rounded, usable - rounded, redzone);
     }
@@ -517,7 +517,8 @@ public:
       all = reloco::span<const detail::asan_global>(globals, count);
     }
     for (const detail::asan_global &g : all) {
-      const std::uintptr_t rounded = (g.beg + g.size + kasan_granule - 1) & ~std::uintptr_t{kasan_granule - 1};
+      const std::uintptr_t rounded =
+          reloco::saturating_next_multiple_of<std::uintptr_t>(reloco::saturating_sum(g.beg, g.size), kasan_granule);
       unpoison(g.beg, g.size);
       if (reloco::saturating_sum(g.beg, g.size_with_redzone) > rounded) {
         poison(rounded, static_cast<std::size_t>(g.beg + g.size_with_redzone - rounded), kasan_shadow::global_redzone);
@@ -546,9 +547,9 @@ public:
   /** @brief `__asan_alloca_poison`: redzones around an `alloca`/VLA block of @p size bytes at @p address. */
   STRUCTO_KASAN_NO_SANITIZE static void alloca_poison(std::uintptr_t address, std::size_t size) noexcept {
     constexpr std::size_t redzone = 32;
-    const std::size_t rounded_up = (size + kasan_granule - 1) & ~(kasan_granule - 1);
+    const std::size_t rounded_up = reloco::saturating_next_multiple_of<std::size_t>(size, kasan_granule);
     const std::size_t rounded_down = size & ~(kasan_granule - 1);
-    const std::size_t padding = ((size + redzone - 1) & ~(redzone - 1)) - rounded_up;
+    const std::size_t padding = reloco::saturating_next_multiple_of(size, redzone) - rounded_up;
     unpoison(address + rounded_down, size - rounded_down);
     poison(address - redzone, redzone, kasan_shadow::alloca_left);
     poison(address + rounded_up, padding + redzone, kasan_shadow::alloca_right);
@@ -757,7 +758,7 @@ public:
                                                                            std::size_t size) noexcept {
     const std::uintptr_t page_mask = shadow_page_size - 1;
     const std::uintptr_t memory_per_page = shadow_page_size * kasan_granule;
-    const std::uintptr_t begin = (address + memory_per_page - 1) & ~(memory_per_page - 1);
+    const std::uintptr_t begin = reloco::saturating_next_multiple_of(address, memory_per_page);
     const std::uintptr_t end = (address + size) & ~(memory_per_page - 1);
     // Page-aligned memory maps to page-aligned shadow only if the offset is page-aligned too.
     if (size == 0 || begin >= end || begin < address ||

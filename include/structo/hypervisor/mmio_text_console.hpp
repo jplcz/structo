@@ -84,6 +84,7 @@
 #include <reloco/default_allocator.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
+#include <reloco/int_ops.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/span.hpp>
 #include <utility>
@@ -152,8 +153,9 @@ public:
     if (columns == 0 || rows == 0 || page_size == 0 || (page_size & (page_size - 1)) != 0) {
       return reloco::unexpected(error::invalid_argument);
     }
-    const std::size_t cell_bytes = columns * rows * 2;
-    const std::size_t aligned_bytes = (cell_bytes + page_size - 1) & ~(page_size - 1);
+    RELOCO_ASSIGN_OR_RETURN(const std::size_t cells, reloco::checked_mul(columns, rows));
+    RELOCO_ASSIGN_OR_RETURN(const std::size_t cell_bytes, reloco::checked_mul<std::size_t>(cells, 2));
+    RELOCO_ASSIGN_OR_RETURN(const std::size_t aligned_bytes, reloco::checked_next_multiple_of(cell_bytes, page_size));
 
     // Zeroed, so no stale allocator memory leaks into the guest-mapped padding.
     RELOCO_ASSIGN_OR_RETURN(auto block, reloco::boxed_slice<std::byte>::try_allocate_aligned(alloc, aligned_bytes,
