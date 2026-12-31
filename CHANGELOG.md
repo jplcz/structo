@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.12.0
+
 Needs reloco 0.15.0 and microfmt 0.11.0 or newer.
 
 - `fs/squashfs.hpp`, `fs/erofs.hpp`, `fs/cpio.hpp`: the read-only filesystems of root partitions and of Linux's
