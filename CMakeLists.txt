@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 cmake_minimum_required(VERSION 3.20)
-project(jplcz_structo VERSION 0.11.0 LANGUAGES CXX)
+project(jplcz_structo VERSION 0.12.0 LANGUAGES CXX)
 
 # The oldest releases that work; also in conanfile.py and packaging/vcpkg.
 set(JPLCZ_STRUCTO_RELOCO_VERSION 0.15.0)
