@@ -14,7 +14,10 @@
 #include <cstdint>
 #include <utility>
 
+#include <reloco/cell.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/rc.hpp>
+#include <reloco/send_sync.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
 
@@ -235,3 +238,46 @@ TEST_F(GuardedSpinMutexTest, GuardGetAndGetMutMatchOperatorStar) {
   EXPECT_EQ(g.get(), 6);
   EXPECT_EQ(*g, 6);
 }
+
+// A global one is there without any code at the start: the compiler rejects this file if it is not
+// constant-initialized.
+#if defined(__cpp_constinit)
+#define TEST_CONSTINIT constinit
+#elif defined(__clang__)
+#define TEST_CONSTINIT [[clang::require_constant_initialization]]
+#else
+#define TEST_CONSTINIT
+#endif
+
+namespace {
+
+TEST_CONSTINIT const guarded_spin_mutex<int, kernel_spin_lock<fake_owner_traits>> global_count;
+TEST_CONSTINIT const guarded_spin_mutex<int, ticket_spin_lock<fake_owner_traits>, irq_guard<fake_irq_traits>>
+    global_without_irqs(5);
+TEST_CONSTINIT const guarded_spin_mutex<int, queue_spin_lock<fake_owner_traits>> global_queued(7);
+
+int count_globally() noexcept {
+  const auto g = global_count.lock();
+  return ++*g;
+}
+int count_without_irqs() noexcept {
+  return global_without_irqs.with_lock([](int &n) noexcept { return ++n; });
+}
+int count_queued() noexcept {
+  return global_queued.with_lock([](int &n) noexcept { return ++n; });
+}
+
+} // namespace
+
+TEST_F(GuardedSpinMutexTest, GlobalsAreConstantAndShared) {
+  EXPECT_EQ(count_globally(), 1);
+  EXPECT_EQ(count_globally(), 2);
+  EXPECT_EQ(count_without_irqs(), 6);
+  EXPECT_EQ(count_queued(), 8);
+}
+
+// As Rust's `unsafe impl<T: Send> Sync for Mutex<T>`.
+static_assert(reloco::is_sync_v<guarded_spin_mutex<int, kernel_spin_lock<fake_owner_traits>>>);
+static_assert(reloco::is_sync_v<guarded_spin_mutex<reloco::cell<int>, kernel_spin_lock<fake_owner_traits>>>);
+static_assert(!reloco::is_sync_v<guarded_spin_mutex<reloco::rc<int>, kernel_spin_lock<fake_owner_traits>>>);
+static_assert(!reloco::is_send_v<guarded_spin_mutex<reloco::rc<int>, kernel_spin_lock<fake_owner_traits>>>);

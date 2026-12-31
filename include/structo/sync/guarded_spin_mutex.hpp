@@ -102,6 +102,7 @@
 #include <reloco/detail/assert.hpp>
 #include <reloco/lifetime.hpp>
 #include <reloco/optional.hpp>
+#include <reloco/send_sync.hpp>
 #include <reloco/unsafe_cell.hpp>
 
 #include <type_traits>
@@ -355,3 +356,20 @@ private:
 };
 
 } // namespace structo::sync
+
+namespace reloco {
+
+/** @brief Moves to another thread with its value and its lock. */
+template <typename T, typename Lock, typename IrqLocker>
+struct RELOCO_UNSAFE("it owns its value and its lock; moved to another thread, only that thread reaches them")
+    is_send<structo::sync::guarded_spin_mutex<T, Lock, IrqLocker>>
+    : std::bool_constant<is_send_v<T> && is_send_v<Lock>> {};
+
+/** @brief Shared between threads, such as a global one, when its value may move between them: only the holder of the
+ * lock reaches it (Rust: `T: Send`). */
+template <typename T, typename Lock, typename IrqLocker>
+struct RELOCO_UNSAFE("the value is reached only through a guard, which holds the lock: one thread at a time")
+    is_sync<structo::sync::guarded_spin_mutex<T, Lock, IrqLocker>>
+    : std::bool_constant<is_send_v<T> && is_sync_v<Lock>> {};
+
+} // namespace reloco

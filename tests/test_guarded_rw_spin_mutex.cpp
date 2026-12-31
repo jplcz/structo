@@ -13,7 +13,9 @@
 #include <cstdint>
 #include <utility>
 
+#include <reloco/cell.hpp>
 #include <reloco/lifetime.hpp>
+#include <reloco/send_sync.hpp>
 
 // Test fixtures index raw buffers freely; bounds are checked by the assertions.
 
@@ -289,3 +291,44 @@ TEST_F(GuardedRwSpinMutexTest, WriteGuardGetAndGetMutMatchOperatorStar) {
   EXPECT_EQ(g.get(), 6);
   EXPECT_EQ(*g, 6);
 }
+
+// A global one is there without any code at the start: the compiler rejects this file if it is not
+// constant-initialized.
+#if defined(__cpp_constinit)
+#define TEST_CONSTINIT constinit
+#elif defined(__clang__)
+#define TEST_CONSTINIT [[clang::require_constant_initialization]]
+#else
+#define TEST_CONSTINIT
+#endif
+
+namespace {
+
+TEST_CONSTINIT const guarded_rw_spin_mutex<int, rw_spin_lock<fake_owner_traits>> global_count;
+TEST_CONSTINIT const guarded_rw_spin_mutex<int, queue_rw_spin_lock<fake_owner_traits>> global_queued(7);
+
+int count_globally() noexcept {
+  const auto g = global_count.write_lock();
+  return ++*g;
+}
+int read_globally() noexcept {
+  const auto g = global_count.read_lock();
+  return *g;
+}
+int count_queued() noexcept {
+  return global_queued.with_write_lock([](int &n) noexcept { return ++n; });
+}
+
+} // namespace
+
+TEST_F(GuardedRwSpinMutexTest, GlobalsAreConstantAndShared) {
+  EXPECT_EQ(count_globally(), 1);
+  EXPECT_EQ(count_globally(), 2);
+  EXPECT_EQ(read_globally(), 2);
+  EXPECT_EQ(count_queued(), 8);
+}
+
+// As Rust's `unsafe impl<T: Send + Sync> Sync for RwLock<T>`: many may read the value at once.
+static_assert(reloco::is_sync_v<guarded_rw_spin_mutex<int, rw_spin_lock<fake_owner_traits>>>);
+static_assert(!reloco::is_sync_v<guarded_rw_spin_mutex<reloco::cell<int>, rw_spin_lock<fake_owner_traits>>>);
+static_assert(reloco::is_send_v<guarded_rw_spin_mutex<reloco::cell<int>, rw_spin_lock<fake_owner_traits>>>);
