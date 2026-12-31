@@ -297,12 +297,14 @@ private:
   };
 
   [[nodiscard]] static const lock_class &class_of(const graph &g RELOCO_LIFETIMEBOUND, std::uint16_t number) noexcept {
+    RELOCO_ASSERT(number != 0, "lock_order: classes are counted from 1");
     RELOCO_UNSAFE("a lock is only noted as held once its class is there, and that stays") {
       return *g.classes[number - 1U];
     }
   }
 
   [[nodiscard]] bool seen(std::uint16_t a, std::uint16_t b) const noexcept {
+    RELOCO_ASSERT(a != 0 && b != 0, "lock_order: classes are counted from 1");
     return (seen_[a - 1U][(b - 1U) / 32].value.load(std::memory_order_relaxed) >> ((b - 1U) % 32) & 1) != 0;
   }
 
@@ -388,6 +390,7 @@ private:
 
   /// `second` was acquired with `first` held.
   RELOCO_NOINLINE void add(graph &g, std::uint16_t first, std::uint16_t second) const noexcept {
+    RELOCO_ASSERT(first != 0 && second != 0, "lock_order: classes are counted from 1");
     if (seen(first, second))
       return;
     const std::size_t a = first - 1U, b = second - 1U;
@@ -411,6 +414,7 @@ private:
 
   /// A class is taken in a way that it was not before.
   RELOCO_NOINLINE void use(graph &g, std::uint16_t number, std::uint8_t usage) const noexcept {
+    RELOCO_ASSERT(number != 0, "lock_order: classes are counted from 1");
     const std::size_t at = number - 1U;
     const auto added = static_cast<std::uint8_t>(usage & ~g.usage[at]);
     if (added == 0)

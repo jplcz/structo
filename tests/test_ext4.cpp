@@ -409,6 +409,7 @@ TEST_F(Ext4Test, CorruptMetadataReportsIoError) {
     // After mounting, overwrite everything past the group descriptors: inodes and directories become garbage.
     ram_disk disk = vars.at(0).disk;
     mounted m(disk);
+    ASSERT_GT(disk.mem.size(), 4096U);
     std::memset(disk.mem.data() + 4096, 0xFF, disk.mem.size() - 4096);
     std::vector<std::byte> buf(64);
     auto n = m.fs.try_read_file("/hello.txt", span<std::byte>(buf));
