@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Needs reloco 0.15.0 or newer.
+Needs reloco 0.15.0 and microfmt 0.11.0 or newer.
 
 - `fs/squashfs.hpp`, `fs/erofs.hpp`, `fs/cpio.hpp`: the read-only filesystems of root partitions and of Linux's
   initramfs, behind `filesystem_ref`. `fs/block_decompressor.hpp` picks the compression formats that are built in.

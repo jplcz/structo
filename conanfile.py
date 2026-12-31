@@ -27,8 +27,8 @@ class JplczStructoConan(ConanFile):
 
     def requirements(self):
         # Public headers include theirs, so consumers need them on their include path too.
-        self.requires("jplcz_reloco/[>=0.13.0]", transitive_headers=True)
-        self.requires("jplcz_microfmt/[>=0.10.0]", transitive_headers=True)
+        self.requires("jplcz_reloco/[>=0.15.0]", transitive_headers=True)
+        self.requires("jplcz_microfmt/[>=0.11.0]", transitive_headers=True)
 
     def package(self):
         copy(
