@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Needs reloco 0.16.0 and microfmt 0.11.0 or newer.
+
 - `guarded_spin_mutex` and `guarded_rw_spin_mutex` are `Sync` when their value allows it, so a global one passes
   reloco-tidy.
 
