@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Needs reloco 0.17.0 and microfmt 0.11.0 or newer.
+
 - `reloco_ipc_ring.h` with `RELOCO_IPC_PORT_CUSTOM`: a port for a side whose caches the other side does not see, or that
   has no 64-bit atomics. The page stays the same.
 - `reloco_ipc_consumer_init_at` and `ipc_consumer::create_at` go on at a given index after a crash; `index()` tells where
