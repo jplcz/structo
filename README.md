@@ -66,6 +66,8 @@ demonstrated in [examples/](examples):
 - **[`docs/ab_boot.md`](docs/ab_boot.md)** -- `boot::ab_loader`: two slots for
   a signed program, going back from one that does not work, and rollback
   protection.
+- **[`docs/display.md`](docs/display.md)** -- `display::`: video modes for
+  the firmware of a display controller, for small processors too
 - **[`docs/i2c_spi.md`](docs/i2c_spi.md)** -- I2C and SPI buses
   (`hw::i2c_ref`, `hw::spi_ref`) with drivers for common controllers, and
   `hw::spi_nor`: flash for reloco's `flash_store` and the boot loader.

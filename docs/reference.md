@@ -29,6 +29,7 @@ have a linked, standalone page going into more depth.
 - [Hypervisor: vCPU state & trap/hypercall dispatch](#hypervisor-vcpu-state-traphypercall-dispatch)
 - [VIRTIO virtqueues (`virtio/`)](#virtio-virtqueues-virtio)
 - [Boot loader protocols (`bootldr/`)](#boot-loader-protocols-bootldr)
+- [Displays (`display/`)](#displays-display)
 
 ## Boot & devicetree discovery
 
@@ -484,3 +485,9 @@ Usage guide: [virtq.md](virtq.md). Split and packed rings are both supported by 
 | [`crypto/hash_ref.hpp`](crypto.md) | `hash_ref`, `hash_operation`, `hash_traits<Tag>` | Traits-based hash handle; operations own (and can move) the backend state |
 | [`crypto/signature_verifier_ref.hpp`](crypto.md) | `signature_verifier_ref`, `signature_verifier_traits<Tag>` | RSA PKCS#1 v1.5 / PSS and ECDSA signature verification over a digest |
 | [`crypto/image_verify.hpp`](crypto.md) | `try_check_digest`, `try_verify_image` | Constant-time digest check and hash-then-verify for boot images |
+
+## Displays (`display/`)
+
+| Header | Types | What it does |
+|---|---|---|
+| [`display/video_timing.hpp`](display.md) | `video_timing`, `all_modes`, `no_modes`, `calculate_timing`, `output_limits`, `mode_picker` | The standard video modes, the formulas for others, and the choice of one |

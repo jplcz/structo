@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- New directory `display/` for the firmware of display controllers (`docs/display.md`). It is small enough for RISC-V
+  cores without multiplication and division:
+  - `video_timing.hpp`: the standard modes of CTA-861 and VESA DMT, the formulas GTF and CVT, and `mode_picker`, which
+    finds the best mode that the monitor and the hardware can both do.
+
 ## v0.14.0
 
 Needs reloco 0.17.0 and microfmt 0.11.0 or newer.

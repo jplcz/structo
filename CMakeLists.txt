@@ -403,6 +403,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_console_ref.cpp
         tests/test_console_uart.cpp
         tests/test_vga_text_console.cpp
+        tests/test_video_timing.cpp
         tests/test_framebuffer_console.cpp
         tests/test_vt100.cpp
         tests/test_bare_metal_platform.cpp
