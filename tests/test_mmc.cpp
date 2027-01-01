@@ -293,7 +293,7 @@ struct sdhci_model {
     case 0x14:
     case 0x18:
     case 0x1C:
-      return response[(a - 0x10) / 4];
+      return response[static_cast<std::size_t>((a - 0x10) / 4)];
     case 0x20: {
       mistakes += !running || !reading ? 1 : 0;
       std::uint32_t v = 0;
@@ -601,6 +601,30 @@ TEST_P(Mmc, ReadsAndWrites) {
   EXPECT_EQ(b.mistakes(), 0u);
 }
 
+// Some controllers fail with more than one block in a command.
+TEST_P(Mmc, UsesOneBlockAtATime) {
+  hw::sdhci_options opts;
+  opts.max_blocks = 1;
+  const bench one(GetParam(), opts);
+  one.chip().ext_csd[166] = 0x10; // an eMMC that could write 8 KiB of its RPMB at once
+  auto c = one.open();
+  ASSERT_TRUE(c);
+  one.chip().commands.clear();
+  const auto data = pattern<5 * 512>(4);
+  reloco::array<std::byte, 5 * 512> got{};
+  ASSERT_TRUE(c->try_write_blocks(9, data));
+  ASSERT_TRUE(c->try_read_blocks(9, got));
+  EXPECT_EQ(got, data);
+  for (const std::uint32_t i : one.chip().commands)
+    EXPECT_TRUE(i == 13 || i == 17 || i == 24) << i;
+  if (GetParam().type == card_type::emmc) {
+    EXPECT_EQ(c->info().rpmb_atomic_blocks, 32u);
+    EXPECT_EQ(c->rpmb_port().rpmb_most_written(), 1u); // but the controller cannot
+    EXPECT_EQ(c->rpmb_port().rpmb_most_read(), 1u);
+  }
+  EXPECT_EQ(one.mistakes(), 0u);
+}
+
 TEST_P(Mmc, GoesOnAfterAnError) {
   auto c = b.open();
   ASSERT_TRUE(c);
@@ -670,6 +694,13 @@ TEST(Emmc, SendsRpmbFrames) {
   EXPECT_EQ(sent, (std::vector<std::uint32_t>{6, 23, 25, 23, 18}));
   EXPECT_EQ(b.chip().stops, 0u);
   EXPECT_EQ(error_of(port.rpmb_send(frame.as_span().first(256), false)), error::invalid_argument);
+  EXPECT_EQ(port.rpmb_most_written(), 1u); // this one does not say that it can write more at once
+  EXPECT_GE(port.rpmb_most_read(), 8u);
+  const auto many = pattern<4 * 512>(3);
+  reloco::array<std::byte, 4 * 512> back{};
+  ASSERT_TRUE(port.rpmb_send(many, true));
+  ASSERT_TRUE(port.rpmb_receive(back));
+  EXPECT_EQ(back, many);
   ASSERT_TRUE(c->try_read_blocks(0, got)); // back in the main partition
   EXPECT_EQ(b.chip().ext_csd[179] & 7, 0);
   EXPECT_EQ(b.mistakes(), 0u);

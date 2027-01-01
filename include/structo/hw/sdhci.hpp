@@ -52,6 +52,7 @@ struct sdhci_options {
   std::uint8_t max_width = 8;       ///< The data lines the board has. 8 are used only if the controller has them.
   bool card_detect = true;          ///< Whether the board tells the controller that a card is there.
   bool write_protect = true;        ///< Whether it tells the position of a card's switch.
+  std::uint32_t max_blocks = 0xFFFF; ///< In one command. 1 for controllers that fail with more; or what they can do.
   std::uint32_t timeout_ms = 1'000; ///< Without progress, besides that of a command.
 };
 
@@ -118,7 +119,10 @@ public:
     return own < opts_.max_width ? own : opts_.max_width;
   }
   [[nodiscard]] bool high_speed() const noexcept { return (caps_ & (1u << 21)) != 0; }
-  [[nodiscard]] std::size_t max_transfer() const noexcept { return use_dma_ ? transfer_size_ : 0xFFFF * 512u; }
+  [[nodiscard]] std::size_t max_transfer() const noexcept {
+    const std::size_t own = use_dma_ ? transfer_size_ : 0xFFFF * 512u;
+    return std::min(own, std::size_t{std::clamp<std::uint32_t>(opts_.max_blocks, 1, 0xFFFF)} * 512u);
+  }
   [[nodiscard]] bool write_protected() const noexcept {
     if (!opts_.write_protect || (caps_ >> 30) == 1)
       return false;

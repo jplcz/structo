@@ -99,6 +99,9 @@ struct keys {
   reloco::result<reloco::sha256_digest> mac(reloco::span<const std::byte> message) const noexcept {
     return key.mac(message);
   }
+  reloco::result<reloco::sha256_digest> mac_frames(reloco::span<const std::byte> frames) const noexcept {
+    return key.mac_frames(frames); // for several blocks at once
+  }
   reloco::result<void> random(reloco::span<std::byte> out) const noexcept { // which nobody should use elsewhere
     for (std::byte &b : out) {
       seed = seed * 1'103'515'245 + 12345;
@@ -134,6 +137,11 @@ void test_partitions(const card_type &card, bool first_time) {
   check(counter.advance_to(first_time ? 7 : 9).has_value() && counter.advance_to(2).has_value(), "RPMB: it advances");
   const auto now = counter.read();
   check(now && *now == (first_time ? 7u : 9u), "RPMB: and does not go back");
+  reloco::array<std::byte, 4 * 256> four{};
+  reloco::array<std::byte, 4 * 512> frames{};
+  check(store.most_read() >= 4 && store.read(1, four, frames) && store.most_read() >= 4 &&
+            reloco::span<const std::byte>(four).subspan(2 * 256, 256).front() != std::byte{0},
+        "RPMB: reads several blocks at once");
   store_type other(port, wrong);
   reloco::array<std::byte, 256> some{};
   const auto refused = other.write(3, some);

@@ -51,6 +51,10 @@ nothing to go back to until the next update. Have a way to recover.
 512 bytes: `mmc_card::rpmb_port()` for an [eMMC](mmc.md). `Env` makes the HMAC, with `rpmb_key` or a crypto unit, and
 random numbers. `program_key()` works once in the life of a device. NVMe's RPMB has another format and is not supported.
 
+Several blocks can be read and written at once, if the device and its controller can. A write that failed may still be
+done later, if somebody between the host and the device wants so (CVE-2020-13799). `write()` is never deceived by such an
+older write, but after an error, or a start, write something before you trust what you read; `hw/rpmb.hpp` says more.
+
 ## Tested
 
 [`examples/baremetal_qemu_virt_ab_boot`](../examples/baremetal_qemu_virt_ab_boot) goes through updates, a broken version

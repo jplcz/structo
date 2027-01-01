@@ -23,6 +23,9 @@ RELOCO_RETURN_IF_ERROR(disk.try_read_blocks(0, buffer));
 - All calls are polled, and one thread at a time may use a card, with all its partitions.
 - `try_open()` finds the number of data lines and the speed: up to 50 MHz for SD cards, 52 MHz for eMMC.
 - A write returns when the data is in the flash. An eMMC's cache stays off.
+- Some controllers fail with more than one block in a command: set `sdhci_options::max_blocks` to 1. RPMB then uses one
+  block at a time, too. Its commands are still those for several blocks (CMD23 with 18 or 25), as eMMCs have no others
+  for it.
 - After a card was changed, call `host.start()` and `try_open()` again. `card_present()` tells whether one is there.
 
 ## Partitions of an eMMC

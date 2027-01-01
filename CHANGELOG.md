@@ -8,6 +8,13 @@
   each side is.
 - `commit` and `consume` of a ring's transaction stop the program if they are given more bytes than it has.
 - `reloco_ipc_ring.h` compiles as C again.
+- `hw::rpmb`:
+  - `write` is no longer deceived by an older write that was held back and comes through in its place (CVE-2020-13799).
+    It also tries again after an error.
+  - Reads and writes several blocks at once, where the eMMC and its controller can. It goes back to one block if that
+    fails.
+  - Keeps the write counter, so a write has 3 transfers instead of 5.
+- `sdhci_options::max_blocks`, for SD host controllers that fail with more than one block in a command.
 
 ## v0.13.0
 

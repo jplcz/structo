@@ -52,6 +52,7 @@ struct mmc_card_info {
   std::uint64_t blocks = 0;              ///< Of 512 bytes, in the main partition.
   std::uint32_t boot_blocks = 0;         ///< eMMC: in each of the two boot partitions.
   std::uint32_t rpmb_blocks = 0;         ///< eMMC: of 512 bytes, in the RPMB. It holds twice as many of 256 bytes.
+  std::uint32_t rpmb_atomic_blocks = 1;  ///< eMMC: of 256 bytes, that one RPMB write has all or none of: 1 or 32.
   reloco::array<std::uint32_t, 4> cid{}; ///< The card's identification, the highest bits first.
   mmc_bus bus{};                         ///< How it is driven.
   bool read_only = false;
@@ -247,14 +248,15 @@ private:
     return {};
   }
 
-  /** One frame of the RPMB: a write is told in advance how many blocks there are, and whether to be atomic. */
-  [[nodiscard]] RELOCO_NOINLINE reloco::result<void> rpmb_frame(mmc_command c, bool reliable) const noexcept {
+  /** Frames of the RPMB: a write is told in advance how many blocks there are, and whether to be atomic. */
+  [[nodiscard]] RELOCO_NOINLINE reloco::result<void> rpmb_frames(mmc_command c, bool reliable) const noexcept {
     if (info_.rpmb_blocks == 0)
       return reloco::unexpected(error::unsupported_operation);
-    if (c.data_size() != block_size)
+    if (c.data_size() == 0 || c.data_size() % block_size != 0 || c.data_size() > most())
       return reloco::unexpected(error::invalid_argument);
     RELOCO_RETURN_IF_ERROR(select(rpmb));
-    RELOCO_RETURN_IF_ERROR(send(23, 1u | (reliable ? 1u << 31 : 0u)));
+    RELOCO_RETURN_IF_ERROR(
+        send(23, static_cast<std::uint32_t>(c.data_size() / block_size) | (reliable ? 1u << 31 : 0u)));
     c.multiple = true;
     c.timeout_ms = busy_ms;
     if (const auto r = run(c); !r) {
@@ -425,6 +427,7 @@ private:
     info_.blocks = by_blocks_ ? count : old_capacity(csd);
     info_.boot_blocks = byte(226) * 256;
     info_.rpmb_blocks = byte(168) * 256;
+    info_.rpmb_atomic_blocks = (byte(166) & 0x10) != 0 ? 32 : 1; // what byte 222 says is not always true
     partition_config_ = static_cast<std::uint8_t>(byte(179));
     partition_.set(static_cast<std::uint8_t>(partition_config_ & 7));
     if (!by_blocks_)
@@ -493,17 +496,22 @@ private:
 /** @brief The `Transport` of `rpmb`; see `mmc_card::rpmb_port()`. */
 template <typename Host, typename Env> class RELOCO_POINTER emmc_rpmb_port {
 public:
+  /** @brief How many frames the eMMC writes all or not at all, if the controller can send so many. */
+  [[nodiscard]] std::size_t rpmb_most_written() const noexcept {
+    return card_.info_.rpmb_atomic_blocks <= rpmb_most_read() ? card_.info_.rpmb_atomic_blocks : 1;
+  }
+  [[nodiscard]] std::size_t rpmb_most_read() const noexcept { return card_.most() / 512; }
   [[nodiscard]] reloco::result<void> rpmb_send(reloco::span<const std::byte> frame, bool reliable) noexcept {
     mmc_command c;
     c.index = 25;
     c.out = frame;
-    return card_.rpmb_frame(c, reliable);
+    return card_.rpmb_frames(c, reliable);
   }
   [[nodiscard]] reloco::result<void> rpmb_receive(reloco::span<std::byte> frame) noexcept {
     mmc_command c;
     c.index = 18;
     c.in = frame;
-    return card_.rpmb_frame(c, false);
+    return card_.rpmb_frames(c, false);
   }
 
 private:
