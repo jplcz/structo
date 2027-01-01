@@ -53,6 +53,10 @@
  * absent either one, every trap below falls back to a plain
  * `RELOCO_ASSERT` exactly as documented.
  *
+ * It can starve a core: on small in-order cores, one that takes the lock
+ * again right after it let go can win every time. Use `ticket_spin_lock`,
+ * which has the same `Traits`, where cores compete for a lock in a loop.
+ *
  * Like `reloco::spin_lock`, never fair and never adaptive: a contended
  * `lock()` spins forever (with `structo::sync::backoff` thinning the
  * polling rate as contention persists) rather than parking or falling

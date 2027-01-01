@@ -67,6 +67,12 @@ A waiting core looks at the lock less and less often, up to 1024 `spin_loop()` c
 std::uint32_t backoff_limit` in `Traits` lowers that, for small cores with short critical sections; see
 [`backoff`](backoff.md).
 
+**It can starve a core.** On small in-order cores, one that takes the
+lock again right after it let go can win every time: in a measurement
+with two cores, one of them had all of its 300 turns before the other
+got its first. Use [`ticket_spin_lock<Traits>`](ticket_spin_lock.md),
+which has the same `Traits`, where cores compete for a lock in a loop.
+
 Like `reloco::spin_lock`, never fair and never adaptive: a contended
 `lock()` spins forever rather than parking or falling back to a
 blocking wait. Only appropriate where spinning is known to be short --
