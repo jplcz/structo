@@ -8,6 +8,7 @@
 // It answers requests, has registers and an EDID, and sees its link only if the source sends with the right levels.
 
 #include <structo/display/dp_aux.hpp>
+#include <structo/display/dp_link.hpp>
 
 #include <reloco/array.hpp>
 #include <reloco/span.hpp>
@@ -54,6 +55,7 @@ struct dp_monitor {
   std::uint8_t rate = 0;
   std::uint8_t lane_count = 0;
   unsigned pattern = 0;
+  unsigned links = 0; ///< How many were tried.
   reloco::array<std::uint8_t, 4> swing{};
   reloco::array<std::uint8_t, 4> pre{};
 
@@ -117,6 +119,18 @@ struct dp_monitor {
 
   /** Time passes. */
   void wait_us(std::uint32_t time) { waited_us += time; }
+
+  /** The sender, as `dp_link` wants it. */
+  void set_link(std::uint8_t new_rate, std::uint8_t new_lanes) {
+    rate = new_rate;
+    lane_count = new_lanes;
+    ++links;
+  }
+  void set_pattern(structo::display::dp_pattern p) { pattern = static_cast<unsigned>(p); }
+  void set_level(std::uint8_t lane, structo::display::dp_level level) {
+    swing[lane] = level.swing;
+    pre[lane] = level.pre_emphasis;
+  }
 
   /** Registers. */
   std::size_t native(bool reads, std::uint32_t address, std::size_t size, reloco::span<const std::byte> request,

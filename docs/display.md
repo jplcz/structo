@@ -148,3 +148,38 @@ the reply from the interrupt. It answers with what comes next.
 
 Some cases that are easily missed: a busy I2C bus must not get a write twice, so it is only asked for the state. It may
 give fewer bytes than were asked for. And it must be freed after an error too, or the next read of the EDID fails.
+
+## The link of DisplayPort
+
+`display/dp_link.hpp`
+
+Source and monitor must first agree on a rate, a number of lanes and the strength of the signal. The source sends
+patterns, and the monitor tells in its registers what it sees and what it would like to have. `dp_link` needs three more
+functions of the hardware than `dp_aux`:
+
+| Function | |
+|---|---|
+| `set_link(rate, lanes)` | 6, 10, 20 or 30 in units of 0.27 Gbit/s, and 1, 2 or 4. It returns when the clock is stable. |
+| `set_pattern(pattern)` | What all lanes send |
+| `set_level(lane, level)` | Swing and pre-emphasis of one lane |
+
+```cpp
+structo::display::dp_link<my_port> link(port, source);
+RELOCO_RETURN_IF_ERROR(link.connect());                    // what can it do? and wake up
+RELOCO_ASSIGN_OR_RETURN(const auto got, link.train());
+limits.max_pixel_khz = got.max_pixel_khz(24);              // then choose the mode
+if (const auto stream = stream_for(mode, got, format))     // the MSA, and M and N of the clock
+  send(*stream);
+```
+
+`train()` begins with the fastest link that both sides can do. If the monitor does not understand it, slower rates
+follow, and then the same rates with half of the lanes, as a broken lane is often the cause. So a bad cable gives a
+smaller picture and not none.
+
+After a short pulse on the hot-plug wire, call `check()`. If `link_good` is false, train again, with the picture off. If
+`monitor_changed` is true, a monitor was plugged into an adapter or out of it.
+
+All calls return when they are done. A training that works at once needs about a millisecond, or 32 with a slow monitor.
+
+Not here: several monitors on one connector (MST), compression (DSC), content protection, and the rates of
+DisplayPort 2.0.

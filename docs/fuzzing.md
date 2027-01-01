@@ -22,6 +22,7 @@ harnesses that give damaged versions of it to structo, under AddressSanitizer an
 | `fuzz_packets` | Ethernet, ARP, IPv4 and IPv6, UDP, TCP, DHCP, TFTP, PPP | Parts of a packet lie within it |
 | `fuzz_records` | Crash dumps, symbol tables, TPM event logs and answers | Lists end |
 | `fuzz_edid` | EDIDs of monitors with any contents | A mode that is found has a size, a clock and pauses, and is the same once written and read again |
+| `fuzz_display_port` | A DisplayPort monitor that gives any replies | Each transfer ends, and a link that was trained is one that both sides can do |
 | `fuzz_rpmb_files` | The files of an RPMB, in a volume with changed blocks | After each change, the files are those of a simple model, also once mounted again |
 | `fuzz_usb` | Descriptors, HID reports, serial, Ethernet and mass storage, from a device that says anything | Descriptors lie within what was sent |
 

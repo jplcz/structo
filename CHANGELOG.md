@@ -11,6 +11,8 @@
   - `infoframe.hpp`: the InfoFrames of HDMI (picture, source, sound, HDR), and the packets of DisplayPort for the same.
   - `dp_aux.hpp`: the AUX channel of DisplayPort: registers of the monitor and its EDID, with the retries that real
     monitors need.
+  - `dp_link.hpp`: trains the link of DisplayPort 1.1 to 1.4, with slower links for bad cables, and computes what the
+    source must send with the picture.
 
 ## v0.14.0
 
