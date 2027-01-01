@@ -8,6 +8,7 @@
     finds the best mode that the monitor and the hardware can both do.
   - `edid.hpp`: reads an EDID with CTA-861 and DisplayID extensions, block by block, and gives on each mode at once.
     `edid_writer.hpp` makes one, such as for the model of a monitor.
+  - `infoframe.hpp`: the InfoFrames of HDMI (picture, source, sound, HDR), and the packets of DisplayPort for the same.
 
 ## v0.14.0
 

@@ -91,3 +91,27 @@ made longer, as Linux does. Modes that the hardware cannot do are found too: alw
 
 `display/edid_writer.hpp` makes an EDID 1.4, for tests, simulators and devices that receive video. Nobody forbids 1.4
 for HDMI in practice, but its specification asks for 1.3.
+
+## What the source says
+
+`display/infoframe.hpp`
+
+A monitor must be told what the numbers of the pixels mean. `best_format()` chooses RGB with the range of numbers that
+the monitor expects: televisions take 16 as black for their own modes, unless their EDID says that they can be told
+otherwise. If the range is wrong, the picture is grey or loses its dark parts.
+
+| | HDMI | DisplayPort |
+|---|---|---|
+| Encoding, colours, range | `avi_infoframe()`, with each picture | the bits of the MSA, or `vsc_packet()` for BT.2020 and YCbCr 4:2:0 |
+| 4K up to 30 Hz, for monitors of HDMI 1.4 | `hdmi_vendor_infoframe()`, if it gives one | |
+| Who sends | `spd_infoframe()` | |
+| Sound (PCM) | `audio_infoframe()` | `audio_packet()` |
+| HDR | `hdr_infoframe()` | `hdr_packet()` |
+| Without delay, for games | `low_latency_infoframe()` | |
+
+A `hdmi_packet` has the header of 3 bytes and the body of 28 with the checksum, a `dp_packet` has 4 and 32. What follows
+them on the cable for error correction is the work of the hardware. A DVI monitor (`info().hdmi.hdmi` is false) must not
+get any.
+
+Not here: the packet that announces more than 8 bits per colour in HDMI, which follows the pixels' phase and so comes
+from the hardware, and the clock packets of its sound.

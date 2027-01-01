@@ -405,6 +405,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_vga_text_console.cpp
         tests/test_video_timing.cpp
         tests/test_edid.cpp
+        tests/test_infoframe.cpp
         tests/test_framebuffer_console.cpp
         tests/test_vt100.cpp
         tests/test_bare_metal_platform.cpp
