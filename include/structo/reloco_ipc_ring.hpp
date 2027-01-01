@@ -96,15 +96,15 @@
 
 #include "reloco_ipc_ring.h"
 
-// This wrapper is C++-only (userspace), unlike reloco_ipc_ring.h which also
-// supports plain C and kernel builds -- so, unlike that header's separate
-// LOAD_RELAXED-then-STORE_RELEASE pair (kept there for portability to
-// backends without a generic RMW builtin), the index-commit path here can
-// use a single atomic read-modify-write. This removes the (currently
-// harmless, single-writer-only) window between reading the old index and
-// storing the new one, and better documents that this line is *the*
-// linearization point for this side of the SPSC handoff.
+// Moves the own index on. This wrapper is C++-only (userspace), unlike reloco_ipc_ring.h which also supports plain C
+// and kernel builds, so it can use a single atomic read-modify-write: that line is *the* linearization point for this
+// side of the SPSC handoff. With a port there may be no such instruction, and the index has one writer: loading and
+// storing it is enough.
+#ifdef RELOCO_IPC_PORT_CUSTOM
+#define RELOCO_IPC_FETCH_ADD_RELEASE(ptr, val) RELOCO_IPC_STORE_RELEASE((ptr), RELOCO_IPC_LOAD_RELAXED(ptr) + (val))
+#else
 #define RELOCO_IPC_FETCH_ADD_RELEASE(ptr, val) __atomic_fetch_add((ptr), (val), __ATOMIC_RELEASE)
+#endif
 
 namespace reloco {
 
@@ -171,6 +171,9 @@ public:
     }
   }
 
+  /** @brief The index of the next byte that is written: how many were since the page was made, if it began with 0. */
+  [[nodiscard]] uint64_t index() const noexcept { return RELOCO_IPC_LOAD_RELAXED(&page().write_idx); }
+
   // Disable Copy
   ipc_producer(const ipc_producer &) = delete;
   ipc_producer &operator=(const ipc_producer &) = delete;
@@ -228,7 +231,9 @@ public:
     [[nodiscard]] span<uint8_t> chunk1() const noexcept RELOCO_LIFETIMEBOUND { return spans_.first; }
     [[nodiscard]] span<uint8_t> chunk2() const noexcept RELOCO_LIFETIMEBOUND { return spans_.second; }
 
+    /** @brief Publishes the first @p bytes of both chunks together: no more than they have. */
     void commit(size_type bytes) && noexcept {
+      RELOCO_ASSERT(bytes <= spans_.first.size() + spans_.second.size(), "reloco_ipc_ring: commits more than it has");
       if (const reloco::optional<ipc_producer &> p = std::exchange(p_, reloco::nullopt)) {
         p->commit(bytes);
       }
@@ -293,7 +298,15 @@ private:
     return std::pair<span<uint8_t>, span<uint8_t>>{s1, s2};
   }
 
-  void commit(size_type bytes) & noexcept { RELOCO_IPC_FETCH_ADD_RELEASE(&page().write_idx, bytes); }
+  void commit(size_type bytes) & noexcept {
+    reloco_ipc_spsc_page &page = this->page();
+#ifdef RELOCO_IPC_PORT_CUSTOM
+    RELOCO_UNSAFE("the page is mounted, and the transaction had at least so many bytes") {
+      reloco_ipc_after_payload_write(&page, RELOCO_IPC_LOAD_RELAXED(&page.write_idx), ctx_.capacity, bytes);
+    }
+#endif
+    RELOCO_IPC_FETCH_ADD_RELEASE(&page.write_idx, bytes);
+  }
 
   // The mounted page: create() checked it, and the producer borrows its mapping.
   [[nodiscard]] reloco_ipc_spsc_page &page() const noexcept RELOCO_LIFETIMEBOUND {
@@ -345,6 +358,40 @@ public:
       return c;
     }
   }
+
+  /**
+   * @brief Mounts the page for reading from the index @p start on, as after a crash; what is before it counts as read.
+   * It cannot go back before the page's `read_idx`; see `reloco_ipc_consumer_init_at`.
+   * @return `invalid_argument` as from `create`, or if @p start is not within what there is to read;
+   * `security_violation` if the indexes of the page cannot be true.
+   */
+  [[nodiscard]] static result<ipc_consumer> create_at(span<uint8_t> mapping RELOCO_LIFETIMEBOUND,
+                                                      uint32_t expected_capacity_bytes, uint64_t start) noexcept {
+    if (!detail::ipc_mapping_fits(mapping, expected_capacity_bytes)) {
+      return reloco::unexpected(error::invalid_argument);
+    }
+    RELOCO_UNSAFE("the mapping was checked to hold an aligned page header and its payload, and the result borrows it") {
+      return unsafe_create_at(mapping.data(), expected_capacity_bytes, start);
+    }
+  }
+
+  /** @brief `create_at` for the page at @p mapped_page; see `ipc_producer::unsafe_create`. */
+  RELOCO_UNSAFE("mapped_page must hold the page and its payload while the consumer lives")
+  [[nodiscard]] static result<ipc_consumer>
+  unsafe_create_at(void *mapped_page RELOCO_LIFETIMEBOUND, uint32_t expected_capacity_bytes, uint64_t start) noexcept {
+    RELOCO_UNSAFE("mapped_page must hold the page and its payload while the consumer lives") {
+      ipc_consumer c;
+      const int rc = reloco_ipc_consumer_init_at(&c.ctx_, static_cast<reloco_ipc_spsc_page *>(mapped_page),
+                                                 expected_capacity_bytes, start);
+      if (rc != 0) {
+        return reloco::unexpected(rc == -1 ? error::invalid_argument : error::security_violation);
+      }
+      return c;
+    }
+  }
+
+  /** @brief The index of the next byte that is read. */
+  [[nodiscard]] uint64_t index() const noexcept { return RELOCO_IPC_LOAD_RELAXED(&page().read_idx); }
 
   // Disable Copy
   ipc_consumer(const ipc_consumer &) = delete;
@@ -403,7 +450,9 @@ public:
     [[nodiscard]] span<const uint8_t> chunk1() const noexcept RELOCO_LIFETIMEBOUND { return spans_.first; }
     [[nodiscard]] span<const uint8_t> chunk2() const noexcept RELOCO_LIFETIMEBOUND { return spans_.second; }
 
+    /** @brief Gives the first @p bytes of both chunks together back to the producer: no more than they have. */
     void consume(size_type bytes) && noexcept {
+      RELOCO_ASSERT(bytes <= spans_.first.size() + spans_.second.size(), "reloco_ipc_ring: consumes more than it has");
       if (const reloco::optional<ipc_consumer &> c = std::exchange(c_, reloco::nullopt)) {
         c->consume(bytes);
       }
@@ -464,6 +513,11 @@ private:
     const uint32_t physical_r = reloco_ipc_offset_in_page(r, cap);
     const uint32_t first_chunk = reloco_ipc_first_chunk_len(physical_r, cap, available32);
 
+#ifdef RELOCO_IPC_PORT_CUSTOM
+    RELOCO_UNSAFE("the page is mounted, and available32 <= cap") {
+      reloco_ipc_before_payload_read(&page, r, cap, available32);
+    }
+#endif
     const span<const uint8_t> payload = this->payload();
     const span<const uint8_t> s1 = payload.subspan(physical_r, first_chunk);
     span<const uint8_t> s2;

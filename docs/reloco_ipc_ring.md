@@ -50,6 +50,29 @@ Three build configurations select the atomic-load/store backend via
 page format and index protocol is readable from a kernel module on either
 side and from ordinary userspace processes on the other.
 
+**A side whose caches the other side does not see**, such as a core that shares memory with a device, defines
+`RELOCO_IPC_PORT_CUSTOM` and supplies `detail/porting/ipc_ring.h`, next to this header or in a directory of the
+include path. The page stays the same, and the other side uses the header as it is.
+[`ipc_ring.template.h`](../include/structo/detail/porting/ipc_ring.template.h) is a sketch for RISC-V. The functions:
+
+| Function | What it does | When it is called |
+|---|---|---|
+| `reloco_ipc_port_load_peer(index)` | Loads the other side's index, from the memory | Mounting, and when the known one is not enough |
+| `reloco_ipc_port_load_own(index)` | Loads the own index | Each transfer |
+| `reloco_ipc_port_store_own(index, value)` | Stores the own index, and cleans its line | After each transfer |
+| `reloco_ipc_port_before_read(at, size)` | Drops the lines of these bytes, without cleaning them | Mounting (the whole header), and before each piece that is read |
+| `reloco_ipc_port_after_write(at, size)` | Cleans the lines of these bytes | For each piece that was written, before the index |
+
+It needs cache lines of at most 64 bytes and a capacity that is a multiple of 64, so that no line has bytes of both
+sides. And `store_own` has to look like **one** write of 64 bits: the other side reads the index once, and half of a new
+one, when it passes 2^32, looks like an attack. A processor without such a store can only use the ring if both sides
+end, and begin with a new page, before an index reaches 2^32.
+
+**After a crash** a consumer can go on at an index that it knows from elsewhere, such as the number of its answers:
+`reloco_ipc_consumer_init_at()`, or `ipc_consumer::create_at()`. What is before the index counts as read. It cannot go
+back before the page's `read_idx`, as the producer may be writing there already. So a consumer that wants to repeat what
+it had not finished uses `begin_read`, and calls `consume` only when it has. `index()` gives the index of each side.
+
 `reloco_ipc_ring.hpp` wraps the C API in a fallible, RAII, zero-copy C++
 layer:
 
@@ -93,7 +116,7 @@ caller writes/reads directly into/from those spans (no intermediate
 copy), then calls `std::move(tx).commit(bytes)`/`std::move(tx).consume(bytes)`
 (both consume the transaction, so reloco-tidy reports any later use) to
 publish exactly how many bytes were produced/consumed -- which may be less
-than what was reserved.
+than what was reserved, and never more: that stops the program.
 
 ```cpp
 if (auto tx_res = producer.begin_write(5)) {

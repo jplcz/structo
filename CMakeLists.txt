@@ -628,6 +628,21 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         jplcz_structo jplcz_structo_warnings GTest::gtest_main)
     gtest_discover_tests(jplcz_structo_ipc_ring_fault_injection_tests)
 
+    # The ring with a port for caches that the other side does not see: a binary of its own, as the macro changes the
+    # classes of reloco_ipc_ring.hpp. other_side.cpp has no port, and so only uses the C functions. test_ipc_ring_c.c
+    # shows that the header is C.
+    enable_language(C)
+    add_library(jplcz_structo_ipc_ring_c OBJECT tests/test_ipc_ring_c.c)
+    target_include_directories(jplcz_structo_ipc_ring_c PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_executable(jplcz_structo_ipc_ring_port_tests
+        tests/test_ipc_ring_port.cpp tests/ipc_ring_port/other_side.cpp $<TARGET_OBJECTS:jplcz_structo_ipc_ring_c>)
+    set_source_files_properties(tests/test_ipc_ring_port.cpp PROPERTIES COMPILE_DEFINITIONS RELOCO_IPC_PORT_CUSTOM)
+    target_include_directories(jplcz_structo_ipc_ring_port_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/ipc_ring_port")
+    target_link_libraries(jplcz_structo_ipc_ring_port_tests PRIVATE
+        jplcz_structo jplcz_structo_warnings GTest::gtest_main)
+    gtest_discover_tests(jplcz_structo_ipc_ring_port_tests)
+
     # runtime/ubsan.hpp and runtime/stack_protector.hpp define compiler ABI symbols (__ubsan_handle_*,
     # __stack_chk_fail, __stack_chk_guard), so each gets its own binary built with the matching instrumentation.
     # Skipped when the build already uses a sanitizer runtime, whose definitions would clash.
