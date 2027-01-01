@@ -199,7 +199,7 @@ struct rpmb_format {
   static constexpr std::size_t at_version = 8, at_region = 10, at_regions = 11, at_records = 12, at_epoch = 16,
                                at_completed = 20, at_ranges = 24, at_id = 56, at_check = 72;
   static constexpr std::size_t id_size = 16, check_size = 8;
-  static constexpr char magic[] = "STRPMBF1";
+  static constexpr reloco::string_view magic = "STRPMBF1";
 
   // A record. The first 8 bytes are in the clear.
   static constexpr std::size_t at_number = 4, at_kind = 7, at_file = 8, at_size = 12, at_change = 16, at_ends = 20,
@@ -297,7 +297,8 @@ public:
   [[nodiscard]] std::uint32_t blocks() const noexcept { return form() == form_content ? 0 : blocks_for(size()); }
   /** A part, or where the list of them is. */
   [[nodiscard]] rpmb_part part(std::size_t i) const noexcept {
-    return rpmb_part::load(bytes_.subspan(at_name + name().size() + i * part_size, part_size));
+    return rpmb_part::load(bytes_.subspan(
+        reloco::saturating_add(at_name + name().size(), reloco::saturating_mul(i, part_size)), part_size));
   }
 
   /** Whether all numbers keep to their limits. */
@@ -325,6 +326,360 @@ private:
   reloco::span<const std::byte> bytes_;
 };
 
+/** @brief A position among the parts of a file. */
+struct rpmb_walk {
+  std::size_t index = 0;
+  std::uint32_t start = 0; // the block of the file that part `index` begins with
+};
+
+/** @brief A file as it is to be. */
+struct RELOCO_POINTER rpmb_request {
+  reloco::string_view name{};
+  reloco::span<const std::byte> data{}; // goes to `offset`
+  std::uint32_t offset = 0;
+  std::uint32_t size = 0;   // of all of it
+  std::uint32_t ends = 0;   // the file that is gone with this
+  std::uint32_t change = 0; // 0: alone
+  std::uint32_t file = 0;
+  bool keeps = false;    // what the old record has, where `data` is not
+  bool rewrites = false; // all of it, to make it less parts
+};
+
+/** @brief Which blocks for data are used: a bit for each, all regions one after the other. */
+class RELOCO_POINTER rpmb_block_map : rpmb_format {
+  using part = rpmb_part;
+
+public:
+  explicit rpmb_block_map(reloco::span<std::byte> bits RELOCO_LIFETIMEBOUND) noexcept : bits_(bits) {}
+
+  /** The blocks of region @p r that are for data. */
+  void set_range(std::size_t r, rpmb_range range) noexcept {
+    ranges_[r] = range;
+    regions_ = std::max(regions_, r + 1);
+  }
+  [[nodiscard]] bool has_room() const noexcept { return (std::size_t{blocks()} + 7) / 8 <= bits_.size(); }
+  [[nodiscard]] std::uint32_t blocks() const noexcept {
+    std::uint32_t n = 0;
+    for (std::size_t r = 0; r < regions_; ++r)
+      n += ranges_[r].count;
+    return n;
+  }
+  [[nodiscard]] std::uint32_t free_blocks() const noexcept { return free_; }
+  void clear() noexcept {
+    bits_.fill(std::byte{0});
+    free_ = blocks();
+  }
+
+  /** False if they are not for data, or used already. */
+  [[nodiscard]] bool take(const part &p) noexcept {
+    const auto bit = bit_of(p.block, p.count);
+    if (!bit)
+      return false;
+    for (std::uint32_t i = 0; i < p.count; ++i) {
+      if (is_used(*bit + i))
+        return false;
+      set_used(*bit + i, true);
+    }
+    free_ -= p.count;
+    return true;
+  }
+  void release(const part &p) noexcept {
+    const auto bit = bit_of(p.block, p.count);
+    for (std::uint32_t i = 0; bit && i < p.count; ++i) {
+      if (is_used(*bit + i))
+        ++free_;
+      set_used(*bit + i, false);
+    }
+  }
+  /** The first @p wanted free blocks that follow each other, or the most there are; and takes them. */
+  [[nodiscard]] part take_run(std::uint32_t wanted) noexcept {
+    part best;
+    std::size_t before = 0;
+    for (std::size_t r = 0; r < regions_ && best.count < wanted; ++r) {
+      const rpmb_range range = ranges_[r];
+      std::uint32_t run = 0;
+      for (std::uint32_t i = 0; i < range.count && best.count < wanted; ++i) {
+        const std::size_t bit = before + i;
+        if (run == 0 && bit % 8 == 0 && range.count - i >= 8 && bits_[bit / 8] == std::byte{0xFF}) {
+          i += 7;
+          continue;
+        }
+        run = is_used(bit) ? 0 : run + 1;
+        if (run > best.count) {
+          best.count = run;
+          best.block = static_cast<std::uint32_t>(r << 16) | (range.first + i + 1 - run);
+        }
+      }
+      before += range.count;
+    }
+    if (best.count != 0)
+      (void)take(best);
+    return best;
+  }
+
+private:
+  [[nodiscard]] bool is_used(std::size_t bit) const noexcept { return (byte(bits_, bit / 8) >> (bit % 8) & 1) != 0; }
+  void set_used(std::size_t bit, bool used) noexcept {
+    const auto mask = static_cast<std::byte>(1U << (bit % 8));
+    std::byte &b = bits_[bit / 8];
+    b = used ? b | mask : b & ~mask;
+  }
+  /** The bit of the first of some blocks, if all of them are for data. */
+  [[nodiscard]] reloco::optional<std::size_t> bit_of(std::uint32_t at, std::uint32_t count) const noexcept {
+    std::size_t before = 0;
+    for (std::size_t r = 0; r < regions_; ++r) {
+      const rpmb_range range = ranges_[r];
+      const std::uint32_t b = at & 0xFFFFU;
+      if (at >> 16 == r)
+        return b >= range.first && b - range.first < range.count && count <= range.count - (b - range.first)
+                   ? reloco::optional<std::size_t>(before + (b - range.first))
+                   : reloco::nullopt;
+      before += range.count;
+    }
+    return reloco::nullopt;
+  }
+
+  reloco::span<std::byte> bits_;
+  reloco::array<rpmb_range, 4> ranges_{};
+  std::size_t regions_ = 0;
+  std::uint32_t free_ = 0;
+};
+
+/** @brief The parts of the file that is being written, as they are in the blocks of a list. */
+class RELOCO_POINTER rpmb_part_list : rpmb_format {
+public:
+  explicit rpmb_part_list(reloco::span<std::byte> memory RELOCO_LIFETIMEBOUND) noexcept : memory_(memory) {}
+
+  void clear() noexcept { count_ = 0; }
+  [[nodiscard]] std::size_t size() const noexcept { return count_; }
+  [[nodiscard]] std::uint32_t blocks() const noexcept {
+    return static_cast<std::uint32_t>((count_ + per_list - 1) / per_list);
+  }
+  /** False if there is no room. */
+  [[nodiscard]] bool append(const rpmb_part &p) noexcept {
+    if (count_ != 0) {
+      const auto at = memory_.subspan(place(count_ - 1), part_size);
+      rpmb_part last = rpmb_part::load(at);
+      if (last.goes_on_with(p)) {
+        last.count += p.count;
+        last.store(at);
+        return true;
+      }
+    }
+    if (count_ >= std::min(memory_.size() / block, max_lists) * per_list)
+      return false;
+    p.store(memory_.subspan(place(count_), part_size));
+    ++count_;
+    return true;
+  }
+  /** Copies all parts to @p to, which has room for them. */
+  void copy_to(reloco::span<std::byte> to) const noexcept {
+    for (std::size_t i = 0; i < count_; ++i)
+      to.subspan(reloco::saturating_mul(i, part_size), part_size).copy_from(memory_.subspan(place(i), part_size));
+  }
+  /** The blocks of a list for file @p file. */
+  [[nodiscard]] reloco::span<std::byte> finish(std::uint32_t file) noexcept RELOCO_LIFETIMEBOUND {
+    const auto all = memory_.first(std::size_t{blocks()} * block);
+    for (std::size_t i = count_; i % per_list != 0; ++i)
+      all.subspan(place(i), part_size).fill(std::byte{0});
+    for (std::size_t i = 0; i < blocks(); ++i)
+      rpmb_format::store(all.subspan(i * block, block), per_list * part_size, 4, file);
+    return all;
+  }
+
+private:
+  [[nodiscard]] static std::size_t place(std::size_t i) noexcept {
+    return i / per_list * block + i % per_list * part_size;
+  }
+  reloco::span<std::byte> memory_;
+  std::size_t count_ = 0;
+};
+
+/** @brief The blocks of a volume, and what the cipher makes of them. */
+template <typename Rpmb, typename Cipher> class RELOCO_POINTER rpmb_blocks : rpmb_format {
+  using part = rpmb_part;
+  using record = rpmb_record;
+  using walk = rpmb_walk;
+  using bytes = reloco::span<std::byte>;
+  using const_bytes = reloco::span<const std::byte>;
+
+public:
+  /** @p frames: of the protocol. @p window: for a block of a list of parts. */
+  rpmb_blocks(rpmb_volume<Rpmb> volume RELOCO_LIFETIMEBOUND, Cipher &cipher RELOCO_LIFETIMEBOUND,
+              bytes frames RELOCO_LIFETIMEBOUND, bytes window RELOCO_LIFETIMEBOUND) noexcept
+      : volume_(volume), cipher_(cipher), frames_(frames), window_(window) {}
+
+  [[nodiscard]] std::size_t regions() const noexcept { return volume_.regions(); }
+  [[nodiscard]] rpmb_range range(std::size_t region) const noexcept { return volume_.range(region); }
+  [[nodiscard]] reloco::result<std::uint32_t> counter() noexcept { return volume_.device(0).write_counter(); }
+  void forget() noexcept { in_window_.reset(); }
+
+  [[nodiscard]] reloco::result<void> crypt(std::uint32_t epoch, std::uint32_t number, bytes data) noexcept {
+    reloco::array<std::byte, 12> nonce{};
+    store(nonce, 0, 4, epoch);
+    store(nonce, 4, 4, number);
+    return cipher_.crypt(nonce, data);
+  }
+  /** Reads blocks as they are. */
+  [[nodiscard]] reloco::result<void> read_raw(std::size_t region, std::size_t first, bytes out) noexcept {
+    return volume_.device(region).read(static_cast<std::uint16_t>(first), out, frames_);
+  }
+  /** Reads blocks that belong to one part, from its first one on. */
+  [[nodiscard]] reloco::result<void> read_blocks(const part &p, bytes out) noexcept {
+    const auto first = static_cast<std::uint16_t>(p.block & 0xFFFFU);
+    RELOCO_RETURN_IF_ERROR(volume_.device(p.block >> 16).read(first, out, frames_));
+    for (std::uint32_t i = 0; i < out.size() / block; ++i)
+      RELOCO_RETURN_IF_ERROR(crypt(p.epoch, p.number + i, out.subspan(i * block, block)));
+    return {};
+  }
+  /** Encrypts and writes the blocks of @p p, at most @p at_once. */
+  [[nodiscard]] reloco::result<void> write_blocks(const part &p, bytes data, std::size_t at_once) noexcept {
+    for (std::uint32_t i = 0; i < p.count; ++i)
+      RELOCO_RETURN_IF_ERROR(crypt(p.epoch, p.number + i, data.subspan(i * block, block)));
+    return write_raw(p.block >> 16, p.block & 0xFFFFU, data.first(p.count * block), at_once);
+  }
+  /** Writes blocks as they are, in the largest pieces that work. */
+  [[nodiscard]] reloco::result<void> write_raw(std::size_t region, std::size_t first, const_bytes data,
+                                               std::size_t at_once) noexcept {
+    Rpmb &device = volume_.device(region);
+    for (std::size_t done = 0; done < data.size();) {
+      const std::size_t n = std::min({device.most_written(), at_once, (data.size() - done) / block});
+      const auto r =
+          device.write(static_cast<std::uint16_t>(first + done / block), data.subspan(done, n * block), frames_);
+      if (r)
+        done += n * block;
+      else if (device.most_written() >= n)
+        return r; // else some controllers fail with more than one block
+    }
+    return {};
+  }
+
+  /** What the cipher makes of zeros with a number that no block has: tells another key. */
+  [[nodiscard]] reloco::result<void> compute_check(const_bytes id, bytes out) noexcept {
+    RELOCO_RETURN_IF_ERROR(cipher_.begin(id));
+    out.fill(std::byte{0});
+    return crypt(0, 0xFFFF'FFFFU, out);
+  }
+  [[nodiscard]] reloco::result<void> decrypt_record(bytes b) noexcept {
+    if (record(b).kind() == kind_free)
+      return {};
+    RELOCO_RETURN_IF_ERROR(crypt(record(b).epoch(), record(b).number(), b.subspan(at_file, block - at_file)));
+    return record(b).is_valid() ? reloco::result<void>() : reloco::unexpected(reloco::error::bad_message);
+  }
+  /** Part @p i of a record. */
+  [[nodiscard]] reloco::result<part> part_of(const record &r, std::size_t i) noexcept {
+    if (r.form() == form_parts && i < r.parts())
+      return r.part(i);
+    const part list = r.form() == form_list ? r.part(0) : part();
+    const auto which = static_cast<std::uint32_t>(i / per_list);
+    if (r.form() != form_list || i / per_list >= list.count)
+      return reloco::unexpected(reloco::error::bad_message);
+    part wanted = list.after(which);
+    if (!in_window_ || !in_window_->is(wanted)) {
+      in_window_.reset();
+      if (!is_within(wanted))
+        return reloco::unexpected(reloco::error::bad_message);
+      RELOCO_RETURN_IF_ERROR(read_blocks(wanted, window_));
+      if (load(window_, per_list * part_size, 4) != r.file())
+        return reloco::unexpected(reloco::error::bad_message);
+      in_window_ = wanted;
+    }
+    return part::load(window_.subspan(i % per_list * part_size, part_size));
+  }
+  /** The blocks of a file from block @p at of it on, as far as they are in one part. */
+  [[nodiscard]] reloco::result<part> part_at(const record &r, walk &w, std::uint32_t at) noexcept {
+    if (at < w.start)
+      w = {};
+    for (;;) {
+      RELOCO_ASSIGN_OR_RETURN(const part p, part_of(r, w.index));
+      if (at - w.start < p.count)
+        return p.after(at - w.start);
+      w.start += p.count;
+      ++w.index;
+    }
+  }
+
+  /** Reads a record, which has to be the one of @p epoch and @p number. */
+  [[nodiscard]] reloco::result<void> read_record(std::size_t at, std::uint32_t epoch, std::uint32_t number,
+                                                 bytes out) noexcept {
+    RELOCO_RETURN_IF_ERROR(read_raw(0, at, out));
+    RELOCO_RETURN_IF_ERROR(decrypt_record(out));
+    const record r(out);
+    return r.kind() != kind_free && r.epoch() == epoch && r.number() == number
+               ? reloco::result<void>()
+               : reloco::unexpected(reloco::error::bad_message);
+  }
+
+  /** Reads from the file that has the record @p r. @p piece: room for a block. */
+  [[nodiscard]] reloco::result<std::size_t> read_file(const record &r, std::uint32_t offset, bytes out,
+                                                      bytes piece) noexcept {
+    if (offset >= r.size())
+      return std::size_t{0};
+    const std::size_t size = std::min<std::size_t>(out.size(), r.size() - offset);
+    if (r.form() == form_content) {
+      out.first(size).copy_from(r.content().subspan(offset, size));
+      return size;
+    }
+    walk w;
+    for (std::size_t done = 0; done < size;) {
+      const std::size_t at = offset + done, skip = at % block, left = size - done;
+      RELOCO_ASSIGN_OR_RETURN(const part p, part_at(r, w, static_cast<std::uint32_t>(at / block)));
+      if (skip == 0 && left >= block) {
+        const std::size_t n = std::min<std::size_t>(p.count, left / block) * block;
+        RELOCO_RETURN_IF_ERROR(read_blocks(p, out.subspan(done, n)));
+        done += n;
+      } else {
+        const std::size_t n = std::min(left, block - skip);
+        RELOCO_RETURN_IF_ERROR(read_blocks(p, piece.first(block)));
+        out.subspan(done, n).copy_from(piece.subspan(skip, n));
+        done += n;
+      }
+    }
+    return size;
+  }
+
+  /** Block @p i of the file as it is to be. @p r: its record until now. */
+  [[nodiscard]] reloco::result<void> make_block(const rpmb_request &q, const record &r, walk &w, std::uint32_t i,
+                                                bytes out) noexcept {
+    const std::size_t start = std::size_t{i} * block;
+    const std::size_t size = std::min<std::size_t>(block, q.size - start); // of it that is in the file
+    const std::size_t from = q.data.empty() ? start : std::max<std::size_t>(start, q.offset);
+    const std::size_t to =
+        q.data.empty() ? start : std::min<std::size_t>(start + size, std::size_t{q.offset} + q.data.size());
+    out.fill(std::byte{0});
+    if (q.keeps && (from != start || to != start + size)) {
+      if (start < r.content().size())
+        out.first(r.content().size() - start).copy_from(r.content().subspan(start, r.content().size() - start));
+      if (i < r.blocks()) {
+        RELOCO_ASSIGN_OR_RETURN(const part p, part_at(r, w, i));
+        RELOCO_RETURN_IF_ERROR(read_blocks(p, out));
+      }
+      const std::size_t had = std::min<std::size_t>(size, r.size() > start ? r.size() - start : 0);
+      out.subspan(had, block - had).fill(std::byte{0});
+    }
+    if (from < to)
+      out.subspan(from - start, to - from).copy_from(q.data.subspan(from - q.offset, to - from));
+    return {};
+  }
+
+private:
+  /** Whether a part has only blocks of the volume. */
+  [[nodiscard]] bool is_within(const part &p) const noexcept {
+    const std::size_t region = p.block >> 16;
+    if (region >= volume_.regions())
+      return false;
+    const rpmb_range range = volume_.range(region);
+    const std::uint32_t b = p.block & 0xFFFFU;
+    return b >= range.first && b - range.first < range.count;
+  }
+
+  rpmb_volume<Rpmb> volume_;
+  Cipher &cipher_;
+  bytes frames_;
+  bytes window_;
+  reloco::optional<part> in_window_{}; // which block of a list window_ has
+};
+
 } // namespace detail
 
 /** @brief The files of a volume; see the top of this file. @p Numbers: how many blocks are written before the volume
@@ -335,6 +690,8 @@ class RELOCO_POINTER rpmb_files : detail::rpmb_format {
   using state_type = rpmb_file_entry::state_type;
   using part = detail::rpmb_part;
   using record = detail::rpmb_record;
+  using walk = detail::rpmb_walk;
+  using request = detail::rpmb_request;
   using bytes = reloco::span<std::byte>;
   using const_bytes = reloco::span<const std::byte>;
 
@@ -343,8 +700,12 @@ public:
   class transaction;
 
   /** @brief Nothing is read or written yet: call `mount` or `format`. */
-  rpmb_files(rpmb_volume<Rpmb> volume, Cipher &cipher RELOCO_LIFETIMEBOUND, rpmb_files_space space) noexcept
-      : volume_(volume), cipher_(cipher), space_(space) {}
+  rpmb_files(rpmb_volume<Rpmb> volume RELOCO_LIFETIMEBOUND, Cipher &cipher RELOCO_LIFETIMEBOUND,
+             rpmb_files_space space RELOCO_LIFETIMEBOUND) noexcept
+      : blocks_(volume, cipher, space.frames, part_of_work(space, 2)), map_(space.bits), parts_(space.list),
+        entries_(space.entries), piece_(space.piece), fresh_(part_of_work(space, 0)), old_(part_of_work(space, 1)),
+        other_(part_of_work(space, 3)), at_once_(std::min(space.piece.size() / block, space.frames.size() / 512)),
+        has_lists_(space.list.size() >= block) {}
   rpmb_files(const rpmb_files &) = delete;
   rpmb_files &operator=(const rpmb_files &) = delete;
   ~rpmb_files() = default;
@@ -371,21 +732,22 @@ public:
       return reloco::unexpected(reloco::error::busy);
     is_known_ = false;
     RELOCO_RETURN_IF_ERROR(check_space());
-    const rpmb_range range = volume_.range(0);
+    const rpmb_range range = blocks_.range(0);
     if (id.size() != id_size || records == 0 || records > max_records || records >= range.count)
       return reloco::unexpected(reloco::error::invalid_argument);
-    if (records > space_.entries.size())
+    if (records > entries_.size())
       return reloco::unexpected(reloco::error::capacity_exceeded);
     id_.as_span().copy_from(id);
     records_ = records;
-    if (bits_needed() > space_.bits.size())
+    set_ranges();
+    if (!map_.has_room())
       return reloco::unexpected(reloco::error::capacity_exceeded);
-    RELOCO_RETURN_IF_ERROR(compute_check(check_));
+    RELOCO_RETURN_IF_ERROR(blocks_.compute_check(id_, check_));
     RELOCO_RETURN_IF_ERROR(clear_table());
     completed_ = 0;
-    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t counter, volume_.device(0).write_counter());
+    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t counter, blocks_.counter());
     epoch_ = counter;
-    for (std::size_t r = volume_.regions(); r-- != 0;)
+    for (std::size_t r = blocks_.regions(); r-- != 0;)
       RELOCO_RETURN_IF_ERROR(write_volume(r, completed_));
     is_known_ = true;
     return remount();
@@ -394,18 +756,19 @@ public:
   /** @brief The size of a file. `not_found` if there is none. */
   [[nodiscard]] reloco::result<std::uint32_t> size(reloco::string_view name) noexcept {
     RELOCO_RETURN_IF_ERROR(need(name));
-    return record(old()).size();
+    return record(old_).size();
   }
 
   /** @brief Reads a whole file into @p out, and returns its size. `capacity_exceeded` if it is larger. */
   [[nodiscard]] reloco::result<std::size_t> get(reloco::string_view name, bytes out) noexcept {
     RELOCO_RETURN_IF_ERROR(need(name));
-    return record(old()).size() <= out.size() ? read_old(0, out) : reloco::unexpected(reloco::error::capacity_exceeded);
+    return record(old_).size() <= out.size() ? blocks_.read_file(record(old_), 0, out, piece_)
+                                             : reloco::unexpected(reloco::error::capacity_exceeded);
   }
   /** @brief Reads from @p offset on, as much as there is and as @p out has room for; returns how much. */
   [[nodiscard]] reloco::result<std::size_t> read(reloco::string_view name, std::uint32_t offset, bytes out) noexcept {
     RELOCO_RETURN_IF_ERROR(need(name));
-    return read_old(offset, out);
+    return blocks_.read_file(record(old_), offset, out, piece_);
   }
 
   /** @brief Makes @p name a file with @p data, and nothing else, whether there was one or not. */
@@ -421,7 +784,7 @@ public:
   [[nodiscard]] reloco::result<void> write(reloco::string_view name, std::uint32_t offset, const_bytes data) noexcept {
     RELOCO_RETURN_IF_ERROR(start_change(name));
     RELOCO_ASSIGN_OR_RETURN(const auto slot, find(name));
-    const std::size_t size = slot ? record(old()).size() : 0;
+    const std::size_t size = slot ? record(old_).size() : 0;
     if (slot && data.empty())
       return {};
     request q;
@@ -438,7 +801,7 @@ public:
     RELOCO_ASSIGN_OR_RETURN(const auto slot, find(name));
     if (!slot)
       return reloco::unexpected(reloco::error::not_found);
-    if (record(old()).size() == size)
+    if (record(old_).size() == size)
       return {};
     request q;
     q.name = name;
@@ -451,7 +814,7 @@ public:
     RELOCO_RETURN_IF_ERROR(start_change(from));
     RELOCO_RETURN_IF_ERROR(check_name(to));
     RELOCO_ASSIGN_OR_RETURN(const auto other, find(to));
-    const std::uint32_t other_ends = other ? record(old()).ends() : 0;
+    const std::uint32_t other_ends = other ? record(old_).ends() : 0;
     RELOCO_ASSIGN_OR_RETURN(const auto slot, find(from));
     if (!slot)
       return reloco::unexpected(reloco::error::not_found);
@@ -464,7 +827,8 @@ public:
       q.ends = entry(*other).file;
       RELOCO_RETURN_IF_ERROR(clear_for(q.ends, other_ends));
     }
-    RELOCO_RETURN_IF_ERROR(store_alone(q, slot, record(old()).size()));
+    const std::uint32_t size = record(old_).size();
+    RELOCO_RETURN_IF_ERROR(store_alone(q, slot, size));
     if (other)
       retire(*other);
     return {};
@@ -476,7 +840,8 @@ public:
     RELOCO_ASSIGN_OR_RETURN(const auto slot, find(name));
     if (!slot)
       return reloco::unexpected(reloco::error::not_found);
-    RELOCO_RETURN_IF_ERROR(clear_for(record(old()).file(), record(old()).ends()));
+    const std::uint32_t file = record(old_).file(), ends = record(old_).ends();
+    RELOCO_RETURN_IF_ERROR(clear_for(file, ends));
     RELOCO_RETURN_IF_ERROR(clear_record(*slot));
     release_old(0, 0, 0);
     return {};
@@ -502,8 +867,8 @@ public:
       const std::size_t slot = cursor++;
       if (entry(slot).state() != state_type::live)
         continue;
-      RELOCO_RETURN_IF_ERROR(read_record(slot, old()));
-      const record r(old());
+      RELOCO_RETURN_IF_ERROR(read_old(slot));
+      const record r(old_);
       out.name.fill('\0');
       for (std::size_t i = 0; i < r.name().size(); ++i)
         out.name[i] = static_cast<char>(r.name()[i]);
@@ -517,157 +882,41 @@ public:
   /** @brief The bytes of blocks that no file uses. */
   [[nodiscard]] reloco::result<std::uint64_t> free_bytes() noexcept {
     RELOCO_RETURN_IF_ERROR(ensure());
-    return std::uint64_t{free_blocks_} * block;
+    return std::uint64_t{map_.free_blocks()} * block;
   }
   /** @brief The bytes of all blocks for data. */
-  [[nodiscard]] std::uint64_t total_bytes() const noexcept { return std::uint64_t{data_blocks()} * block; }
+  [[nodiscard]] std::uint64_t total_bytes() const noexcept { return std::uint64_t{map_.blocks()} * block; }
   /** @brief How many writes the first region still takes. */
   [[nodiscard]] reloco::result<std::uint32_t> writes_left() noexcept {
-    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t count, volume_.device(0).write_counter());
+    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t count, blocks_.counter());
     return 0xFFFF'FFFFU - count;
   }
   /** @brief Whether the device takes no more writes. */
   [[nodiscard]] bool is_read_only() const noexcept { return read_only_; }
 
 private:
-  /** One file as it is to be. */
-  struct RELOCO_POINTER request {
-    reloco::string_view name{};
-    const_bytes data{}; // goes to `offset`
-    std::uint32_t offset = 0;
-    std::uint32_t size = 0;   // of all of it
-    std::uint32_t ends = 0;   // the file that is gone with this
-    std::uint32_t change = 0; // 0: alone
-    std::uint32_t file = 0;
-    bool keeps = false;    // what the record in old() has, where `data` is not
-    bool rewrites = false; // all of it, to make it less parts
-  };
   /** The blocks that are written, [low, high); those around them stay. */
   struct extent_range {
     std::uint32_t low = 0;
     std::uint32_t high = 0;
   };
-  /** A position among the parts of a file. */
-  struct walk {
-    std::size_t index = 0;
-    std::uint32_t start = 0; // the block of the file that part `index` begins with
-  };
-
   // --- Memory
 
-  [[nodiscard]] bytes fresh() noexcept { return space_.work.first(block); }               // the record that is made
-  [[nodiscard]] bytes old() noexcept { return space_.work.subspan(block, block); }        // the one that `find` found
-  [[nodiscard]] bytes window() noexcept { return space_.work.subspan(2 * block, block); } // of a list of parts
-  [[nodiscard]] bytes other() noexcept { return space_.work.subspan(3 * block, block); }  // the volume block, zeros
-  [[nodiscard]] rpmb_file_entry &entry(std::size_t slot) noexcept { return space_.entries[slot]; }
+  /** One of the four blocks; empty if there are not so many. */
+  [[nodiscard]] static bytes part_of_work(const rpmb_files_space &space, std::size_t i) noexcept {
+    return space.work.size() >= 4 * block ? space.work.subspan(reloco::saturating_mul(i, block), block) : bytes();
+  }
+  [[nodiscard]] rpmb_file_entry &entry(std::size_t slot) noexcept { return entries_[slot]; }
 
   [[nodiscard]] reloco::result<void> check_space() const noexcept {
-    for (std::size_t r = 0; r < volume_.regions(); ++r) {
-      const rpmb_range range = volume_.range(r);
+    for (std::size_t r = 0; r < blocks_.regions(); ++r) {
+      const rpmb_range range = blocks_.range(r);
       if (range.count < 2 || range.first >= 0x10000U || range.count > 0x10000U - range.first)
         return reloco::unexpected(reloco::error::invalid_argument);
     }
-    if (space_.piece.size() < block || space_.frames.size() < 512 || space_.list.size() < block ||
-        space_.work.size() < 4 * block)
+    if (at_once_ == 0 || !has_lists_ || fresh_.empty())
       return reloco::unexpected(reloco::error::capacity_exceeded);
     return {};
-  }
-  /** How many blocks are read or written at once. */
-  [[nodiscard]] std::size_t at_once() const noexcept {
-    return std::min(space_.piece.size() / block, space_.frames.size() / 512);
-  }
-
-  // --- Which blocks are used. A bit for each block for data, all regions one after the other.
-
-  /** The first block for data, and how many there are. */
-  [[nodiscard]] rpmb_range data_range(std::size_t region) const noexcept {
-    const rpmb_range all = volume_.range(region);
-    const auto before = static_cast<std::uint32_t>(region == 0 ? records_ + 1 : 1);
-    return {all.first + before, all.count - before};
-  }
-  [[nodiscard]] std::uint32_t data_blocks() const noexcept {
-    std::uint32_t n = 0;
-    for (std::size_t r = 0; r < volume_.regions(); ++r)
-      n += data_range(r).count;
-    return n;
-  }
-  [[nodiscard]] std::size_t bits_needed() const noexcept { return (std::size_t{data_blocks()} + 7) / 8; }
-  [[nodiscard]] bool is_used(std::size_t bit) const noexcept {
-    return (byte(space_.bits, bit / 8) >> (bit % 8) & 1) != 0;
-  }
-  void set_used(std::size_t bit, bool used) noexcept {
-    const auto mask = static_cast<std::byte>(1U << (bit % 8));
-    std::byte &b = space_.bits[bit / 8];
-    b = used ? b | mask : b & ~mask;
-  }
-  /** The bit of the first of some blocks, if all of them are for data. */
-  [[nodiscard]] reloco::optional<std::size_t> bit_of(std::uint32_t at, std::uint32_t count) const noexcept {
-    std::size_t before = 0;
-    for (std::size_t r = 0; r < volume_.regions(); ++r) {
-      const rpmb_range range = data_range(r);
-      const std::uint32_t b = at & 0xFFFFU;
-      if (at >> 16 == r)
-        return b >= range.first && b - range.first < range.count && count <= range.count - (b - range.first)
-                   ? reloco::optional<std::size_t>(before + (b - range.first))
-                   : reloco::nullopt;
-      before += range.count;
-    }
-    return reloco::nullopt;
-  }
-  /** False if they are not for data, or used already. */
-  [[nodiscard]] bool take(const part &p) noexcept {
-    const auto bit = bit_of(p.block, p.count);
-    if (!bit)
-      return false;
-    for (std::uint32_t i = 0; i < p.count; ++i) {
-      if (is_used(*bit + i))
-        return false;
-      set_used(*bit + i, true);
-    }
-    free_blocks_ -= p.count;
-    return true;
-  }
-  void release(const part &p) noexcept {
-    const auto bit = bit_of(p.block, p.count);
-    for (std::uint32_t i = 0; bit && i < p.count; ++i) {
-      if (is_used(*bit + i))
-        ++free_blocks_;
-      set_used(*bit + i, false);
-    }
-  }
-  /** The first @p wanted free blocks that follow each other, or the most there are; and takes them. */
-  [[nodiscard]] part take_run(std::uint32_t wanted) noexcept {
-    part best;
-    std::size_t before = 0;
-    for (std::size_t r = 0; r < volume_.regions() && best.count < wanted; ++r) {
-      const rpmb_range range = data_range(r);
-      std::uint32_t run = 0;
-      for (std::uint32_t i = 0; i < range.count && best.count < wanted; ++i) {
-        const std::size_t bit = before + i;
-        if (run == 0 && bit % 8 == 0 && range.count - i >= 8 && space_.bits[bit / 8] == std::byte{0xFF}) {
-          i += 7;
-          continue;
-        }
-        run = is_used(bit) ? 0 : run + 1;
-        if (run > best.count) {
-          best.count = run;
-          best.block = static_cast<std::uint32_t>(r << 16) | (range.first + i + 1 - run);
-        }
-      }
-      before += range.count;
-    }
-    if (best.count != 0)
-      (void)take(best);
-    return best;
-  }
-
-  // --- Blocks
-
-  [[nodiscard]] reloco::result<void> crypt(std::uint32_t epoch, std::uint32_t number, bytes data) noexcept {
-    reloco::array<std::byte, 12> nonce{};
-    store(nonce, 0, 4, epoch);
-    store(nonce, 4, 4, number);
-    return cipher_.crypt(nonce, data);
   }
   /** Numbers for @p count blocks, which nothing else ever gets. */
   [[nodiscard]] reloco::result<std::uint32_t> take_numbers(std::uint32_t count) noexcept {
@@ -680,7 +929,7 @@ private:
   /** Begins a new epoch: the counter of the first region, which is another one after that. */
   [[nodiscard]] reloco::result<void> renew() noexcept {
     is_sure_ = false;
-    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t counter, volume_.device(0).write_counter());
+    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t counter, blocks_.counter());
     epoch_ = counter;
     RELOCO_RETURN_IF_ERROR(write_volume(0, completed_));
     number_ = 1;
@@ -688,68 +937,32 @@ private:
     return {};
   }
 
-  /** Reads blocks that belong to one part, from its first one on. */
-  [[nodiscard]] reloco::result<void> read_blocks(const part &p, bytes out) noexcept {
-    const auto first = static_cast<std::uint16_t>(p.block & 0xFFFFU);
-    RELOCO_RETURN_IF_ERROR(volume_.device(p.block >> 16).read(first, out, space_.frames));
-    for (std::uint32_t i = 0; i < out.size() / block; ++i)
-      RELOCO_RETURN_IF_ERROR(crypt(p.epoch, p.number + i, out.subspan(i * block, block)));
-    return {};
-  }
-  /** Encrypts and writes the blocks of @p p, at most `at_once()`. */
-  [[nodiscard]] reloco::result<void> write_blocks(const part &p, bytes data) noexcept {
-    for (std::uint32_t i = 0; i < p.count; ++i)
-      RELOCO_RETURN_IF_ERROR(crypt(p.epoch, p.number + i, data.subspan(i * block, block)));
-    return write_raw(p.block >> 16, p.block & 0xFFFFU, data.first(p.count * block));
-  }
-  /** Writes blocks as they are, in the largest pieces that work. */
-  [[nodiscard]] reloco::result<void> write_raw(std::size_t region, std::size_t first, const_bytes data) noexcept {
-    Rpmb &device = volume_.device(region);
-    for (std::size_t done = 0; done < data.size();) {
-      const std::size_t n = std::min({device.most_written(), at_once(), (data.size() - done) / block});
-      const auto r =
-          device.write(static_cast<std::uint16_t>(first + done / block), data.subspan(done, n * block), space_.frames);
-      if (r)
-        done += n * block;
-      else if (device.most_written() >= n)
-        return r; // else some controllers fail with more than one block
-    }
-    return {};
-  }
-
   // --- The volume block
 
-  /** What the cipher makes of zeros with a number that no block has: tells another key. */
-  [[nodiscard]] reloco::result<void> compute_check(bytes out) noexcept {
-    RELOCO_RETURN_IF_ERROR(cipher_.begin(id_));
-    out.fill(std::byte{0});
-    return crypt(0, 0xFFFF'FFFFU, out);
-  }
   [[nodiscard]] reloco::result<void> write_volume(std::size_t region, std::uint32_t completed) noexcept {
-    const bytes b = other();
+    const bytes b = other_;
     b.fill(std::byte{0});
-    b.first(8).copy_from(reloco::string_view(magic).as_bytes());
+    b.first(8).copy_from(magic.as_bytes());
     store(b, at_version, 2, version);
     store(b, at_region, 1, static_cast<std::uint32_t>(region));
-    store(b, at_regions, 1, static_cast<std::uint32_t>(volume_.regions()));
+    store(b, at_regions, 1, static_cast<std::uint32_t>(blocks_.regions()));
     store(b, at_records, 2, static_cast<std::uint32_t>(records_));
     store(b, at_epoch, 4, epoch_);
     store(b, at_completed, 4, completed);
-    for (std::size_t r = 0; r < volume_.regions(); ++r) {
-      store(b, at_ranges + 8 * r, 4, volume_.range(r).first);
-      store(b, at_ranges + 8 * r + 4, 4, volume_.range(r).count);
+    for (std::size_t r = 0; r < blocks_.regions(); ++r) {
+      store(b, at_ranges + 8 * r, 4, blocks_.range(r).first);
+      store(b, at_ranges + 8 * r + 4, 4, blocks_.range(r).count);
     }
     b.subspan(at_id, id_size).copy_from(id_);
     b.subspan(at_check, check_size).copy_from(check_);
-    return write_raw(region, volume_.range(region).first, b);
+    return blocks_.write_raw(region, blocks_.range(region).first, b, at_once_);
   }
   /** Reads and checks the volume block of each region. */
   [[nodiscard]] reloco::result<void> read_volume() noexcept {
-    for (std::size_t r = 0; r < volume_.regions(); ++r) {
-      const bytes b = other();
-      const auto first = static_cast<std::uint16_t>(volume_.range(r).first);
-      RELOCO_RETURN_IF_ERROR(volume_.device(r).read(first, b, space_.frames));
-      if (b.first(8).compare(reloco::string_view(magic).as_bytes()) != 0)
+    for (std::size_t r = 0; r < blocks_.regions(); ++r) {
+      const bytes b = other_;
+      RELOCO_RETURN_IF_ERROR(blocks_.read_raw(r, blocks_.range(r).first, b));
+      if (b.first(8).compare(magic.as_bytes()) != 0)
         return reloco::unexpected(r == 0 ? reloco::error::not_found : reloco::error::bad_message);
       if (load(b, at_version, 2) != version)
         return reloco::unexpected(reloco::error::unsupported_operation);
@@ -759,49 +972,50 @@ private:
         check_.as_span().copy_from(b.subspan(at_check, check_size));
         completed_ = load(b, at_completed, 4);
       }
-      bool same = byte(b, at_region) == r && byte(b, at_regions) == volume_.regions() &&
+      bool same = byte(b, at_region) == r && byte(b, at_regions) == blocks_.regions() &&
                   load(b, at_records, 2) == records_ && b.subspan(at_id, id_size).compare(id_) == 0;
-      for (std::size_t i = 0; i < volume_.regions(); ++i)
-        same = same && load(b, at_ranges + 8 * i, 4) == volume_.range(i).first &&
-               load(b, at_ranges + 8 * i + 4, 4) == volume_.range(i).count;
-      if (!same || records_ == 0 || records_ > max_records || records_ >= volume_.range(0).count)
+      for (std::size_t i = 0; i < blocks_.regions(); ++i)
+        same = same && load(b, at_ranges + 8 * i, 4) == blocks_.range(i).first &&
+               load(b, at_ranges + 8 * i + 4, 4) == blocks_.range(i).count;
+      if (!same || records_ == 0 || records_ > max_records || records_ >= blocks_.range(0).count)
         return reloco::unexpected(reloco::error::bad_message);
     }
-    if (records_ > space_.entries.size() || bits_needed() > space_.bits.size())
+    set_ranges();
+    if (records_ > entries_.size() || !map_.has_room())
       return reloco::unexpected(reloco::error::capacity_exceeded);
     reloco::array<std::byte, check_size> found{};
-    RELOCO_RETURN_IF_ERROR(compute_check(found));
+    RELOCO_RETURN_IF_ERROR(blocks_.compute_check(id_, found));
     return found == check_ ? reloco::result<void>() : reloco::unexpected(reloco::error::security_violation);
+  }
+
+  /** Tells the map which blocks are for data: those behind the volume block and the records. */
+  void set_ranges() noexcept {
+    for (std::size_t r = 0; r < blocks_.regions(); ++r) {
+      const rpmb_range all = blocks_.range(r);
+      const auto before = static_cast<std::uint32_t>(r == 0 ? records_ + 1 : 1);
+      map_.set_range(r, {all.first + before, all.count - before});
+    }
   }
 
   // --- Records
 
-  [[nodiscard]] std::size_t slot_block(std::size_t slot) const noexcept { return volume_.range(0).first + 1 + slot; }
+  [[nodiscard]] std::size_t slot_block(std::size_t slot) const noexcept {
+    return std::size_t{blocks_.range(0).first} + 1 + slot;
+  }
 
-  [[nodiscard]] reloco::result<void> decrypt_record(bytes b) noexcept {
-    if (record(b).kind() == kind_free)
-      return {};
-    RELOCO_RETURN_IF_ERROR(crypt(record(b).epoch(), record(b).number(), b.subspan(at_file, block - at_file)));
-    return record(b).is_valid() ? reloco::result<void>() : reloco::unexpected(reloco::error::bad_message);
+  /** Reads a record to `old_`. */
+  [[nodiscard]] reloco::result<void> read_old(std::size_t slot) noexcept {
+    return blocks_.read_record(slot_block(slot), entries_[slot].epoch, entries_[slot].number, old_);
   }
-  [[nodiscard]] reloco::result<void> read_record(std::size_t slot, bytes out) noexcept {
-    RELOCO_RETURN_IF_ERROR(volume_.device(0).read(static_cast<std::uint16_t>(slot_block(slot)), out, space_.frames));
-    RELOCO_RETURN_IF_ERROR(decrypt_record(out));
-    const record r(out);
-    return r.kind() != kind_free && r.epoch() == entry(slot).epoch && r.number() == entry(slot).number
-               ? reloco::result<void>()
-               : reloco::unexpected(reloco::error::bad_message);
-  }
-  /** Writes the record in `fresh()`. With this the change is done, or it is not known whether it is. */
+  /** Writes the record in `fresh_`. With this the change is done, or it is not known whether it is. */
   [[nodiscard]] reloco::result<void> write_record(std::size_t slot, state_type state, std::uint32_t link) noexcept {
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t number, take_numbers(1));
     is_sure_ = false;
-    const bytes b = fresh();
-    store(b, 0, 4, epoch_);
-    store(b, at_number, 3, number);
-    const std::uint32_t file = record(b).file();
-    RELOCO_RETURN_IF_ERROR(crypt(epoch_, number, b.subspan(at_file, block - at_file)));
-    RELOCO_RETURN_IF_ERROR(write_raw(0, slot_block(slot), b));
+    store(fresh_, 0, 4, epoch_);
+    store(fresh_, at_number, 3, number);
+    const std::uint32_t file = record(fresh_).file();
+    RELOCO_RETURN_IF_ERROR(blocks_.crypt(epoch_, number, fresh_.subspan(at_file, block - at_file)));
+    RELOCO_RETURN_IF_ERROR(blocks_.write_raw(0, slot_block(slot), fresh_, at_once_));
     rpmb_file_entry &e = entry(slot);
     e.file = file;
     e.epoch = epoch_;
@@ -813,17 +1027,17 @@ private:
   }
   [[nodiscard]] reloco::result<void> clear_record(std::size_t slot) noexcept {
     is_sure_ = false;
-    other().fill(std::byte{0});
-    RELOCO_RETURN_IF_ERROR(write_raw(0, slot_block(slot), other()));
+    other_.fill(std::byte{0});
+    RELOCO_RETURN_IF_ERROR(blocks_.write_raw(0, slot_block(slot), other_, at_once_));
     entry(slot) = rpmb_file_entry();
     is_sure_ = true;
     return {};
   }
   [[nodiscard]] reloco::result<void> clear_table() noexcept {
-    space_.piece.fill(std::byte{0});
+    piece_.fill(std::byte{0});
     for (std::size_t s = 0; s < records_;) {
-      const std::size_t n = std::min(at_once(), records_ - s);
-      RELOCO_RETURN_IF_ERROR(write_raw(0, slot_block(s), space_.piece.first(n * block)));
+      const std::size_t n = std::min(at_once_, records_ - s);
+      RELOCO_RETURN_IF_ERROR(blocks_.write_raw(0, slot_block(s), piece_.first(n * block), at_once_));
       s += n;
     }
     return {};
@@ -886,7 +1100,7 @@ private:
     RELOCO_RETURN_IF_ERROR(check_name(name));
     return start_change();
   }
-  /** The file's record, which is then in `old()`. */
+  /** The file's record, which is then in `old_`. */
   [[nodiscard]] reloco::result<reloco::optional<std::size_t>> find(reloco::string_view name) noexcept {
     return find(name, state_type::live);
   }
@@ -896,8 +1110,8 @@ private:
     for (std::size_t s = 0; s < records_; ++s) {
       if (entry(s).state() != state || entry(s).link != h)
         continue;
-      RELOCO_RETURN_IF_ERROR(read_record(s, old()));
-      if (record(old()).is_named(name))
+      RELOCO_RETURN_IF_ERROR(read_old(s));
+      if (record(old_).is_named(name))
         return reloco::optional<std::size_t>(s);
     }
     return reloco::optional<std::size_t>();
@@ -909,72 +1123,9 @@ private:
     return slot ? reloco::result<void>() : reloco::unexpected(reloco::error::not_found);
   }
 
-  // --- The parts of a file
-
-  /** Part @p i of a record. */
-  [[nodiscard]] reloco::result<part> part_of(const record &r, std::size_t i) noexcept {
-    if (r.form() == form_parts && i < r.parts())
-      return r.part(i);
-    const part list = r.form() == form_list ? r.part(0) : part();
-    const auto which = static_cast<std::uint32_t>(i / per_list);
-    if (r.form() != form_list || i / per_list >= list.count)
-      return reloco::unexpected(reloco::error::bad_message);
-    part wanted = list.after(which);
-    if (!in_window_ || !in_window_->is(wanted)) {
-      in_window_.reset();
-      if (!bit_of(wanted.block, 1))
-        return reloco::unexpected(reloco::error::bad_message);
-      RELOCO_RETURN_IF_ERROR(read_blocks(wanted, window()));
-      if (load(window(), per_list * part_size, 4) != r.file())
-        return reloco::unexpected(reloco::error::bad_message);
-      in_window_ = wanted;
-    }
-    return part::load(window().subspan(i % per_list * part_size, part_size));
-  }
-  /** The blocks of a file from block @p at of it on, as far as they are in one part. */
-  [[nodiscard]] reloco::result<part> part_at(const record &r, walk &w, std::uint32_t at) noexcept {
-    if (at < w.start)
-      w = {};
-    for (;;) {
-      RELOCO_ASSIGN_OR_RETURN(const part p, part_of(r, w.index));
-      if (at - w.start < p.count)
-        return p.after(at - w.start);
-      w.start += p.count;
-      ++w.index;
-    }
-  }
-
-  /** Reads from the file whose record is in `old()`. */
-  [[nodiscard]] reloco::result<std::size_t> read_old(std::uint32_t offset, bytes out) noexcept {
-    const record r(old());
-    if (offset >= r.size())
-      return std::size_t{0};
-    const std::size_t size = std::min<std::size_t>(out.size(), r.size() - offset);
-    if (r.form() == form_content) {
-      out.first(size).copy_from(r.content().subspan(offset, size));
-      return size;
-    }
-    walk w;
-    for (std::size_t done = 0; done < size;) {
-      const std::size_t at = offset + done, skip = at % block, left = size - done;
-      RELOCO_ASSIGN_OR_RETURN(const part p, part_at(r, w, static_cast<std::uint32_t>(at / block)));
-      if (skip == 0 && left >= block) {
-        const std::size_t n = std::min<std::size_t>(p.count, left / block) * block;
-        RELOCO_RETURN_IF_ERROR(read_blocks(p, out.subspan(done, n)));
-        done += n;
-      } else {
-        const std::size_t n = std::min(left, block - skip);
-        RELOCO_RETURN_IF_ERROR(read_blocks(p, space_.piece.first(block)));
-        out.subspan(done, n).copy_from(space_.piece.subspan(skip, n));
-        done += n;
-      }
-    }
-    return size;
-  }
-
-  /** The blocks of the file in `old()` are free, but for the first @p low, and those of [@p high, @p end). */
+  /** The blocks of the file in `old_` are free, but for the first @p low, and those of [@p high, @p end). */
   void release_old(std::uint32_t low, std::uint32_t high, std::uint32_t end) noexcept {
-    const record r(old());
+    const record r(old_);
     const std::uint32_t blocks = r.blocks();
     walk w;
     for (std::uint32_t i = low; i < blocks;) {
@@ -982,23 +1133,23 @@ private:
         i = end;
         continue;
       }
-      auto p = part_at(r, w, i);
+      auto p = blocks_.part_at(r, w, i);
       if (!p) {
         is_sure_ = false; // the change is done; what is free will be found out again
         return;
       }
       p->count = std::min(p->count, (i < high ? std::min(high, blocks) : blocks) - i);
-      release(*p);
+      map_.release(*p);
       i += p->count;
     }
     if (r.form() == form_list)
-      release(r.part(0));
+      map_.release(r.part(0));
   }
   /** A newer record counts instead of this one. */
   void retire(std::size_t slot) noexcept {
     entry(slot).become(state_type::stale);
     entry(slot).link = 0; // what it had ended is overwritten already
-    if (read_record(slot, old()))
+    if (read_old(slot))
       release_old(0, 0, 0);
     else
       is_sure_ = false;
@@ -1014,14 +1165,15 @@ private:
     q.size = static_cast<std::uint32_t>(size);
     if (slot) {
       q.file = entry(*slot).file;
-      RELOCO_RETURN_IF_ERROR(clear_for(q.file, record(old()).ends()));
+      const std::uint32_t ends = record(old_).ends();
+      RELOCO_RETURN_IF_ERROR(clear_for(q.file, ends));
       return store_file(q, *slot, slot);
     }
     RELOCO_ASSIGN_OR_RETURN(const std::size_t to, free_slot());
     q.file = next_file_++;
     return store_file(q, to, slot);
   }
-  /** Writes a file, and its record to @p to. @p from: its record until now, which is in `old()`. */
+  /** Writes a file, and its record to @p to. @p from: its record until now, which is in `old_`. */
   [[nodiscard]] reloco::result<void> store_file(request &q, std::size_t to,
                                                 const reloco::optional<std::size_t> &from) noexcept {
     reloco::result<extent_range> written = write_content(q);
@@ -1029,7 +1181,7 @@ private:
       // Too many parts. What was written is free again after this.
       RELOCO_RETURN_IF_ERROR(remount());
       if (from)
-        RELOCO_RETURN_IF_ERROR(read_record(*from, old()));
+        RELOCO_RETURN_IF_ERROR(read_old(*from));
       q.rewrites = true;
       written = write_content(q);
     }
@@ -1046,14 +1198,14 @@ private:
   [[nodiscard]] extent_range to_write(const request &q, std::uint32_t have) noexcept {
     const std::uint32_t blocks = blocks_for(q.size);
     extent_range w{blocks, 0};
-    const auto add = [&w](std::uint32_t low, std::uint32_t high) noexcept {
+    auto add = [&w](std::uint32_t low, std::uint32_t high) noexcept {
       w.low = std::min(w.low, low);
       w.high = std::max(w.high, high);
     };
     if (!q.data.empty())
       add(static_cast<std::uint32_t>(q.offset / block),
           blocks_for(static_cast<std::uint32_t>(q.offset + q.data.size())));
-    const std::uint32_t old_size = q.keeps ? record(old()).size() : 0;
+    const std::uint32_t old_size = q.keeps ? record(old_).size() : 0;
     if (q.size > old_size) // from the end on, which may be within a block: what is behind it is not to be trusted
       add(std::min(have, old_size / std::uint32_t{block}), blocks);
     else if (have < blocks)
@@ -1063,11 +1215,11 @@ private:
     return w.low < w.high ? w : extent_range{blocks, blocks};
   }
 
-  /** Writes what does not fit into the record, and makes the record in `fresh()`. Returns what was written, or 0 and 0
+  /** Writes what does not fit into the record, and makes the record in `fresh_`. Returns what was written, or 0 and 0
    * if nothing of the old blocks stays. */
   [[nodiscard]] reloco::result<extent_range> write_content(const request &q) noexcept {
     has_too_many_parts_ = false;
-    const bytes b = fresh();
+    const bytes b = fresh_;
     b.fill(std::byte{0});
     store(b, at_kind, 1, kind_file);
     store(b, at_file, 4, q.file);
@@ -1076,26 +1228,27 @@ private:
     store(b, at_ends, 4, q.ends);
     store(b, at_name_size, 1, static_cast<std::uint32_t>(q.name.size()));
     b.subspan(at_name, q.name.size()).copy_from(q.name.as_bytes());
-    const bytes rest = b.subspan(at_name + q.name.size(), shared - q.name.size());
-    if (q.size <= rest.size()) {
+    const std::size_t room = shared - q.name.size();
+    if (q.size <= room) {
+      const bytes rest = b.subspan(at_name + q.name.size(), room);
       if (q.keeps)
-        RELOCO_RETURN_IF_ERROR(read_old(0, rest.first(q.size)));
+        RELOCO_RETURN_IF_ERROR(blocks_.read_file(record(old_), 0, rest.first(q.size), piece_));
       if (!q.data.empty())
         rest.subspan(q.offset, q.data.size()).copy_from(q.data);
       return extent_range{};
     }
-    const std::uint32_t have = q.keeps ? record(old()).blocks() : 0;
+    const std::uint32_t have = q.keeps ? record(old_).blocks() : 0;
     const extent_range w = to_write(q, have);
-    if (w.high - w.low > free_blocks_)
+    if (w.high - w.low > map_.free_blocks())
       return reloco::unexpected(reloco::error::no_space);
     // From here on blocks are taken that are free again if this fails.
     is_sure_ = false;
-    parts_ = 0;
+    parts_.clear();
     walk at;
     RELOCO_RETURN_IF_ERROR(keep_parts(at, 0, w.low));
     RELOCO_RETURN_IF_ERROR(write_data(q, w));
     RELOCO_RETURN_IF_ERROR(keep_parts(at, w.high, blocks_for(q.size)));
-    RELOCO_RETURN_IF_ERROR(put_parts(q.file, rest));
+    RELOCO_RETURN_IF_ERROR(put_parts(q.file, room));
     is_sure_ = true;
     return w;
   }
@@ -1103,109 +1256,70 @@ private:
   /** Appends blocks [@p from, @p to) of the old file to the parts of the new one. */
   [[nodiscard]] reloco::result<void> keep_parts(walk &w, std::uint32_t from, std::uint32_t to) noexcept {
     while (from < to) {
-      RELOCO_ASSIGN_OR_RETURN(part p, part_at(record(old()), w, from));
+      RELOCO_ASSIGN_OR_RETURN(part p, blocks_.part_at(record(old_), w, from));
       p.count = std::min(p.count, to - from);
-      RELOCO_RETURN_IF_ERROR(append(p));
+      if (!parts_.append(p))
+        return too_many_parts();
       from += p.count;
     }
     return {};
   }
-  [[nodiscard]] static std::size_t place_in_list(std::size_t i) noexcept {
-    return i / per_list * block + i % per_list * part_size;
-  }
-  [[nodiscard]] reloco::result<void> append(const part &p) noexcept {
-    if (parts_ != 0) {
-      const bytes at = space_.list.subspan(place_in_list(parts_ - 1), part_size);
-      part last = part::load(at);
-      if (last.goes_on_with(p)) {
-        last.count += p.count;
-        last.store(at);
-        return {};
-      }
-    }
-    if (parts_ >= std::min(space_.list.size() / block, max_lists) * per_list) {
-      has_too_many_parts_ = true;
-      return reloco::unexpected(reloco::error::no_space);
-    }
-    p.store(space_.list.subspan(place_in_list(parts_), part_size));
-    ++parts_;
-    return {};
+  [[nodiscard]] reloco::result<void> too_many_parts() noexcept {
+    has_too_many_parts_ = true;
+    return reloco::unexpected(reloco::error::no_space);
   }
   /** Writes the blocks of @p w to free places. */
   [[nodiscard]] reloco::result<void> write_data(const request &q, const extent_range &w) noexcept {
     walk at;
     for (std::uint32_t i = w.low; i < w.high;) {
-      part run = take_run(w.high - i);
+      part run = map_.take_run(w.high - i);
       if (run.count == 0)
         return reloco::unexpected(reloco::error::no_space);
       while (run.count != 0) {
         part p = run;
-        p.count = static_cast<std::uint32_t>(std::min<std::size_t>(run.count, at_once()));
+        p.count = static_cast<std::uint32_t>(std::min<std::size_t>(run.count, at_once_));
         for (std::uint32_t k = 0; k < p.count; ++k)
-          RELOCO_RETURN_IF_ERROR(make_block(q, at, i + k, space_.piece.subspan(k * block, block)));
+          RELOCO_RETURN_IF_ERROR(blocks_.make_block(q, record(old_), at, i + k, piece_.subspan(k * block, block)));
         RELOCO_ASSIGN_OR_RETURN(p.number, take_numbers(p.count));
         is_sure_ = false; // as before: `take_numbers` may have set it
         p.epoch = epoch_;
-        RELOCO_RETURN_IF_ERROR(write_blocks(p, space_.piece));
-        RELOCO_RETURN_IF_ERROR(append(p));
+        RELOCO_RETURN_IF_ERROR(blocks_.write_blocks(p, piece_, at_once_));
+        if (!parts_.append(p))
+          return too_many_parts();
         run = run.after(p.count);
         i += p.count;
       }
     }
     return {};
   }
-  /** Block @p i of the file as it is to be. */
-  [[nodiscard]] reloco::result<void> make_block(const request &q, walk &w, std::uint32_t i, bytes out) noexcept {
-    const std::size_t start = std::size_t{i} * block;
-    const std::size_t size = std::min<std::size_t>(block, q.size - start); // of it that is in the file
-    const std::size_t from = q.data.empty() ? start : std::max<std::size_t>(start, q.offset);
-    const std::size_t to =
-        q.data.empty() ? start : std::min<std::size_t>(start + size, std::size_t{q.offset} + q.data.size());
-    out.fill(std::byte{0});
-    if (q.keeps && (from != start || to != start + size)) {
-      const record r(old());
-      if (start < r.content().size())
-        out.first(r.content().size() - start).copy_from(r.content().subspan(start, r.content().size() - start));
-      if (i < r.blocks()) {
-        RELOCO_ASSIGN_OR_RETURN(const part p, part_at(r, w, i));
-        RELOCO_RETURN_IF_ERROR(read_blocks(p, out));
-      }
-      const std::size_t had = std::min<std::size_t>(size, r.size() > start ? r.size() - start : 0);
-      out.subspan(had, block - had).fill(std::byte{0});
-    }
-    if (from < to)
-      out.subspan(from - start, to - from).copy_from(q.data.subspan(from - q.offset, to - from));
-    return {};
-  }
-  /** Puts the parts into the record, or into blocks of their own if they are too many. */
-  [[nodiscard]] reloco::result<void> put_parts(std::uint32_t file, bytes rest) noexcept {
-    if (parts_ * part_size <= rest.size()) {
-      for (std::size_t i = 0; i < parts_; ++i)
-        rest.subspan(i * part_size, part_size).copy_from(space_.list.subspan(place_in_list(i), part_size));
-      store(fresh(), at_form, 1, form_parts);
-      store(fresh(), at_parts, 1, static_cast<std::uint32_t>(parts_));
+  /** Puts the parts into the record, where @p room is left, or into blocks of their own if they are too many. */
+  [[nodiscard]] reloco::result<void> put_parts(std::uint32_t file, std::size_t room) noexcept {
+    const std::size_t at = block - room;
+    if (parts_.size() * part_size <= room) {
+      parts_.copy_to(fresh_.subspan(at, room));
+      store(fresh_, at_form, 1, form_parts);
+      store(fresh_, at_parts, 1, static_cast<std::uint32_t>(parts_.size()));
       return {};
     }
-    const auto count = static_cast<std::uint32_t>((parts_ + per_list - 1) / per_list);
-    part p = take_run(count);
+    const std::uint32_t count = parts_.blocks();
+    part p = map_.take_run(count);
     if (p.count < count)
       return reloco::unexpected(reloco::error::no_space);
     RELOCO_ASSIGN_OR_RETURN(p.number, take_numbers(count));
     is_sure_ = false;
     p.epoch = epoch_;
-    space_.list.subspan(place_in_list(parts_), count * block - place_in_list(parts_)).fill(std::byte{0});
-    p.store(rest.first(part_size));
-    for (std::uint32_t i = 0; i < count; ++i)
-      store(space_.list, i * block + per_list * part_size, 4, file);
+    p.store(fresh_.subspan(at, part_size));
+    store(fresh_, at_form, 1, form_list);
+    store(fresh_, at_parts, 1, 1);
+    const bytes list = parts_.finish(file);
     for (part left = p; left.count != 0;) {
       part some = left;
-      some.count = static_cast<std::uint32_t>(std::min<std::size_t>(left.count, at_once()));
+      some.count = static_cast<std::uint32_t>(std::min<std::size_t>(left.count, at_once_));
+      const std::size_t first = std::size_t{left.block - p.block} * block;
       RELOCO_RETURN_IF_ERROR(
-          write_blocks(some, space_.list.subspan((left.block - p.block) * block, some.count * block)));
+          blocks_.write_blocks(some, list.subspan(first, std::size_t{some.count} * block), at_once_));
       left = left.after(some.count);
     }
-    store(fresh(), at_form, 1, form_list);
-    store(fresh(), at_parts, 1, 1);
     return {};
   }
 
@@ -1214,12 +1328,12 @@ private:
   /** Writes the volume blocks, so that no older write can come through any more, and finds what is there. */
   [[nodiscard]] reloco::result<void> remount() noexcept {
     is_sure_ = false;
-    in_window_.reset();
+    blocks_.forget();
     RELOCO_RETURN_IF_ERROR(read_volume());
-    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t counter, volume_.device(0).write_counter());
+    RELOCO_ASSIGN_OR_RETURN(const std::uint32_t counter, blocks_.counter());
     epoch_ = counter;
     read_only_ = false;
-    for (std::size_t r = volume_.regions(); r-- != 0;) {
+    for (std::size_t r = blocks_.regions(); r-- != 0;) {
       const auto written = write_volume(r, completed_);
       if (!written && written.error() == reloco::error::no_space)
         read_only_ = true; // it takes nothing any more, so nothing older either
@@ -1229,36 +1343,32 @@ private:
     number_ = 1;
     RELOCO_RETURN_IF_ERROR(read_table());
     judge_records();
-    space_.bits.fill(std::byte{0});
-    free_blocks_ = data_blocks();
+    map_.clear();
     RELOCO_RETURN_IF_ERROR(read_files());
     RELOCO_RETURN_IF_ERROR(check_names());
     is_sure_ = true;
     return {};
   }
-  /** Calls @p f with the number of each record and its bytes, which are decrypted. */
-  template <typename F> [[nodiscard]] reloco::result<void> each_record(F f) noexcept {
-    for (std::size_t s = 0; s < records_;) {
-      const std::size_t n = std::min(at_once(), records_ - s);
-      const auto first = static_cast<std::uint16_t>(slot_block(s));
-      RELOCO_RETURN_IF_ERROR(volume_.device(0).read(first, space_.piece.first(n * block), space_.frames));
-      for (std::size_t i = 0; i < n; ++i) {
-        const bytes b = space_.piece.subspan(i * block, block);
-        RELOCO_RETURN_IF_ERROR(decrypt_record(b));
-        RELOCO_RETURN_IF_ERROR(f(s + i, record(b)));
-      }
-      s += n;
-    }
+  /** Sees to it that record @p slot of the table is in `piece_`, decrypted. For one after the other, from 0 on. */
+  [[nodiscard]] reloco::result<void> read_piece(std::size_t slot) noexcept {
+    if (slot % at_once_ != 0)
+      return {};
+    const std::size_t n = std::min(at_once_, records_ - slot);
+    RELOCO_RETURN_IF_ERROR(blocks_.read_raw(0, slot_block(slot), piece_.first(reloco::saturating_mul(n, block))));
+    for (std::size_t i = 0; i < n; ++i)
+      RELOCO_RETURN_IF_ERROR(blocks_.decrypt_record(piece_.subspan(i * block, block)));
     return {};
   }
   /** First all numbers. `link` is the file that the record has ended, for now. */
   [[nodiscard]] reloco::result<void> read_table() noexcept {
     next_file_ = 1;
-    return each_record([this](std::size_t slot, const record &r) noexcept -> reloco::result<void> {
-      rpmb_file_entry &e = entry(slot);
+    for (std::size_t slot = 0; slot < records_; ++slot) {
+      RELOCO_RETURN_IF_ERROR(read_piece(slot));
+      const record r(piece_.subspan(slot % at_once_ * block, block));
+      rpmb_file_entry &e = entries_[slot];
       e = rpmb_file_entry();
       if (r.kind() == kind_free)
-        return {};
+        continue;
       if (r.file() == 0xFFFF'FFFFU || r.epoch() >= epoch_) // what is written from now on is later than all others
         return reloco::unexpected(reloco::error::bad_message);
       e.file = r.file();
@@ -1269,8 +1379,8 @@ private:
                : r.kind() == kind_removal ? state_type::removal
                                           : state_type::live);
       next_file_ = std::max(next_file_, r.file() + 1);
-      return {};
-    });
+    }
+    return {};
   }
   /** Which records do not count because of a newer one. */
   void judge_records() noexcept {
@@ -1290,21 +1400,26 @@ private:
   }
   /** Then, for the files that count, names and blocks. */
   [[nodiscard]] reloco::result<void> read_files() noexcept {
-    return each_record([this](std::size_t slot, const record &r) noexcept -> reloco::result<void> {
-      if (entry(slot).state() != state_type::live)
-        return {};
-      entry(slot).link = hash(r.name());
+    for (std::size_t slot = 0; slot < records_; ++slot) {
+      RELOCO_RETURN_IF_ERROR(read_piece(slot));
+      if (entries_[slot].state() != state_type::live)
+        continue;
+      const record r(piece_.subspan(slot % at_once_ * block, block));
+      entries_[slot].link = hash(r.name());
       std::size_t parts = 0;
       for (std::uint32_t i = 0; i < r.blocks(); ++parts) {
-        RELOCO_ASSIGN_OR_RETURN(const part p, part_of(r, parts));
-        if (p.count > r.blocks() - i || !take(p))
+        RELOCO_ASSIGN_OR_RETURN(const part p, blocks_.part_of(r, parts));
+        if (p.count > r.blocks() - i || !map_.take(p))
           return reloco::unexpected(reloco::error::bad_message);
         i += p.count;
       }
-      const bool exact = r.form() == form_list ? (parts + per_list - 1) / per_list == r.part(0).count && take(r.part(0))
-                                               : parts == r.parts();
-      return exact ? reloco::result<void>() : reloco::unexpected(reloco::error::bad_message);
-    });
+      const bool exact = r.form() == form_list
+                             ? (parts + per_list - 1) / per_list == r.part(0).count && map_.take(r.part(0))
+                             : parts == r.parts();
+      if (!exact)
+        return reloco::unexpected(reloco::error::bad_message);
+    }
+    return {};
   }
   /** No two files have one name. */
   [[nodiscard]] reloco::result<void> check_names() noexcept {
@@ -1314,9 +1429,9 @@ private:
       for (std::size_t b = a + 1; b < records_; ++b) {
         if (entry(b).state() != state_type::live || entry(b).link != entry(a).link)
           continue;
-        RELOCO_RETURN_IF_ERROR(read_record(a, old()));
-        RELOCO_RETURN_IF_ERROR(read_record(b, fresh()));
-        if (record(old()).name().compare(record(fresh()).name()) == 0)
+        RELOCO_RETURN_IF_ERROR(read_old(a));
+        RELOCO_RETURN_IF_ERROR(blocks_.read_record(slot_block(b), entries_[b].epoch, entries_[b].number, fresh_));
+        if (record(old_).name().compare(record(fresh_).name()) == 0)
           return reloco::unexpected(reloco::error::bad_message);
       }
     }
@@ -1343,10 +1458,10 @@ private:
     if (!to)
       return reloco::unexpected(reloco::error::no_space);
     if (!data) {
-      fresh().fill(std::byte{0});
-      store(fresh(), at_kind, 1, kind_removal);
-      store(fresh(), at_file, 4, file);
-      store(fresh(), at_change, 4, completed_ + 1);
+      fresh_.fill(std::byte{0});
+      store(fresh_, at_kind, 1, kind_removal);
+      store(fresh_, at_file, 4, file);
+      store(fresh_, at_change, 4, completed_ + 1);
       return write_record(*to, state_type::torn_removal, 0);
     }
     if (data->size() > 0xFFFF'FFFFU - block)
@@ -1375,9 +1490,16 @@ private:
     return {};
   }
 
-  rpmb_volume<Rpmb> volume_;
-  Cipher &cipher_;
-  rpmb_files_space space_;
+  detail::rpmb_blocks<Rpmb, Cipher> blocks_;
+  detail::rpmb_block_map map_;
+  detail::rpmb_part_list parts_; // of the file that is being written
+  reloco::span<rpmb_file_entry> entries_;
+  bytes piece_;
+  bytes fresh_;         // the record that is made
+  bytes old_;           // the one that `find` found
+  bytes other_;         // the volume block, and zeros
+  std::size_t at_once_; // how many blocks are read or written at once
+  bool has_lists_;
   reloco::array<std::byte, id_size> id_{};
   reloco::array<std::byte, check_size> check_{};
   std::size_t records_ = 0;
@@ -1385,12 +1507,9 @@ private:
   std::uint32_t number_ = 1;    // the next one
   std::uint32_t completed_ = 0; // the last change of several files
   std::uint32_t next_file_ = 1;
-  std::uint32_t free_blocks_ = 0;
-  std::size_t parts_ = 0;              // in space_.list
-  reloco::optional<part> in_window_{}; // which block of a list window() has
-  bool has_too_many_parts_ = false;    // the last file that was written would have
-  bool is_known_ = false;              // there is a volume
-  bool is_sure_ = false;               // memory says what the device has
+  bool has_too_many_parts_ = false; // the last file that was written would have
+  bool is_known_ = false;           // there is a volume
+  bool is_sure_ = false;            // memory says what the device has
   bool read_only_ = false;
   bool is_open_ = false; // a transaction is
 };

@@ -92,15 +92,18 @@ private:
       }
     return reloco::unexpected(error::too_many_open_files);
   }
-  [[nodiscard]] reloco::result<open_type &> at(fs_handle h, bool is_directory) noexcept RELOCO_LIFETIMEBOUND {
-    if (h >= MaxOpen || !open_[static_cast<std::size_t>(h)] ||
-        open_[static_cast<std::size_t>(h)]->is_directory != is_directory)
+  using table = reloco::array<reloco::optional<open_type>, MaxOpen>;
+  /** What is open as @p h: borrows the table only, not the files. */
+  [[nodiscard]] static reloco::result<open_type &> at(table &open RELOCO_LIFETIMEBOUND, fs_handle h,
+                                                      bool is_directory) noexcept {
+    if (h >= MaxOpen || !open[static_cast<std::size_t>(h)] ||
+        open[static_cast<std::size_t>(h)]->is_directory != is_directory)
       return reloco::unexpected(error::bad_file_descriptor);
-    return *open_[static_cast<std::size_t>(h)];
+    return *open[static_cast<std::size_t>(h)];
   }
 
   Files &files_;
-  reloco::array<reloco::optional<open_type>, MaxOpen> open_{};
+  table open_{};
 };
 
 template <typename Files, std::size_t MaxOpen> struct filesystem_traits<rpmb_filesystem<Files, MaxOpen>> {
@@ -140,14 +143,19 @@ template <typename Files, std::size_t MaxOpen> struct filesystem_traits<rpmb_fil
     return {};
   }
   static result<std::size_t> try_read(backend &b, fs_handle h, std::uint64_t offset, span<std::byte> dst) noexcept {
-    RELOCO_ASSIGN_OR_RETURN(const open_type &o, b.at(h, false));
+    RELOCO_ASSIGN_OR_RETURN(const open_type &o, backend::at(b.open_, h, false));
     return offset > 0xFFFF'FFFFU ? result<std::size_t>(std::size_t{0})
                                  : b.files_.read(o.view(), static_cast<std::uint32_t>(offset), dst);
   }
   static result<bool> try_read_dir(backend &b, fs_handle h, dir_entry &out) noexcept {
-    RELOCO_ASSIGN_OR_RETURN(open_type & o, b.at(h, true));
+    std::size_t cursor = 0;
+    {
+      RELOCO_ASSIGN_OR_RETURN(const open_type &o, backend::at(b.open_, h, true));
+      cursor = o.cursor;
+    }
     rpmb_file_info info;
-    RELOCO_ASSIGN_OR_RETURN(const bool more, b.files_.next(o.cursor, info));
+    RELOCO_ASSIGN_OR_RETURN(const bool more, b.files_.next(cursor, info));
+    b.open_[static_cast<std::size_t>(h)]->cursor = cursor;
     out.set_name(info.name_view());
     out.type = file_type::regular;
     out.size = info.size;
@@ -161,15 +169,15 @@ template <typename Files, std::size_t MaxOpen> struct filesystem_traits<rpmb_fil
     return file_info{file_type::regular, size};
   }
   static result<file_info> try_fstat(backend &b, fs_handle h) noexcept {
-    if (b.at(h, true))
+    if (backend::at(b.open_, h, true))
       return file_info{file_type::directory, 0};
-    RELOCO_ASSIGN_OR_RETURN(const open_type &o, b.at(h, false));
+    RELOCO_ASSIGN_OR_RETURN(const open_type &o, backend::at(b.open_, h, false));
     RELOCO_ASSIGN_OR_RETURN(const std::uint32_t size, b.files_.size(o.view()));
     return file_info{file_type::regular, size};
   }
   static result<std::size_t> try_write(backend &b, fs_handle h, std::uint64_t offset,
                                        span<const std::byte> src) noexcept {
-    RELOCO_ASSIGN_OR_RETURN(const open_type &o, b.at(h, false));
+    RELOCO_ASSIGN_OR_RETURN(const open_type &o, backend::at(b.open_, h, false));
     if (o.appends) {
       RELOCO_ASSIGN_OR_RETURN(const std::uint32_t size, b.files_.size(o.view()));
       offset = size;
@@ -180,7 +188,7 @@ template <typename Files, std::size_t MaxOpen> struct filesystem_traits<rpmb_fil
     return src.size();
   }
   static result<void> try_truncate(backend &b, fs_handle h, std::uint64_t size) noexcept {
-    RELOCO_ASSIGN_OR_RETURN(const open_type &o, b.at(h, false));
+    RELOCO_ASSIGN_OR_RETURN(const open_type &o, backend::at(b.open_, h, false));
     return size > 0xFFFF'FFFFU ? result<void>(reloco::unexpected(error::file_too_large))
                                : b.files_.resize(o.view(), static_cast<std::uint32_t>(size));
   }
