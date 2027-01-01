@@ -12,8 +12,9 @@ What the firmware of a display controller needs beside the registers of its hard
 it computes, and the caller reads and writes.
 
 It is written for small processors. All of it is integers and has no allocation and no recursion. A core without
-multiplication and division, such as RV32I, needs `__mulsi3`, `__muldi3` and `memcpy` from its compiler's library, and no
-division. Build with `RELOCO_DISABLE_ASSERT`, so that a failed check is a trap without a text, and with
+multiplication and division, such as RV32I, needs `__mulsi3`, `__muldi3` and the `mem` functions from its compiler's
+library. Of the divisions it needs at most `__udivsi3`, for `edid_reader<all_modes>` and `edid_writer.hpp`, and none
+with 64 bits. Build with `RELOCO_DISABLE_ASSERT`, so that a failed check is a trap without a text, and with
 `-ffunction-sections -fdata-sections -Wl,--gc-sections`, so that only what is used takes space.
 
 ## Video modes
@@ -183,3 +184,34 @@ All calls return when they are done. A training that works at once needs about a
 
 Not here: several monitors on one connector (MST), compression (DSC), content protection, and the rates of
 DisplayPort 2.0.
+
+## The connector
+
+`display/display_connector.hpp`
+
+The pins of a plug touch several times before it sits, and a DisplayPort monitor uses short pulses on the same wire to
+ask for attention. `hot_plug` sorts this out. It needs the level of the wire and a clock in microseconds:
+
+| Event | DisplayPort | HDMI | What to do |
+|---|---|---|---|
+| `plugged` | high for 100 ms | the same | Train the link (DisplayPort), `choose_display()`, show the picture |
+| `attention` | low for 0.25 to 2 ms | never | `dp_link::check()` |
+| `unplugged` | low for more than 2 ms | low for more than 90 ms | Turn the output off |
+
+Call `update()` when the wire changes, and once more after `wait_us()`, as a plug that sits changes nothing any more.
+
+`choose_display()` reads the EDID and gives the mode to show. There always is one: if the EDID cannot be read, or has no
+mode that the hardware can do, it is 640x480 at 60 Hz, which every monitor must show. Blocks with a wrong checksum are
+read three times. The whole EDID is read twice, so that the limits of its last block count for the modes of its first,
+and only one block of memory is needed.
+
+```cpp
+const auto read = [&](std::uint8_t number, reloco::span<std::byte> out) { return read_edid_over_i2c(number, out); };
+const auto limits = [&](const structo::display::edid_info &monitor) { return hdmi_limits(hardware, monitor); };
+const auto choice = structo::display::choose_display<structo::display::tv_modes>(read, limits, block.as_span());
+```
+
+For DisplayPort, `limits` sets `max_pixel_khz` to what the trained link carries: `link.current().max_pixel_khz(24)`.
+
+Everything for DisplayPort together, from the wire to the numbers of the stream, needs on RV32IC without multiply and
+divide 11.3 KiB of code with `no_modes`, 14 KiB with `tv_modes` and 18.2 KiB with `all_modes`, and about 1 KiB of stack.

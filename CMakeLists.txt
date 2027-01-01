@@ -408,6 +408,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_infoframe.cpp
         tests/test_dp_aux.cpp
         tests/test_dp_link.cpp
+        tests/test_display_connector.cpp
         tests/test_framebuffer_console.cpp
         tests/test_vt100.cpp
         tests/test_bare_metal_platform.cpp
