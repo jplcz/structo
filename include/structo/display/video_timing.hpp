@@ -223,7 +223,7 @@ calculate_timing(timing_formula how, std::uint16_t width, std::uint16_t height, 
       out.pixel_khz = static_cast<std::uint32_t>(detail::divide(pixels, 1'000'000));
     else
       out.pixel_khz = static_cast<std::uint32_t>(detail::divide(pixels, 1'001'000));
-    return out;
+    return out.pixel_khz == 0 ? reloco::nullopt : reloco::optional<video_timing>(out);
   }
 
   // A line takes n / q microseconds: in GTF with the lines that were found, in CVT with those that were estimated.
@@ -242,12 +242,13 @@ calculate_timing(timing_formula how, std::uint16_t width, std::uint16_t height, 
   out.h_back = static_cast<std::uint16_t>(blank / 2U);
   out.pixel_khz = gtf ? static_cast<std::uint32_t>(detail::divide(total * q * 1000U + n / 2U, n))
                       : 250U * static_cast<std::uint32_t>(detail::divide(total * q * 4U, n));
-  return out;
+  return out.pixel_khz == 0 ? reloco::nullopt : reloco::optional<video_timing>(out);
 }
 
 /** @brief All standard modes: about 2.9 KiB of tables, if they are used.
  *
- * What needs these modes takes such a type as a template parameter, `no_modes` or one of your own saves the space. */
+ * What needs these modes takes such a type as a template parameter, `tv_modes`, `no_modes` or one of your own saves
+ * space. */
 struct all_modes {
   static constexpr bool calculates = true; ///< Modes that are in no table may be calculated.
 
@@ -331,6 +332,16 @@ struct no_modes {
   [[nodiscard]] static constexpr reloco::optional<video_timing> dmt(std::uint16_t /*w*/, std::uint16_t /*h*/,
                                                                     std::uint8_t /*hz*/) noexcept {
     return reloco::nullopt;
+  }
+};
+
+/** @brief Only the modes of CTA-861, in 1.7 KiB: what HDMI needs, and nearly every monitor has modes of them. */
+struct tv_modes : no_modes {
+  [[nodiscard]] static constexpr reloco::optional<video_timing> cta(std::uint8_t vic) noexcept {
+    return all_modes::cta(vic);
+  }
+  [[nodiscard]] static constexpr reloco::optional<video_timing> cta_like(const video_timing &t) noexcept {
+    return all_modes::cta_like(t);
   }
 };
 

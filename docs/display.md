@@ -28,7 +28,7 @@ the sync pulse and the back porch. They come from
 | CTA-861, the modes of television | `all_modes::cta(16)` | 1.7 KiB |
 | VESA DMT, those of computers | `all_modes::dmt(0x52)`, `all_modes::dmt(1920, 1200, 60)` | 1.6 KiB and the formulas |
 | A formula: GTF, CVT, and CVT with reduced blanking 1 or 2 | `calculate_timing(timing_formula::cvt_reduced, 2560, 1440, 144'000)` | 1.3 KiB |
-| The monitor | its EDID | |
+| The monitor | [its EDID](#what-the-monitor-says) | |
 
 The tables are written by `scripts/gen_video_modes.py` from what `edid-decode` knows.
 
@@ -49,3 +49,45 @@ The best one is what the monitor prefers, then the native size of its panel, the
 
 Modes with interlacing can be described, but are only picked if `output_limits::interlaced` is set. The formulas do not
 make any, and CVT's reduced blanking version 3 is missing.
+
+## What the monitor says
+
+`display/edid.hpp`
+
+A monitor has a table of itself, the EDID: blocks of 128 bytes, read over I2C (address 0x50) or the AUX channel of
+DisplayPort. `edid_reader` takes them one by one, so the firmware needs space for one only, and gives on each mode as it
+is found:
+
+```cpp
+structo::display::edid_reader<structo::display::tv_modes> reader;
+auto offer = [&picker](const auto &mode, const auto &notes) { picker.offer(mode, notes); };
+for (unsigned i = 0; i < reader.blocks(); ++i) {
+  RELOCO_RETURN_IF_ERROR(read_block(i, block));
+  if (!reader.add(block.as_span(), offer) && i == 0)
+    break; // no EDID: safe_mode()
+}
+```
+
+`reader.info()` has the rest: name, size, colours, sound, HDR, and what HDMI can do, such as the fastest clock on the
+cable (`hdmi.max_tmds_khz`), which belongs into the `output_limits`. This comes from the extensions, so read them all,
+set the limits, and then give the modes to the picker in a second pass, if the blocks can be read again.
+
+The template parameter says which tables of standard modes there are. An EDID names many of its modes only by a number:
+
+| | Modes that are found | Code and tables, RV32IC |
+|---|---|---|
+| `edid_reader<all_modes>` | all | 12.5 KiB |
+| `edid_reader<tv_modes>` | those described in full, and those with a number of CTA-861 | 8.3 KiB |
+| `edid_reader<no_modes>` | only those described in full | 5.6 KiB |
+
+This is with the picker, and 180 bytes of memory for both.
+
+What is read: EDID 1.0 to 1.4, CTA-861 revisions 1 to 3, and of DisplayID the detailed timings (types 1 and 7) and the
+lists of standard modes. What is not: old modes of IBM and Apple, 3D, and the other types of DisplayID.
+
+Many EDIDs are wrong somewhere. The bytes never make the reader look outside of the block, and it uses what does make
+sense: a bad extension is left out, and so is a mode without a size. A pause that is too short for its sync pulse is
+made longer, as Linux does. Modes that the hardware cannot do are found too: always check with `output_limits`.
+
+`display/edid_writer.hpp` makes an EDID 1.4, for tests, simulators and devices that receive video. Nobody forbids 1.4
+for HDMI in practice, but its specification asks for 1.3.

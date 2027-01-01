@@ -6,6 +6,8 @@
   cores without multiplication and division:
   - `video_timing.hpp`: the standard modes of CTA-861 and VESA DMT, the formulas GTF and CVT, and `mode_picker`, which
     finds the best mode that the monitor and the hardware can both do.
+  - `edid.hpp`: reads an EDID with CTA-861 and DisplayID extensions, block by block, and gives on each mode at once.
+    `edid_writer.hpp` makes one, such as for the model of a monitor.
 
 ## v0.14.0
 

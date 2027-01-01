@@ -491,3 +491,5 @@ Usage guide: [virtq.md](virtq.md). Split and packed rings are both supported by 
 | Header | Types | What it does |
 |---|---|---|
 | [`display/video_timing.hpp`](display.md) | `video_timing`, `all_modes`, `no_modes`, `calculate_timing`, `output_limits`, `mode_picker` | The standard video modes, the formulas for others, and the choice of one |
+| [`display/edid.hpp`](display.md) | `edid_reader<Modes>`, `edid_info` | What a monitor says of itself: EDID 1.3 and 1.4, CTA-861 (HDMI, colours, HDR, sound) and DisplayID |
+| [`display/edid_writer.hpp`](display.md) | `write_edid_base`, `edid_cta_writer` | Makes an EDID, such as for the model of a monitor |

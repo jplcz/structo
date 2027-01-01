@@ -157,6 +157,7 @@ TEST(VideoTimingTest, CalculatesModes) {
 }
 
 TEST(VideoTimingTest, AFormulaRefusesWhatMakesNoSense) {
+  EXPECT_FALSE(calculate_timing(timing_formula::cvt_reduced, 8, 1, 1000)) << "less than one step of the clock";
   const reloco::array<timing_formula, 5> all{{timing_formula::gtf, timing_formula::cvt, timing_formula::cvt_reduced,
                                               timing_formula::cvt_reduced_2, timing_formula::cvt_reduced_2_video}};
   for (const timing_formula how : all) {
