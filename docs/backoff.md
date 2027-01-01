@@ -76,3 +76,18 @@ void wait_oneliner(const std::atomic<bool> &ready) {
 | `void reset() noexcept` | Returns the burst to `initial_spins`. |
 | `constexpr uint32_t pending_spins() const noexcept` | Burst the next `spin()` will perform (`[[nodiscard]]`). |
 | `template <typename Pred> static void spin_until(Pred &&pred)` | Spins with a default `backoff` until `pred()` is true; `noexcept` iff `Pred` is nothrow-invocable. |
+
+## In the locks
+
+`kernel_spin_lock`, `ticket_spin_lock`, `queue_spin_lock`, `rw_spin_lock` and `queue_rw_spin_lock` use up to 1024
+`spin_loop()` calls between two looks, or what their `Traits` say:
+
+```cpp
+struct kernel_lock_traits {
+  // ... owner_type, current_owner()
+  static constexpr std::uint32_t backoff_limit = 8;
+};
+```
+
+Lower it if cores wait much longer than the lock is held. The [`softlock_detector`](softlock_detector.md) of the locks
+counts looks, not time, so with a lower limit it traps after less time; raise `softlock_limit` if that is too early.

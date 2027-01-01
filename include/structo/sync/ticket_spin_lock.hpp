@@ -36,7 +36,7 @@
  * two already-served numbers can never jump the queue.
  *
  * `Traits` supplies the exact same two hooks as `kernel_spin_lock`'s own
- * `Traits` (and an optional `softlock_limit`, also matching
+ * `Traits` (and an optional `softlock_limit` and `backoff_limit`, also matching
  * `kernel_spin_lock`) -- see that header for the full shape; both lock
  * types can share one `Traits` policy.
  *
@@ -120,7 +120,7 @@ public:
 
     const ticket_type my_ticket = next_ticket_.fetch_add(1, std::memory_order_relaxed);
 
-    backoff bo;
+    backoff bo = detail::backoff_for<Traits>::make();
     softlock_detector lockup(detail::softlock_limit_for<Traits>::value());
     while (now_serving_.load(std::memory_order_acquire) != my_ticket) {
       lockup.tick();

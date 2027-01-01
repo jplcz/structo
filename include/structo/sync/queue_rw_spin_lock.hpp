@@ -29,7 +29,7 @@
  * the writer path goes through a queue/wait-lock, not the reader path).
  *
  * `Traits` supplies the exact same two hooks as `kernel_spin_lock`'s own
- * `Traits` (plus the same optional `softlock_limit`) -- every lock type
+ * `Traits` (plus the same optional `softlock_limit` and `backoff_limit`) -- every lock type
  * in this family can share one `Traits` policy.
  *
  * ## Usage
@@ -112,7 +112,7 @@ public:
    */
   RELOCO_ENTER_ATOMIC void read_lock() const & noexcept {
     detail::note_lock<Traits>(*this, lock_event::acquiring);
-    backoff bo;
+    backoff bo = detail::backoff_for<Traits>::make();
     softlock_detector lockup(detail::softlock_limit_for<Traits>::value());
     for (;;) {
       state_type expected = state_.load(std::memory_order_relaxed);
@@ -187,7 +187,7 @@ public:
 
     state_.fetch_or(writer_waiting_bit, std::memory_order_relaxed);
 
-    backoff bo;
+    backoff bo = detail::backoff_for<Traits>::make();
     softlock_detector lockup(detail::softlock_limit_for<Traits>::value());
     for (;;) {
       state_type expected = writer_waiting_bit;

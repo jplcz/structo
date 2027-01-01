@@ -37,6 +37,22 @@
  * bounds to the constructor only if a specific call site has measured a
  * reason to.
  *
+ * ## The locks of this folder
+ *
+ * A lock whose `Traits` have a `static constexpr std::uint32_t backoff_limit` uses that as its cap instead of 1024. A
+ * waiting core may notice only after a whole burst that the lock is free, so small cores with short critical sections
+ * are better off with 8 or 16:
+ *
+ * @code
+ * struct kernel_lock_traits {
+ *   // ... owner_type, current_owner()
+ *   static constexpr std::uint32_t backoff_limit = 8;
+ * };
+ * @endcode
+ *
+ * With a lower cap a waiting core looks more often, and the locks' `softlock_detector` counts looks: it then traps
+ * after less time. Raise its limit if that is too early.
+ *
  * ## Usage
  *
  * @code
@@ -61,6 +77,9 @@
 
 #include <reloco/backoff.hpp>
 
+#include <cstdint>
+#include <type_traits>
+
 namespace structo::sync {
 
 /** @brief `reloco::backoff` under its structo name: see the file comment. */
@@ -68,5 +87,20 @@ class backoff : public reloco::backoff {
 public:
   using reloco::backoff::backoff;
 };
+
+namespace detail {
+
+/** @brief The back-off of a lock with @p Traits: up to `Traits::backoff_limit` if there is one, else as usual. */
+template <typename Traits, typename = void> struct backoff_for {
+  [[nodiscard]] static constexpr backoff make() noexcept { return backoff(); }
+};
+
+template <typename Traits> struct backoff_for<Traits, std::void_t<decltype(Traits::backoff_limit)>> {
+  [[nodiscard]] static constexpr backoff make() noexcept {
+    return backoff(1, static_cast<std::uint32_t>(Traits::backoff_limit));
+  }
+};
+
+} // namespace detail
 
 } // namespace structo::sync

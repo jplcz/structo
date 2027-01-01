@@ -27,7 +27,7 @@ lock.unlock(qnode);
 
 `Traits` supplies the exact same two hooks as
 [`kernel_spin_lock`](kernel_spin_lock.md)'s own `Traits` (plus the same
-optional `softlock_limit`) -- all three lock types in this family can
+optional `softlock_limit` and `backoff_limit`) -- all three lock types in this family can
 share one `Traits` policy.
 
 ## Why a queue of local spin sites

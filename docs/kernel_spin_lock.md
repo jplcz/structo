@@ -63,6 +63,10 @@ wide via `softlock_detector::set_default_limit()`); supply an optional
 `static constexpr softlock_detector::counter_type softlock_limit` member
 on `Traits` to override it for a specific lock policy instead.
 
+A waiting core looks at the lock less and less often, up to 1024 `spin_loop()` calls apart. `static constexpr
+std::uint32_t backoff_limit` in `Traits` lowers that, for small cores with short critical sections; see
+[`backoff`](backoff.md).
+
 Like `reloco::spin_lock`, never fair and never adaptive: a contended
 `lock()` spins forever rather than parking or falling back to a
 blocking wait. Only appropriate where spinning is known to be short --

@@ -35,7 +35,7 @@
  * nesting-depth infrastructure dependency).
  *
  * `Traits` supplies the exact same two hooks as `kernel_spin_lock`'s own
- * `Traits` (plus the same optional `softlock_limit`) -- all three lock
+ * `Traits` (plus the same optional `softlock_limit` and `backoff_limit`) -- all three lock
  * types in this family can share one `Traits` policy.
  *
  * ## Usage
@@ -226,7 +226,7 @@ private:
         prev->next_.store(&n, std::memory_order_release);
       }
 
-      backoff bo;
+      backoff bo = detail::backoff_for<Traits>::make();
       softlock_detector lockup(detail::softlock_limit_for<Traits>::value());
       while (n.waiting_.load(std::memory_order_acquire)) {
         lockup.tick();

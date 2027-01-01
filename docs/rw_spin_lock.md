@@ -29,7 +29,7 @@ lock.write_unlock();
 
 `Traits` supplies the exact same two hooks as
 [`kernel_spin_lock`](kernel_spin_lock.md)'s own `Traits` (plus the same
-optional `softlock_limit`) -- all four lock types in this family can
+optional `softlock_limit` and `backoff_limit`) -- all four lock types in this family can
 share one `Traits` policy. Readers are not individually tracked by
 owner (any number may hold the lock at once, from any context), so only
 the writer side is stamped/asserted against `Traits::current_owner()`.

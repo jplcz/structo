@@ -30,7 +30,7 @@ lock.write_unlock(qnode);
 
 `Traits` supplies the exact same two hooks as
 [`kernel_spin_lock`](kernel_spin_lock.md)'s own `Traits` (plus the same
-optional `softlock_limit`) -- every lock type in this family can share
+optional `softlock_limit` and `backoff_limit`) -- every lock type in this family can share
 one `Traits` policy.
 
 ## Why queue only the writer side

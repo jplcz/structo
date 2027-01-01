@@ -25,7 +25,7 @@ lock.unlock();
 
 `Traits` supplies the exact same two hooks as
 [`kernel_spin_lock`](kernel_spin_lock.md)'s own `Traits` (plus the same
-optional `softlock_limit`) -- both lock types can share one `Traits`
+optional `softlock_limit` and `backoff_limit`) -- both lock types can share one `Traits`
 policy.
 
 ## Why fairness, and why it costs something

@@ -70,6 +70,8 @@
  * supply an optional
  * `static constexpr softlock_detector::counter_type softlock_limit`
  * member on `Traits` to override it for a specific lock policy instead.
+ * In the same way, `static constexpr std::uint32_t backoff_limit` limits
+ * how long it waits between two looks; see `backoff.hpp`.
  */
 
 #include <structo/sync/backoff.hpp>
@@ -131,7 +133,7 @@ public:
         Traits, *this, owner_.load(std::memory_order_relaxed) != self,
         "kernel_spin_lock: lock() called while already held by the calling context (self-deadlock)");
 
-    backoff bo;
+    backoff bo = detail::backoff_for<Traits>::make();
     softlock_detector lockup(detail::softlock_limit_for<Traits>::value());
     for (;;) {
       std::uintptr_t expected = 0;

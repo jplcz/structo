@@ -39,7 +39,7 @@
  * existing readers are guaranteed to drain to zero in bounded time.
  *
  * `Traits` supplies the exact same two hooks as `kernel_spin_lock`'s own
- * `Traits` (plus the same optional `softlock_limit`) -- all four lock
+ * `Traits` (plus the same optional `softlock_limit` and `backoff_limit`) -- all four lock
  * types in this family can share one `Traits` policy. Readers are not
  * individually tracked by owner (any number may hold the lock at once,
  * from any context), so only the writer side is stamped/asserted against
@@ -126,7 +126,7 @@ public:
    */
   RELOCO_ENTER_ATOMIC void read_lock() const & noexcept {
     detail::note_lock<Traits>(*this, lock_event::acquiring);
-    backoff bo;
+    backoff bo = detail::backoff_for<Traits>::make();
     softlock_detector lockup(detail::softlock_limit_for<Traits>::value());
     for (;;) {
       state_type expected = state_.load(std::memory_order_relaxed);
@@ -198,7 +198,7 @@ public:
         Traits, *this, owner_.load(std::memory_order_relaxed) != self,
         "rw_spin_lock: write_lock() called while already held by the calling context (self-deadlock)");
 
-    backoff bo;
+    backoff bo = detail::backoff_for<Traits>::make();
     softlock_detector lockup(detail::softlock_limit_for<Traits>::value());
     for (;;) {
       state_type expected = state_.load(std::memory_order_relaxed);
