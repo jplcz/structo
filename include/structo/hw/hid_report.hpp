@@ -152,7 +152,11 @@ public:
         continue;
       const std::int32_t v = *raw;
       if (f.kind == target::hat) {
-        any = set_hat(v >= f.min && v <= f.max ? v - f.min : 8, f.max - f.min == 3, emit) || any;
+        // The device chooses the limits, so the differences may need 33 bits.
+        const std::int64_t direction = std::int64_t{v} - f.min;
+        any = set_hat(v >= f.min && v <= f.max && direction < 8 ? static_cast<std::int32_t>(direction) : 8,
+                      std::int64_t{f.max} - f.min == 3, emit) ||
+              any;
       } else if (f.kind == target::button) {
         for (std::uint16_t k = 0; k < f.count; ++k)
           if (const auto down = read(f, k, report))
@@ -527,8 +531,9 @@ private:
     const auto v = read(f, i, report);
     if (!v)
       return 0;
-    const std::uint32_t usage = f.list ? static_cast<std::uint32_t>(*v - f.min) + f.code : *v != 0 ? f.code + i : 0;
-    return usage <= 0xFF ? static_cast<std::uint8_t>(usage) : std::uint8_t{0};
+    // The device chooses the limits too, so the difference may need 33 bits.
+    const std::int64_t usage = f.list ? std::int64_t{*v} - f.min + f.code : *v != 0 ? std::int64_t{f.code} + i : 0;
+    return usage >= 0 && usage <= 0xFF ? static_cast<std::uint8_t>(usage) : std::uint8_t{0};
   }
 
   [[nodiscard]] bool reports_key(std::uint8_t id, std::uint8_t usage,

@@ -15,6 +15,7 @@
     source must send with the picture.
   - `display_connector.hpp`: makes events of the hot-plug wire, and reads the EDID and chooses the mode, with 640x480 if
     all else fails.
+- `hw/hid_report.hpp`: a USB device with extreme limits in its report descriptor no longer makes a subtraction overflow.
 
 ## v0.14.0
 

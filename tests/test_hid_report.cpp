@@ -219,6 +219,30 @@ TEST(HidReport, RefusesWhatItCannotRead) {
   EXPECT_EQ(small.capabilities().classes, 0u);
 }
 
+// Limits from one end of the numbers to the other: their differences do not fit in 32 bits.
+TEST(HidReport, LimitsMayBeExtreme) {
+  hid_decoder<> keys;
+  constexpr reloco::array<std::uint8_t, 24> list{0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x05, 0x07,
+                                                 0x17, 0x00, 0x00, 0x00, 0x80, 0x25, 0x65, 0x19,
+                                                 0x00, 0x29, 0x65, 0x75, 0x20, 0x95, 0x01, 0x81};
+  reloco::array<std::uint8_t, 26> descriptor{};
+  for (std::size_t i = 0; i < list.size(); ++i)
+    descriptor[i] = list[i];
+  ASSERT_TRUE(keys.parse(descriptor.as_span()));
+  unsigned seen = 0;
+  const auto count = [](unsigned &n) { return [&n](const input_event &) noexcept { ++n; }; };
+  constexpr reloco::array<std::uint8_t, 4> largest{0xFF, 0xFF, 0xFF, 0x7F};
+  keys.decode(largest.as_span(), count(seen));
+  EXPECT_EQ(seen, 0u) << "no such key";
+
+  hid_decoder<> stick;
+  constexpr reloco::array<std::uint8_t, 24> hat{0x05, 0x01, 0x09, 0x05, 0xA1, 0x01, 0x09, 0x39, 0x17, 0x00, 0x00, 0x00,
+                                                0x80, 0x27, 0xFF, 0xFF, 0xFF, 0x7F, 0x75, 0x20, 0x95, 0x01, 0x81, 0x02};
+  ASSERT_TRUE(stick.parse(hat.as_span()));
+  stick.decode(largest.as_span(), count(seen));
+  EXPECT_EQ(seen, 0u) << "no such direction";
+}
+
 // Whatever a device sends, the decoder stays within its bounds and its events within their ranges.
 TEST(HidReport, SurvivesGarbage) {
   std::uint32_t seed = 1;
