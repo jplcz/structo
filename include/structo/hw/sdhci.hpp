@@ -48,12 +48,12 @@
 namespace structo::hw {
 
 struct sdhci_options {
-  std::uint32_t input_hz = 0;       ///< The controller's clock; 0 for what it says itself.
-  std::uint8_t max_width = 8;       ///< The data lines the board has. 8 are used only if the controller has them.
-  bool card_detect = true;          ///< Whether the board tells the controller that a card is there.
-  bool write_protect = true;        ///< Whether it tells the position of a card's switch.
+  std::uint32_t input_hz = 0;        ///< The controller's clock; 0 for what it says itself.
+  std::uint8_t max_width = 8;        ///< The data lines the board has. 8 are used only if the controller has them.
+  bool card_detect = true;           ///< Whether the board tells the controller that a card is there.
+  bool write_protect = true;         ///< Whether it tells the position of a card's switch.
   std::uint32_t max_blocks = 0xFFFF; ///< In one command. 1 for controllers that fail with more; or what they can do.
-  std::uint32_t timeout_ms = 1'000; ///< Without progress, besides that of a command.
+  std::uint32_t timeout_ms = 1'000;  ///< Without progress, besides that of a command.
 };
 
 template <typename Env, typename Space = device_io_space> class RELOCO_POINTER sdhci {

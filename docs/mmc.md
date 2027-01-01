@@ -37,7 +37,7 @@ hw::rpmb<decltype(port), my_keys> store(port, keys);
 ```
 
 `info()` tells their sizes. With `boot::rpmb_rollback_counter`, the RPMB keeps the boot loader's rollback counter; see
-[A/B boot](ab_boot.md) for the key and its protection.
+[A/B boot](ab_boot.md) for the key and its protection. [`fs::rpmb_files`](rpmb_files.md) keeps files there.
 
 ## Other controllers
 

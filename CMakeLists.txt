@@ -553,6 +553,7 @@ if(JPLCZ_STRUCTO_BUILD_TESTS)
         tests/test_ab_loader.cpp
         tests/test_cfi_flash.cpp
         tests/test_rpmb.cpp
+        tests/test_rpmb_files.cpp
         tests/test_hid_report.cpp
     )
     target_link_libraries(jplcz_structo_tests PRIVATE

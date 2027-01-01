@@ -9,6 +9,8 @@
 
 #include <structo/boot/rollback_counter.hpp>
 #include <structo/dma_region.hpp>
+#include <structo/fs/rpmb_file_cipher.hpp>
+#include <structo/fs/rpmb_files.hpp>
 #include <structo/hw/block_device_ref.hpp>
 #include <structo/hw/mmc_card.hpp>
 #include <structo/hw/rpmb.hpp>
@@ -57,6 +59,7 @@ constexpr std::size_t data_size = 200 * 512; // more than one transfer, and more
 reloco::array<std::byte, data_size> data, got;
 reloco::array<std::byte, 512> work, block;
 reloco::array<pci::device, 16> device_records;
+fs::rpmb_files_memory<512, 8, 8, 1> file_memory;
 
 void put_text(reloco::string_view text) {
   block.fill(std::byte{0});
@@ -111,6 +114,40 @@ struct keys {
   }
 };
 
+/** Files in the RPMB, behind the block of the rollback counter. */
+template <typename Rpmb> void test_files(Rpmb &rpmb, bool first_time) {
+  reloco::array<std::byte, 32> secret, id;
+  secret.fill(std::byte{0x3C}); // fixed, for the test
+  id.fill(std::byte{0x77});
+  fs::rpmb_aead_cipher<reloco::chacha20_poly1305> cipher(secret);
+  fs::rpmb_files files(fs::rpmb_volume<Rpmb>(rpmb, {8, 504}), cipher, file_memory.space());
+  const auto mounted = files.mount();
+  if (first_time) {
+    check(!mounted && mounted.error() == reloco::error::not_found, "RPMB files: there are none at first");
+    check(files.format(reloco::span<const std::byte>(id).first(16), 8).has_value(), "RPMB files: formats");
+  } else {
+    check(mounted.has_value(), "RPMB files: mounts");
+  }
+  for (std::size_t i = 0; i < 20'000; ++i)
+    data[i] = static_cast<std::byte>((i * 11 + i / 256) & 0xFF); // the same in both rounds
+  const reloco::span<const std::byte> large = reloco::span<const std::byte>(data).first(20'000);
+  const reloco::span<std::byte> out = reloco::span<std::byte>(got).first(20'000);
+  put_text(first_time ? "made in the first round" : "made in the second round");
+  if (!first_time) {
+    const auto n = files.get("large", out);
+    check(n && *n == large.size() && out.compare(large) == 0, "RPMB files: a large one is still there");
+    const auto small = files.get("small", out);
+    check(small && *small == 100 && out[12] == static_cast<std::byte>('f'), "RPMB files: and a small one");
+  }
+  check(files.put("large", large) && files.put("small", reloco::span<const std::byte>(block).first(100)),
+        "RPMB files: writes two");
+  auto both = files.begin();
+  check(both && both->put("a", large.first(300)) && both->put("b", large.first(10)) && both->commit(),
+        "RPMB files: and two at once");
+  const auto n = files.get("a", out);
+  check(n && *n == 300 && out.first(300).compare(large.first(300)) == 0, "RPMB files: which are there");
+}
+
 void test_partitions(const card_type &card, bool first_time) {
   auto one = card.boot_partition(0), two = card.boot_partition(1);
   check(one.block_count() == 2048 && two.block_count() == 2048, "has two boot partitions");
@@ -142,6 +179,7 @@ void test_partitions(const card_type &card, bool first_time) {
   check(store.most_read() >= 4 && store.read(1, four, frames) && store.most_read() >= 4 &&
             reloco::span<const std::byte>(four).subspan(2 * 256, 256).front() != std::byte{0},
         "RPMB: reads several blocks at once");
+  test_files(store, first_time);
   store_type other(port, wrong);
   reloco::array<std::byte, 256> some{};
   const auto refused = other.write(3, some);

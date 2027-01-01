@@ -21,6 +21,7 @@ harnesses that give damaged versions of it to structo, under AddressSanitizer an
 | `fuzz_gdb_stub` | The GDB stub on six architectures, with whole packets or a raw line | The machine goes on only when it is told to |
 | `fuzz_packets` | Ethernet, ARP, IPv4 and IPv6, UDP, TCP, DHCP, TFTP, PPP | Parts of a packet lie within it |
 | `fuzz_records` | Crash dumps, symbol tables, TPM event logs and answers | Lists end |
+| `fuzz_rpmb_files` | The files of an RPMB, in a volume with changed blocks | After each change, the files are those of a simple model, also once mounted again |
 | `fuzz_usb` | Descriptors, HID reports, serial, Ethernet and mass storage, from a device that says anything | Descriptors lie within what was sent |
 
 The comment at the top of each file says how its input is laid out.

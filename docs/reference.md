@@ -106,6 +106,9 @@ have a linked, standalone page going into more depth.
 | [`fs/iso9660.hpp`](read_only_filesystems.md) | `iso9660_filesystem`, `iso_boot_image` | ISO 9660 reader for CDs, DVDs and their images, with Rock Ridge and Joliet names, and what can be started from them (El Torito) |
 | [`fs/cpio.hpp`](read_only_filesystems.md) | `cpio_filesystem`, `cpio_node` | A cpio archive in memory (initramfs) as a filesystem, without copying files |
 | [`fs/block_decompressor.hpp`](read_only_filesystems.md) | `block_decompressor<Codecs...>`, `block_codec`, `decompress_ref` | The decompression formats that a squashfs or EROFS reader has |
+| [`fs/rpmb_files.hpp`](rpmb_files.md) | `rpmb_files<Rpmb, Cipher>`, `rpmb_volume`, `rpmb_files_memory`, `rpmb_file_info` | Encrypted files in the replay-protected memory of an eMMC or UFS device, with changes of one or several files that are done or not done |
+| [`fs/rpmb_file_cipher.hpp`](rpmb_files.md) | `rpmb_aead_cipher<Aead>` | The cipher for them, from one of reloco's |
+| [`fs/rpmb_filesystem.hpp`](rpmb_files.md) | `rpmb_filesystem<Files>` | The same files behind `filesystem_ref` |
 | [`hw/nvme.hpp`](nvme.md) | `nvme_controller<Env>`, `nvme_namespace<Env>`, `nvme_options` | NVM Express driver, polled or by interrupt; each namespace is a `block_device_ref` backend |
 | [`hw/ahci.hpp`](ahci.md) | `ahci_controller<Env>`, `ahci_port<Env>`, `ahci_options` | SATA driver for AHCI controllers, polled or by interrupt; the disk or CD/DVD drive on each port is a `block_device_ref` backend |
 | [`iommu/smmuv3.hpp`](iommu.md), [`iommu/riscv_iommu.hpp`](iommu.md), [`iommu/vtd.hpp`](iommu.md) | `iommu::smmuv3`, `iommu::riscv_iommu`, `iommu::vtd` | IOMMU drivers: which memory each device reaches, and faults; `vtd` also remaps interrupts |

@@ -8,6 +8,8 @@
   each side is.
 - `commit` and `consume` of a ring's transaction stop the program if they are given more bytes than it has.
 - `reloco_ipc_ring.h` compiles as C again.
+- `fs/rpmb_files.hpp`: encrypted files in the RPMB of an eMMC or UFS device, which nobody without the keys can read,
+  change or set back (`docs/rpmb_files.md`). `fs/rpmb_filesystem.hpp` has them behind `filesystem_ref`.
 - `hw::rpmb`:
   - `write` is no longer deceived by an older write that was held back and comes through in its place (CVE-2020-13799).
     It also tries again after an error.

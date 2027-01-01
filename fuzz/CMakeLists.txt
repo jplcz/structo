@@ -75,6 +75,7 @@ add_jplcz_structo_fuzzer(fuzz_filesystems)
 add_jplcz_structo_fuzzer(fuzz_gdb_stub)
 add_jplcz_structo_fuzzer(fuzz_packets)
 add_jplcz_structo_fuzzer(fuzz_records)
+add_jplcz_structo_fuzzer(fuzz_rpmb_files)
 add_jplcz_structo_fuzzer(fuzz_usb)
 
 add_custom_target(jplcz_structo_fuzzers DEPENDS ${JPLCZ_STRUCTO_FUZZ_TARGETS})
