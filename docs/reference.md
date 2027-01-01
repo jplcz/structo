@@ -494,3 +494,4 @@ Usage guide: [virtq.md](virtq.md). Split and packed rings are both supported by 
 | [`display/edid.hpp`](display.md) | `edid_reader<Modes>`, `edid_info` | What a monitor says of itself: EDID 1.3 and 1.4, CTA-861 (HDMI, colours, HDR, sound) and DisplayID |
 | [`display/edid_writer.hpp`](display.md) | `write_edid_base`, `edid_cta_writer` | Makes an EDID, such as for the model of a monitor |
 | [`display/infoframe.hpp`](display.md) | `picture_format`, `avi_infoframe`, `hdr_infoframe`, `vsc_packet`, ... | What a source tells a monitor about the picture and the sound: InfoFrames of HDMI and packets of DisplayPort |
+| [`display/dp_aux.hpp`](display.md) | `aux_message`, `dp_aux<Port>`, `dpcd::` | The AUX channel of DisplayPort: registers of the monitor, and its EDID |

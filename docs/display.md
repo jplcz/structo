@@ -115,3 +115,36 @@ get any.
 
 Not here: the packet that announces more than 8 bits per colour in HDMI, which follows the pixels' phase and so comes
 from the hardware, and the clock packets of its sound.
+
+## The AUX channel of DisplayPort
+
+`display/dp_aux.hpp`
+
+A DisplayPort source reads and sets registers of the monitor (the DPCD) over a slow pair of wires, and its EDID too.
+One message has up to 16 bytes, and the monitor may answer that it is busy. `dp_aux` needs two functions of the
+hardware:
+
+```cpp
+struct my_port {
+  reloco::result<std::size_t> exchange(reloco::span<const std::byte> request, reloco::span<std::byte> reply);
+  void wait_us(std::uint32_t time);
+};
+structo::display::dp_aux<my_port> aux(port);
+RELOCO_RETURN_IF_ERROR(aux.read_edid(0, block.as_span()));
+```
+
+`exchange()` sends the bytes of the request as they are, with the header, and gives the size of the reply with its first
+byte. If no reply comes in 400 microseconds, or a garbled one, the error is `timed_out`. Any other error is one of the
+hardware, and ends the transfer.
+
+| Error | Meaning |
+|---|---|
+| `timed_out` | Nobody is there, or the monitor was busy for 32 tries |
+| `io_error` | The monitor refuses: it does not have this register, block or device |
+| `protocol_error` | The replies make no sense |
+
+`dp_aux` waits until a transfer is done. To do other things meanwhile, use `aux_message`: send `request()`, and give it
+the reply from the interrupt. It answers with what comes next.
+
+Some cases that are easily missed: a busy I2C bus must not get a write twice, so it is only asked for the state. It may
+give fewer bytes than were asked for. And it must be freed after an error too, or the next read of the EDID fails.
