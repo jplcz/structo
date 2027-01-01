@@ -109,7 +109,8 @@ class StructoTicketSpinLockPrinter:
         owner = _read_atomic(self.val["owner_"])
         if next_ticket is None or now_serving is None or owner is None:
             return "structo::sync::ticket_spin_lock [state unreadable]"
-        waiting = max(0, next_ticket - now_serving - (1 if owner != 0 else 0))
+        tickets = 1 << (8 * self.val["next_ticket_"].type.sizeof)  # they wrap around
+        waiting = max(0, (next_ticket - now_serving) % tickets - (1 if owner != 0 else 0))
         state = "unlocked" if owner == 0 else "locked by owner=%s" % _format_owner(owner)
         return "structo::sync::ticket_spin_lock [%s, now_serving=%d, next_ticket=%d, %d waiting]" % (
             state,

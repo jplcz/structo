@@ -48,6 +48,9 @@ atomically takes the next ticket, then spins until it is the one being
 served; `unlock()` advances the served counter by one, releasing exactly
 the next-in-line waiter.
 
+The counters are as wide as a pointer, so the lock also works on 32-bit
+cores without 64-bit atomics (RV32). They may wrap around.
+
 - `lock()` -- takes the next ticket, then spins (with
   `backoff`-throttled polling, and a `softlock_detector` tripwire
   against a true deadlock) until it is served, then stamps the owner

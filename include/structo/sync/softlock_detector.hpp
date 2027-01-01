@@ -68,6 +68,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 
 namespace structo::sync {
@@ -96,8 +97,13 @@ public:
    * returned by `default_limit()`. Intended to be called once, early at
    * boot (before any contended spin loop can observe the old value),
    * with a value derived from the platform's measured CPU cycle rate.
+   * A 32-bit target keeps at most 2^32 - 1, as it may have no 64-bit
+   * atomics (RV32); the limit of one detector may be higher.
    */
-  static void set_default_limit(counter_type limit) noexcept { default_limit_.store(limit, std::memory_order_relaxed); }
+  static void set_default_limit(counter_type limit) noexcept {
+    constexpr counter_type most = std::numeric_limits<std::uintptr_t>::max();
+    default_limit_.store(static_cast<std::uintptr_t>(limit < most ? limit : most), std::memory_order_relaxed);
+  }
 
   /** @param limit Number of `tick()` calls this instance tolerates before trapping. */
   explicit softlock_detector(counter_type limit = default_limit()) noexcept : limit_(limit) {}
@@ -125,7 +131,7 @@ private:
   // Generous, architecture-agnostic placeholder until a kernel port
   // calls `set_default_limit()` with a value derived from its own
   // measured CPU cycle rate; see the @file-level docs.
-  static inline std::atomic<counter_type> default_limit_{100'000'000};
+  static inline std::atomic<std::uintptr_t> default_limit_{100'000'000};
 
   counter_type limit_{};
   counter_type count_{0};

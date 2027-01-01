@@ -35,6 +35,11 @@
  * waiter. Like a real deli/bakery counter, a ticket numerically between
  * two already-served numbers can never jump the queue.
  *
+ * The counters are as wide as a pointer, so they are lock-free wherever
+ * the owner slot is, also on 32-bit cores without 64-bit atomics (RV32).
+ * They may wrap around: tickets are only compared for equality, and
+ * there are never 2^32 waiters.
+ *
  * `Traits` supplies the exact same two hooks as `kernel_spin_lock`'s own
  * `Traits` (and an optional `softlock_limit` and `backoff_limit`, also matching
  * `kernel_spin_lock`) -- see that header for the full shape; both lock
@@ -83,9 +88,13 @@ template <typename Traits> class RELOCO_ATOMIC_LOCK ticket_spin_lock {
 public:
   using traits_type = Traits;
   using owner_type = typename Traits::owner_type;
-  using ticket_type = std::uint64_t;
+  using ticket_type = std::uintptr_t;
 
   constexpr ticket_spin_lock() noexcept = default;
+
+  /** @brief A free lock whose first ticket is @p first, for instance to test what happens when the tickets wrap around.
+   */
+  explicit constexpr ticket_spin_lock(ticket_type first) noexcept : next_ticket_(first), now_serving_(first) {}
 
   /**
    * @brief Traps (via `RELOCO_ASSERT`) if the lock is still held or a
@@ -138,8 +147,9 @@ public:
    * jump the queue.
    */
   [[nodiscard]] bool try_lock() const & noexcept {
-    ticket_type ticket = now_serving_.load(std::memory_order_relaxed);
-    if (!next_ticket_.compare_exchange_strong(ticket, ticket + 1, std::memory_order_acquire,
+    // Acquire: this is what `unlock()` has released, so what the last holder wrote is seen.
+    ticket_type ticket = now_serving_.load(std::memory_order_acquire);
+    if (!next_ticket_.compare_exchange_strong(ticket, ticket + 1, std::memory_order_relaxed,
                                               std::memory_order_relaxed)) {
       return false;
     }

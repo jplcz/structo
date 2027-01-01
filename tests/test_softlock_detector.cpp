@@ -6,6 +6,9 @@
 #include <reloco/lifetime.hpp>
 #include <structo/sync/softlock_detector.hpp>
 
+#include <cstdint>
+#include <limits>
+
 using structo::sync::softlock_detector;
 
 TEST(SoftlockDetectorTest, StartsAtZeroCount) {
@@ -19,6 +22,15 @@ TEST(SoftlockDetectorTest, SetDefaultLimitChangesConstructorDefault) {
   softlock_detector::set_default_limit(42);
   softlock_detector detector;
   EXPECT_EQ(detector.limit(), 42u);
+  softlock_detector::set_default_limit(original);
+}
+
+TEST(SoftlockDetectorTest, DefaultLimitIsKeptInAWordAndTheOneOfADetectorIsNot) {
+  const auto original = softlock_detector::default_limit();
+  const auto most = std::numeric_limits<softlock_detector::counter_type>::max();
+  softlock_detector::set_default_limit(most);
+  EXPECT_EQ(softlock_detector::default_limit(), std::numeric_limits<std::uintptr_t>::max());
+  EXPECT_EQ(softlock_detector(most).limit(), most);
   softlock_detector::set_default_limit(original);
 }
 

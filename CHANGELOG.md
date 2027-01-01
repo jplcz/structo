@@ -16,6 +16,11 @@
   - Reads and writes several blocks at once, where the eMMC and its controller can. It goes back to one block if that
     fails.
   - Keeps the write counter, so a write has 3 transfers instead of 5.
+- `ticket_spin_lock`:
+  - Works on 32-bit cores without 64-bit atomics (RV32). Its tickets are as wide as a pointer and may wrap around.
+  - `try_lock` sees what the last holder wrote, also on cores that reorder memory accesses.
+- The spin locks need no 64-bit atomics for the default limit of `softlock_detector`. A 32-bit target keeps at most
+  2^32 - 1 of it.
 - `Traits::backoff_limit`, optional, for all spin locks: how many `spin_loop()` calls there are at most between two looks
   at the lock.
 - `sdhci_options::max_blocks`, for SD host controllers that fail with more than one block in a command.

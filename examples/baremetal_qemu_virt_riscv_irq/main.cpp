@@ -38,6 +38,11 @@
 #include <structo/hw/time_source_ref.hpp>
 #include <structo/hw/timer_ref.hpp>
 #include <structo/mmio_space.hpp>
+#include <structo/sync/kernel_spin_lock.hpp>
+#include <structo/sync/queue_rw_spin_lock.hpp>
+#include <structo/sync/queue_spin_lock.hpp>
+#include <structo/sync/rw_spin_lock.hpp>
+#include <structo/sync/ticket_spin_lock.hpp>
 
 #include <reloco/optional.hpp>
 
@@ -804,9 +809,47 @@ extern "C" void riscv_irq_trap(unsigned long cause, unsigned long epc, unsigned 
     stray = stray + 1;
 }
 
+/** The least that the locks need: no limits of their own. */
+struct lock_traits {
+  using owner_type = std::uintptr_t;
+  static owner_type current_owner() noexcept { return 1; }
+};
+/** The spin locks. Above all that they link: RV32 has no 64-bit atomics, and there is no libatomic here. */
+void lock_checks() noexcept {
+  namespace sync = structo::sync;
+  const sync::kernel_spin_lock<lock_traits> plain;
+  plain.lock();
+  plain.unlock();
+  check(plain.try_lock(), "locks", "kernel_spin_lock");
+  plain.unlock();
+  const sync::ticket_spin_lock<lock_traits> ticket(~std::uintptr_t{0});
+  ticket.lock();
+  const bool is_taken = !ticket.try_lock();
+  ticket.unlock(); // the next ticket is 0
+  check(is_taken && ticket.try_lock(), "locks", "ticket_spin_lock, and its tickets wrap around");
+  ticket.unlock();
+  const sync::queue_spin_lock<lock_traits> queue;
+  sync::queue_spin_lock<lock_traits>::node n;
+  queue.lock(n);
+  check(queue.is_locked_by_current(), "locks", "queue_spin_lock");
+  queue.unlock(n);
+  const sync::rw_spin_lock<lock_traits> rw;
+  rw.write_lock();
+  rw.write_unlock();
+  rw.read_lock();
+  check(!rw.try_write_lock(), "locks", "rw_spin_lock");
+  rw.read_unlock();
+  const sync::queue_rw_spin_lock<lock_traits> queue_rw;
+  sync::queue_rw_spin_lock<lock_traits>::node w;
+  queue_rw.write_lock(w);
+  check(!queue_rw.try_read_lock(), "locks", "queue_rw_spin_lock");
+  queue_rw.write_unlock(w);
+}
+
 extern "C" void test_main(const void *devicetree) {
   rt::print("\nstructo RISC-V interrupt controller test (" STRUCTO_TEST_ARCH ")\n");
   check(discover(devicetree), "devicetree", "timebase and the core-local devices found");
+  lock_checks();
   board = detect();
   rt::print(board == kind::plic ? "  PLIC" : board == kind::aplic ? "  APLIC" : "  APLIC + IMSIC");
   rt::print(", machine level\n");

@@ -11,6 +11,10 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
+#include <limits>
+#include <thread>
+#include <type_traits>
 #include <vector>
 
 using structo::sync::ticket_spin_lock;
@@ -206,6 +210,37 @@ TEST(TicketSpinLockConcurrencyTest, MutualExclusionHoldsAcrossConcurrentThreads)
   });
 
   EXPECT_EQ(shared_counter.load(), num_threads * increments_per_thread);
+}
+
+// The tickets wrap around in the middle of this, and `try_lock` has to see what the last holder wrote: the counter is
+// a plain one, so ThreadSanitizer finds it if not.
+TEST(TicketSpinLockThreadingTest, TicketsWrapAroundAndTryLockSeesTheLastHoldersWrites) {
+  struct thread_owner_traits {
+    using owner_type = std::uintptr_t;
+    static owner_type current_owner() noexcept { return std::hash<std::thread::id>()(std::this_thread::get_id()) | 1U; }
+  };
+  using lock_type = ticket_spin_lock<thread_owner_traits>;
+  static_assert(std::is_same_v<lock_type::ticket_type, std::uintptr_t>, "as lock-free as the owner");
+
+  const lock_type lock(std::numeric_limits<lock_type::ticket_type>::max() - 1000);
+  int counter = 0;
+  with_threads([&lock, &counter](scoped_threads &threads) {
+    for (int i = 0; i < 4; ++i) {
+      threads.spawn([&lock, &counter, i]() noexcept {
+        for (int j = 0; j < 1000; ++j) {
+          if (i % 2 == 0)
+            lock.lock();
+          else
+            while (!lock.try_lock())
+              std::this_thread::yield();
+          RELOCO_UNSAFE("the lock under test protects it") { ++counter; }
+          lock.unlock();
+        }
+      });
+    }
+  });
+  EXPECT_EQ(counter, 4000);
+  EXPECT_FALSE(lock.is_locked());
 }
 
 TEST(TicketSpinLockSoftlockTest, ContendedLockTrapsAfterSoftlockLimit) {
