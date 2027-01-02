@@ -15,6 +15,8 @@
     source must send with the picture.
   - `display_connector.hpp`: makes events of the hot-plug wire, and reads the EDID and chooses the mode, with 640x480 if
     all else fails.
+- `examples/baremetal_qemu_unit_tests`: unit tests in a kernel on QEMU, for all six architectures, with reloco's test
+  framework.
 - `fixed_bitmap::count()` and the others that count bits no longer end an AArch64 kernel that was compiled with GCC and
   has floating point off (with a reloco newer than 0.17.0).
 - `hw/hid_report.hpp`: a USB device with extreme limits in its report descriptor no longer makes a subtraction overflow.

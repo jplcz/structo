@@ -12,6 +12,10 @@
 extern "C" [[noreturn]] void baremetal_panic(const char *expression, const char *file, int line,
                                              const char *message) noexcept;
 
+/** @brief Called first when the kernel ends with a panic or an exception. Does nothing unless the kernel defines one
+ * that says more, such as which test it was (unit_tests.hpp). */
+extern "C" void before_panic() noexcept;
+
 #define RELOCO_KERNEL_PANIC(expr, file, line, msg) ::baremetal_panic((expr), (file), (line), (msg))
 
 #ifdef __cplusplus

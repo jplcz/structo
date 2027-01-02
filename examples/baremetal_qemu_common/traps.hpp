@@ -14,11 +14,20 @@
 extern "C" {
 void second_main() {} // This test has one CPU.
 #if defined(__aarch64__) || defined(__arm__)
-void gic_test_interrupt(int) { platform::exit(3); }
+void gic_test_interrupt(int) {
+  before_panic();
+  rt::print("  an interrupt that nobody asked for\n");
+  platform::exit(3);
+}
 void test_non_secure_main() {}
-int raise(int) { platform::exit(5); } // libgcc: a division by zero
+int raise(int) { // libgcc: a division by zero
+  before_panic();
+  rt::print("  a division by zero\n");
+  platform::exit(5);
+}
 #elif defined(__riscv)
 void test_fault(unsigned long cause, unsigned long at) {
+  before_panic();
   rt::print("  fault ");
   rt::print_hex(cause);
   rt::print(" at ");
@@ -27,6 +36,12 @@ void test_fault(unsigned long cause, unsigned long at) {
   platform::exit(4);
 }
 #else
-void trap(unsigned long, void *) { platform::exit(4); }
+void trap(unsigned long vector, void *) {
+  before_panic();
+  rt::print("  fault ");
+  rt::print_hex(vector);
+  rt::print("\n");
+  platform::exit(4);
+}
 #endif
 }

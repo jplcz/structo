@@ -53,7 +53,10 @@ void run_init_array() {
     (*fn)();
 }
 
+[[gnu::weak]] void before_panic() noexcept {}
+
 [[noreturn]] void baremetal_panic(const char *expression, const char *file, int line, const char *message) noexcept {
+  before_panic();
   rt::print("\nPANIC: ");
   rt::print(message != nullptr ? message : "");
   rt::print(" (");
@@ -68,6 +71,7 @@ void run_init_array() {
 
 /** An exception the test does not expect: report it and stop. */
 [[noreturn]] void gic_test_fault(unsigned long kind, unsigned long address) {
+  before_panic();
   rt::print("\nunexpected exception ");
   rt::print_hex(kind);
   rt::print(" near ");

@@ -36,7 +36,10 @@ void run_init_array() {
     (*fn)();
 }
 
+[[gnu::weak]] void before_panic() noexcept {}
+
 [[noreturn]] void baremetal_panic(const char *expression, const char *file, int line, const char *message) noexcept {
+  before_panic();
   rt::print("\nPANIC: ");
   rt::print(message != nullptr ? message : "");
   rt::print(" (");
