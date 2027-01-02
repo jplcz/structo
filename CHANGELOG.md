@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.15.0
+
 Needs reloco 0.18.0 and microfmt 0.12.0 or newer.
 
 - New directory `display/` for the firmware of display controllers (`docs/display.md`). It is small enough for RISC-V
