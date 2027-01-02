@@ -126,7 +126,8 @@ public:
     }
   }
 
-  [[nodiscard]] os_page_type pop_front() & noexcept RELOCO_LIFETIMEBOUND { return list_.pop_front(); }
+  /** @brief Takes the first one off the list, which has no part in it then. */
+  [[nodiscard]] os_page_type pop_front() & noexcept { return list_.pop_front(); }
 
   [[nodiscard]] iterator begin() const & noexcept { return iterator(list_.begin()); }
   [[nodiscard]] iterator end() const & noexcept { return iterator(list_.end()); }
@@ -445,8 +446,7 @@ public:
    */
   // reloco-borrow-check: every list edit is followed by leaving the free-list loop; the iterator is never advanced
   // afterwards.
-  [[nodiscard]] result<page_type> allocate_constrained(size_t num_pages,
-                                                                            const physical_constraint &c) noexcept {
+  [[nodiscard]] result<page_type> allocate_constrained(size_t num_pages, const physical_constraint &c) noexcept {
     if (num_pages == 0 || c.alignment_pages == 0)
       return reloco::unexpected(error::invalid_argument);
 
@@ -662,11 +662,14 @@ public:
 
 private:
   void list_push(size_t order, os_page_type p) noexcept {
-    free_areas_[order].push_front(p);
+    RELOCO_UNSAFE("p is a page that the callers of free() and free_n() have given back, or a part of one that was "
+                  "just taken off a list, so it is in none") {
+      free_areas_[order].push_front(p);
+    }
     free_pages_ += size_t{1} << order;
   }
   void list_remove(size_t order, os_page_type p) noexcept {
-    free_areas_[order].remove(p);
+    RELOCO_UNSAFE("p is marked as free, with this order, so it is in this list") { free_areas_[order].remove(p); }
     free_pages_ -= size_t{1} << order;
   }
   os_page_type list_pop(size_t order) noexcept {

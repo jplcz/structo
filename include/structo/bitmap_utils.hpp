@@ -14,7 +14,7 @@
  * atomic logic again) --
  * extracted so the same tri-tier (checked/`try_`/`unsafe_`) accessor
  * API, atomic `__atomic_*`-builtin operations, and `__builtin_ctzl`/
- * `__builtin_clzl`/`__builtin_popcountl`-based bit-scanning are
+ * `__builtin_clzl`/`reloco::count_ones`-based bit-scanning are
  * implemented and tested exactly once.
  *
  * Unlike `cpu_mask<Tag, MaxCpus>`, `bitmap_utils` owns no storage at
@@ -237,9 +237,7 @@ public:
   // ---------------------------------------------------------------------------
 
   /** @brief Clears every word. */
-  static void clear_all(span<unsigned long> words) noexcept {
-    words.fill(0);
-  }
+  static void clear_all(span<unsigned long> words) noexcept { words.fill(0); }
 
   /** @brief Sets every bit in `[0, nbits)` (and masks any trailing padding bits back to zero). */
   static void fill(span<unsigned long> words, std::size_t nbits) noexcept {
@@ -270,7 +268,7 @@ public:
   [[nodiscard]] static std::size_t count(span<const unsigned long> words) noexcept {
     std::size_t total = 0;
     for (std::size_t i = 0; i < words.size(); ++i) {
-      total += static_cast<std::size_t>(__builtin_popcountl(words[i]));
+      total += std::size_t{reloco::count_ones(words[i])};
     }
     return total;
   }
@@ -515,16 +513,15 @@ public:
       const std::size_t first_word = start / bits_per_word;
       const std::size_t last_word = stop / bits_per_word;
       if (first_word == last_word) {
-        return static_cast<std::size_t>(__builtin_popcountl(words.unsafe_at(first_word) &
-                                                            range_mask_(start % bits_per_word, stop % bits_per_word)));
+        return std::size_t{
+            reloco::count_ones(words.unsafe_at(first_word) & range_mask_(start % bits_per_word, stop % bits_per_word))};
       }
-      std::size_t total = static_cast<std::size_t>(
-          __builtin_popcountl(words.unsafe_at(first_word) & range_mask_(start % bits_per_word, bits_per_word - 1)));
+      std::size_t total = std::size_t{
+          reloco::count_ones(words.unsafe_at(first_word) & range_mask_(start % bits_per_word, bits_per_word - 1))};
       for (std::size_t w = first_word + 1; w < last_word; ++w) {
-        total += static_cast<std::size_t>(__builtin_popcountl(words.unsafe_at(w)));
+        total += std::size_t{reloco::count_ones(words.unsafe_at(w))};
       }
-      total += static_cast<std::size_t>(
-          __builtin_popcountl(words.unsafe_at(last_word) & range_mask_(0, stop % bits_per_word)));
+      total += std::size_t{reloco::count_ones(words.unsafe_at(last_word) & range_mask_(0, stop % bits_per_word))};
       return total;
     }
   }

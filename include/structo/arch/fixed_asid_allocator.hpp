@@ -189,6 +189,7 @@
  */
 
 #include <reloco/array.hpp>
+#include <reloco/bit_ops.hpp>
 #include <reloco/error.hpp>
 #include <reloco/expected.hpp>
 #include <reloco/optional.hpp>
@@ -379,7 +380,7 @@ public:
   [[nodiscard]] std::size_t used_count() const noexcept {
     std::size_t count = 0;
     for (std::uint64_t word : bitmap_) {
-      count += static_cast<std::size_t>(__builtin_popcountll(word));
+      count += std::size_t{reloco::count_ones(word)};
     }
     return count;
   }
