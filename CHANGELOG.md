@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Needs reloco 0.18.0 and microfmt 0.12.0 or newer.
+
 - New directory `display/` for the firmware of display controllers (`docs/display.md`). It is small enough for RISC-V
   cores without multiplication and division:
   - `video_timing.hpp`: the standard modes of CTA-861 and VESA DMT, the formulas GTF and CVT, and `mode_picker`, which
@@ -18,7 +20,7 @@
 - `examples/baremetal_qemu_unit_tests`: unit tests in a kernel on QEMU, for all six architectures, with reloco's test
   framework.
 - `fixed_bitmap::count()` and the others that count bits no longer end an AArch64 kernel that was compiled with GCC and
-  has floating point off (with a reloco newer than 0.17.0).
+  has floating point off.
 - `hw/hid_report.hpp`: a USB device with extreme limits in its report descriptor no longer makes a subtraction overflow.
 
 ## v0.14.0
